@@ -13,7 +13,11 @@ import {
   type WorkspaceJobRunResult,
 } from '../../operations/workspace-jobs/workspace-job-registry.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
-import { TelegramCrmManualSendService } from './telegram-crm-manual-send.service';
+import {
+  isRejectedSend,
+  TelegramCrmManualSendService,
+} from './telegram-crm-manual-send.service';
+import { CRM_RUNTIME_ELSEWHERE } from './telegram-crm-runtime-operations';
 
 export const FOLLOW_UP_MAILING_KIND = 'crm.follow_up_mailing';
 export const FOLLOW_UP_MAILING_PERMISSION = 'adSales.crm.sendManualMessages';
@@ -48,7 +52,9 @@ function refusal(error: unknown) {
   }
   // An earlier attempt left no receipt: it is never sent a second time.
   const claimed = /OUTCOME_UNKNOWN|OPERATION_CONFLICT/.test(reason);
-  const refused = error instanceof HttpException && error.getStatus() < 500;
+  const refused =
+    isRejectedSend(error) ||
+    (error instanceof HttpException && error.getStatus() < 500);
   return {
     retryable: !claimed,
     error: {
@@ -77,17 +83,20 @@ export class TelegramCrmFollowUpMailingJob implements OnModuleInit {
       kind: FOLLOW_UP_MAILING_KIND,
       // Up to an hour without a post time: posts and ads must not wait for it.
       background: true,
-      // The failures name clients of the author, maybe not of this member.
-      authorize: async (userId, { workspaceId }) => {
+      // The failures name clients of the author, maybe not of another member.
+      authorize: async (userId, { workspaceId, actorUserId }) => {
         const authorization = await resolveForWorkspace(
           this.moduleRef,
           WorkspaceAuthorizationService,
           workspaceId,
         );
         const access = await authorization.context(userId);
+        const can = (permission: string) =>
+          hasWorkspacePermission(access, permission);
         return (
-          hasWorkspacePermission(access, 'adSales.crm.viewAny') &&
-          hasWorkspacePermission(access, FOLLOW_UP_MAILING_PERMISSION)
+          can(FOLLOW_UP_MAILING_PERMISSION) &&
+          (can('adSales.crm.viewAny') ||
+            (userId === actorUserId && can('adSales.crm.viewOwn')))
         );
       },
       run: async (context) =>
@@ -142,6 +151,11 @@ export class TelegramCrmFollowUpMailingJob implements OnModuleInit {
         recipient.done = true;
         keep({ text, recipients });
       } catch (error) {
+        if (messageOf(error) === CRM_RUNTIME_ELSEWHERE) {
+          // Nobody was written to: closes the step, so the job runs later.
+          await report();
+          throw error;
+        }
         const stop = limited(error);
         failures.push({
           stepKey: conversationId,

@@ -314,6 +314,7 @@ describe('CrossPromotionPublicationUpdateJob', () => {
     const target = {
       id: 'j1',
       workspaceId: 'w1',
+      actorUserId: 'u1',
       subjectType: 'CROSS_PROMOTION_PLAN',
       subjectId: 'plan-1',
     };

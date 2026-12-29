@@ -54,6 +54,20 @@ describe('TelegramCrmMtprotoAdapter', () => {
   });
 
   it.each([
+    { code: 420, errorMessage: 'FLOOD_WAIT_300', rejected: true },
+    { code: 500, errorMessage: 'INTERNAL', rejected: undefined },
+    { code: 400, errorMessage: 'RANDOM_ID_DUPLICATE', rejected: undefined },
+  ])('marks a text as refused only when $errorMessage proves it', async ({ rejected, ...rpc }) => {
+    const invoke = jest.fn().mockRejectedValue(Object.assign(new Error(rpc.errorMessage), rpc));
+    jest.mocked(createTelegramMtprotoSession).mockResolvedValue({ invoke } as never);
+    const handle = await new TelegramCrmMtprotoAdapter().open({ apiId: '1', apiHash: 'hash', session: 'session' });
+    const error: unknown = await handle
+      .sendText({ telegramUserId: '42', telegramAccessHash: '99', text: 'hello', randomId: 1n })
+      .catch((reason: unknown) => reason);
+    expect((error as { explicitRejected?: boolean }).explicitRejected).toBe(rejected);
+  });
+
+  it.each([
     { bot: true, self: false, expected: 'BOT' },
     { bot: false, self: true, expected: 'SELF' },
     { bot: false, self: false, expected: 'PERSON' },

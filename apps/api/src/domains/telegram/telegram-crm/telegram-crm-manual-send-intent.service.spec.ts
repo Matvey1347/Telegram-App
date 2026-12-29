@@ -1,5 +1,6 @@
 const containing = (value: Record<string, unknown>): unknown =>
   expect.objectContaining(value);
+import { TelegramCrmManualSendService } from './telegram-crm-manual-send.service';
 import { TelegramCrmManualSendIntentService } from './telegram-crm-manual-send-intent.service';
 const input = {
   workspaceId: 'workspace',
@@ -88,5 +89,121 @@ describe('manual text durable intent', () => {
       'conversation',
       true,
     );
+  });
+});
+
+/** A real sender over real claims; only the database and Telegram are stubs. */
+describe('a message Telegram did not take', () => {
+  function setup() {
+    const claims = new Map<string, { status: string }>();
+    type Key = { workspaceId_operationId: { operationId: string } };
+    const operation = {
+      findUnique: ({ where }: { where: Key }) =>
+        Promise.resolve(
+          claims.get(where.workspaceId_operationId.operationId) ?? null,
+        ),
+      create: ({ data }: { data: { operationId: string; status: string } }) => {
+        claims.set(data.operationId, data);
+        return Promise.resolve(data);
+      },
+      deleteMany: ({ where }: { where: { operationId: string } }) =>
+        Promise.resolve({ count: Number(claims.delete(where.operationId)) }),
+      update: ({ where, data }: { where: Key; data: { status: string } }) => {
+        const { operationId } = where.workspaceId_operationId;
+        claims.set(operationId, { ...claims.get(operationId), ...data });
+        return Promise.resolve({});
+      },
+    };
+    const conversation = {
+      id: 'conversation',
+      workspaceId: 'workspace',
+      mtprotoAccountId: 'account',
+      telegramAccessHash: 'hash',
+      contactId: null,
+      contact: null,
+      peer: { id: 'peer', telegramUserId: '1', username: null },
+    };
+    const saved = {
+      findUnique: () => Promise.resolve(null),
+      create: () =>
+        Promise.resolve({
+          id: 'message',
+          sentAt: new Date(),
+          createdAt: new Date(),
+        }),
+    };
+    const tx = {
+      $queryRaw: () => Promise.resolve([]),
+      telegramCrmDeletedMessage: { findUnique: () => Promise.resolve(null) },
+      telegramCrmMessage: saved,
+      telegramCrmConversation: { update: () => Promise.resolve({}) },
+      $executeRaw: () => Promise.resolve(1),
+    };
+    const prisma = {
+      telegramCrmChatOperation: operation,
+      telegramCrmConversation: {
+        findFirst: () => Promise.resolve(conversation),
+      },
+      telegramCrmMessage: saved,
+      $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+    };
+    const sendText = jest.fn();
+    const access = { workspaceId: 'workspace', memberId: 'member' };
+    const service = new TelegramCrmManualSendService(
+      prisma as never,
+      {
+        require: () => Promise.resolve(access),
+        refresh: () => Promise.resolve(access),
+        requireOwnOrAny: () => Promise.resolve(),
+        scope: () => Promise.resolve({}),
+      } as never,
+      {
+        withAccountHandle: (
+          _workspace: string,
+          _account: string,
+          _purpose: string,
+          work: (handle: object) => Promise<unknown>,
+        ) => work({ sendText }),
+      } as never,
+      { emit: jest.fn() } as never,
+      undefined,
+      undefined,
+      new TelegramCrmManualSendIntentService(prisma as never, {} as never),
+    );
+    const send = () =>
+      service.send('user', 'conversation', {
+        text: 'Hello',
+        clientIdempotencyKey: 'key',
+      });
+    return { send, sendText, claims };
+  }
+  const accepted = {
+    telegramMessageId: 7,
+    text: 'Hello',
+    sentAt: new Date(),
+    contentMetadata: {},
+  };
+
+  it('is sent by a retry after a proven refusal, exactly once', async () => {
+    const { send, sendText, claims } = setup();
+    sendText.mockRejectedValueOnce(
+      Object.assign(new Error('FLOOD_WAIT_300'), { explicitRejected: true }),
+    );
+    await expect(send()).rejects.toThrow('FLOOD_WAIT_300');
+    expect(claims.size).toBe(0);
+    sendText.mockResolvedValueOnce(accepted);
+    await send();
+    expect([...claims.values()]).toEqual([
+      expect.objectContaining({ status: 'CONFIRMED' }),
+    ]);
+    expect(sendText).toHaveBeenCalledTimes(2);
+  });
+
+  it('is never sent again when its outcome is unknown', async () => {
+    const { send, sendText } = setup();
+    sendText.mockRejectedValueOnce(new Error('connection closed'));
+    await expect(send()).rejects.toThrow('connection closed');
+    await expect(send()).rejects.toThrow('CHAT_SEND_OUTCOME_UNKNOWN');
+    expect(sendText).toHaveBeenCalledTimes(1);
   });
 });
