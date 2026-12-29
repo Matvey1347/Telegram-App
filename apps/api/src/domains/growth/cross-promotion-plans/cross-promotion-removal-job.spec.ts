@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { WorkspaceJobStop } from '../../operations/workspace-jobs/workspace-job-registry.service';
 import { CrossPromotionRemovalJob } from './cross-promotion-removal-job';
+import { planUnavailable } from './cross-promotion-plan-lock';
 
 const at = (minute: number) => new Date(Date.UTC(2100, 0, 1, 10, minute));
 const post = (id: string, telegramChannelId: string, minute: number) => ({
@@ -221,6 +222,16 @@ describe('CrossPromotionRemovalJob', () => {
       errorCode: 'CROSS_PROMOTION_PLAN_CHANGED',
     });
   });
+
+  it.each(['55P03', 'P1017'])(
+    'lets the job retry a transient plan lock failure %s',
+    async (code) => {
+      const { start, plans } = setup([]);
+      const failure = planUnavailable('plan-1', { code });
+      plans.remove.mockRejectedValue(failure);
+      await expect(start()).rejects.toBe(failure);
+    },
+  );
 
   it('lets a member cancel or retry only with the right to delete this plan', async () => {
     const { job, authorization } = setup([]);

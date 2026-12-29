@@ -229,9 +229,7 @@ export async function validatePlanInput(
   }
   const publicationPost = dto.publicationPost;
   const publisherPublications = publicationPost.publisherPublications;
-  const deferred =
-    options.allowDeferredOwnOnly &&
-    isDebtOnlySchedule(dto);
+  const deferred = options.allowDeferredOwnOnly && isDebtOnlySchedule(dto);
   if (
     publisherPublications?.length
       ? publisherPublications.some(

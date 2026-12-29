@@ -423,7 +423,8 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     });
     const wrapped = new Proxy(db, {
       get(client, key) {
-        if (key !== '$transaction') return Reflect.get(client, key, client) as unknown;
+        if (key !== '$transaction')
+          return Reflect.get(client, key, client) as unknown;
         return (
           run: (tx: Prisma.TransactionClient) => Promise<unknown>,
           options: object,
@@ -494,14 +495,148 @@ integration('publications whose post is added later, on PostgreSQL', () => {
         service.dismiss('user', planId, pendingId),
         plans.remove('user', planId),
       ]);
-      expect(results.some((result) => result.status === 'fulfilled')).toBe(true);
+      expect(results.some((result) => result.status === 'fulfilled')).toBe(
+        true,
+      );
       for (const result of results)
         if (result.status === 'rejected') {
           expect(String(result.reason)).not.toMatch(/deadlock|40P01/i);
-          expect(result.reason as unknown).not.toMatchObject({ response: { code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE' } });
+          expect(result.reason as unknown).not.toMatchObject({
+            response: { code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE' },
+          });
         }
     }
   });
+
+  it('does not deadlock when historical plans are merged while a debt is dismissed', async () => {
+    const { service, plans } = setup();
+    const crm = await db.telegramAdvertiser.create({
+      data: { workspaceId, displayName: 'Partner' },
+    });
+    for (let index = 0; index < 150; index++) {
+      const target = await seed({ start: -48, status: 'COMPLETED' });
+      const source = await seed({ start: -72, status: 'COMPLETED' });
+      await db.crossPromotionPlan.updateMany({
+        where: { id: { in: [target.planId, source.planId] } },
+        data: { status: 'DRAFT', advertiserId: crm.id },
+      });
+      const results = await Promise.allSettled([
+        service.dismiss('user', source.planId, source.pendingId),
+        plans.mergeHistorical('user', target.planId, source.planId),
+      ]);
+      expect(results.some((result) => result.status === 'fulfilled')).toBe(
+        true,
+      );
+      for (const result of results)
+        if (result.status === 'rejected') {
+          expect(String(result.reason)).not.toMatch(/deadlock|40P01/i);
+          expect(result.reason as unknown).not.toMatchObject({
+            response: { code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE' },
+          });
+        }
+    }
+  }, 30_000);
+
+  it('combines the same two plans in opposite directions without deadlock or losing debts', async () => {
+    const { plans } = setup();
+    const crm = await db.telegramAdvertiser.create({
+      data: { workspaceId, displayName: 'Partner' },
+    });
+    for (let index = 0; index < 12; index++) {
+      const a = await seed({ start: -48, status: 'COMPLETED' });
+      const b = await seed({ start: -72, status: 'COMPLETED' });
+      await db.crossPromotionPlan.updateMany({
+        where: { id: { in: [a.planId, b.planId] } },
+        data: { advertiserId: crm.id },
+      });
+      const results = await Promise.allSettled([
+        plans.mergeHistorical('user', a.planId, b.planId),
+        plans.mergeHistorical('user', b.planId, a.planId),
+      ]);
+      expect(
+        results.filter((result) => result.status === 'fulfilled'),
+      ).toHaveLength(1);
+      for (const result of results)
+        if (result.status === 'rejected') {
+          expect(String(result.reason)).not.toMatch(/deadlock|40P01/i);
+          expect(result.reason as unknown).not.toMatchObject({
+            response: { code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE' },
+          });
+        }
+      const remaining = await db.crossPromotionPendingPlacement.findMany({
+        where: { id: { in: [a.pendingId, b.pendingId] } },
+      });
+      expect(remaining).toHaveLength(2);
+      expect(new Set(remaining.map((debt) => debt.planId)).size).toBe(1);
+    }
+  });
+
+  it('merges the committed source content after waiting for its plan lock', async () => {
+    const { plans } = setup();
+    const crm = await db.telegramAdvertiser.create({
+      data: { workspaceId, displayName: 'Partner' },
+    });
+    const target = await seed({ start: -48, status: 'COMPLETED' });
+    const source = await seed({ start: -72, status: 'COMPLETED' });
+    await db.crossPromotionPlan.updateMany({
+      where: { id: { in: [target.planId, source.planId] } },
+      data: { advertiserId: crm.id },
+    });
+    let updated!: () => void;
+    let release!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      updated = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "CrossPromotionPlan" WHERE "id" = ${source.planId} FOR NO KEY UPDATE`;
+        await tx.crossPromotionPlan.update({
+          where: { id: source.planId },
+          data: {
+            publicationPost: {
+              ...post('Updated'),
+              publisherPublications: [
+                {
+                  id: 'first',
+                  post: post('Updated'),
+                  placements: slots([channels[0]], -72),
+                },
+              ],
+            },
+          },
+        });
+        updated();
+        await gate;
+      },
+      { timeout: 10_000 },
+    );
+    await reached;
+    const merging = plans.mergeHistorical('user', target.planId, source.planId);
+    const early = await Promise.race([
+      merging.then(
+        () => 'finished',
+        () => 'finished',
+      ),
+      new Promise<string>((resolve) =>
+        setTimeout(() => resolve('waiting'), 200),
+      ),
+    ]);
+    release();
+    await holder;
+    await merging;
+    expect(early).toBe('waiting');
+    const merged = (await plan(target.planId)).publicationPost as {
+      publisherPublications: Array<{ post: { text: string } }>;
+    };
+    expect(
+      merged.publisherPublications.some(
+        (publication) => publication.post.text === 'Updated',
+      ),
+    ).toBe(true);
+  }, 15_000);
 
   it('reports a busy plan when activation cannot obtain its lock', async () => {
     const { planId } = await deferredDraft();
