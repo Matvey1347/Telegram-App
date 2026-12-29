@@ -15,7 +15,9 @@ function png(path) {
 }
 
 const apps = [
-  { name: "Nexeloq", dir: "apps/web/public/brand", prefix: "nexeloq-icon-v2", layout: "apps/web/src/app/layout.tsx", manifest: "apps/web/src/app/manifest.ts" },
+  { name: "Nexeloq", dir: "apps/web/public/brand/v2", prefix: "app-icon", layout: "apps/web/src/app/(internal)/layout.tsx", manifest: "apps/web/src/app/manifest.ts" },
+  // The spare old design: its pages keep the blue icon, the installed app is always the green one.
+  { name: "Nexeloq old design", dir: "apps/web/public/brand", prefix: "nexeloq-icon-v2", layout: "apps/web/src/app/layout.tsx" },
   { name: "Progress", dir: "tools/agents/progress-site/brand", prefix: "progress", layout: "tools/agents/progress-site/index.html", manifest: "tools/agents/progress-site/manifest.webmanifest" },
 ];
 
@@ -30,6 +32,7 @@ for (const app of apps) {
 
   test(`${app.name} declares the apple touch icon and manifest icons`, () => {
     assert.match(text(app.layout), new RegExp(`${app.prefix}-180\\.png`));
+    if (!app.manifest) return;
     const manifest = text(app.manifest);
     assert.match(manifest, new RegExp(`${app.prefix}-192\\.png`));
     assert.match(manifest, new RegExp(`${app.prefix}-512\\.png`));

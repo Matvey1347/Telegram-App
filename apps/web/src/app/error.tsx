@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ErrorState } from "@/components/ui/feedback-states";
-import { APPEARANCE_COOKIE, DESIGN_OVERRIDE_COOKIE, resolveAppearance } from "@/lib/appearance";
+import { appearanceFromCookies } from "@/lib/appearance";
 import { claimChunkReload } from "@/lib/chunk-load-error";
 import { reloadPage, reportBoundaryError } from "@/lib/error-recovery";
-import { isNewDesignPath } from "@/lib/new-design-url";
+import { isNewDesignPath, keepDesign, withNewDesign } from "@/lib/new-design-url";
 import styles from "./error.module.css";
 
 export default function AppError({ error, reset }: { error?: Error; reset: () => void }) {
@@ -29,8 +29,11 @@ export default function AppError({ error, reset }: { error?: Error; reset: () =>
       const index = part.indexOf("=");
       return [part.slice(0, index), part.slice(index + 1)];
     }));
-    const appearance = resolveAppearance(cookies.get(APPEARANCE_COOKIE), cookies.get(DESIGN_OVERRIDE_COOKIE));
-    if (!isNewDesignPath(window.location.pathname) && appearance.design !== "v2") return;
+    const appearance = appearanceFromCookies((name) => cookies.get(name));
+    const { pathname } = window.location;
+    // Groshly shares this boundary but has no designs: `/new` never applies to its addresses.
+    const groshly = !isNewDesignPath(pathname) && withNewDesign(pathname) === pathname;
+    if (groshly || !isNewDesignPath(pathname) && appearance.design !== "v2") return;
     const media = window.matchMedia?.("(prefers-color-scheme: dark)");
     const update = () => setTheme(appearance.theme === "dark" || appearance.theme === "system" && media?.matches ? "dark" : "light");
     update();
@@ -48,8 +51,7 @@ export default function AppError({ error, reset }: { error?: Error; reset: () =>
         <button type="button" onClick={() => {
           pendingReload.current = false;
           // The router may be the failed component; start a fresh document.
-          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-          if (window.history.length <= 1) return window.location.assign("/new");
+          if (window.history.length <= 1) return window.location.assign(keepDesign("/"));
           window.addEventListener("popstate", reloadPage, { once: true });
           window.history.back();
         }}>Назад</button>

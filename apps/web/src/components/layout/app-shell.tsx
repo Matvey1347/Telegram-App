@@ -8,6 +8,7 @@ import { SystemBrandLogo } from "@/components/layout/system-brand-logo";
 import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
 import { AppNavigation } from "@/components/layout/app-navigation";
 import { useAppShellState } from "@/components/layout/use-app-shell-state";
+import { DesignViewLink } from "@/components/layout/design-view-link";
 import { GlobalSearchButton } from "@/components/layout/global-search-box";
 import { GlobalRefreshButton } from "@/components/layout/global-refresh-button";
 import { NotificationCenter } from "@/components/features/operations/notifications/notification-center";
@@ -143,6 +144,8 @@ function ClassicAppShell({ children }: AppShellProps) {
         />
 
         <div className="mt-3 space-y-2 border-t border-neutral-800 pt-3">
+          <DesignViewLink design="v2" pathname={pathname}
+            className="flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm text-neutral-400 transition hover:bg-neutral-900 hover:text-neutral-200 lg:min-h-9" />
           <div
             data-sidebar-profile-frame
             className={`flex min-w-0 items-stretch overflow-hidden rounded-xl border transition ${

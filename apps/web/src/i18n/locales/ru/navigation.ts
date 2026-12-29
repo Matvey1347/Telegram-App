@@ -90,7 +90,8 @@ const navigation = {
   "navigation.create.post": "Пост",
   "navigation.create.promotion": "Взаимопиар",
   "navigation.create.finance": "Финансы",
-  "navigation.oldDesign": "Открыть старый дизайн",
+  "navigation.oldDesign": "Открыть в старом дизайне",
+  "navigation.newDesign": "Вернуться в новый дизайн",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default navigation;

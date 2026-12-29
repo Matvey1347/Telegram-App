@@ -7,7 +7,7 @@ module.exports = {
   name: 'New design at 390 px: the corner buttons of a channel card do not overlap; without the right to edit there are no settings',
   fixtures: { channels: ['Alpha'], adProducts: false },
   async run({ page, db, workspaceId, channels: [channel] }) {
-    await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
+    await page.context().addCookies([{ name: 'nexeloq-design-choice', value: 'v2.light', url: ORIGIN }]);
     await page.setViewportSize({ width: 390, height: 844 });
     const card = page.locator('article').filter({ hasText: channel.title });
     const setup = card.getByRole('button', { name: /^Channel setup \d+%/ });

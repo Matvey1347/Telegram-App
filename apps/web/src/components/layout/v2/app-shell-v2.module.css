@@ -86,9 +86,9 @@
   .sidebar { width: 246px; padding: 14px 12px; border-right: 1px solid var(--nx-line); border-radius: 0; transform: none; visibility: visible; transition: width 200ms var(--v2-ease), box-shadow 200ms; }
   :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:not([data-peek-blocked="true"]):is(:hover, :has(:focus-visible)) { box-shadow: 0 12px 50px rgb(16 46 29 / 16%); }
   :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) { width: 68px; }
-  :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) :is(.sidebarHead .brand, .profileText, .profile button, .createButton span) { display: none; }
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) :is(.sidebarHead .brand, .profileText, .profile button, .createButton span, .footRow span) { display: none; }
   :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) .sidebarHead { justify-content: center; padding: 0; }
-  :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) .profile a { justify-content: center; padding-inline: 0; }
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) :is(.profile a, .footRow) { justify-content: center; padding-inline: 0; }
 }
 @media (hover: hover) and (pointer: fine) {
   .iconButton:hover:not([aria-current]), .footRow:hover, .profile a:hover:not([aria-current]) { background: color-mix(in srgb, var(--color-neutral-800) 55%, transparent); }

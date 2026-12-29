@@ -10,6 +10,7 @@ import {
   applyAppearance,
   clearDesignOverride,
   DEFAULT_APPEARANCE,
+  OUTSIDE_APPEARANCE,
   readDesignOverride,
   resolveAppearance,
   serializeAppearance,
@@ -30,8 +31,9 @@ type AppearanceContextValue = {
 };
 
 const AppearanceContext = createContext<AppearanceContextValue>({
-  appearance: DEFAULT_APPEARANCE,
-  saved: DEFAULT_APPEARANCE,
+  // Groshly uses shared controls without this provider and has no v2 styles.
+  appearance: OUTSIDE_APPEARANCE,
+  saved: OUTSIDE_APPEARANCE,
   setAppearance: () => undefined,
   syncAppearance: () => undefined,
 });
@@ -65,8 +67,8 @@ export function AppearanceProvider({
   }, [appearance]);
   // Leaving the internal app (e.g. to the consumer Finance routes) removes the scope.
   useLayoutEffect(() => () => {
-    applyAppearance(DEFAULT_APPEARANCE);
-    applyChromeColor();
+    applyAppearance(OUTSIDE_APPEARANCE);
+    applyChromeColor(OUTSIDE_APPEARANCE.design);
   }, []);
 
   const value = useMemo<AppearanceContextValue>(

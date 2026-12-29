@@ -18,7 +18,7 @@ module.exports = {
     for (const [name, deleteAfterHours] of [['1/24', 24], ['1/48', 48]]) {
       formats[name] = (await db.telegramAdProduct.create({ data: { workspaceId, telegramChannelId: alpha.id, name, deleteAfterHours, defaultPricingMode: 'FIXED', defaultFixedPrice: 100, minimumPrice: 100, currency: 'USD' } })).id;
     }
-    await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
+    await page.context().addCookies([{ name: 'nexeloq-design-choice', value: 'v2.light', url: ORIGIN }]);
     const shot = async (name) => {
       if (!shots) return;
       for (const width of [1440, 390]) {

@@ -3,7 +3,7 @@ const { ORIGIN, assert, eventually, chooseDate } = require('./harness.cjs');
 
 async function sellAdV2(ctx, { advertiser, channelTitles, dates, paidDay, total }, readSale) {
   const { page } = ctx;
-  const cookie = { name: 'nexeloq-appearance', url: ORIGIN };
+  const cookie = { name: 'nexeloq-design-choice', url: ORIGIN };
   await page.context().addCookies([{ ...cookie, value: 'v2.light' }]);
   await page.goto(ORIGIN + '/ad-sales/sales?create-new=sale');
   const window = page.locator('dialog[open]').filter({ hasText: 'Ad sale' });

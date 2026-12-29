@@ -6,7 +6,7 @@ const lostLinks = (page) => page.evaluate(() => [...document.querySelectorAll('a
 
 module.exports = {
   slug: 'v2-new-address',
-  name: '/new/... shows the whole site in the new design and stays in the address; plain addresses keep the old design',
+  name: '/new/... shows the whole site in the new design and stays in the address; plain addresses follow the profile, and menus lead to the other design and back',
   async run({ page, channels }) {
     const design = () => page.evaluate(() => document.documentElement.dataset.design ?? 'classic');
     const at = async (path, expected = 'v2') => {
@@ -18,7 +18,7 @@ module.exports = {
     page.on('console', (message) => /hydrat/i.test(message.text()) && problems.push(message.text()));
     page.on('pageerror', (error) => problems.push(error.message));
 
-    // Nothing is chosen in the profile: the address alone opens the new design.
+    // This browser chose the old design: the address alone opens the new one.
     for (const path of ['/new/telegram-channels', '/new/ad-campaigns', '/new/finance', '/new/ad-sales', '/new/settings', '/new/account']) {
       await page.goto(ORIGIN + path);
       await at(path);
@@ -84,10 +84,27 @@ module.exports = {
     // The way back, and a plain address typed by hand.
     await page.goto(ORIGIN + '/old/trash');
     await at('/trash', 'classic');
-    await page.context().clearCookies({ name: 'nexeloq-design-override' });
+    await page.context().clearCookies({ name: 'nexeloq-design-view' });
     await page.goto(ORIGIN + '/finance');
     await at('/finance', 'classic');
-    assert.equal(await page.locator('a[href^="/new"]').count(), 0, 'the old design links to itself');
+    await page.getByRole('link', { name: 'Back to the new design' }).waitFor({ timeout: 60000 });
+    assert.deepEqual(await page.locator('a[href^="/new"]').evaluateAll((links) => links.map((link) => link.getAttribute('href'))), ['/new/finance'],
+      'the old design links to itself, except the way to the new one');
+
+    // The new design is the default; the old one is a look at the same page and back.
+    await page.context().clearCookies({ name: 'nexeloq-design-choice' });
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(ORIGIN + '/finance?tab=overview');
+      await at('/finance?tab=overview');
+      if (width === 390) await page.getByRole('button', { name: 'Open navigation' }).click();
+      await page.getByRole('link', { name: 'Open in the old design' }).click();
+      await at('/finance?tab=overview', 'classic');
+      if (width === 390) await page.getByRole('button', { name: 'Open navigation' }).click();
+      await page.getByRole('link', { name: 'Back to the new design' }).click();
+      await at('/finance?tab=overview');
+      assert.equal((await page.context().cookies(ORIGIN)).some(({ name }) => name === 'nexeloq-design-view'), false, 'the look is over');
+    }
     assert.deepEqual(problems, []);
   },
 };

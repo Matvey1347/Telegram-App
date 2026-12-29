@@ -349,7 +349,8 @@ export function QueryProvider({ children }: PropsWithChildren) {
   const [buster] = useState(() => {
     if (typeof window === "undefined") return "server";
     // Never restore an old authenticated identity before the cookie is verified.
-    return `cache-v3:workspace:${window.localStorage.getItem("selected-workspace-id") ?? "none"}`;
+    // v4: accounts moved to the new design, a restored shell would still say "classic".
+    return `cache-v4:workspace:${window.localStorage.getItem("selected-workspace-id") ?? "none"}`;
   });
 
   if (!persister) {
