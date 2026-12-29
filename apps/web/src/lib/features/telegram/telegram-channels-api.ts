@@ -643,6 +643,8 @@ export function createTelegramChannelsApi({
           `/telegram-channels/${channelId}/managed-posts/${postId}/return-to-draft`,
         )
       ).data,
+    recoverMissingPostToBot: async (channelId: string, postId: string) =>
+      (await api.post<{ ok: true }>(`/telegram-channels/${channelId}/managed-posts/${postId}/recover-missing-to-bot`)).data,
     resetChannelScheduledPostsToDrafts: async (channelId: string, postIds: string[]) =>
       (
         await api.post<ResetChannelScheduledPostsResult>(

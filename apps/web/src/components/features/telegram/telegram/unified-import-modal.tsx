@@ -6,14 +6,15 @@ import { CheckCircle2, Copy, Download, LoaderCircle } from "lucide-react";
 import {
   buildTelegramGptContextFilename,
   TELEGRAM_UNIFIED_IMPORT_INSTRUCTION,
+  type TelegramUnifiedImportManifest,
   type TelegramUnifiedImportPreview,
   type WorkspaceJob,
 } from "@telegram-system/shared";
 import { Button, Modal } from "@/components/ui/primitives";
 import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
-import { useJobAdmission } from "@/hooks/use-job-admission";
+import { answerLost, useJobAdmission } from "@/hooks/use-job-admission";
 import { safeApiErrorMessage } from "@/i18n/error-localization";
-import { telegramChannelsApi } from "@/lib/api";
+import { telegramChannelsApi, workspaceJobsApi } from "@/lib/api";
 import { telegramPostsErrorText } from "@/lib/features/telegram/telegram-posts-i18n";
 import { workspaceJobEnd } from "@/lib/workspace-job-end";
 import { useAppToast } from "@/providers/toast-provider";
@@ -54,7 +55,7 @@ export function UnifiedImportModal({
   const { locale, t } = useI18n();
   const client = useQueryClient();
   const admit = useJobAdmission();
-  const { retry } = useWorkspaceJobs();
+  const { retry, track } = useWorkspaceJobs();
   const tx = useUiText();
   const [raw, setRaw] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
@@ -73,9 +74,18 @@ export function UnifiedImportModal({
   const [applyError, setApplyError] = useState("");
   // The job to go on with while nobody has changed the file it left.
   const [ended, setEnded] = useState<{ id: string; raw: string } | null>(null);
-  // The job this file went to, until its outcome is read. The file has no marks
-  // before that, so sent as a new job it would create the finished rows again.
-  const sent = useRef<{ raw: string; job: WorkspaceJob } | null>(null);
+  // The last file that was sent, until its outcome is read. It has no marks
+  // before that, so sent as a new job it would create the finished rows again:
+  // it cannot be edited, and Import only reads the outcome. No `jobId` means
+  // that the answer to the request did not come.
+  const [sent, setSent] = useState<{
+    raw: string;
+    manifest: TelegramUnifiedImportManifest;
+    hash: string;
+    jobId: string | null;
+  } | null>(null);
+  const unread = sent?.raw === raw ? sent : null;
+  const locked = Boolean(unread);
   const applyBusy = asking || Boolean(running);
   const shown = useRef(open);
   useEffect(() => {
@@ -123,7 +133,7 @@ export function UnifiedImportModal({
 
   useEffect(() => {
     const requestId = ++previewRequestId.current;
-    if (!open || !parsed.manifest || applyBusy) return;
+    if (!open || !parsed.manifest || applyBusy || locked) return;
     const timer = window.setTimeout(() => {
       setPreviewBusy(true);
       setPreviewError("");
@@ -146,7 +156,7 @@ export function UnifiedImportModal({
         });
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [applyBusy, channelId, open, parsed.manifest, t]);
+  }, [applyBusy, channelId, locked, open, parsed.manifest, t]);
 
   const loadFile = async (file?: File) => {
     if (!file) return;
@@ -189,27 +199,33 @@ export function UnifiedImportModal({
       t("telegram.posts.import.unifiedApplyError"),
     );
   const apply = async () => {
-    const { manifest } = parsed;
-    if (!manifest || !preview?.valid) return;
+    const manifest = unread?.manifest ?? parsed.manifest;
+    const hash = unread?.hash ?? preview?.manifestHash;
+    if (!manifest || !hash || (!unread && !preview?.valid)) return;
     const signal = left.current?.signal;
+    const again = !unread && ended?.raw === raw ? ended.id : null;
+    let begun = Boolean(unread?.jobId);
     setAsking(true);
     resetOutcome();
+    setSent({ raw, manifest, hash, jobId: unread?.jobId ?? again });
     try {
-      const unread = sent.current?.raw === raw ? sent.current.job : null;
-      const job =
-        unread ??
-        (ended?.raw === raw
-          ? await retry(ended.id)
-          : // Not `admitAnew`: a job that has ended meanwhile did this file.
-            await admit(`${channelId}:${preview.manifestHash}`, (key) =>
-              telegramChannelsApi.applyUnifiedImportJob(
-                channelId,
-                manifest,
-                preview.manifestHash,
-                key,
-              ),
-            ));
-      sent.current = { raw, job };
+      let job: WorkspaceJob;
+      if (unread?.jobId) {
+        job = await workspaceJobsApi.get(unread.jobId);
+        track(job);
+      } else if (again) job = await retry(again);
+      // Not `admitAnew`: a job that has ended meanwhile did this file.
+      else
+        job = await admit(`${channelId}:${hash}`, (key) =>
+          telegramChannelsApi.applyUnifiedImportJob(
+            channelId,
+            manifest,
+            hash,
+            key,
+          ),
+        );
+      begun = true;
+      setSent({ raw, manifest, hash, jobId: job.id });
       setAsking(false);
       setRunning(job);
       const end = await workspaceJobEnd(client, job, signal);
@@ -218,7 +234,7 @@ export function UnifiedImportModal({
       await onApplied().catch(() => undefined);
       if (!end) throw new Error("The job cannot be read");
       if (end.status === "SUCCEEDED") {
-        sent.current = null;
+        setSent(null);
         setRaw("");
         setFileName(null);
         resetPreview();
@@ -232,7 +248,7 @@ export function UnifiedImportModal({
         channelId,
         end.id,
       );
-      sent.current = null;
+      setSent(null);
       const marked = JSON.stringify(outcome.manifest, null, 2);
       setRaw(marked);
       setFileName(null);
@@ -255,12 +271,12 @@ export function UnifiedImportModal({
             : refusal(end.error),
       );
     } catch (error) {
-      if (!signal?.aborted)
-        setApplyError(
-          sent.current
-            ? t("telegram.posts.import.unifiedUnread")
-            : refusal(error),
-        );
+      if (signal?.aborted) return;
+      const lost = begun || answerLost(error);
+      if (!lost) setSent(null);
+      setApplyError(
+        lost ? t("telegram.posts.import.unifiedUnread") : refusal(error),
+      );
     } finally {
       setAsking(false);
       setRunning(null);
@@ -304,6 +320,7 @@ export function UnifiedImportModal({
           content={raw}
           fileName={fileName}
           disabled={applyBusy}
+          locked={locked}
           onContent={(content) => {
             setRaw(content);
             resetPreview();
@@ -351,7 +368,7 @@ export function UnifiedImportModal({
             channelTelegramChatId={channelTelegramChatId}
             captionLengthMax={captionLengthMax}
             messageLengthMax={messageLengthMax}
-            disabled={applyBusy}
+            disabled={applyBusy || locked}
             key={failed.job}
             failed={failed.rows}
             onChange={(manifest) => {
@@ -389,7 +406,9 @@ export function UnifiedImportModal({
             <Button
               type="button"
               loading={applyBusy}
-              disabled={!preview?.valid || previewBusy || applyBusy}
+              disabled={
+                applyBusy || (!locked && (!preview?.valid || previewBusy))
+              }
               onClick={() => void apply()}
             >
               {applyBusy ? null : <CheckCircle2 size={16} />}
