@@ -165,7 +165,7 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
             telegramAdSaleId: saleId,
           },
           include: {
-            managedPost: { select: { workspaceId: true, telegramChannelId: true, status: true, scheduledAt: true } }, telegramPost: { select: { workspaceId: true, telegramChannelId: true } },
+            managedPost: { select: { workspaceId: true, telegramChannelId: true, status: true, scheduledAt: true, scheduleTargetAt: true } }, telegramPost: { select: { workspaceId: true, telegramChannelId: true } },
           },
         }),
       mapPlacement: (value: unknown) =>
@@ -174,6 +174,7 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
       invalidateAvailabilityCache: () => undefined,
       notifyAdDeletionDueWorkChanged: () => undefined,
       notificationProjector: undefined,
+      telegramManagedPostMoveRequestService: {} as never,
       telegramManagedPostPublicationService: {} as never,
     };
     const editPrice = async (placementId: string, agreedPrice: number) => {

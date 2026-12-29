@@ -199,6 +199,7 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
           prisma: client,
           assertPlacementTransition: () => undefined,
           notificationProjector: undefined,
+          telegramManagedPostMoveRequestService: {} as never,
           telegramManagedPostPublicationService: {} as never,
         },
         userId,
