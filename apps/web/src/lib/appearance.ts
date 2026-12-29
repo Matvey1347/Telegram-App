@@ -55,8 +55,15 @@ export function applyAppearance({ design, theme }: Appearance) {
   if (design !== "v2") {
     root.removeAttribute("data-design");
     root.removeAttribute("data-theme");
+    root.removeAttribute("data-legacy-ios-status-bar");
     return;
   }
+  // Older installed iPhone apps can use white status icons on a translucent bar.
+  // iOS 27 is known to use dark icons on the light header; keep the fallback for older versions.
+  const ios = navigator.userAgent.match(/iPhone OS (\d+)[_\d]*/);
+  const standalone = (navigator as Navigator & { standalone?: boolean }).standalone;
+  if (standalone && ios && Number(ios[1]) < 27) root.setAttribute("data-legacy-ios-status-bar", "true");
+  else root.removeAttribute("data-legacy-ios-status-bar");
   const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   root.setAttribute("data-design", "v2");
   root.setAttribute("data-theme", dark ? "dark" : "light");

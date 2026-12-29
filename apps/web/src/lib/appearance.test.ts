@@ -58,6 +58,18 @@ describe("appearance", () => {
     expect(root.hasAttribute("data-theme")).toBe(false);
   });
 
+  it("keeps the light status bar legible on older installed iPhone apps", () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_7 like Mac OS X)", standalone: true });
+    applyAppearance({ design: "v2", theme: "light" });
+    expect(root.dataset.legacyIosStatusBar).toBe("true");
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X)", standalone: true });
+    new Function(appearanceScript({ design: "v2", theme: "light" }))();
+    expect(root.dataset.legacyIosStatusBar).toBeUndefined();
+    applyAppearance({ design: "classic", theme: "light" });
+    expect(root.dataset.legacyIosStatusBar).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
   it("applies the same state before paint, following the system theme", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     expect(appearanceScript({ design: "classic", theme: "system" })).toBe("");
