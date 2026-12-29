@@ -14,7 +14,8 @@ export type WorkspaceJobKind =
   | "cross_promotion.publish_now"
   | "cross_promotion.publication_update"
   | "posts.schedule_batch"
-  | "posts.reschedule_channel";
+  | "posts.reschedule_channel"
+  | "posts.unified_import";
 
 export type WorkspaceJobStatus =
   | "QUEUED"

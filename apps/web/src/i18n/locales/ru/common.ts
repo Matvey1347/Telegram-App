@@ -595,6 +595,7 @@ const common = {
   "workspaceJobs.kind.cross_promotion.remove": "Удаление взаимопиара",
   "workspaceJobs.kind.posts.schedule_batch": "Планирование публикаций",
   "workspaceJobs.kind.posts.reschedule_channel": "Проверка и перепланирование постов",
+  "workspaceJobs.kind.posts.unified_import": "Импорт групп и постов",
   "workspaceJobs.queued": "Ждёт в очереди…",
   "workspaceJobs.stopping": "Останавливаю…",
   "workspaceJobs.phase.VALIDATING": "Проверяю данные",
@@ -667,6 +668,9 @@ const common = {
     "Telegram не смог опубликовать эту публикацию.",
   "telegramPosts.errors.importRowInvalid":
     "Строка импорта содержит некорректные данные.",
+  "telegramPosts.errors.importRowFailed": "Строка импорта не выполнена.",
+  "telegramPosts.errors.importDependencyFailed":
+    "Не выполнена строка, от которой зависит эта.",
   "telegramPosts.errors.notEditable": "Эту публикацию нельзя изменить.",
   "telegramPosts.errors.notScheduled": "Эта публикация не запланирована.",
   "telegramPosts.errors.batchLimitExceeded":

@@ -459,6 +459,7 @@ export type WorkspaceJobKind =
   | "ad_sale.cancel_publications"
   | "posts.schedule_batch"
   | "posts.reschedule_channel"
+  | "posts.unified_import"
   // только после журнала шагов живой отправки (раздел 2):
   | "cross_promotion.publish_now"
   | "cross_promotion.publication_update";
@@ -1128,6 +1129,20 @@ guard: после проверки входа, до проверки тела з
       итоге. «Повторить» берёт то же задание и только оставшиеся посты. Старые
       `reschedule-all`, `reschedule-all-stream` и `reschedule-managed-posts-plan`
       отвечают `410` `TELEGRAM_POST_RESCHEDULE_RETIRED`.
+16. Единый импорт файла (группы, гипотезы, посты, расписание, удаления). Раньше он
+    шёл потоком и прерывался, как только страницу закрыли.
+    - 16а (сделано, API): `POST /telegram-channels/:channelId/unified-import/jobs`
+      (202, заголовок `X-Manifest-Hash` из предпросмотра, права те же, что у
+      строк файла), вид `posts.unified_import`. `payload` — сам файл; сделанная
+      строка помечается в нём `imported` вместе с полученным ID через
+      `keep()` исполнителя. `keep()` нужен видам, чьи шаги не видны в записях
+      раздела: он пишет `payload` вместе с прогрессом, не чаще раза в секунду.
+      Строку, на которой процесс упал, можно выполнить дважды: ID группы,
+      гипотезы и ключ поста выводятся из ID задания, поэтому повтор находит
+      созданное. «Повторить» берёт только несделанные строки. Строка, чья
+      группа, гипотеза или пост не созданы, получает
+      `TELEGRAM_POST_IMPORT_DEPENDENCY_FAILED`.
+    - 16б: окно импорта переходит на задание, `apply-stream` закрывается.
 
 ## 6. Приёмка первого этапа
 

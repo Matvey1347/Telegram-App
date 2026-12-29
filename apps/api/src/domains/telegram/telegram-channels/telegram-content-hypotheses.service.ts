@@ -261,18 +261,28 @@ export class TelegramContentHypothesesService {
     };
   }
 
+  /** With `id`, a repeated call returns the hypothesis made the first time. */
   async create(
     userId: string,
     channelId: string,
     dto: TelegramContentHypothesisInputDto,
+    id?: string,
   ) {
     const workspaceId = await this.scope(userId, channelId);
+    const made =
+      id &&
+      (await this.prisma.telegramContentHypothesis.findFirst({
+        where: { id, workspaceId, telegramChannelId: channelId },
+        include: hypothesisInclude,
+      }));
+    if (made) return this.map(made);
     await this.validateIcon(workspaceId, dto.iconId);
     const postIds =
       (await this.validatePostIds(workspaceId, channelId, dto.postIds)) ?? [];
     const status = dto.status ?? TelegramContentHypothesisStatus.ACTIVE;
     const row = await this.prisma.telegramContentHypothesis.create({
       data: {
+        id,
         workspaceId,
         telegramChannelId: channelId,
         name: dto.name.trim(),

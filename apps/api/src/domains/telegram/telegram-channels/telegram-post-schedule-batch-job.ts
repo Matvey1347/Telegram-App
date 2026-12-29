@@ -97,9 +97,12 @@ function refusal(
 }
 
 /** Accepted for the time asked, or already out at that time. */
-function isDone(
-  item: ScheduleManagedPostsBatchItem,
-  post: PostState | undefined,
+export function isScheduledAsAsked(
+  item: Pick<ScheduleManagedPostsBatchItem, 'scheduledAt'>,
+  post:
+    | Pick<PostState, 'status' | 'scheduledAt' | 'publishedAt'>
+    | null
+    | undefined,
 ) {
   const asked = Date.parse(item.scheduledAt);
   if (post?.status === 'SCHEDULED')
@@ -226,7 +229,7 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
     const report = () => progress({ phase: 'SCHEDULING', completed });
     /** Settles a post that needs no step; `true` when it still does. */
     const isLeft = (item: (typeof items)[number], post?: PostState) => {
-      if (isDone(item, post)) {
+      if (isScheduledAsAsked(item, post)) {
         completed += 1;
         return false;
       }
