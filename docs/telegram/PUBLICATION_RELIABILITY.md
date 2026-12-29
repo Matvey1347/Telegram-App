@@ -356,7 +356,8 @@ attempt only that request counts as the start of the send, and a flood wait of
 any length is a refusal instead of a hidden sleep. Any definite non-send, 429 and
 content refusals included, is recorded as `SENDER_REFUSED`, and the bot sends
 the post in the same claim. An unclear outcome stays UNKNOWN as before.
-Regression: `managed-post-premium-emoji-sender.spec.ts`.
+Regression: `managed-post-premium-emoji-sender.spec.ts`,
+`telegram-hand-over-client.spec.ts`.
 
 ## Migration and verification
 
