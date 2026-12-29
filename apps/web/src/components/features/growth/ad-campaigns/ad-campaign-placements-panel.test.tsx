@@ -55,6 +55,7 @@ describe("PlacementsPanel", () => {
     const seen = new Date(item.lastObservedAt).toLocaleString();
     expect(screen.getByText(`Found in channel posts · last seen ${seen}`)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Check channels" })).toBeNull();
+    expect(screen.getByText(/searched for automatically once a day/)).toBeTruthy();
     expect(placementPostUrl({ ...item, observedChannelUsername: null })).toBe("https://t.me/c/1234/7");
   });
 

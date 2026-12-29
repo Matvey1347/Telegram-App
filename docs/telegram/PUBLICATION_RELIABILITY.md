@@ -579,7 +579,7 @@ VP delivery keeps its own schedule and is not moved this way.
   conditional fail; an edit sent meanwhile is harmless (same IDs, no resend).
 - Publication priority: if the same MTProto account has a post being sent
   under a live claim, a LOCAL post due within
-  `MANAGED_POST_MOVE_PUBLICATION_PRIORITY_MS` (5 minutes either side), or a
+  `MANAGED_POST_PUBLICATION_PRIORITY_MS` (5 minutes either side), or a
   LOCAL retry due within it, the move yields without reading and is looked at
   a minute later. Long-overdue, abandoned or failed posts without a due retry
   do not count, so a move never yields to them forever. One database query;

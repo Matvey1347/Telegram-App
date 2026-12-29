@@ -92,7 +92,8 @@ export function PlacementsPanel(props: { campaignId: string } | { planId: string
     <Card>
       <h3 className="mb-1 text-lg font-semibold">{tx("Where it was published")}</h3>
       <p className="mb-3 text-sm text-slate-400">
-        {tx(subject.intro)}
+        {tx(subject.intro)}{" "}
+        {tx("New placements are also searched for automatically once a day during the first 3 days.")}
       </p>
       {canCheck ? (
         <form
