@@ -116,6 +116,20 @@ const plan: CrossPromotionPlan = {
 };
 
 describe("CrossPromotionPlanCard", () => {
+  it("shows how many publications are still owed by each side", () => {
+    const pendingPlacements = [
+      { id: "mine", side: "MINE" as const, placements: [], createdAt: plan.createdAt },
+      { id: "partner-1", side: "PARTNER" as const, placements: [], createdAt: plan.createdAt },
+      { id: "partner-2", side: "PARTNER" as const, placements: [], createdAt: plan.createdAt },
+    ];
+    render(<CrossPromotionPlanCard plan={{ ...plan, pendingPlacements }} onEdit={vi.fn()} onDelete={vi.fn()} v2 />);
+    expect(screen.getByText("Remaining: mine 1, partner 2")).toBeInTheDocument();
+  });
+
+  it("does not show remaining publications for a plan without debts", () => {
+    render(<CrossPromotionPlanCard plan={plan} onEdit={vi.fn()} onDelete={vi.fn()} v2 />);
+    expect(screen.queryByText(/Remaining:/)).not.toBeInTheDocument();
+  });
   it("labels direct exchanges as VP", () => {
     render(<CrossPromotionPlanCard plan={plan} onEdit={vi.fn()} onDelete={vi.fn()} />);
     expect(screen.getByText("VP")).toBeInTheDocument();

@@ -46,6 +46,9 @@ export function CrossPromotionPlanCard({
     photoUrl: channel.photoUrl,
   }));
   const canEdit = plan.status !== "CANCELLED";
+  const pending = plan.pendingPlacements ?? [];
+  const mine = pending.filter((item) => item.side === "MINE").length;
+  const partner = pending.filter((item) => item.side === "PARTNER").length;
   const partnerUsername = (plan.advertiser?.telegramUsername ?? plan.partnerTelegramUsername)?.replace(/^@+/, "").trim();
   const partnerPhotoUrl =
     plan.advertiser?.photoUrl || (partnerUsername ? `https://t.me/i/userpic/320/${partnerUsername}.jpg` : null);
@@ -152,6 +155,12 @@ export function CrossPromotionPlanCard({
           </p>
         ) : null}
       </div>
+
+      {v2 && pending.length > 0 ? (
+        <p className="pointer-events-none relative mx-4 mt-3 text-xs text-amber-200">
+          {tx("Remaining: mine {mine}, partner {partner}", { mine, partner })}
+        </p>
+      ) : null}
 
       {plan.additionInterrupted ? (
         <p role="alert" className="pointer-events-none relative mx-4 mt-3 rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-xs text-amber-200">
