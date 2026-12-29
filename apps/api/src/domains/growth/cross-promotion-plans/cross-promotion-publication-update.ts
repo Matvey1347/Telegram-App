@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { stableJson } from '../../operations/workspace-jobs/workspace-job-fingerprint';
 import {
   managedPostPayload,
   publisherPublications,
@@ -109,4 +110,47 @@ export async function storedPublications(
     publisherPublications?: { id: string }[];
   } | null;
   return post?.publisherPublications ?? [];
+}
+
+/**
+ * True when a partner post is stored neither as the job was admitted with it
+ * (`base`) nor as the job itself saves it (`dto`): somebody changed it since,
+ * and a repeat must not bring old content back over that.
+ */
+export function publicationsChanged(
+  stored: { id: string }[],
+  publicationIds: string[],
+  base: Record<string, string>,
+  dto: CreateCrossPromotionPlanDto,
+) {
+  return publicationIds.some((publicationId) => {
+    const now = stableJson(stored.find(({ id }) => id === publicationId));
+    const own = stableJson(
+      dto.publicationPost.publisherPublications?.find(
+        ({ id }) => id === publicationId,
+      ),
+    );
+    return now !== base[publicationId] && now !== own;
+  });
+}
+
+/** True once a later job has been started for the same plan. */
+export async function laterPlanJob(
+  db: Pick<PrismaService, 'workspaceJob'>,
+  jobId: string,
+) {
+  const own = await db.workspaceJob.findUnique({
+    where: { id: jobId },
+    select: { workspaceId: true, subjectId: true, createdAt: true },
+  });
+  if (!own) return true;
+  const later = await db.workspaceJob.findFirst({
+    where: {
+      workspaceId: own.workspaceId,
+      subjectId: own.subjectId,
+      createdAt: { gt: own.createdAt },
+    },
+    select: { id: true },
+  });
+  return Boolean(later);
 }
