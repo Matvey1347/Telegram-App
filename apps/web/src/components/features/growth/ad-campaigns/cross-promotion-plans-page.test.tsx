@@ -118,9 +118,10 @@ vi.mock("./cross-promotion-plan-card", () => ({
     </>
   ),
 }));
+const pendingOutcome = vi.hoisted(() => ({ value: "" }));
 vi.mock("./pending-publication-modal", () => ({
   PendingPublicationModal: ({ onSubmit }: { onSubmit: (payload: unknown) => Promise<void> }) =>
-    <button onClick={() => void onSubmit({ post: { title: "", text: "Ready", imageUrls: [], buttonRows: [] }, placements: [] })}>Schedule pending</button>,
+    <button onClick={() => void onSubmit({ post: { title: "", text: "Ready", imageUrls: [], buttonRows: [] }, placements: [] }).then(() => { pendingOutcome.value = "saved"; }, () => { pendingOutcome.value = "unconfirmed"; })}>Schedule pending</button>,
 }));
 vi.mock("./pending-partner-modal", () => ({
   PendingPartnerModal: ({ onSubmit, channels }: { onSubmit: (payload: unknown) => Promise<void>; channels: Array<{ title: string }> }) => <>
@@ -131,6 +132,7 @@ vi.mock("./pending-partner-modal", () => ({
 describe("CrossPromotionPlansPage query loading", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    pendingOutcome.value = "";
     auth.access = { isOwner: true, permissionKeys: [] };
     address.params = new URLSearchParams();
     localStorage.clear();
@@ -194,6 +196,7 @@ describe("CrossPromotionPlansPage query loading", () => {
     await userEvent.click(screen.getByRole("button", { name: "Schedule pending" }));
     await waitFor(() => expect(pushToast).toHaveBeenCalledWith("The saved result differs from the request. Check the promotion.", "info"));
     expect(pushToast).not.toHaveBeenCalledWith("Publication scheduled", "success");
+    await waitFor(() => expect(pendingOutcome.value).toBe("unconfirmed"));
   });
 
   it("confirms before dismissing one pending publication and uses the returned plan", async () => {
