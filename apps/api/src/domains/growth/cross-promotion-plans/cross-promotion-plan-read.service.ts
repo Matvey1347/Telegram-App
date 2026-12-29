@@ -18,6 +18,8 @@ import {
 import { openPendingByPlan } from './cross-promotion-pending-placement';
 import { pendingClaimOwner } from './cross-promotion-addition-claim';
 import { readPromotionStatus } from './cross-promotion-read-status';
+import { partnerOnlyDebtHistory } from './cross-promotion-read-debt-history';
+import { isPartnerOnlyPlan } from './cross-promotion-debt-only';
 import {
   publisherPlacements,
   RESCHEDULING_TIMEOUT_MS,
@@ -171,6 +173,7 @@ export class CrossPromotionPlanReadService {
       icons,
       activeJobs,
       pendingByPlan,
+      partnerOnlyHistory,
     ] = await Promise.all([
       this.prisma.telegramChannel.findMany({
         where: { workspaceId, id: { in: channelIds } },
@@ -318,6 +321,7 @@ export class CrossPromotionPlanReadService {
         workspaceId,
         rows.map((row) => row.id),
       ),
+      partnerOnlyDebtHistory(this.prisma, workspaceId, rows),
     ]);
     const telegramPostKeys = managedPosts.flatMap((post) =>
       post.telegramMessageIds.map((telegramMessageId) => ({
@@ -540,8 +544,13 @@ export class CrossPromotionPlanReadService {
       }
       const isTrackedPlacement =
         row.status === 'ACTIVE' || row.status === 'SCHEDULED';
+      const deferredOwn =
+        (pendingByPlan.get(row.id) ?? []).some(
+          (item) => item.side === 'MINE',
+        ) && isPartnerOnlyPlan({ kind: row.kind, targets, publicationPost });
       const trackingEnded =
         isTrackedPlacement &&
+        !deferredOwn &&
         (row.status === 'ACTIVE' || hasActivePlacement) &&
         (boundary == null
           ? allPlacementsEnded || ownCampaignWindowEnded
@@ -550,7 +559,7 @@ export class CrossPromotionPlanReadService {
       const historicalDraft =
         row.status === 'DRAFT' &&
         row.scheduledAt.getTime() <= now &&
-        baselines.length > 0;
+        baselines.length > 0 && !deferredOwn;
       const interruptedReschedule =
         row.status === 'RESCHEDULING' &&
         (Boolean(row.lastError) ||
@@ -599,6 +608,7 @@ export class CrossPromotionPlanReadService {
           liveOwn: hasLiveOwnPlacement,
           hasPartnerPlacements: Boolean(partnerPlacements.length),
           activePlacement: hasActivePlacement,
+          partnerOnlyActive: partnerOnlyHistory.has(row.id),
         }),
         lastError: interruptedReschedule
           ? (row.lastError ??

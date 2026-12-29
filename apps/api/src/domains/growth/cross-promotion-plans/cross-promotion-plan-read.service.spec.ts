@@ -4,6 +4,106 @@ import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.servi
 describe('CrossPromotionPlanReadService', () => {
   afterEach(() => jest.restoreAllMocks());
 
+  it('does not turn a debt-only draft into a completed plan or its active plan into a draft', async () => {
+    const target = {
+      telegramChannelId: 'target',
+      promoId: 'promo',
+      inviteLinkId: 'link',
+    };
+    const debt = {
+      id: 'debt',
+      planId: 'plan',
+      side: 'MINE',
+      placements: [],
+      targetChannelId: null,
+      createdAt: new Date(),
+    };
+    const prisma = {
+      crossPromotionPendingPlacement: {
+        findMany: jest.fn().mockResolvedValue([debt]),
+      },
+      workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
+      promo: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLinkSnapshot: {
+        findMany: jest.fn().mockResolvedValue([]),
+        groupBy: jest.fn().mockResolvedValue([]),
+      },
+      telegramChannelAudienceSnapshot: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramPost: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new CrossPromotionPlanReadService(prisma as never);
+    const row = {
+      id: 'plan',
+      workspaceId: 'workspace-1',
+      kind: 'DIRECT_MUTUAL',
+      title: 'VP',
+      status: 'DRAFT',
+      publisherChannelIds: ['own'],
+      partnerChannelIds: [],
+      targets: [target],
+      scheduledAt: new Date('2020-01-01'),
+      trackingEndsAt: new Date('2020-01-02'),
+      baselineTargetCounters: [
+        { inviteLinkId: 'link', joinedCount: 0, requestedCount: 0 },
+      ],
+      baselinePublisherSubscribers: [],
+      placementPostIds: [],
+      createdAt: new Date('2020-01-01'),
+      updatedAt: new Date('2020-01-01'),
+      publicationPost: {
+        text: '',
+        publisherPublications: [],
+        publisherPlacements: [],
+        partnerPostSource: 'PROMO',
+        partnerPublications: [
+          { id: 'partner', target, post: { text: 'Ready' }, placements: [] },
+        ],
+      },
+    };
+    expect((await service.shape('workspace-1', row as never)).status).toBe(
+      'DRAFT',
+    );
+    expect(
+      (
+        await service.shape('workspace-1', {
+          ...row,
+          status: 'ACTIVE',
+        } as never)
+      ).status,
+    ).toBe('ACTIVE');
+    prisma.crossPromotionPendingPlacement.findMany.mockImplementation(
+      ({ where }: { where: Record<string, unknown> }) =>
+        Promise.resolve('resolvedAt' in where ? [] : [debt]),
+    );
+    expect(
+      (
+        await service.shape('workspace-1', {
+          ...row,
+          status: 'ACTIVE',
+          trackingEndsAt: null,
+        } as never)
+      ).status,
+    ).toBe('ACTIVE');
+    prisma.crossPromotionPendingPlacement.findMany.mockResolvedValue([]);
+    expect((await service.shape('workspace-1', row as never)).status).toBe(
+      'COMPLETED',
+    );
+    expect(
+      (
+        await service.shape('workspace-1', {
+          ...row,
+          status: 'ACTIVE',
+          trackingEndsAt: null,
+        } as never)
+      ).status,
+    ).toBe('DRAFT');
+  });
+
   it.each(['OWN_CHANNELS', 'DIRECT_MUTUAL'])(
     'keeps a %s placement scheduled until Telegram confirms a published message',
     async (kind) => {

@@ -10,6 +10,7 @@ import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedu
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
 import { combineHistoricalPlans } from './cross-promotion-plan-merge';
 import { CrossPromotionPlanLifecycleService } from './cross-promotion-plan-lifecycle.service';
+import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 
 const connection = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connection ? describe : describe.skip;
@@ -481,6 +482,48 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     expect((await plan(planId)).pendingPlacements[0].resolvedAt).not.toBeNull();
     expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(1);
     expect(await posts()).toHaveLength(2);
+  });
+
+  it('activates and reads a debt-only promotion without a partner time', async () => {
+    const { service } = setup();
+    const { planId, pendingId } = await seed({ start: -1 });
+    const target = {
+      telegramChannelId: channels[2],
+      promoId: null,
+      inviteLinkId: linkId,
+    };
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: {
+        targets: [target],
+        placementPostIds: [],
+        nextDueAt: new Date(at(-1)),
+        publicationPost: {
+          ...post(''),
+          publisherPublications: [],
+          publisherPlacements: [],
+          partnerPostSource: 'CUSTOM',
+          partnerPublications: [
+            { id: 'partner', target, post: post('Ready'), placements: [] },
+          ],
+        },
+      },
+    });
+    await new CrossPromotionPlanLifecycleService(
+      db as never,
+      {} as never,
+      {} as never,
+    ).processDueActions(new Date());
+    const read = new CrossPromotionPlanReadService(db as never);
+    const row = await plan(planId);
+    expect(row.status).toBe('ACTIVE');
+    expect(row.nextDueAt).toBeNull();
+    expect((await read.shape(workspaceId, row)).status).toBe('ACTIVE');
+    expect(await posts()).toHaveLength(0);
+    await service.dismiss('user', planId, pendingId);
+    expect((await read.shape(workspaceId, await plan(planId))).status).toBe(
+      'ACTIVE',
+    );
   });
 
   it('closes the first own debt after the partner publication starts', async () => {

@@ -34,6 +34,66 @@ const whereUnchanged = {
 describe('CrossPromotionPlanLifecycleService', () => {
   afterEach(() => jest.restoreAllMocks());
 
+  it('starts a promotion with explicit own debt and no partner time without polling forever', async () => {
+    const target = {
+      telegramChannelId: 'target',
+      promoId: 'promo',
+      inviteLinkId: 'link',
+    };
+    const plan = {
+      ...duePlan,
+      kind: 'DIRECT_MUTUAL',
+      targets: [target],
+      scheduledAt: new Date('2026-09-16T10:00:00Z'),
+      placementPostIds: [],
+      publicationPost: {
+        text: '',
+        publisherPublications: [],
+        publisherPlacements: [],
+        partnerPostSource: 'PROMO',
+        partnerPublications: [
+          { id: 'partner', target, post: { text: 'Ready' }, placements: [] },
+        ],
+      },
+    };
+    const prisma = {
+      crossPromotionPlan: {
+        findMany: jest.fn().mockResolvedValue([plan]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      crossPromotionPendingPlacement: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'debt' }),
+      },
+    };
+    const service = new CrossPromotionPlanLifecycleService(
+      prisma as never,
+      {} as never,
+      {} as never,
+    );
+    await service.processDueActions(new Date('2026-09-16T10:01:00Z'));
+    expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+      where: whereUnchanged,
+      data: { status: 'ACTIVE', nextDueAt: null, lastError: null },
+    });
+    expect(
+      prisma.crossPromotionPendingPlacement.findFirst,
+    ).toHaveBeenCalledWith({
+      where: { workspaceId: 'workspace-1', planId: 'plan-1', side: 'MINE' },
+      select: { id: true },
+    });
+    prisma.crossPromotionPlan.updateMany.mockClear();
+    prisma.crossPromotionPendingPlacement.findFirst.mockResolvedValue(null);
+    await service.processDueActions(new Date('2026-09-16T10:01:00Z'));
+    expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+      where: whereUnchanged,
+      data: {
+        status: 'SCHEDULED',
+        nextDueAt: new Date('2026-09-16T10:02:00Z'),
+        lastError: null,
+      },
+    });
+  });
+
   it('signals the scheduler after lifecycle work so an external caller can rearm it', async () => {
     const notify = jest.spyOn(
       scheduledTaskWakeNotifier,
