@@ -305,7 +305,7 @@ describe("SaleDetailsModal", () => {
         saleWithTwoPlacements,
         expect.objectContaining({
           placements: [],
-        }),
+        }), expect.anything()
       ),
     );
   });
@@ -343,8 +343,8 @@ describe("SaleDetailsModal", () => {
     expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
     expect(screen.queryByText(/Processing|Saving deal changes/i)).toBeNull();
     finish();
-    expect(await screen.findByText("Deal changes saved.")).toBeInTheDocument();
-    expect(props.onClose).toHaveBeenCalledOnce();
+    // The shared job layer announces the end of the save.
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledOnce());
     expect(onSave).toHaveBeenCalledWith(
       sale,
       expect.objectContaining({
@@ -352,6 +352,7 @@ describe("SaleDetailsModal", () => {
           expect.objectContaining({ scheduledAt: "2026-08-26T16:00:00.000Z" }),
         ],
       }),
+      expect.anything(),
     );
   });
 
@@ -441,7 +442,7 @@ describe("SaleDetailsModal", () => {
         expect.objectContaining({
           placements: [],
           payments: [expect.objectContaining({ id: "payment-1", amount: 125 })],
-        }),
+        }), expect.anything()
       ),
     );
   });
@@ -472,7 +473,7 @@ describe("SaleDetailsModal", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(refreshed, expect.objectContaining({
       payments: [expect.objectContaining({ amount: 135, expectedUpdatedAt: "2026-08-24T06:00:00.000Z" })],
-    })));
+    }), expect.anything()));
   });
 
   it("saves changed placement date and payment amount without changing actual paidAt", async () => {
@@ -509,7 +510,7 @@ describe("SaleDetailsModal", () => {
         expect.objectContaining({
           placements: [expect.objectContaining({ scheduledAt: "2026-08-27T16:00:00.000Z" })],
           payments: [expect.objectContaining({ id: "payment-1", amount: 135, paidAt: "2026-08-24T04:52:00.000Z", allocations: [] })],
-        }),
+        }), expect.anything()
       ),
     );
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -527,7 +528,7 @@ describe("SaleDetailsModal", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(sale, expect.objectContaining({
       placements: [expect.objectContaining({ scheduledAt: "2026-08-27T16:00:00.000Z" })],
       payments: [],
-    })));
+    }), expect.anything()));
   });
 
   it("requires explicit allocation changes and preserves paidAt on an allocation-only save", async () => {
@@ -543,7 +544,7 @@ describe("SaleDetailsModal", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(sale, expect.objectContaining({
       placements: [],
       payments: [expect.objectContaining({ amount: 102, paidAt: "2026-08-24T04:52:00.000Z", allocations: [{ placementId: "placement-1", amount: 45 }] })],
-    })));
+    }), expect.anything()));
   });
 
   it("places publication deletion beside the deal save action", () => {
@@ -821,7 +822,7 @@ describe("SaleDetailsModal", () => {
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
         saleWithClient,
-        expect.objectContaining({ buyerContact: "@new_buyer" }),
+        expect.objectContaining({ buyerContact: "@new_buyer" }), expect.anything()
       ),
     );
   });
@@ -968,6 +969,7 @@ describe("SaleDetailsModal", () => {
             }),
           ]),
         }),
+        expect.anything(),
       );
     });
     expect(onLoadPlacementPosts).toHaveBeenCalledTimes(1);
@@ -1032,6 +1034,7 @@ describe("SaleDetailsModal", () => {
             }),
           ],
         }),
+        expect.anything(),
       );
     });
   });
@@ -1148,7 +1151,7 @@ describe("SaleDetailsModal", () => {
           { placementId: "placement-3", amount: 40 },
         ],
       })],
-    })));
+    }), expect.anything()));
     expect(screen.queryByText(/cannot exceed the received payment/)).toBeNull();
   });
 
@@ -1241,7 +1244,7 @@ describe("SaleDetailsModal", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(twoChannels, expect.objectContaining({
       placements: [expect.objectContaining({ id: "placement-1", agreedPrice: 70 })],
       payments: [expect.objectContaining({ amount: 80, allocations: [{ placementId: "placement-1", amount: 70 }, { placementId: "placement-2", amount: 10 }] })],
-    })));
+    }), expect.anything()));
   });
 
   it("blocks a manual allocation that would only fit after another payment saves, instead of saving part of the deal", async () => {
@@ -1329,7 +1332,7 @@ describe("SaleDetailsModal", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(legacy, expect.objectContaining({
       payments: [expect.objectContaining({ allocations: [{ placementId: "placement-1", amount: 10 }] })],
-    })));
+    }), expect.anything()));
     expect(screen.queryByText(/exceed the agreed price/)).toBeNull();
   });
 
@@ -1355,7 +1358,7 @@ describe("SaleDetailsModal", () => {
       await waitFor(() => expect(onSave).toHaveBeenCalledWith(fixture, expect.objectContaining({
         placements: [expect.objectContaining({ id: "placement-1", agreedPrice: 150 })],
         payments: [expect.objectContaining({ amount: 250, allocations: [{ placementId: "placement-1", amount: 150 }, { placementId: "placement-2", amount: 100 }] })],
-      })));
+      }), expect.anything()));
       unmount();
     }
   });
@@ -1496,7 +1499,7 @@ describe("SaleDetailsModal", () => {
       placements: expect.arrayContaining([expect.objectContaining({ agreedPrice: 0 })]),
       payments: [expect.objectContaining({ amount: 0, allocations: [] })],
       freeDeal: true,
-    })));
+    }), expect.anything()));
     expect(screen.queryByText(/greater than zero/)).toBeNull();
   });
 
@@ -1526,7 +1529,7 @@ describe("SaleDetailsModal", () => {
       placements: expect.arrayContaining([expect.objectContaining({ agreedPrice: 0 })]),
       payments: [],
       freeDeal: true,
-    })));
+    }), expect.anything()));
     expect(screen.queryByText(/greater than zero/)).toBeNull();
   });
 
@@ -1556,7 +1559,7 @@ describe("SaleDetailsModal", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(zero, expect.objectContaining({
       payments: [expect.objectContaining({ amount: 0, allocations: [] })],
-    })));
+    }), expect.anything()));
   });
 
   it("changes the whole deal to another currency only after an explicit confirmation", async () => {

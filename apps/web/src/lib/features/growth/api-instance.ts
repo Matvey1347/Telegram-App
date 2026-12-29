@@ -23,5 +23,4 @@ export const telegramAdSalesApi = createTelegramAdSalesApi({
   api,
   getPaginated,
   silentFeedbackConfig,
-  streamProgressAction,
 });

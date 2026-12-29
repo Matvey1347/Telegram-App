@@ -131,3 +131,16 @@ it('tells an out of date page to refresh, and cancels nothing', () => {
   }) as Error;
   expect(() => controller.retiredCancelPublicationsStream()).toThrow(refused);
 });
+
+it('tells a page that still streams the edits of a deal to refresh', () => {
+  const controller = Object.create(
+    TelegramAdSalesController.prototype,
+  ) as TelegramAdSalesController;
+  const refused = expect.objectContaining({
+    status: 410,
+    response: expect.objectContaining({
+      code: 'AD_SALE_EDIT_STREAM_RETIRED',
+    }) as unknown,
+  }) as Error;
+  expect(() => controller.retiredEditStream()).toThrow(refused);
+});
