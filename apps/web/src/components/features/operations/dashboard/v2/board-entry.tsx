@@ -73,8 +73,8 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   const nextKind = next && { AD: t("другая реклама", "another ad"), VP: t("ВП", "a VP"), CONTENT: t("обычный пост", "an ordinary post") }[next.kind];
   const nextOut = next?.status === "PUBLISHED";
   // The reason in plain words: "on top 10 min: at 12:10 an ordinary post comes out".
-  const closes = next && t(`в ${nextTime} ${nextOut ? (next.kind === "CONTENT" ? "вышел" : "вышла") : "выйдет"} ${nextKind}`,
-    `at ${nextTime} ${nextKind} ${nextOut ? "came out" : "comes out"}`);
+  const verb = next && (nextOut ? t(next.kind === "CONTENT" ? "вышел" : "вышла", "came out") : t("выйдет", "comes out"));
+  const closes = next && t(`в ${nextTime} ${verb} ${nextKind}`, `at ${nextTime} ${nextKind} ${verb}`);
   const onTop = ad?.actualTopMinutes ?? ad?.projectedTopMinutes;
 
   const label = [
@@ -102,7 +102,10 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
       {arrivals != null && <small>+{shortCount(arrivals, ru)}</small>}
       {closes ? <>
         <small data-check="bad" className={styles.closes}>{t(`в ${nextTime}`, `at ${nextTime}`)} {{ AD: t("реклама", "ad"), VP: t("ВП", "VP"), CONTENT: t("пост", "post") }[next.kind]}</small>
-        <small data-check="bad" className={styles.closesFull}>{onTop != null && `${t("в топе", "on top")} ${duration(onTop, ru)}: `}{t(`в ${nextTime} ${nextKind}`, `at ${nextTime} ${nextKind}`)}</small>
+        <small data-check="bad" className={styles.closesFull}>
+          {onTop != null && `${t("в топе", "on top")} ${duration(onTop, ru)}: `}
+          {ru ? <>в {nextTime} <span className={styles.verb}>{verb} </span>{nextKind}</> : <>at {nextTime} {nextKind}<span className={styles.verb}> {verb}</span></>}
+        </small>
       </> : ad && check?.state === "bad" && <small data-check="bad">{shortFormat(ad, ru)[1]}</small>}
     </span>
   </>;

@@ -52,7 +52,7 @@
 .entry[data-tall] :is(.face, .more) { display: block; }
 .entry[data-bad="true"] { padding-inline: 4px; }
 .facts > .closes { white-space: normal; text-align: center; }
-.facts > .closesFull { display: none; }
+.facts > .closesFull, .verb { display: none; }
 @container (max-width: 60px) {
   .facts b { font-size: 11px; letter-spacing: -.03em; }
   .entry:not([data-tall]) .roomy { display: none; }
@@ -63,6 +63,8 @@
   .facts > .closesFull { display: block; flex: 1 0 100%; text-align: left; }
   .entry[data-tall] .facts > .closesFull { text-align: center; }
 }
+/* The longest reason with its verb takes 247px beside the photo; narrower, the verb gives way, not the end of the line. */
+@container (min-width: 300px) { .verb { display: inline; } }
 @container (min-width: 110px) {
   .entry:not([data-tall]):has(.face) { grid-template-columns: 28px minmax(0, auto); gap: 8px; align-items: center; padding-inline: 8px; }
   .entry:not([data-tall]) .face { display: block; }
