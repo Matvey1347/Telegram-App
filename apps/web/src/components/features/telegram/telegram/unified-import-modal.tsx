@@ -11,7 +11,7 @@ import {
 } from "@telegram-system/shared";
 import { Button, Modal } from "@/components/ui/primitives";
 import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
-import { admitAnew, useJobAdmission } from "@/hooks/use-job-admission";
+import { useJobAdmission } from "@/hooks/use-job-admission";
 import { safeApiErrorMessage } from "@/i18n/error-localization";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramPostsErrorText } from "@/lib/features/telegram/telegram-posts-i18n";
@@ -73,6 +73,9 @@ export function UnifiedImportModal({
   const [applyError, setApplyError] = useState("");
   // The job to go on with while nobody has changed the file it left.
   const [ended, setEnded] = useState<{ id: string; raw: string } | null>(null);
+  // The job this file went to, until its outcome is read. The file has no marks
+  // before that, so sent as a new job it would create the finished rows again.
+  const sent = useRef<{ raw: string; job: WorkspaceJob } | null>(null);
   const applyBusy = asking || Boolean(running);
   const shown = useRef(open);
   useEffect(() => {
@@ -192,27 +195,30 @@ export function UnifiedImportModal({
     setAsking(true);
     resetOutcome();
     try {
+      const unread = sent.current?.raw === raw ? sent.current.job : null;
       const job =
-        ended?.raw === raw
+        unread ??
+        (ended?.raw === raw
           ? await retry(ended.id)
-          : await admit(
-              `${channelId}:${preview.manifestHash}`,
-              admitAnew((key) =>
-                telegramChannelsApi.applyUnifiedImportJob(
-                  channelId,
-                  manifest,
-                  preview.manifestHash,
-                  key,
-                ),
+          : // Not `admitAnew`: a job that has ended meanwhile did this file.
+            await admit(`${channelId}:${preview.manifestHash}`, (key) =>
+              telegramChannelsApi.applyUnifiedImportJob(
+                channelId,
+                manifest,
+                preview.manifestHash,
+                key,
               ),
-            );
+            ));
+      sent.current = { raw, job };
       setAsking(false);
       setRunning(job);
       const end = await workspaceJobEnd(client, job, signal);
       if (signal?.aborted) return;
-      await onApplied();
-      if (!end) return;
+      // The job layer refreshes the lists too, so its failure stops nothing.
+      await onApplied().catch(() => undefined);
+      if (!end) throw new Error("The job cannot be read");
       if (end.status === "SUCCEEDED") {
+        sent.current = null;
         setRaw("");
         setFileName(null);
         resetPreview();
@@ -226,6 +232,7 @@ export function UnifiedImportModal({
         channelId,
         end.id,
       );
+      sent.current = null;
       const marked = JSON.stringify(outcome.manifest, null, 2);
       setRaw(marked);
       setFileName(null);
@@ -248,7 +255,12 @@ export function UnifiedImportModal({
             : refusal(end.error),
       );
     } catch (error) {
-      if (!signal?.aborted) setApplyError(refusal(error));
+      if (!signal?.aborted)
+        setApplyError(
+          sent.current
+            ? t("telegram.posts.import.unifiedUnread")
+            : refusal(error),
+        );
     } finally {
       setAsking(false);
       setRunning(null);
