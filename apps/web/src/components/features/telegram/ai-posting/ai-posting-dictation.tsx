@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Mic, Square } from "lucide-react";
 import { Textarea } from "@/components/ui/primitives";
 import { useUiText } from "@/i18n/ui-text";
+import { useAppearance } from "@/providers/appearance-provider";
 
 type SpeechResult = { isFinal: boolean; 0: { transcript: string } };
 type SpeechEvent = { resultIndex: number; results: ArrayLike<SpeechResult> };
@@ -102,6 +103,7 @@ export function AiPostingDictation({
   placeholder: string;
 }) {
   const tx = useUiText();
+  const v2 = useAppearance().appearance.design === "v2";
   const fieldId = useId();
   const recognition = useRef<Recognition | null>(null);
   const callback = useRef(onChange);
@@ -178,13 +180,14 @@ export function AiPostingDictation({
   };
   return (
     <div className="space-y-1">
-      <label className="block text-sm font-medium" htmlFor={fieldId}>
+      {!v2 && <label className="block text-sm font-medium" htmlFor={fieldId}>
         {label}
-      </label>
+      </label>}
       <div className="flex items-start gap-2">
         <Textarea
           id={fieldId}
           aria-label={ariaLabel ?? label}
+          frameLabel={label}
           value={value}
           disabled={disabled}
           onChange={(event) => {

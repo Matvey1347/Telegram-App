@@ -241,6 +241,7 @@ export function CrmContactList({
   const tagFilter = (
     <MultiSelect
       fitMenuContent
+      frameLabel={t("crmClients.filters.tags")}
       value={tagIds}
       onChange={(value) => {
         setTagIds(value);

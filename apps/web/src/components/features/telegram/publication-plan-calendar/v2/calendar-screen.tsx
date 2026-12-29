@@ -92,7 +92,7 @@ export function CalendarScreen() {
       <button aria-label={ru?"Назад":"Previous period"} onClick={()=>go(shift(period,anchor,-1))}><ChevronLeft size={20}/></button>
       <span><b>{caption(period,day,days,ru)}</b>{!here && <button onClick={()=>go(today)}>{ru?"к сегодня":"Today"}</button>}</span>
       <button aria-label={ru?"Вперёд":"Next period"} onClick={()=>go(shift(period,anchor,1))}><ChevronRight size={20}/></button>
-      <Select aria-label={ru?"Сколько показать":"View period"} value={period} onChange={e=>{go(day);setPeriod(e.target.value as Period);}}>
+      <Select aria-label={ru?"Сколько показать":"View period"} frameLabel={ru?"Показать":"Show"} value={period} onChange={e=>{go(day);setPeriod(e.target.value as Period);}}>
         {Object.entries(periods).map(([v,label])=><option key={v} value={v}>{label}</option>)}
       </Select>
     </div>

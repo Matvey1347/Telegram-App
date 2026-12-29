@@ -90,8 +90,7 @@ export function TelegramNetworkFormModal({
           />
         </FormField>
         <div>
-          <p className="mb-2 text-sm font-medium text-slate-200">{tx("Channels")}</p>
-          <MultiSelect
+          <FormField label={tx("Channels")}><MultiSelect
             ariaLabel={tx("Channels")}
             value={selectedIds}
             onChange={setSelectedIds}
@@ -101,7 +100,7 @@ export function TelegramNetworkFormModal({
             ]}
             placeholder={tx("Select channels")}
             searchPlaceholder={tx("Search channels...")}
-          />
+          /></FormField>
           {error ? <p className="mt-2 text-sm text-rose-300">{error}</p> : null}
         </div>
         <div className="flex justify-end gap-2">

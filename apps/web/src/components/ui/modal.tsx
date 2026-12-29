@@ -2,6 +2,7 @@
 
 import { LoaderCircle, X } from "lucide-react";
 import { createPortal } from "react-dom";
+import { FieldLabelScope } from "./field-frame";
 import { OverlayPortalContext } from "./overlay-portal-context";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
@@ -144,7 +145,7 @@ export function Modal({
 
   if (!open || !portalTarget) return null;
   return createPortal(
-    <div
+    <FieldLabelScope labelled={false}><div
       ref={overlayRef}
       data-modal-overlay="true"
       data-centered={centered || undefined}
@@ -231,7 +232,7 @@ export function Modal({
           </footer>
         ) : null}
       </div>
-    </div>,
+    </div></FieldLabelScope>,
     portalTarget,
   );
 }

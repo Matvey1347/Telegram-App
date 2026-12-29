@@ -1,7 +1,7 @@
 "use client";
 
 import { ImagePlus, LoaderCircle } from "lucide-react";
-import { Button, Input } from "@/components/ui/primitives";
+import { Button, FormField, Input } from "@/components/ui/primitives";
 import { uiCopy } from "@/lib/ui-i18n";
 
 export type IconUploadPreview = {
@@ -132,16 +132,13 @@ export function IconImageUploadPanel({
                 </div>
               </div>
               {saveReusableOpen ? (
-                <div>
-                  <label className="mb-1 block text-sm text-neutral-300">
-                    {copy.iconName}
-                  </label>
+                <FormField as="label" label={copy.iconName}>
                   <Input
                     value={uploadName}
                     onChange={(event) => onUploadName(event.target.value)}
                     placeholder={copy.iconNameExample}
                   />
-                </div>
+                </FormField>
               ) : null}
             </div>
           </div>

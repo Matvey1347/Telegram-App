@@ -93,8 +93,8 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
   const dates = (label: string, date: "startsDate" | "endsDate", time: "startsTime" | "endsTime") => <>
     <h4 className={styles.title}>{label}</h4>
     <div className={styles.fields}>
-      <DateInput value={draft[date]} aria-label={`${label}, ${say("дата", "date")}`} onChange={(event) => edit({ [date]: event.target.value })} />
-      <TimeInput value={draft[time]} aria-label={`${label}, ${say("время", "time")}`} onChange={(event) => edit({ [time]: event.target.value })} />
+      <DateInput value={draft[date]} aria-label={`${label}, ${say("дата", "date")}`} frameLabel={say("Дата", "Date")} onChange={(event) => edit({ [date]: event.target.value })} />
+      <TimeInput value={draft[time]} aria-label={`${label}, ${say("время", "time")}`} frameLabel={say("Время", "Time")} onChange={(event) => edit({ [time]: event.target.value })} />
     </div>
   </>;
 
@@ -151,8 +151,7 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
         {paid && <>
           <LabelledInput label={`${say("Сумма", "Amount")}${account ? `, ${currencyLabel(account.currency)}` : ""}`} inputMode="decimal" placeholder={say("на всех", "for all")} value={totalAmount}
             onChange={(event) => edit({ bulkExpense: { ...draft.bulkExpense, totalAmount: event.target.value.replace(",", ".") } })} />
-          <h4 className={styles.title}>{say("Счёт", "Account")}</h4>
-          <Select value={accountId} aria-label={say("Счёт", "Account")} onChange={(event) => edit({ bulkExpense: { ...draft.bulkExpense, accountId: event.target.value } })}>{accountOptions}</Select>
+          <Select value={accountId} aria-label={say("Счёт", "Account")} className="mt-3" onChange={(event) => edit({ bulkExpense: { ...draft.bulkExpense, accountId: event.target.value } })}>{accountOptions}</Select>
         </>}
         {separate.length > 0 && <>
           <p className={styles.hint}>{say("Расход записан отдельно по каналам.", "The expense is recorded per channel.")}</p>
@@ -161,7 +160,7 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
             return <div key={item.channelId} className={styles.group}>
               <LabelledInput label={[title, currencyLabel(currency)].filter(Boolean).join(", ")} inputMode="decimal" value={item.amount}
                 onChange={(event) => editEach({ amount: event.target.value.replace(",", ".") }, item.channelId)} />
-              <Select value={item.accountId} aria-label={`${say("Счёт", "Account")}: ${title}`}
+              <Select value={item.accountId} aria-label={`${say("Счёт", "Account")}: ${title}`} frameLabel={say("Счёт", "Account")}
                 onChange={(event) => editEach({ accountId: event.target.value }, item.channelId)}>{accountOptions}</Select>
             </div>;
           })}
