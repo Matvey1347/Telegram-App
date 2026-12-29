@@ -29,3 +29,29 @@ it('preserves interrupted, ended and ongoing promotion statuses', () => {
     'CANCELLED',
   );
 });
+
+it('shows partner activity and transitions between scheduled and active', () => {
+  expect(
+    readPromotionStatus({
+      ...active,
+      liveOwn: false,
+      hasPartnerPlacements: true,
+    }),
+  ).toBe('ACTIVE');
+  expect(
+    readPromotionStatus({
+      ...active,
+      liveOwn: false,
+      hasPartnerPlacements: true,
+      activePlacement: false,
+    }),
+  ).toBe('SCHEDULED');
+  expect(
+    readPromotionStatus({
+      ...active,
+      status: 'SCHEDULED',
+      liveOwn: false,
+      hasPartnerPlacements: true,
+    }),
+  ).toBe('ACTIVE');
+});

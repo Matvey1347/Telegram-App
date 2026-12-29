@@ -4,7 +4,7 @@ import type {
 } from './dto';
 import { hasPostContent } from './cross-promotion-post-content';
 
-/** Recognize an explicit empty own side, never an old incomplete draft. */
+/** Recognize an explicit empty own side; admission also checks every target. */
 export function isPartnerOnlyPlan(
   dto: Pick<
     CreateCrossPromotionPlanDto,
@@ -15,6 +15,8 @@ export function isPartnerOnlyPlan(
   return (
     dto.kind === 'DIRECT_MUTUAL' &&
     Boolean(post) &&
+    (post.text == null || typeof post.text === 'string') &&
+    !hasPostContent(post) &&
     Array.isArray(dto.targets) &&
     Array.isArray(post.publisherPublications) &&
     !post.publisherPublications.length &&
@@ -25,6 +27,14 @@ export function isPartnerOnlyPlan(
     post.partnerPublications.every((publication) =>
       Boolean(
         publication &&
+        Array.isArray(publication.placements) &&
+        publication.placements.every(
+          (placement) =>
+            typeof placement?.scheduledAt === 'string' &&
+            Number.isFinite(Date.parse(placement.scheduledAt)),
+        ) &&
+        (publication.post?.text == null ||
+          typeof publication.post.text === 'string') &&
         hasPostContent(publication.post) &&
         publication.target?.inviteLinkId &&
         (publication.target.promoId || post.partnerPostSource === 'CUSTOM') &&
@@ -53,6 +63,27 @@ export function isDebtOnlySchedule(dto: ScheduleCrossPromotionPlanDto) {
           Array.isArray(item.placements) &&
           item.placements.length,
       ),
+    ) &&
+    dto.targets.every(
+      (target) =>
+        target &&
+        (dto.publicationPost.partnerPublications?.some(
+          (publication) =>
+            publication.target?.telegramChannelId ===
+              target.telegramChannelId &&
+            (publication.target.promoId ?? null) === (target.promoId ?? null) &&
+            publication.target.inviteLinkId === target.inviteLinkId,
+        ) ||
+          dto.pendingPlacements?.some(
+            (pending) =>
+              pending &&
+              pending.side === 'PARTNER' &&
+              pending.targetChannelId === target.telegramChannelId &&
+              dto.targets.filter(
+                (item) =>
+                  item && item.telegramChannelId === target.telegramChannelId,
+              ).length === 1,
+          )),
     )
   );
 }
