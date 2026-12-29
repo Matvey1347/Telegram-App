@@ -6,6 +6,7 @@ import { RequestContextService } from '../../../common/request-context/request-c
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { TelegramUserAccountChannelsAdmissionService } from './telegram-user-account-channels-admission.service';
 import { TelegramUserAccountsGuard } from './telegram-user-accounts.guard';
 import { TelegramUserAccountsController } from './telegram-user-accounts.controller';
 import { TelegramUserAccountsService } from './telegram-user-accounts.service';
@@ -53,6 +54,10 @@ describe('MTProto account HTTP authorization', () => {
         { provide: RequestContextService, useValue: { set: jest.fn() } },
         { provide: StreamResponseService, useValue: {} },
         {
+          provide: TelegramUserAccountChannelsAdmissionService,
+          useValue: {},
+        },
+        {
           provide: TelegramUserAccountsService,
           useValue: { remove, startLogin, update },
         },
@@ -99,6 +104,7 @@ describe('MTProto account HTTP authorization', () => {
     ['post', '/telegram-user-accounts/account/sync-dialogs-stream'],
     ['post', '/telegram-user-accounts/account/channels/import'],
     ['post', '/telegram-user-accounts/account/channels/import-stream'],
+    ['post', '/telegram-user-accounts/account/channels/import-jobs'],
   ] as const)('refuses %s %s without permission', async (method, path) => {
     await request(app.getHttpServer())
       [method](path)

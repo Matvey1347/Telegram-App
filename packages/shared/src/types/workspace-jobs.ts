@@ -22,6 +22,7 @@ export type WorkspaceJobKind =
   | "posts.publish_group"
   | "posts.reset_group"
   | "posts.delete_batch"
+  | "channels.import_account"
   | "channels.sync"
   | "channels.sync_all";
 
@@ -54,6 +55,7 @@ export type WorkspaceJobSubjectType =
   | "TELEGRAM_CHANNEL"
   /** Reading a channel. Not the channel itself, whose posts may be planned meanwhile. */
   | "CHANNEL_SYNC"
+  | "TELEGRAM_USER_ACCOUNT"
   /** All channels of the workspace; the id is the workspace itself. */
   | "WORKSPACE_CHANNELS";
 

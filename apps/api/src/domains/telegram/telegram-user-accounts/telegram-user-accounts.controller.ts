@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -18,10 +20,12 @@ import {
   ConfirmLoginCodeDto,
   CreateTelegramUserAccountDto,
   ImportUserAccountChannelsDto,
+  ImportUserAccountChannelsJobDto,
   StartLoginDto,
   UpdateTelegramUserAccountDto,
 } from './dto';
 import { TelegramUserAccountsService } from './telegram-user-accounts.service';
+import { TelegramUserAccountChannelsAdmissionService } from './telegram-user-account-channels-admission.service';
 import { TelegramUserAccountsGuard } from './telegram-user-accounts.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 
@@ -31,6 +35,7 @@ export class TelegramUserAccountsController {
   constructor(
     private readonly service: TelegramUserAccountsService,
     private readonly streamResponse: StreamResponseService,
+    private readonly channelsAdmission: TelegramUserAccountChannelsAdmissionService,
   ) {}
 
   private async streamAction<TItem>(
@@ -146,6 +151,16 @@ export class TelegramUserAccountsController {
     @Body() dto: ImportUserAccountChannelsDto,
   ) {
     return this.service.importChannels(user.sub, id, dto);
+  }
+  @Post(':id/channels/import-jobs')
+  @HttpCode(202)
+  admitChannels(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Body() dto: ImportUserAccountChannelsJobDto,
+    @Headers('idempotency-key') key: string | undefined,
+  ) {
+    return this.channelsAdmission.admit(user.sub, id, dto, key);
   }
   @Post(':id/channels/import-stream') importChannelsStream(
     @CurrentUser() user: JwtUser,

@@ -1,10 +1,12 @@
 import {
+  ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
   IsDateString,
   IsIn,
   IsOptional,
   IsString,
+  MaxLength,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -35,4 +37,21 @@ export class ImportUserAccountChannelsDto {
   @ValidateNested({ each: true })
   @Type(() => ImportUserAccountChannelItemDto)
   channels!: ImportUserAccountChannelItemDto[];
+}
+
+class ImportUserAccountChannelsJobItemDto extends ImportUserAccountChannelItemDto {
+  /** Names the channel in the progress and in the failures. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  title?: string;
+}
+
+export class ImportUserAccountChannelsJobDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => ImportUserAccountChannelsJobItemDto)
+  channels!: ImportUserAccountChannelsJobItemDto[];
 }

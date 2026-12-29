@@ -60,7 +60,10 @@ import { decryptTelegramMtprotoCredentials } from '@api/telegram/shared/mtproto/
 import { type TelegramUserAccountProgressCallback } from './telegram-user-account-import-progress';
 import { syncDialogsThenWakeTelegramRuntime } from './telegram-user-account-login-runtime';
 
-import { importTelegramUserAccountChannels } from './telegram-user-account-channel-import';
+import {
+  importTelegramUserAccountChannels,
+  type AccountDialogs,
+} from './telegram-user-account-channel-import';
 import {
   reconcileWorkspaceAccountDialogs,
   syncTelegramUserAccountDialogs,
@@ -661,6 +664,7 @@ export class TelegramUserAccountsService {
     id: string,
     dto: ImportUserAccountChannelsDto,
     onProgress?: ProgressCallback,
+    known?: AccountDialogs,
   ) {
     const workspaceId = await this.getWorkspaceId(userId);
     return importTelegramUserAccountChannels(
@@ -679,6 +683,7 @@ export class TelegramUserAccountsService {
       id,
       dto,
       onProgress,
+      known,
     );
   }
 }
