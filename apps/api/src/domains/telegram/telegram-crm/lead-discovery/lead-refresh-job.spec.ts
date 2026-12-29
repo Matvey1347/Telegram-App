@@ -1,4 +1,6 @@
+import { ConflictException } from '@nestjs/common';
 import { WorkspaceJobStop } from '../../../operations/workspace-jobs/workspace-job-registry.service';
+import { CrmAccountNotReadyHere } from '../telegram-crm-runtime-operations';
 import { TelegramLeadRefreshAdmissionService } from './lead-refresh-admission.service';
 import {
   TelegramLeadRefreshJob,
@@ -19,7 +21,10 @@ function setup() {
   };
   const completed: number[] = [];
   const job = new TelegramLeadRefreshJob({} as never, {} as never);
-  const run = (checkpoint = () => Promise.resolve()) =>
+  const run = (
+    checkpoint = () => Promise.resolve(),
+    closed: () => void = () => undefined,
+  ) =>
     job.run(
       {
         job: {
@@ -29,6 +34,7 @@ function setup() {
         checkpoint,
         progress: ({ completed: done }) => {
           completed.push(done);
+          closed();
           return Promise.resolve();
         },
         keep: (payload) => {
@@ -101,6 +107,42 @@ describe('TelegramLeadRefreshJob', () => {
         },
       ],
     });
+    h.scan.mockClear();
+    await expect(h.run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(h.read()).toEqual(['a']);
+  });
+});
+
+describe('TelegramLeadRefreshJob after a deploy', () => {
+  it.each([
+    ['waits for a connection that is not here yet', CrmAccountNotReadyHere],
+    ['names the source of a disconnected account', ConflictException],
+  ])('%s', async (_name, Refusal) => {
+    const h = setup();
+    h.scan.mockRejectedValueOnce(
+      new Refusal('LEAD_EXISTING_LIVE_ACCOUNT_REQUIRED'),
+    );
+    let open = false;
+    const outcome = await h
+      .run(
+        () => {
+          open = true;
+          return Promise.resolve();
+        },
+        () => (open = false),
+      )
+      .catch((error: unknown) => error);
+    if (Refusal === ConflictException) {
+      expect(outcome).toMatchObject({
+        status: 'PARTIAL',
+        failures: [{ stepKey: 'a' }],
+      });
+      return;
+    }
+    // Thrown with no open step: the runner starts the job again later.
+    expect(outcome).toBeInstanceOf(CrmAccountNotReadyHere);
+    expect(open).toBe(false);
+    expect(h.read()).toEqual(['a', 'b']);
     h.scan.mockClear();
     await expect(h.run()).resolves.toEqual({ status: 'SUCCEEDED' });
     expect(h.read()).toEqual(['a']);

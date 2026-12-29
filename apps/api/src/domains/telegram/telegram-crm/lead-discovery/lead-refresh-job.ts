@@ -8,6 +8,7 @@ import {
   type WorkspaceJobKeepingContext,
   type WorkspaceJobRunResult,
 } from '../../../operations/workspace-jobs/workspace-job-registry.service';
+import { CrmAccountNotReadyHere } from '../telegram-crm-runtime-operations';
 import { TelegramLeadPolicy } from './lead-policy.service';
 import { TelegramLeadTransportService } from './lead-transport.service';
 
@@ -74,6 +75,7 @@ export class TelegramLeadRefreshJob implements OnModuleInit {
       (source) => ({ ...source }),
     );
     const failures: WorkspaceJobStepFailure[] = [];
+    let notReady: CrmAccountNotReadyHere | null = null;
     const report = () =>
       progress({
         phase: 'SYNCING',
@@ -89,7 +91,10 @@ export class TelegramLeadRefreshJob implements OnModuleInit {
         checkpoint,
         transport,
       );
-      if (error) {
+      if (error?.cause instanceof CrmAccountNotReadyHere) {
+        // Not a failure of the source. Sources of other accounts go on.
+        notReady = error.cause;
+      } else if (error) {
         failures.push({
           stepKey: source.id,
           title: source.title,
@@ -106,6 +111,9 @@ export class TelegramLeadRefreshJob implements OnModuleInit {
       }
       await report();
     }
+    // No step is open here, so the runner starts the job again after a pause
+    // and it takes the sources that are not done.
+    if (notReady) throw notReady;
     if (!failures.length) return { status: 'SUCCEEDED' };
     return failures.length < sources.length
       ? { status: 'PARTIAL', failures }

@@ -8,6 +8,13 @@ import type { TelegramCrmManagedAccount } from './telegram-crm-runtime.policy';
 export const CRM_RUNTIME_ELSEWHERE =
   'Telegram CRM runtime is active in another application instance. Retry shortly.';
 
+/**
+ * The account is fine, but this process does not hold its connection: the
+ * previous instance still does, or it is being opened. The same request works
+ * later. A disconnected account gets the same message without this class.
+ */
+export class CrmAccountNotReadyHere extends ConflictException {}
+
 /** Existing ordinary CRM manual-operation fallback, unchanged by Discovery. */
 export async function withCrmAccountHandle<T>(input: {
   workspaceId: string;
