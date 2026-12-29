@@ -488,6 +488,20 @@ it("does not carry an automatic price to a newly typed client with the app query
   expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("");
 });
 
+it("keeps a lead price without a count when payment is later", async () => {
+  const user = userEvent.setup(), leads = renderSale({ initialChannelId: "channel-1" });
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  expect(screen.getByRole("switch", { name: "Paid later" })).toBeChecked();
+  fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "6.5" } });
+  await next(); await question("Where is the post?");
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(leads.props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(leads.props.onSubmit).mock.calls[0][0]).toMatchObject({ dealKind: "LEADS", leadUnitPrice: 6.5, paymentLater: true });
+  expect(vi.mocked(leads.props.onSubmit).mock.calls[0][0].leadCount).toBeUndefined();
+});
+
 it("records a leads deal without money and a sale in someone else's channel without publications", async () => {
   const user = userEvent.setup(), leads = renderSale({ initialChannelId: "channel-1" });
   await user.click(button("Leads"));
@@ -496,6 +510,7 @@ it("records a leads deal without money and a sale in someone else's channel with
   await timesKnown();
   await next();
   await question("How much per lead?");
+  await user.click(screen.getByRole("switch", { name: "Paid later" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "5" } });
   await next();
   expect(screen.getByRole("alert")).toHaveTextContent("positive price and a whole number");

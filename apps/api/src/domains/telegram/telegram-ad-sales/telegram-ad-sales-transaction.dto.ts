@@ -258,12 +258,13 @@ export class ConvertDealDto {
   @IsIn(['PLACEMENT', 'LEADS'])
   dealKind!: 'PLACEMENT' | 'LEADS';
   @IsNumber() @Min(0) expectedAmount!: number;
-  @ValidateIf((dto: ConvertDealDto) => dto.dealKind === 'LEADS')
+  @IsOptional() @IsBoolean() paymentLater?: boolean;
+  @ValidateIf((dto: ConvertDealDto) => dto.dealKind === 'LEADS' && (!dto.paymentLater || dto.count !== undefined))
   @IsInt()
   @Min(1)
   @Max(2147483647)
   count?: number;
-  @ValidateIf((dto: ConvertDealDto) => dto.dealKind === 'LEADS')
+  @ValidateIf((dto: ConvertDealDto) => dto.dealKind === 'LEADS' && (!dto.paymentLater || dto.unitPrice !== undefined))
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   @FitsMoneyColumn()

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import { flushSync } from "react-dom";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
@@ -121,6 +121,7 @@ export function usePayLeads(onClose: () => void) {
     [],
   );
   const [form, setForm] = useState<Form>(initial);
+  const automaticPrice = useRef<string | null>(null);
   const { paidDate, paidTime, unitPrice, counts } = form;
   const accountId = form.accountId || active[0]?.id || "";
   const normalize = useCallback(
@@ -170,9 +171,19 @@ export function usePayLeads(onClose: () => void) {
       onClose();
     }
   };
-  const setCount = (saleId: string, count: string) =>
-    setForm((f) => ({ ...f, counts: { ...f.counts, [saleId]: count } }));
-  const patch = (next: Partial<Omit<Form, "counts" | "attempts">>) => setForm((f) => ({ ...f, ...next }));
+  const setCount = (saleId: string, count: string) => {
+    const nextCounts = { ...counts, [saleId]: count };
+    const automatic = !unitPrice || unitPrice === automaticPrice.current;
+    const selected = deals.filter((sale) => nextCounts[sale.id]?.trim());
+    const prices = selected.map((sale) => sale.leadUnitPrice ? String(Number(sale.leadUnitPrice)) : "");
+    const price = prices.length && prices[0] && prices.every((value) => value === prices[0]) ? prices[0] : "";
+    if (automatic) automaticPrice.current = price || null;
+    setForm((f) => ({ ...f, counts: { ...f.counts, [saleId]: count }, ...(automatic ? { unitPrice: price } : {}) }));
+  };
+  const patch = (next: Partial<Omit<Form, "counts" | "attempts">>) => {
+    if (next.unitPrice !== undefined) automaticPrice.current = null;
+    setForm((f) => ({ ...f, ...next }));
+  };
   return {
     form, patch, setCount, accountId, currency, active, deals, summary, paidAt, drafts, submit,
     pending, failed, loading,

@@ -25,6 +25,12 @@ const list = {
 };
 
 describe("v2 deals in Russian", () => {
+  it("says the amount is not specified for unpaid leads without a count", () => {
+    wrap(<SalesListV2 {...list} sales={[{ ...sale, dealKind: "LEADS", leadCount: null,
+      totalAgreedAmount: "0", outstandingAmount: "0" }]} />);
+    expect(screen.getByText("сумма не указана")).toBeInTheDocument();
+  });
+
   it("names the page and has one main button: in the row of the title, not in the list", () => {
     const onCreate = vi.fn();
     wrap(<><DealsHeader onCreate={onCreate} /><SalesListV2 {...list} onCreateSale={onCreate} sales={[sale]} /></>);

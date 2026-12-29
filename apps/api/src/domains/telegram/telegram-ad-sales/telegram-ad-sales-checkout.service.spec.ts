@@ -421,6 +421,39 @@ describe('TelegramAdSalesCheckoutService', () => {
     expect(tx.transaction.create).not.toHaveBeenCalled();
   });
 
+  it('keeps a lead price without a count for payment later and creates no money', async () => {
+    const { service, tx } = setup();
+    const dto = checkoutDto();
+    await service.create('user-1', plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+      ...dto,
+      dealKind: 'LEADS',
+      payment: undefined,
+      paymentLater: true,
+      idempotencyKey: 'leads-later',
+      leadUnitPrice: 2.5,
+      placements: [{ ...dto.placements[0], agreedPrice: undefined }],
+    }));
+    expect(tx.telegramAdSale.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ dealKind: 'LEADS', leadUnitPrice: 2.5, leadCount: null }),
+    }));
+    expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+    expect(tx.transaction.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a lead price without a count unless payment is later', async () => {
+    const { service, tx } = setup();
+    const dto = checkoutDto();
+    await expect(service.create('user-1', plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+      ...dto, dealKind: 'LEADS', payment: undefined, idempotencyKey: 'leads-partial', leadUnitPrice: 2.5,
+      placements: [{ ...dto.placements[0], agreedPrice: undefined }],
+    }))).rejects.toThrow(BadRequestException);
+    expect(tx.telegramAdSale.create).not.toHaveBeenCalled();
+    await expect(service.create('user-1', plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+      ...dto, dealKind: 'LEADS', payment: undefined, idempotencyKey: 'leads-null', leadUnitPrice: 2.5,
+      leadCount: null as never, placements: [{ ...dto.placements[0], agreedPrice: undefined }],
+    }))).rejects.toThrow(BadRequestException);
+  });
+
   it('stores the planned lead price and count of a new leads deal without creating money', async () => {
     const { service, tx } = setup();
     const dto = checkoutDto();

@@ -217,7 +217,9 @@ export function DealOverview(given: DealOverviewProps) {
               {tx("Deal value")}
             </span>
             <span className="mt-0.5 block text-sm font-medium text-neutral-300">
-              <DisplayMoneyAmounts amounts={props.pricingTotal ? [{ amount: props.pricingTotal, currency: props.sale.settlementCurrency }] : props.sale.displayAgreedByCurrency ?? [dealValue]} />
+              {!props.pricingTotal && props.sale.dealKind === "LEADS" && props.sale.leadCount == null && !Number(props.sale.totalAgreedAmount) && !Number(props.sale.totalPaidAmount)
+                ? (i18n?.locale === "ru" ? "сумма не указана" : "Amount not specified")
+                : <DisplayMoneyAmounts amounts={props.pricingTotal ? [{ amount: props.pricingTotal, currency: props.sale.settlementCurrency }] : props.sale.displayAgreedByCurrency ?? [dealValue]} />}
             </span>
             <AdSalePostMetrics className="mt-1 justify-end" sale={props.sale} />
           </div>

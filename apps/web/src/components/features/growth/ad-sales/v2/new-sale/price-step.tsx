@@ -137,6 +137,7 @@ export function LeadStep({ sale, load, channelPrices }: { sale: NewSale; load?: 
     advertiserId: sale.selectedAdvertiserId, currency, load: channelPrices ? undefined : load });
   const problem = saleProblem(sale, "lead"), wrongCount = problem === "newSale.problem.lead" && !(Number.isInteger(Number(draft.count)) && Number(draft.count) > 0);
   return <>
+    <StepSwitch Icon={Clock} label={t("newSale.leadPayLater")} checked={sale.paymentLater} onChange={on => sale.choosePayment("later", on)} />
     <div className="grid grid-cols-2 gap-x-2">
       <StepField label={t("adSale.pricePerLead")} invalid={Boolean(problem) && !(wrongCount && Number(draft.price.replace(",", ".")) > 0)}><CurrencyAmountInput currency={currency} aria-label={t("adSale.pricePerLead")}
         inputMode="decimal" value={draft.price} onChange={event => channelPrices ? sale.setLeadPricing(previous => ({ ...previous, price: event.target.value, currency: event.target.value.trim() ? currency : "", source: "manual", sourceAdvertiserId: undefined })) : change({ ...draft, price: event.target.value })} /></StepField>

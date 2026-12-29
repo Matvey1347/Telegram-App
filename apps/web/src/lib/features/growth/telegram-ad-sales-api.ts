@@ -49,7 +49,8 @@ import { clearAdSaleCheckoutUncertainty, markAdSaleCheckoutUncertain } from "./a
 
 export type DealPricing = { expectedAmount: number } & (
   | { dealKind: "PLACEMENT" }
-  | { dealKind: "LEADS"; unitPrice: number; count: number }
+  | { dealKind: "LEADS"; unitPrice: number; count: number; paymentLater?: false }
+  | { dealKind: "LEADS"; unitPrice?: number; count?: number; paymentLater: true }
 );
 
 type TelegramAdSalesApiDeps = {

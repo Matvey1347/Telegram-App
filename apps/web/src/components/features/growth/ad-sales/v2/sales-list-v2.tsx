@@ -24,6 +24,9 @@ import { useUiText } from "@/i18n/ui-text";
 
 /** The deal's sum, as the prototype shows it; what has arrived is on the deal card. */
 function Amount({ sale }: { sale: TelegramAdSaleListItem }) {
+  const i18n = useOptionalI18n();
+  if (sale.dealKind === "LEADS" && sale.leadCount == null && !Number(sale.totalAgreedAmount) && !Number(sale.totalPaidAmount))
+    return <span>{i18n?.locale === "ru" ? "сумма не указана" : "Amount not specified"}</span>;
   if (sale.financeSkipped) return null;
   const agreed = sale.displayAgreedByCurrency ?? (sale.displayAgreedAmount ? [sale.displayAgreedAmount] : null);
   if (agreed) return agreed.map((money) => <span key={money.currency} className="block"><DisplayMoneyAmount money={money} /></span>);
