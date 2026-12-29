@@ -167,35 +167,12 @@ const messages = {
   "telegram.posts.support.returnDrafts":
     "Return selected scheduled posts to drafts",
   "telegram.posts.support.rescheduleAll": "Reschedule all scheduled posts",
-  "telegram.posts.support.rescheduling": "Rescheduling…",
   "telegram.posts.support.rescheduleConfirm":
     "Check Telegram, cancel the old schedules of ordinary posts in {channel}, and create new schedules through the priority publishing account at the same times. Overdue unpublished posts return to drafts. Advertising, mutual promotion and published messages remain unchanged.",
-  "telegram.posts.support.rescheduleResult":
-    "Rescheduled: {rescheduled}; already published: {published}; local schedules preserved: {preserved}; already scheduled in Telegram: {nativePreserved}; returned to drafts: {drafts}; needs attention: {failed}.",
+  "telegram.posts.support.rescheduleAccepted":
+    "The server is checking the posts. You can close this window and the page: a notification shows the progress and the outcome.",
   "telegram.posts.support.rescheduleError":
     "Could not reschedule channel posts. No unconfirmed Telegram schedules were removed.",
-  "telegram.posts.support.rescheduleProgress":
-    "Checked posts: {completed} of {total}",
-  "telegram.posts.support.telegramConnectionActive":
-    "The server is processing the request; waiting for the current operation to finish…",
-  "telegram.posts.support.loadingLocalSchedule":
-    "Counting scheduled posts for this channel…",
-  "telegram.posts.support.loadingTelegramSchedule":
-    "Loading Telegram's scheduled queue…",
-  "telegram.posts.support.alreadyPublished": "Already published in Telegram",
-  "telegram.posts.support.localSchedulePreserved":
-    "Local schedule preserved without changes",
-  "telegram.posts.support.nativeSchedulePreserved":
-    "Already scheduled in Telegram; left unchanged",
-  "telegram.posts.support.reconcilingTelegram":
-    "Checking the channel against Telegram…",
-  "telegram.posts.support.removingOldSchedule":
-    "Removing the previous Telegram schedule…",
-  "telegram.posts.support.schedulingAgain": "Scheduling this post again…",
-  "telegram.posts.support.returningToDraft":
-    "Returning overdue post to drafts…",
-  "telegram.posts.support.rescheduled": "Scheduled again",
-  "telegram.posts.support.returnedToDraft": "Returned to drafts",
   "telegram.posts.support.reschedulePostFailed": "Could not process this post",
   "telegram.posts.support.returnDraftsDescription":
     "Clears local schedules and cancels confirmed Telegram schedules for the selected ordinary posts.",

@@ -535,6 +535,7 @@ const common = {
   "workspaceJobs.kind.cross_promotion.schedule": "Scheduling mutual promotion",
   "workspaceJobs.kind.cross_promotion.remove": "Deleting mutual promotion",
   "workspaceJobs.kind.posts.schedule_batch": "Scheduling posts",
+  "workspaceJobs.kind.posts.reschedule_channel": "Checking and rescheduling posts",
   "workspaceJobs.queued": "Waiting in the queue…",
   "workspaceJobs.stopping": "Stopping…",
   "workspaceJobs.phase.VALIDATING": "Checking the data",
@@ -573,6 +574,8 @@ const common = {
     "Add Telegram text or at least one image.",
   "telegramPosts.errors.invalidSchedule":
     "Enter a valid publication date and time.",
+  "telegramPosts.errors.nothingToReschedule": "The channel has no scheduled posts.",
+  "telegramPosts.errors.returnedToDraft": "The publication time has passed: the post is a draft again.",
   "telegramPosts.errors.scheduleInPast":
     "Publication time must be in the future.",
   "telegramPosts.errors.scheduleDuplicate":
