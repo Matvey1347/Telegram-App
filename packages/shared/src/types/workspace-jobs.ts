@@ -12,7 +12,7 @@ export type WorkspaceJobKind =
   | "ad_sale.edit"
   | "ad_sale.cancel_publications"
   | "cross_promotion.publish_now"
-  | "cross_promotion.publication_update";
+  | "cross_promotion.publish_publication_now";
 
 export type WorkspaceJobStatus =
   | "QUEUED"
