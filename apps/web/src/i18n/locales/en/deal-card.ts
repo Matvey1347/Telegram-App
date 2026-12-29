@@ -42,6 +42,7 @@ const dealCard = {
   "dealCard.error.recreateUnavailable": "Bot recreation is unavailable.",
   "dealCard.error.publication": "Publication update failed.",
   "dealCard.error.formatSavedTimeKept": "The new format is saved, but the publication time stays as it was. Telegram did not accept the new time: {reason}",
+  "dealCard.error.moveTooClose": "A post that already waits in Telegram can be moved only while both its current and its new time are more than 10 minutes ahead.",
   "dealCard.error.sharedMissing": "Every placement must have a configured post before the shared post can be updated.",
   "dealCard.postFallback": "Post {id}",
   "dealCard.finance.title": "Finance transaction",

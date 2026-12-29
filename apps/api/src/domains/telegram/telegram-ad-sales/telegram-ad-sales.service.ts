@@ -16,6 +16,7 @@ import { ApplicationLoggerService } from '../../operations/application-logs/appl
 import { FinanceCategoriesService } from '../../finance/finance-categories/finance-categories.service';
 import { TelegramManagedPostCommandService } from '../telegram-channels/telegram-managed-post-command.service';
 import { TelegramManagedPostPublicationService } from '../telegram-channels/telegram-managed-post-publication.service';
+import { TelegramManagedPostMoveRequestService } from '../telegram-channels/telegram-managed-post-move-request.service';
 import { TelegramManagedPostMoveService } from '../telegram-channels/telegram-managed-post-move.service';
 import { TelegramManagedPostRemoteSyncService } from '../telegram-channels/telegram-managed-post-remote-sync.service';
 import { TelegramPostGroupsService } from '../telegram-channels/telegram-post-groups.service';
@@ -96,6 +97,7 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
     private readonly telegramManagedPostPublicationService: TelegramManagedPostPublicationService,
     private readonly telegramManagedPostRemoteSyncService: TelegramManagedPostRemoteSyncService,
     private readonly telegramManagedPostMoveService: TelegramManagedPostMoveService,
+    private readonly telegramManagedPostMoveRequestService: TelegramManagedPostMoveRequestService,
     private readonly mtprotoClient: TelegramMtprotoClient,
     private readonly sourceAccessService: TelegramSourceAccessService,
     private readonly encryptionService: TokenEncryptionService,
@@ -258,7 +260,7 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
       },
       include: {
         managedPost: {
-          select: { workspaceId: true, telegramChannelId: true, status: true, scheduledAt: true },
+          select: { workspaceId: true, telegramChannelId: true, status: true, scheduledAt: true, scheduleTargetAt: true },
         },
         telegramPost: { select: { workspaceId: true, telegramChannelId: true } },
       },
@@ -665,6 +667,7 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
       get telegramChannelAccessService() { return service.telegramChannelAccessService; },
       get telegramManagedPostCommandService() { return service.telegramManagedPostCommandService; },
       get telegramManagedPostMoveService() { return service.telegramManagedPostMoveService; },
+      get telegramManagedPostMoveRequestService() { return service.telegramManagedPostMoveRequestService; },
       get telegramManagedPostPublicationService() {
         return service.telegramManagedPostPublicationService;
       },

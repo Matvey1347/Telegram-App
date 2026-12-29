@@ -1,18 +1,21 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Landmark, Wallet } from "lucide-react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BottomBar, bottomBarItems } from "./bottom-bar";
 import { createActionsFor, createHrefForSlot, createMenuFor } from "./create-actions";
 import { CreateSheet } from "./create-sheet";
 
 vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+const navigation = vi.hoisted(() => ({ search: "" }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(navigation.search) }));
+beforeEach(() => { localStorage.clear(); navigation.search = ""; });
 
 const kinds = (isOwner: boolean, ...permissionKeys: string[]) =>
   createMenuFor({ isOwner, permissionKeys }).map((action) => action.kind);
 
 describe("bottom bar", () => {
   it("fills the place of a closed section with the next allowed one", () => {
-    expect(bottomBarItems({ canViewAdmin: false }).map((item) => item.href)).toEqual(["/", "/ad-campaigns", "/telegram-posts", "/finance"]);
+    expect(bottomBarItems({ canViewAdmin: false }).map((item) => item.href)).toEqual(["/", "/ad-campaigns", "/ad-sales", "/finance"]);
     const limited = bottomBarItems({ canViewAdmin: false, effectivePermissionKeys: ["posts.view", "posts.viewCalendar", "channels.view"], effectiveFeatureIds: [] });
     expect(limited.map((item) => item.href)).not.toContain("/finance");
     expect(limited.map((item) => item.href)).not.toContain("/ad-campaigns");
@@ -26,6 +29,47 @@ describe("bottom bar", () => {
     expect(onCreate).toHaveBeenCalledOnce();
     rerender(<BottomBar pathname="/finance" access={{ canViewAdmin: false }} createOpen={false} />);
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("returns to the last CRM chat for the active workspace, or the CRM list when none exists", () => {
+    const props = { access: { canViewAdmin: false }, createOpen: false, workspaceId: "one", userId: "user" };
+    const { rerender } = render(<BottomBar {...props} pathname="/" />);
+    expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales");
+    navigation.search = "conversationId=chat-a";
+    rerender(<BottomBar {...props} pathname="/ad-sales/inbox" />);
+    navigation.search = "";
+    rerender(<BottomBar {...props} pathname="/finance" />);
+    expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales/inbox?conversationId=chat-a");
+    rerender(<BottomBar {...props} workspaceId="two" pathname="/finance" />);
+    expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales");
+  });
+
+  it("does not save the previous workspace chat when the workspace changes on that page", () => {
+    const props = { access: { canViewAdmin: false }, createOpen: false, userId: "user" };
+    navigation.search = "conversationId=chat-a";
+    const { rerender } = render(<BottomBar {...props} workspaceId="one" pathname="/ad-sales/inbox" />);
+    rerender(<BottomBar {...props} workspaceId="two" pathname="/ad-sales/inbox" />);
+    navigation.search = "";
+    rerender(<BottomBar {...props} workspaceId="two" pathname="/finance" />);
+    expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales");
+  });
+
+  it("does not replay a create action or restore a chat after access is removed", () => {
+    const props = { access: { canViewAdmin: false }, createOpen: false, userId: "user", workspaceId: "one" };
+    navigation.search = "conversationId=chat-a&createDeal=1&contactId=client-a";
+    const { rerender } = render(<BottomBar {...props} pathname="/ad-sales/inbox" />);
+    navigation.search = "";
+    rerender(<BottomBar {...props} pathname="/finance" />);
+    expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales/inbox?conversationId=chat-a");
+    rerender(<BottomBar {...props} access={{ canViewAdmin: false, effectivePermissionKeys: [] }} pathname="/finance" />);
+    expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales");
+  });
+
+  it("does not restore leads after lead access is removed", () => {
+    const props = { access: { canViewAdmin: false }, createOpen: false, userId: "user", workspaceId: "one" };
+    const { rerender } = render(<BottomBar {...props} pathname="/ad-sales/leads" />);
+    rerender(<BottomBar {...props} access={{ canViewAdmin: false, effectivePermissionKeys: ["adSales.crm.viewAny"] }} pathname="/finance" />);
+    expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales");
   });
 });
 
