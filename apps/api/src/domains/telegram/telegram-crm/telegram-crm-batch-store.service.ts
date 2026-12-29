@@ -29,7 +29,11 @@ import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writ
 type BatchContext = {
   workspaceId: string;
   accountId: string;
-  autoContact?: { ownerMemberId: string | null; createdByUserId: string };
+  autoContact?: {
+    ownerMemberId: string | null;
+    createdByUserId: string | null;
+    onlyNewConversations?: boolean;
+  };
 };
 const serializeCheckpoint = (value: TelegramCrmMtprotoCheckpoint) =>
   JSON.stringify(value);
