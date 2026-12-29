@@ -103,7 +103,7 @@ export function CalendarSlotCard({
               {tx("Agreed")}{" "}{displayPrice ? <DisplayMoneyAmount money={displayPrice} /> : moneyLabel(agreedPrice, agreedCurrency || slot.currency)}
             </p>
           ) : null}
-          {amountUnknown && !financeSkipped ? <p className="pt-1 text-xs opacity-90">{i18n?.t("dealCard.noSum") ?? "Amount not specified"}</p> : null}
+          {amountUnknown && !financeSkipped ? <p className="pt-1 text-xs opacity-90">{tx("Amount not specified")}</p> : null}
           {slot.existingPlacement.status !== "RESERVED" ? (
             <p className="text-xs opacity-70">
               {tx("Assigned time:")}{" "}{channelLocalTime(slot.scheduledAt, slot.timezone)}

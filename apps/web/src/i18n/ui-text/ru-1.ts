@@ -311,6 +311,7 @@ const ru: Record<string, string> = {
   "Advertiser": "Рекламодатель",
   "Advertising sale": "Продажа рекламы",
   "Agreed": "Согласовано",
+  "Amount not specified": "сумма не указана",
   "Assigned time:": "Назначенное время:",
   "Could not load client orders.": "Не удалось загрузить заказы клиента.",
   "This client has no orders.": "У этого клиента нет заказов.",

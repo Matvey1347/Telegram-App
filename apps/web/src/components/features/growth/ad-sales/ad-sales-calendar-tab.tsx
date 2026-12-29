@@ -399,7 +399,7 @@ export function CalendarTab(props: {
                             details.placement?.financeSkipped,
                           );
                           const dealRevenue = isUnspecifiedLeadsAmount(details.placement) && !isFree
-                            ? i18n?.t("dealCard.noSum") ?? "Amount not specified"
+                            ? tx("Amount not specified")
                             : isFree
                             ? details.placement?.dealKind === "LEADS" ? i18n?.t("adSale.leads") ?? tx("Leads") : tx("Free")
                             : saleDetails(deal.entries.map(({ slot }) => slot))
