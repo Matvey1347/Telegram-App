@@ -1,0 +1,15 @@
+import type { AddCrossPromotionPendingPublicationPayload, CrossPromotionPlan } from "@telegram-system/shared";
+import { postFingerprint } from "./cross-promotion-edit-changes";
+
+/** A replay may return a publication from an earlier request with different content. */
+export function matchesPendingPublication(plan: CrossPromotionPlan, pendingId: string, requested: AddCrossPromotionPendingPublicationPayload) {
+  const saved = plan.publicationPost?.publisherPublications?.find((item) => item.id === pendingId);
+  if (!saved) return false;
+  const post = { ...requested.post, title: requested.post.title?.trim() || plan.title };
+  const slots = (items: typeof saved.placements) => items.map((item) => JSON.stringify([
+    item.telegramChannelId, Date.parse(item.scheduledAt), item.deleteAt ? Date.parse(item.deleteAt) : null,
+    item.telegramAdProductId ?? null, item.expectedViews ?? null,
+  ])).sort();
+  return postFingerprint(saved.post) === postFingerprint(post)
+    && JSON.stringify(slots(saved.placements)) === JSON.stringify(slots(requested.placements));
+}

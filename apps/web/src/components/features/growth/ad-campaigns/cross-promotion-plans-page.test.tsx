@@ -94,7 +94,7 @@ vi.mock("./promo-form-modal", () => ({
   PromoFormModal: ({ open, title }: { open: boolean; title: string }) => open ? <div role="dialog" aria-label={title} /> : null,
 }));
 vi.mock("./cross-promotion-plan-card", () => ({
-  CrossPromotionPlanCard: ({ plan, onSendToBot, onEdit, onResume, onDelete, onOpenPromo, onDismissPending }: {
+  CrossPromotionPlanCard: ({ plan, onSendToBot, onEdit, onResume, onDelete, onOpenPromo, onDismissPending, onCompletePending }: {
     plan: CrossPromotionPlan;
     onSendToBot: (plan: CrossPromotionPlan) => void;
     onEdit: (plan: CrossPromotionPlan) => void;
@@ -102,6 +102,7 @@ vi.mock("./cross-promotion-plan-card", () => ({
     onDelete?: () => void;
     onOpenPromo: (id: string) => void;
     onDismissPending?: (pending: NonNullable<CrossPromotionPlan["pendingPlacements"]>[number]) => void;
+    onCompletePending?: (pending: NonNullable<CrossPromotionPlan["pendingPlacements"]>[number]) => void;
   }) => (
     <>
       <button onClick={() => onSendToBot(plan)} aria-label="Send confirmation to bot">{plan.title}</button>
@@ -111,8 +112,13 @@ vi.mock("./cross-promotion-plan-card", () => ({
       {plan.activeJob ? <p>Job {plan.activeJob.id}</p> : null}
       <button onClick={() => onOpenPromo("promo-1")}>Open promo</button>
       {plan.pendingPlacements?.map((pending) => <button key={pending.id} onClick={() => onDismissPending?.(pending)}>Dismiss {pending.id}</button>)}
+      {plan.pendingPlacements?.map((pending) => <button key={`complete-${pending.id}`} onClick={() => onCompletePending?.(pending)}>Complete {pending.id}</button>)}
     </>
   ),
+}));
+vi.mock("./pending-publication-modal", () => ({
+  PendingPublicationModal: ({ onSubmit }: { onSubmit: (payload: unknown) => Promise<void> }) =>
+    <button onClick={() => void onSubmit({ post: { title: "", text: "Ready", imageUrls: [], buttonRows: [] }, placements: [] })}>Schedule pending</button>,
 }));
 
 describe("CrossPromotionPlansPage query loading", () => {
@@ -135,6 +141,34 @@ describe("CrossPromotionPlansPage query loading", () => {
     vi.spyOn(crossPromotionPlansApi, "listAll").mockResolvedValue([]);
     vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([]);
     vi.spyOn(telegramChannelNetworksApi, "listOptions").mockResolvedValue([]);
+  });
+
+  it("sends the chosen debt and publication to the server and updates the plan", async () => {
+    vi.spyOn(sectionTabs, "useIsV2").mockReturnValue(true);
+    const pending = { id: "pending-1", side: "MINE" as const, placements: [], createdAt: "2026-09-13T10:00:00.000Z" };
+    const plan = { id: "plan-1", title: "Exchange", kind: "DIRECT_MUTUAL", status: "ACTIVE", pendingPlacements: [pending] } as unknown as CrossPromotionPlan;
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValueOnce([plan]).mockResolvedValue([{ ...plan, pendingPlacements: [] }]);
+    const saved = { ...plan, pendingPlacements: [], publicationPost: { publisherPublications: [{ id: "pending-1", post: { title: "Exchange", text: "Ready", imageUrls: [], buttonRows: [] }, placements: [] }] } } as unknown as CrossPromotionPlan;
+    const add = vi.spyOn(crossPromotionPlansApi, "completePending").mockResolvedValue(saved);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} /></QueryClientProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Complete pending-1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Schedule pending" }));
+    await waitFor(() => expect(add).toHaveBeenCalledWith("plan-1", "pending-1", { post: { title: "", text: "Ready", imageUrls: [], buttonRows: [] }, placements: [] }));
+    expect(pushToast).toHaveBeenCalledWith("Publication scheduled", "success");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Complete pending-1" })).not.toBeInTheDocument());
+  });
+
+  it("does not claim the requested post was scheduled when a previous attempt already saved different content", async () => {
+    vi.spyOn(sectionTabs, "useIsV2").mockReturnValue(true);
+    const pending = { id: "pending-1", side: "MINE" as const, placements: [], createdAt: "2026-09-13T10:00:00.000Z" };
+    const plan = { id: "plan-1", title: "Exchange", kind: "DIRECT_MUTUAL", status: "ACTIVE", pendingPlacements: [pending] } as unknown as CrossPromotionPlan;
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([plan]);
+    vi.spyOn(crossPromotionPlansApi, "completePending").mockResolvedValue({ ...plan, pendingPlacements: [], publicationPost: { publisherPublications: [{ id: "pending-1", post: { title: "Exchange", text: "Earlier post", imageUrls: [], buttonRows: [] }, placements: [] }] } } as unknown as CrossPromotionPlan);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} /></QueryClientProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Complete pending-1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Schedule pending" }));
+    await waitFor(() => expect(pushToast).toHaveBeenCalledWith("The saved result differs from the request. Check the promotion.", "info"));
+    expect(pushToast).not.toHaveBeenCalledWith("Publication scheduled", "success");
   });
 
   it("confirms before dismissing one pending publication and uses the returned plan", async () => {

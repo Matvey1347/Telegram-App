@@ -1,5 +1,6 @@
 import type {
   CreateCrossPromotionPlanPayload,
+  AddCrossPromotionPendingPublicationPayload,
   UpdateCrossPromotionPlanDetails,
   CrossPromotionPlan,
   CrossPromotionSaveReport,
@@ -23,6 +24,9 @@ export const crossPromotionPlanKeys = {
 };
 
 export const crossPromotionPlansApi = {
+  completePending: async (planId: string, pendingId: string, payload: AddCrossPromotionPendingPublicationPayload, workspaceId?: string) =>
+    (await api.post<CrossPromotionPlan>(`${basePath}/${encodeURIComponent(planId)}/pending-placements/${encodeURIComponent(pendingId)}/publication`, payload,
+      withFeedback({ feedback: { mode: "managed" }, ...(workspaceId ? { headers: { "X-Workspace-Id": workspaceId } } : {}) }))).data,
   dismissPending: async (planId: string, pendingId: string, successMessage: string) =>
     (await api.post<CrossPromotionPlan>(`${basePath}/${encodeURIComponent(planId)}/pending-placements/${encodeURIComponent(pendingId)}/dismiss`, undefined, withFeedback({ feedback: { successMessage } }))).data,
   listAll: async () => (await api.get<CrossPromotionPlan[]>(basePath)).data,
