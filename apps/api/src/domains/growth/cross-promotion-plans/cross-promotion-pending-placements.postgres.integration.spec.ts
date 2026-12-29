@@ -1358,6 +1358,93 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     expect(telegram.createManagedPost).not.toHaveBeenCalled();
   });
 
+  it('keeps a second partner promo with the same channel and link', async () => {
+    const { service } = setup();
+    const { planId, pendingId } = await seed({
+      side: 'PARTNER',
+      targetChannelId: channels[2],
+    });
+    const first = {
+      clientId: 'first',
+      telegramChannelId: channels[2],
+      inviteLinkId: linkId,
+    };
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: { targets: [first] },
+    });
+    const second = { ...first, clientId: pendingId };
+    await service.addPublication(
+      'user',
+      planId,
+      pendingId,
+      { post: post('Second promo'), placements: [], target: second },
+      allowed,
+    );
+    expect((await plan(planId)).targets).toEqual([first, second]);
+  });
+
+  it('creates and reopens two independent promos of the same channel', async () => {
+    const { plans } = setup();
+    const otherLink = await db.telegramInviteLink.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channels[2],
+        name: 'Other',
+        url: `https://t.me/+${randomUUID()}`,
+      },
+    });
+    const targets = [
+      {
+        clientId: 'one',
+        telegramChannelId: channels[2],
+        inviteLinkId: linkId,
+        customPost: post('One'),
+      },
+      {
+        clientId: 'two',
+        telegramChannelId: channels[2],
+        inviteLinkId: otherLink.id,
+        customPost: post('Two'),
+      },
+    ];
+    const form = {
+      kind: 'DIRECT_MUTUAL' as const,
+      title: 'Two promos',
+      publisherChannelIds: [channels[0]],
+      targets,
+      publicationPost: {
+        ...post('Partner'),
+        publisherPublications: [
+          {
+            id: 'mine',
+            post: post('Partner'),
+            placements: slots([channels[0]]),
+          },
+        ],
+        partnerPublications: targets.map((target) => ({
+          id: target.clientId,
+          target,
+          post: target.customPost,
+          placements: [],
+        })),
+      },
+      scheduledAt: at(30),
+    };
+    const created = (await plans.create('user', form)) as unknown as {
+      id: string;
+    };
+    const reopened = (await plans.get('user', created.id)) as unknown as {
+      targets: typeof targets;
+      publicationPost: typeof form.publicationPost;
+    };
+    expect(reopened.targets).toEqual(targets);
+    expect(reopened.publicationPost.partnerPublications).toMatchObject([
+      { target: { clientId: 'one' }, post: { text: 'One' } },
+      { target: { clientId: 'two' }, post: { text: 'Two' } },
+    ]);
+  });
+
   it('does not close a partner debt for a different channel in the same workspace', async () => {
     const { service, telegram } = setup();
     const { planId, pendingId } = await seed({

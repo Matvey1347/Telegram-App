@@ -19,6 +19,8 @@ import type {
 } from '@telegram-system/shared';
 
 export class CrossPromotionTargetDto {
+  @IsOptional() @IsString() @Matches(/\S/) @MaxLength(64) clientId?: string;
+  @IsOptional() @IsObject() customPost?: TelegramSystemBotPostDraft;
   @IsString() telegramChannelId!: string;
   @IsOptional() @IsString() promoId?: string | null;
   @IsString() inviteLinkId!: string;
@@ -109,6 +111,8 @@ export class RenameCrossPromotionPlanDto {
 /** Fields that do not affect an already-created Telegram publication. */
 export class UpdateCrossPromotionPlanDetailsDto {
   @IsOptional() @IsString() iconId?: string | null;
+  @IsOptional() @IsIn(['PROMO', 'CUSTOM']) partnerPostSource?: 'PROMO' | 'CUSTOM';
+  @IsOptional() @IsObject() partnerPublicationPost?: TelegramSystemBotPostDraft | null;
   @IsString() @Matches(/\S/, { message: 'title must not be blank' }) @MaxLength(160) title!: string;
   @IsOptional() @IsString() advertiserId?: string | null;
   @IsOptional() @IsString() @MaxLength(33) partnerTelegramUsername?:

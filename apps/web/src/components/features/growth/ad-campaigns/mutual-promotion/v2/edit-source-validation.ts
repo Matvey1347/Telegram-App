@@ -9,7 +9,7 @@ export function editSourceProblem(targets: readonly CrossPromotionTargetInput[],
     const needsPromo = promoMode && Boolean(target.promoId);
     const needsLink = Boolean(target.inviteLinkId);
     if (!needsPromo && !needsLink) continue;
-    const source = sources.get(target.telegramChannelId);
+    const source = sources.get(target.clientId ?? target.telegramChannelId);
     if (!source || (needsPromo && (source.promoLoading ?? source.loading)) || (needsLink && (source.linkLoading ?? source.loading))) return "loading";
     if ((needsPromo && ((source.promoFailed ?? source.failed) || source.promo?.id !== target.promoId)) || (needsLink && ((source.linkFailed ?? source.failed) || source.inviteLink?.id !== target.inviteLinkId))) return "failed";
   }

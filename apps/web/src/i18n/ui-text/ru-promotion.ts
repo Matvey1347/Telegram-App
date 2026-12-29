@@ -9,6 +9,7 @@ const ru: Record<string, string> = {
   "Publication source": "Источник публикации",
   "Saved promo": "Сохранённое промо",
   "Custom post": "Свой пост",
+  "Add a text or at least one picture.": "Добавьте текст или хотя бы одну картинку.",
   "Channels being promoted": "Рекламируемые каналы",
   "Select promoted channels": "Выберите рекламируемые каналы",
   "Search your channels": "Поиск по своим каналам",

@@ -639,6 +639,7 @@ export function CrossPromotionPlanView({
                   const channelId = source?.telegramChannelId ?? ownChannels[0]?.id;
                   if (!channelId) return;
                   const added = {
+                    clientId: crypto.randomUUID(),
                     telegramChannelId: channelId,
                     promoId: outboundMode === "CUSTOM" ? null : (source?.promoId ?? ""),
                     inviteLinkId: source?.inviteLinkId ?? "",
