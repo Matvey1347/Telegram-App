@@ -131,12 +131,15 @@ function uniqueSlots(slots: Slot[], publicationId?: string) {
 const isLegacySave = (
   storedPost: CrossPromotionPlacementPost,
   dto: CreateCrossPromotionPlanDto,
+  storedLinks: unknown,
 ) =>
   !storedPost.publisherPublications?.length &&
   !(
     Array.isArray(storedPost.publisherPublications) &&
     Array.isArray(storedPost.publisherPlacements) &&
-    !storedPost.publisherPlacements.length
+    !storedPost.publisherPlacements.length &&
+    Array.isArray(storedLinks) &&
+    !storedLinks.length
   ) &&
   dto.publicationPost.publisherPublications?.length === 1;
 
@@ -154,7 +157,7 @@ export function addedUnsentSlots(
     existing.publicationPost,
     {} as CrossPromotionPlacementPost,
   );
-  if (isLegacySave(storedPost, dto)) return [];
+  if (isLegacySave(storedPost, dto, existing.placementPostIds)) return [];
   const stored = uniqueSlots(
     publisherSlots(
       storedPost,
@@ -207,7 +210,7 @@ export async function checkHistoricalSave(
   );
   // A legacy plan stores one implicit publication; the editor sends it with
   // its own id.
-  const legacy = isLegacySave(storedPost, dto);
+  const legacy = isLegacySave(storedPost, dto, existing.placementPostIds);
   // Every check below sees the instants that will be written: untouched
   // slots keep their exact stored times, seconds included.
   const publicationPost = keepStoredTimes(dto, stored, legacy);

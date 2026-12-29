@@ -104,7 +104,7 @@ export async function saveCompletedPlan(
   );
   if (
     existing.status === 'DRAFT' ||
-    (existing.status === 'ACTIVE' && !storedPlacements.length)
+    (existing.status === 'ACTIVE' && !storedPlacements.length && !addition.links.length)
   ) {
     throw new BadRequestException(
       'This promotion has no scheduled posts. Activate it to create the publications first',
