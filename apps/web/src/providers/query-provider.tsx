@@ -7,7 +7,7 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import { createQueryStorage } from "./query-storage";
+import { createQueryStorage, workspaceCacheBuster } from "./query-storage";
 import { PropsWithChildren, useEffect, useState } from "react";
 import {
   queryRetryDelay,
@@ -364,8 +364,7 @@ export function QueryProvider({ children }: PropsWithChildren) {
   const [buster] = useState(() => {
     if (typeof window === "undefined") return "server";
     // Never restore an old authenticated identity before the cookie is verified.
-    // v4: accounts moved to the new design, a restored shell would still say "classic".
-    return `cache-v4:workspace:${window.localStorage.getItem("selected-workspace-id") ?? "none"}`;
+    return workspaceCacheBuster(window.localStorage.getItem("selected-workspace-id"));
   });
 
   if (!persister) {
