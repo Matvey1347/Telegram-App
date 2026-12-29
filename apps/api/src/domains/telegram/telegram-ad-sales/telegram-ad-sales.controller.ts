@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  GoneException,
   Headers,
   HttpCode,
   Param,
@@ -104,18 +105,13 @@ export class TelegramAdSalesController {
     return this.checkoutAdmission.admit(user.sub, dto, key);
   }
 
+  /** Retired: a page opened before `checkout-jobs` is told to refresh. Nothing was saved. */
   @Post('checkout-workflow')
-  async createPaidReservedSaleWorkflow(
-    @CurrentUser() user: JwtUser,
-    @Body() dto: CreateTelegramAdSaleCheckoutDto,
-    @Res() res: Response,
-  ) {
-    await this.access.requireCheckout(user.sub, dto);
-    return this.streamResponse.stream(res, {
-      eventPrefix: 'telegram_ad_sales.checkout_workflow',
-      persistLifecycleLogs: 'failures',
-      action: (onProgress) =>
-        this.checkoutService.createWorkflow(user.sub, dto, onProgress),
+  retiredCheckoutStream(): never {
+    throw new GoneException({
+      code: 'AD_SALE_CHECKOUT_STREAM_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'checkout-jobs',
     });
   }
 
