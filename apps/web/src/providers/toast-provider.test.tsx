@@ -377,7 +377,7 @@ describe("ToastProvider", () => {
     expect(screen.queryByText("Processing")).not.toBeInTheDocument();
   });
 
-  it("renders compact alerts: no progress bar, one small row, stack pinned to the top on phones", async () => {
+  it("renders compact alerts above the mobile navigation and keeps the desktop position", async () => {
     renderWithProviders(<OperationHarness />);
 
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
@@ -387,8 +387,11 @@ describe("ToastProvider", () => {
     expect(alert.querySelector("[style*='width']")).toBeNull();
     expect(alert).toHaveClass("rounded-lg", "py-2");
     const host = document.getElementById("app-notification-stack") as HTMLElement;
-    expect(host.className).toContain("top-[max(0.75rem,env(safe-area-inset-top))]");
-    expect(host.className).toContain("sm:bottom-4");
+    expect(host.className).toContain("left-[max(0.75rem,env(safe-area-inset-left))]");
+    expect(host.className).toContain("bottom-[calc(5rem+env(safe-area-inset-bottom))]");
+    expect(host.className).toContain("max-w-sm");
+    expect(host.className).toContain("lg:bottom-4");
+    expect(host.className).toContain("lg:right-4");
   });
 
   it("managed mutation events do not create automatic toasts", () => {

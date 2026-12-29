@@ -8,11 +8,13 @@ import { runProgressSequence } from "@/lib/progress";
 import { clearRefreshableCache, reloadWorkspaceData } from "@/lib/refresh-app-data";
 import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
+import { useAppearance } from "@/providers/appearance-provider";
 
 export function useGlobalRefresh() {
   const pathname = useAppPathname();
   const qc = useQueryClient();
   const { t } = useI18n();
+  const { appearance } = useAppearance();
   const { pushToast, setProgress, clearProgress } = useAppToast();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -20,7 +22,7 @@ export function useGlobalRefresh() {
     setRefreshing(true);
     try {
       // The dashboard shows block skeletons while it reloads; no progress alert.
-      if (pathname === "/") {
+      if (pathname === "/" || appearance.design === "v2") {
         await withFreshApiReads(async () => {
           await clearRefreshableCache(qc);
           await reloadWorkspaceData(qc);
