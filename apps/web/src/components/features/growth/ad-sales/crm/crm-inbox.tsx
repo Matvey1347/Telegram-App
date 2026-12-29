@@ -46,6 +46,7 @@ import { CrmInboxHeaderV2, crmHeadIconButton } from "./v2/crm-inbox-header-v2";
 import { useHideOnScroll } from "./use-hide-on-scroll";
 import styles from "./crm-inbox.module.css";
 import { useUiText } from "@/i18n/ui-text";
+import { resolveCrmInboxView } from "./crm-inbox-view";
 
 /** The classic design stays exactly as it was: its empty right side is English in any language. */
 
@@ -88,6 +89,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     staleTime: 60_000,
   });
   const tagOptions = facets.data?.tags ?? fallbackTags.data?.filter(isCrmLocalTag) ?? [];
+  const columns = useCrmStatusColumns();
   const dueAt = facets.data?.nextStatusAt;
   useEffect(() => {
     if (!dueAt) return;
@@ -120,6 +122,42 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   }), [v2, status, tagId, debouncedSearch, unread, archived]);
   const head = useHideOnScroll(JSON.stringify(params));
   const me = useQuery({ queryKey: authKeys.me(), queryFn: authApi.me, staleTime: 5 * 60_000 });
+  const workspaceId = me.data?.workspace.id;
+  const [viewLoaded, setViewLoaded] = useState(false);
+  const loadedWorkspace = useRef<string | null>(null);
+  const skipViewSave = useRef(false);
+  const routeSearch = searchParams.toString();
+  useEffect(() => {
+    if (!workspaceId || !facets.data) return;
+    const key = `crm-inbox-view:${encodeURIComponent(workspaceId)}`;
+    let stored: unknown;
+    try { stored = JSON.parse(window.localStorage.getItem(key) ?? "null"); } catch { stored = undefined; }
+    const defaultStatus = v2 ? CRM_UNSORTED_STATUS : "";
+    const statuses = [...(v2 ? [] : [""]), ...columns.map(({ key: statusKey }) => statusKey)];
+    const view = resolveCrmInboxView(stored, new URLSearchParams(routeSearch), statuses, defaultStatus);
+    window.localStorage.setItem(key, JSON.stringify(view));
+    skipViewSave.current = true;
+    loadedWorkspace.current = workspaceId;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate the persisted view after workspace and facets are known.
+    setStatus(view.status ? view.status as CrmBoardStatus : undefined);
+    setTagId(view.tagId);
+    setUnread(view.unread);
+    setArchived(view.archived);
+    setSearch(view.search);
+    setViewLoaded(true);
+  }, [columns, facets.data, routeSearch, workspaceId]);
+  useEffect(() => {
+    if (!workspaceId || !viewLoaded || loadedWorkspace.current !== workspaceId) return;
+    if (skipViewSave.current) { skipViewSave.current = false; return; }
+    const key = `crm-inbox-view:${encodeURIComponent(workspaceId)}`;
+    window.localStorage.setItem(key, JSON.stringify({
+      status: status ?? (v2 ? CRM_UNSORTED_STATUS : ""),
+      tagId,
+      unread,
+      archived,
+      search: search.trim(),
+    }));
+  }, [archived, search, status, tagId, unread, v2, viewLoaded, workspaceId]);
   // v2: the choice survives folders, filters and search, so chats from several statuses get one action.
   const selection = useCrmChatSelection(`${me.data?.workspace.id ?? ""}|${v2 ? archived : JSON.stringify(params)}`);
   const [chosen, setChosen] = useState<ReadonlyMap<string, CrmInboxConversationItem>>(() => new Map());
@@ -139,7 +177,6 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     if (item) setChosen((current) => new Map(current).set(id, item));
     pick(id);
   };
-  const columns = useCrmStatusColumns();
   const chatItems = useMemo(() => items.map((item) => toChatConversation(item, columns, tx)), [items, columns, tx]);
   const detail = useQuery({
     queryKey: telegramCrmKeys.conversationDetail(conversationId ?? "none"),
