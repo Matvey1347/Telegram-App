@@ -170,9 +170,9 @@ export class CrossPromotionPlanLifecycleService {
         },
       );
       const partnerOnlyStarted =
-        !partnerPlacements.length &&
-        plan.scheduledAt <= now &&
-        plan.deferredOwnOnly;
+        plan.deferredOwnOnly &&
+        (plan.status === 'ACTIVE' ||
+          (!partnerPlacements.length && plan.scheduledAt <= now));
       const isActive =
         hasPublishedPost || hasPartnerPublicationStarted || partnerOnlyStarted;
       // A post with no record cannot be deleted by us or retried: the plan
@@ -224,27 +224,12 @@ export class CrossPromotionPlanLifecycleService {
           return false;
         })
         .map((placement) => placement.managedPostId);
-      if (partnerOnlyStarted) {
-        for (const managedPost of managedPosts) {
-          if (
-            ['SCHEDULED', 'PUBLISHING'].includes(managedPost.status) ||
-            (managedPost.status === 'FAILED' &&
-              managedPost.deliveryNextAttemptAt)
-          ) {
-            awaiting.push(
-              Math.max(
-                now.getTime() + 60_000,
-                managedPost.scheduledAt?.getTime() ?? 0,
-              ),
-            );
-          }
-        }
-      }
       const awaitingAt = awaiting.length
         ? new Date(Math.min(...awaiting))
         : null;
       const pendingPublicationConfirmationAt =
-        !allPublished && !plan.botPublicationConfirmedAt
+        !allPublished &&
+        (!plan.botPublicationConfirmedAt || plan.deferredOwnOnly)
           ? nextPublicationConfirmationAt(managedPosts, now)
           : null;
       if (!dueIds.length && (!hasDueMissingPost || awaitingAt)) {

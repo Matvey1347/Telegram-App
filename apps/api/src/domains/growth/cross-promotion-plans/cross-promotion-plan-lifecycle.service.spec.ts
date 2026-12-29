@@ -183,6 +183,109 @@ describe('CrossPromotionPlanLifecycleService', () => {
     });
   });
 
+  it.each([
+    'moved own post',
+    'future partner time',
+    'failed retry',
+    'confirmation already sent',
+  ])(
+    'keeps the active promotion and the real next wake after %s',
+    async (scenario) => {
+      const now = new Date('2026-09-16T10:00:00Z');
+      const future = new Date('2026-09-16T15:00:00Z');
+      const retry = new Date('2026-09-16T14:00:00Z');
+      const failed = scenario === 'failed retry';
+      const target = {
+        telegramChannelId: 'target',
+        promoId: 'promo',
+        inviteLinkId: 'link',
+      };
+      const ownSlot = {
+        telegramChannelId: 'own',
+        scheduledAt: failed ? '2026-09-16T09:00:00Z' : future.toISOString(),
+        deleteAt: '2026-09-17T15:00:00Z',
+      };
+      const plan = {
+        ...duePlan,
+        status: 'ACTIVE',
+        kind: 'DIRECT_MUTUAL',
+        deferredOwnOnly: true,
+        targets: [target],
+        scheduledAt:
+          scenario === 'moved own post'
+            ? future
+            : new Date('2026-09-16T09:00:00Z'),
+        botPublicationConfirmedAt:
+          scenario === 'confirmation already sent'
+            ? new Date('2026-09-16T09:30:00Z')
+            : null,
+        placementPostIds: [
+          {
+            managedPostId: 'post',
+            telegramChannelId: 'own',
+            publicationId: 'debt',
+          },
+        ],
+        publicationPost: {
+          text: 'Own',
+          publisherPublications: [
+            { id: 'debt', post: { text: 'Own' }, placements: [ownSlot] },
+          ],
+          partnerPublications: [
+            {
+              id: 'partner',
+              target,
+              post: { text: 'Ready' },
+              placements:
+                scenario === 'future partner time'
+                  ? [
+                      {
+                        telegramChannelId: 'target',
+                        scheduledAt: future.toISOString(),
+                      },
+                    ]
+                  : [],
+            },
+          ],
+        },
+      };
+      const prisma = {
+        crossPromotionPlan: {
+          findMany: jest.fn().mockResolvedValue([plan]),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+        telegramManagedPost: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([
+              {
+                id: 'post',
+                status: failed ? 'FAILED' : 'SCHEDULED',
+                telegramRemoteStatus: 'NONE',
+                scheduledAt: new Date(ownSlot.scheduledAt),
+                deliveryNextAttemptAt: failed ? retry : null,
+                telegramIdLastCheckedAt: null,
+              },
+            ]),
+        },
+      };
+      const service = new CrossPromotionPlanLifecycleService(
+        prisma as never,
+        {} as never,
+        {} as never,
+      );
+      await service.processDueActions(now);
+      expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+        where: whereUnchanged,
+        data: {
+          status: 'ACTIVE',
+          nextDueAt: failed ? retry : future,
+          lastError: null,
+        },
+      });
+    },
+  );
+
   it('signals the scheduler after lifecycle work so an external caller can rearm it', async () => {
     const notify = jest.spyOn(
       scheduledTaskWakeNotifier,
