@@ -17,10 +17,12 @@ import {
 } from "@tanstack/react-query";
 import axios from "axios";
 import {
+  TELEGRAM_POSTS_ERROR_KEYS,
   WORKSPACE_JOB_ACTIVE_STATUSES,
   type WorkspaceJob,
   type WorkspaceJobStatus,
 } from "@telegram-system/shared";
+import type { TranslationKey } from "@/i18n/catalog";
 import { useAuth } from "@/hooks/use-auth";
 import { useDocumentVisibility } from "@/hooks/use-document-visibility";
 import { withFreshApiReads, workspaceJobsApi } from "@/lib/api";
@@ -313,11 +315,22 @@ function WorkspaceJobFollower({
     // Its author is told; a watcher only gets the section refreshed.
     if (unseen && !quiet) {
       const result = startOperation({ id: toastId(id), title, message: "" });
-      const message = t(`workspaceJobs.result.${job.status as Outcome}`, {
+      const counts = t(`workspaceJobs.result.${job.status as Outcome}`, {
         completed,
         total,
         failed,
       });
+      // One reason is told; the section keeps the rest in view.
+      const first = job.failures.find((failure) => failure.title);
+      const known = TELEGRAM_POSTS_ERROR_KEYS[
+        first?.error.code as keyof typeof TELEGRAM_POSTS_ERROR_KEYS
+      ] as TranslationKey | undefined;
+      const reason = known
+        ? t(known, first?.error.params)
+        : first?.error.message;
+      const message = first
+        ? `${counts}\n${[first.title, reason].filter(Boolean).join(": ")}`
+        : counts;
       if (job.status === "CANCELLED") {
         result.dismiss();
         pushToast(`${title}\n${message}`, "info");

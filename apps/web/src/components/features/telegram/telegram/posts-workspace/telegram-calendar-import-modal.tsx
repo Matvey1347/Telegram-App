@@ -40,6 +40,7 @@ type Model = Pick<
   | "autoPlannerPreviewSource"
   | "scheduleAutoPlannerPreview"
   | "scheduleAutoPlannerPending"
+  | "scheduleAutoPlannerAccepted"
   | "removeAutoPlannerAssignment"
   | "replaceAutoPlannerAssignmentPost"
   | "openPostInNewTab"
@@ -110,6 +111,7 @@ export function TelegramCalendarImportModal({ model }: { model: Model }) {
     autoPlannerPreviewSource,
     scheduleAutoPlannerPreview,
     scheduleAutoPlannerPending,
+    scheduleAutoPlannerAccepted,
     removeAutoPlannerAssignment,
     replaceAutoPlannerAssignmentPost,
     openPostInNewTab,
@@ -137,6 +139,7 @@ export function TelegramCalendarImportModal({ model }: { model: Model }) {
       title={t("telegram.posts.import.title")}
       size="xl"
       loading={scheduleAutoPlannerPending}
+      allowCloseWhileLoading={scheduleAutoPlannerAccepted}
     >
       <div className="grid min-w-0 grid-cols-1 gap-4">
         <div className="min-w-0 space-y-4">

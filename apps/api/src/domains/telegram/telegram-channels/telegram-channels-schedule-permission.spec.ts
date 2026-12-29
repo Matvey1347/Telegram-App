@@ -121,7 +121,6 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         scoped(TelegramChannelsService, (a) => ({
           scheduleManagedPost: spy('schedule', () => a),
           scheduleManagedPostForUser: spy('schedule', () => a),
-          scheduleManagedPostsBatch: spy('batch', () => a),
           schedulePostGroupSequence: spy('sequence', () => a),
           publishPostGroup: spy('publishAll', () => a),
         })),
@@ -169,12 +168,6 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       'schedule-stream',
       '/telegram-channels/c1/managed-posts/p1/schedule-stream',
       'schedule',
-    ],
-    ['batch', '/telegram-channels/c1/managed-posts/schedule-batch', 'batch'],
-    [
-      'batch-stream',
-      '/telegram-channels/c1/managed-posts/schedule-batch-stream',
-      'batch',
     ],
     [
       'batch-job',
@@ -247,6 +240,21 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       // Not a member of ws-a at all.
       await post(url, 'otherOwner', 'ws-a').expect(403);
       expect(calls).toEqual([call]);
+    },
+  );
+
+  it.each(['schedule-batch', 'schedule-batch-stream'])(
+    '%s tells an out of date page to refresh and schedules nothing',
+    async (route) => {
+      const res = await post(
+        `/telegram-channels/c1/managed-posts/${route}`,
+        'scheduler',
+      );
+      expect(res.status).toBe(410);
+      expect(res.body).toMatchObject({
+        code: 'TELEGRAM_POST_SCHEDULE_BATCH_RETIRED',
+      });
+      expect(calls).toEqual([]);
     },
   );
 

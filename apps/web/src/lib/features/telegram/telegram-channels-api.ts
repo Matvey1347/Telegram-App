@@ -11,6 +11,7 @@ import type {
   RescheduleChannelScheduledPostsPlan,
   RescheduleChannelScheduledPostsResult,
   ScheduleManagedPostsBatchPayload,
+  WorkspaceJobAdmission,
   TelegramChannelSyncProgressItem,
   TelegramChannelPerformanceHistory,
   TelegramChannelPerformanceHistoryRange,
@@ -692,23 +693,22 @@ export function createTelegramChannelsApi({
           `/telegram-channels/${channelId}/reschedule-managed-posts-plan`,
         )
       ).data,
-    scheduleManagedPostsBatch: async (
+    /** Plans the posts as a server job: it goes on when the page is closed. */
+    scheduleManagedPostsBatchJob: async (
       channelId: string,
       payload: ScheduleManagedPostsBatchPayload,
-      onProgress?: BulkProgressHandler,
+      idempotencyKey: string,
     ) =>
-      onProgress
-        ? streamBulkAction(
-            `/telegram-channels/${channelId}/managed-posts/schedule-batch-stream`,
-            payload,
-            onProgress,
-          )
-        : (
-            await api.post<BulkActionResult>(
-              `/telegram-channels/${channelId}/managed-posts/schedule-batch`,
-              payload,
-            )
-          ).data,
+      (
+        await api.post<WorkspaceJobAdmission>(
+          `/telegram-channels/${channelId}/managed-posts/schedule-batch-jobs`,
+          payload,
+          {
+            ...silentFeedbackConfig,
+            headers: { "Idempotency-Key": idempotencyKey },
+          },
+        )
+      ).data,
     deleteManagedPost: async (channelId: string, postId: string) =>
       (
         await api.delete<TelegramManagedPost>(

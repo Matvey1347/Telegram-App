@@ -5,16 +5,26 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { WorkspaceJob } from "@telegram-system/shared";
 import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { workspaceJobKeys } from "@/lib/query-keys";
 import { TestI18nProvider } from "@/test/render-with-i18n";
 import { TelegramCalendarImportModal } from "./telegram-calendar-import-modal";
 import { useTelegramAutomaticPlanner } from "./use-telegram-automatic-planner";
 
-const mocks = vi.hoisted(() => ({ schedule: vi.fn(), toast: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  schedule: vi.fn(),
+  toast: vi.fn(),
+  track: vi.fn(),
+}));
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
-  telegramChannelsApi: { scheduleManagedPostsBatch: mocks.schedule },
+  telegramChannelsApi: { scheduleManagedPostsBatchJob: mocks.schedule },
+}));
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJobs: () => ({ track: mocks.track }),
 }));
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: mocks.toast }),
@@ -61,13 +71,9 @@ function Harness() {
     setAutoPlannerPreview: setPlan,
     autoPlannerPreviewSource: "import",
     setCalendarPlanImportContent: setContent,
-    invalidatePlannerCalendar: vi.fn().mockResolvedValue(undefined),
     pushToast: mocks.toast,
     t: (key: string) => key,
     localizedApiError: () => "Failed",
-    setProgress: vi.fn(),
-    clearProgress: vi.fn(),
-    locale: "en",
   } as unknown as Parameters<typeof useTelegramAutomaticPlanner>[0];
   const planner = useTelegramAutomaticPlanner(input);
   const model = {
@@ -84,42 +90,79 @@ function Harness() {
   } as unknown as Parameters<typeof TelegramCalendarImportModal>[0]["model"];
   return <TelegramCalendarImportModal model={model} />;
 }
-function start() {
-  render(
+let client: QueryClient;
+const page = () => (
+  <QueryClientProvider client={client}>
     <TestI18nProvider>
       <Harness />
-    </TestI18nProvider>,
-  );
+    </TestI18nProvider>
+  </QueryClientProvider>
+);
+function start() {
+  render(page());
   fireEvent.click(screen.getByText("Schedule"));
 }
-beforeEach(() => vi.resetAllMocks());
-it("keeps the import open and shows a modal loader while scheduling, then closes on success with one alert", async () => {
-  let finish!: (value: unknown) => void;
-  mocks.schedule.mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
+const job = (changes: Partial<WorkspaceJob> = {}) =>
+  ({
+    id: "job-1",
+    kind: "posts.schedule_batch",
+    status: "RUNNING",
+    failures: [],
+    ...changes,
+  }) as WorkspaceJob;
+/** What a read of the shared job layer brings. */
+const read = (changes: Partial<WorkspaceJob>) =>
+  act(async () => {
+    client.setQueryData(workspaceJobKeys.detail("job-1"), job(changes));
+  });
+const accepted = () => waitFor(() => expect(mocks.track).toHaveBeenCalled());
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  client = new QueryClient();
+  mocks.schedule.mockResolvedValue({ job: job(), replayed: false });
+});
+
+it("hands the plan to a server job, shows a loader until it ends and then closes", async () => {
   start();
   expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
-  expect(screen.getByRole("status")).toBeVisible();
-  expect(mocks.toast).not.toHaveBeenCalled();
-  await act(async () =>
-    finish({
-      total: 1,
-      successCount: 1,
-      failedCount: 0,
-      skippedCount: 0,
-      results: [{ postId: "post-1", success: true }],
-    }),
+  await accepted();
+  expect(mocks.schedule).toHaveBeenCalledWith(
+    "channel",
+    { items: preview.assignments },
+    expect.any(String),
   );
+  expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+
+  await read({ status: "SUCCEEDED" });
+
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
-  expect(mocks.toast).toHaveBeenCalledTimes(1);
-  expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), "success");
+  // The shared job layer tells the outcome.
+  expect(mocks.toast).not.toHaveBeenCalled();
 });
-it("keeps the imported content and preview available after an error", async () => {
+
+it("lets the window be closed once the server has the plan, not before", async () => {
+  let answer!: (value: unknown) => void;
+  mocks.schedule.mockReturnValue(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  start();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.getByRole("dialog")).toBeVisible();
+
+  await act(async () => answer({ job: job(), replayed: false }));
+  fireEvent.keyDown(document, { key: "Escape" });
+
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+});
+
+it("keeps the imported content and preview available after a refusal", async () => {
   mocks.schedule.mockRejectedValue(new Error("failed"));
   start();
   await waitFor(() =>
@@ -129,29 +172,34 @@ it("keeps the imported content and preview available after an error", async () =
   expect(screen.getByText("Original plan")).toBeVisible();
   expect(screen.getByText("Schedule")).toBeVisible();
 });
-it("keeps failed assignments available for retry after a partial failure", async () => {
-  mocks.schedule.mockResolvedValue({
-    total: 1,
-    successCount: 0,
-    failedCount: 1,
-    skippedCount: 0,
-    results: [{ postId: "post-1", success: false }],
-  });
+
+it("keeps failed assignments available for another attempt", async () => {
   start();
+  await accepted();
+  await read({
+    status: "FAILED",
+    failures: [
+      {
+        stepKey: "post-1",
+        channel: null,
+        error: { code: "TELEGRAM_POST_INVALID_SCHEDULE" },
+        retryable: true,
+      },
+    ],
+  });
   await waitFor(() =>
-    expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), "error"),
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy", "true"),
   );
-  expect(screen.getByRole("dialog")).toBeVisible();
+  client.clear();
   fireEvent.click(screen.getByText("Schedule"));
   await waitFor(() => expect(mocks.schedule).toHaveBeenCalledTimes(2));
+  expect(mocks.schedule.mock.calls[1][1]).toEqual({
+    items: preview.assignments,
+  });
 });
 
 it("keeps the import body inside the phone-width modal instead of letting its grid column overflow", () => {
-  render(
-    <TestI18nProvider>
-      <Harness />
-    </TestI18nProvider>,
-  );
+  render(page());
   const column = screen.getByText("Schedule").closest(".space-y-4");
   const grid = column?.parentElement;
   expect(grid?.className).toContain("grid-cols-1");
