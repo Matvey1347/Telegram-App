@@ -207,11 +207,13 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     status = 'SCHEDULED',
     side = 'MINE',
     owed = [channels[0], channels[1]],
+    targetChannelId,
   }: {
     start?: number;
     status?: 'SCHEDULED' | 'ACTIVE' | 'COMPLETED';
     side?: 'MINE' | 'PARTNER';
     owed?: string[];
+    targetChannelId?: string;
   } = {}) => {
     const plan = await db.crossPromotionPlan.create({
       data: {
@@ -246,6 +248,7 @@ integration('publications whose post is added later, on PostgreSQL', () => {
             workspaceId,
             clientId: 'form-1',
             side,
+            targetChannelId,
             placements: side === 'MINE' ? slots(owed) : [],
           },
         },
@@ -991,6 +994,51 @@ integration('publications whose post is added later, on PostgreSQL', () => {
       partnerPublications: [{ id: pendingId, target }],
     });
     expect(row.status).toBe('SCHEDULED');
+    expect(row.pendingPlacements[0].resolvedAt).not.toBeNull();
+    expect(telegram.createManagedPost).not.toHaveBeenCalled();
+  });
+
+  it('does not close a partner debt for a different channel in the same workspace', async () => {
+    const { service, telegram } = setup();
+    const { planId, pendingId } = await seed({
+      side: 'PARTNER',
+      targetChannelId: channels[0],
+    });
+    const target = { telegramChannelId: channels[2], inviteLinkId: linkId };
+    await expect(
+      service.addPublication(
+        'user',
+        planId,
+        pendingId,
+        { post: post('Promo'), placements: [], target },
+        allowed,
+      ),
+    ).rejects.toThrow('channel of the pending publication');
+    const row = await plan(planId);
+    expect(row.targets).toEqual([]);
+    expect(row.status).toBe('SCHEDULED');
+    expect(row.pendingPlacements[0].resolvedAt).toBeNull();
+    expect(telegram.createManagedPost).not.toHaveBeenCalled();
+  });
+
+  it('closes a channel-specific partner debt once under concurrent requests', async () => {
+    const { service, telegram } = setup();
+    const { planId, pendingId } = await seed({
+      side: 'PARTNER',
+      targetChannelId: channels[2],
+    });
+    const target = { telegramChannelId: channels[2], inviteLinkId: linkId };
+    const body = { post: post('Promo'), placements: [], target };
+    const results = await Promise.allSettled([
+      service.addPublication('user', planId, pendingId, body, allowed),
+      service.addPublication('user', planId, pendingId, body, allowed),
+    ]);
+    expect(results.some((result) => result.status === 'fulfilled')).toBe(true);
+    const row = await plan(planId);
+    expect(row.targets).toEqual([target]);
+    expect(row.publicationPost).toMatchObject({
+      partnerPublications: [{ id: pendingId, target }],
+    });
     expect(row.pendingPlacements[0].resolvedAt).not.toBeNull();
     expect(telegram.createManagedPost).not.toHaveBeenCalled();
   });
