@@ -140,6 +140,8 @@ export type TelegramAdvertisedChannel = {
   title: string;
   photoUrl: string | null;
   placementIds: string[];
+  /** Advertiser-channel identity, when the saved link names one. */
+  channelId?: string;
 };
 
 export type TelegramAdSalePlacement = {

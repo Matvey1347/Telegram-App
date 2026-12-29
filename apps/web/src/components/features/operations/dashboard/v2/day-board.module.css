@@ -76,9 +76,15 @@
 .tipHead { display: flex; align-items: center; gap: 8px; padding-bottom: 3px; font-size: 14px; }
 .tipHead > span:first-child:not(:only-child) { flex: none; width: 30px; height: 30px; font-size: 13px; }
 .tipHead small { display: block; color: var(--color-neutral-400); font-size: 12px; }
-.tipRow { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; }
+.tipRow { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; }
 .tipRow > span { color: var(--color-neutral-400); }
-.tipRow b { font-weight: 560; }
+.tipRow b { min-width: 0; font-weight: 560; }
+.tipIdentity { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.tipIdentity > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tipChannels { display: grid; gap: 4px; min-width: 0; }
+.tipChannelAvatar { display: inline-flex; flex: none; width: 20px; height: 20px; font-size: 10px; }
+.tipChannelAvatar > span { width: 20px; height: 20px; font-size: 10px; }
+.tipPaid { display: inline-block; padding: 1px 5px; border-radius: 6px; background: #14532d; color: #bbf7d0; }
 .tipRow[data-bad], .tipRow[data-bad] > span { color: var(--color-rose-300); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; color: var(--color-neutral-500); font-size: 12px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }

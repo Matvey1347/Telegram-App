@@ -23,6 +23,7 @@ function linksIn(value: unknown, found: string[] = []): string[] {
 }
 
 type AdvertisedLink = {
+  advertiserId: string;
   channelName: string;
   channel: { id: string; title: string } | null;
 };
@@ -98,24 +99,9 @@ async function readAdvertisedLinks(
   return channels;
 }
 
-/** The names of the advertised channels, by placement. */
-export async function readAdvertisedChannels(
-  db: PrismaService,
-  workspaceId: string,
-  placementIds: string[],
-): Promise<Map<string, string>> {
-  const links = await readAdvertisedLinks(db, workspaceId, placementIds);
-  return new Map(
-    [...links].map(([id, matched]) => [
-      id,
-      [...new Set(matched.map(titleOf))].join(', '),
-    ]),
-  );
-}
-
 /**
- * The same channels of one deal with their pictures. Each is listed once: a picture may be stored
- * as a whole data URL, too heavy to repeat for every placement.
+ * Advertised channels with their pictures, grouped within each client. Each is listed once:
+ * a picture may be stored as a whole data URL, too heavy to repeat for every placement.
  */
 export async function readDealAdvertisedChannels(
   db: PrismaService,
@@ -124,19 +110,33 @@ export async function readDealAdvertisedChannels(
 ): Promise<TelegramAdvertisedChannel[]> {
   const links = await readAdvertisedLinks(db, workspaceId, placementIds);
   const found = new Map<string, TelegramAdvertisedChannel & { id?: string }>();
+  const candidates = new Map<string, Set<string>>();
+  for (const matched of links.values())
+    for (const link of matched) {
+      if (!link.channel) continue;
+      const key = `${link.advertiserId}\u0000${titleOf(link)}`;
+      const ids = candidates.get(key) ?? new Set<string>();
+      ids.add(link.channel.id);
+      candidates.set(key, ids);
+    }
   for (const [placementId, matched] of links)
     for (const link of matched) {
       // An older link has only the name: it is the same channel as a newer link names.
       const title = titleOf(link);
-      const channel = found.get(title) ?? {
+      const titleKey = `${link.advertiserId}\u0000${title}`;
+      const ids = candidates.get(titleKey);
+      const id =
+        link.channel?.id ?? (ids?.size === 1 ? [...ids][0] : undefined);
+      const key = `${link.advertiserId}\u0000${id ? `id:${id}` : `title:${title}`}`;
+      const channel = found.get(key) ?? {
         title,
         photoUrl: null,
         placementIds: [],
       };
       if (!channel.placementIds.includes(placementId))
         channel.placementIds.push(placementId);
-      channel.id ??= link.channel?.id;
-      found.set(title, channel);
+      channel.id ??= id;
+      found.set(key, channel);
     }
   const ids = [...found.values()].flatMap((channel) => channel.id ?? []);
   const photos = ids.length
@@ -155,6 +155,10 @@ export async function readDealAdvertisedChannels(
       row?.telegramChannel?.workspaceId === workspaceId
         ? row.telegramChannel.photoUrl
         : null;
-    return { ...channel, photoUrl: row?.photoUrl ?? own };
+    return {
+      ...channel,
+      photoUrl: row?.photoUrl ?? own,
+      ...(id ? { channelId: id } : {}),
+    };
   });
 }

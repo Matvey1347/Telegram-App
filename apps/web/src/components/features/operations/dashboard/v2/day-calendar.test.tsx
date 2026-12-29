@@ -52,6 +52,14 @@ describe("day calendar", () => {
     ]);
   });
 
+  it("attaches advertised channel pictures only to their placements", () => {
+    const items = calendarItems({ placements: [ad(), ad({ id: "other" })], publications: [], advertisedChannels: [
+      { title: "Mirror", photoUrl: "https://example.test/mirror.jpg", placementIds: ["ad-1"] },
+    ] });
+    expect(items.find(({ id }) => id === "ad-1")?.advertisedChannels).toEqual([{ title: "Mirror", photoUrl: "https://example.test/mirror.jpg" }]);
+    expect(items.find(({ id }) => id === "other")?.advertisedChannels).toEqual([]);
+  });
+
   it("writes the agreed format as top/feed", () => {
     expect(chosenFormat(ad(), true)).toBe("1/24");
     expect(chosenFormat(ad({ topMinutes: 30 }), true)).toBe("30 мин/24");

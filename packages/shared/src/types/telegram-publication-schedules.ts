@@ -1,5 +1,6 @@
 import type { ResolvedEmoji } from "./resolved-emoji";
 import type { DisplayMoney } from "./display-money";
+import type { TelegramAdvertisedChannel } from "./telegram-ad-sales";
 
 export type TelegramPublicationSlotKind = "CONTENT" | "AD";
 
@@ -196,6 +197,8 @@ export type TelegramDashboardCalendar = {
   adSlotsByChannel: TelegramPublicationSlotOccurrencesByChannel;
   publications: DashboardPublication[];
   placements: DashboardAdPlacement[];
+  /** Advertised channels are shared by placements so their pictures are sent only once. */
+  advertisedChannels?: TelegramAdvertisedChannel[];
   /** Ads placed before `from` whose promised time on top still lasts inside the range: one per deal in a channel. */
   carriedTops: { channelId: string; until: string; adSaleId?: string }[];
 };
