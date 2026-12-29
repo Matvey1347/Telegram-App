@@ -150,15 +150,11 @@ if (
     });
 
     it('gives every existing chat one card with its status and tags, even when two runs overlap', async () => {
-      await db.telegramCrmPeer.create({
-        data: {
-          workspaceId,
-          telegramUserId: 'old-bot',
-          username: 'zz_shop_bot',
-          conversations: {
-            create: { workspaceId, mtprotoAccountId: secondAccountId, telegramDialogId: 'old-bot' },
-          },
-        },
+      const bot = await db.telegramCrmPeer.create({
+        data: { workspaceId, telegramUserId: 'old-bot', username: 'zz_shop_bot' },
+      });
+      await db.telegramCrmConversation.create({
+        data: { workspaceId, mtprotoAccountId: secondAccountId, telegramCrmPeerId: bot.id, telegramDialogId: 'old-bot' },
       });
       const run = () =>
         ensureExistingCrmCards(db as never, {
