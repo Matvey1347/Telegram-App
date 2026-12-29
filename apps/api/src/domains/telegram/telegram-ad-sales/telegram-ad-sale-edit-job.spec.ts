@@ -513,6 +513,51 @@ describe('saleEditSteps', () => {
       ),
     ).toEqual([]);
   });
+
+  it('does not repeat a deferred price without a lead count', () => {
+    const sale = {
+      dealKind: 'LEADS',
+      financeSkipped: false,
+      leadCount: null,
+      leadUnitPrice: '6.5',
+      placements: [],
+      payments: [],
+    } as unknown as TelegramAdSale;
+    const pricing = {
+      dealKind: 'LEADS' as const,
+      paymentLater: true as const,
+      unitPrice: 6.5,
+      expectedAmount: 0,
+    };
+    expect(
+      saleEditSteps(
+        saleEditPayload({ placements: [], payments: [], pricing }, sale, NOW),
+      ),
+    ).toEqual([]);
+  });
+
+  it('applies immediate pricing when the same lead values were deferred', () => {
+    const sale = {
+      dealKind: 'LEADS',
+      financeSkipped: false,
+      leadCount: 10,
+      leadUnitPrice: '5',
+      totalAgreedAmount: '0',
+      placements: [],
+      payments: [],
+    } as unknown as TelegramAdSale;
+    const pricing = {
+      dealKind: 'LEADS' as const,
+      unitPrice: 5,
+      count: 10,
+      expectedAmount: 0,
+    };
+    expect(
+      saleEditSteps(
+        saleEditPayload({ placements: [], payments: [], pricing }, sale, NOW),
+      ),
+    ).toMatchObject([{ type: 'pricing', data: pricing }]);
+  });
 });
 
 describe('admission of the edits of a deal', () => {

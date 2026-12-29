@@ -5,6 +5,9 @@ import { telegramChannelsApi } from "@/lib/api";
 import { TelegramChannelsWorkspace } from "./telegram-channels-workspace";
 
 const state = vi.hoisted(() => ({ v2: true, search: "", permissions: null as string[] | null, replace: vi.fn(), reads: vi.fn(), list: vi.fn() }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJobs: () => ({ track: vi.fn() }),
+}));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(state.search),
   usePathname: () => "/telegram-channels",

@@ -37,7 +37,8 @@ export {
 
 export {
   CreatePostGroupDto,
-  ImportPostGroupsDto,
+  ImportPostGroupDto,
+  ImportPostGroupsJobDto,
   UpdatePostGroupDto,
   PostGroupsQueryDto,
   ReorderPostGroupDto,
@@ -207,6 +208,17 @@ export class ImportTelegramManagedPostsDto {
   rows!: ImportTelegramManagedPostRowDto[];
 }
 
+/** A job takes the whole file: the page does not cut it into requests. */
+export class ImportPostsJobDto {
+  @IsOptional() @IsString() postGroupId?: string | null;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(300)
+  @ValidateNested({ each: true })
+  @Type(() => ImportTelegramManagedPostRowDto)
+  rows!: ImportTelegramManagedPostRowDto[];
+}
+
 export class TelegramChannelSelectQueryDto {
   @IsOptional() @Type(() => Boolean) @IsBoolean() canPostMessagesOnly?: boolean;
   @IsOptional() @Type(() => Boolean) @IsBoolean() owned?: boolean;
@@ -368,6 +380,11 @@ export class TelegramManagedPostsQueryDto extends PaginationQueryDto {
 
 export class PostIdsDto {
   @IsArray() @IsString({ each: true }) postIds!: string[];
+}
+
+/** The groups go after the posts; what is left in a group stays without it. */
+export class DeletePostsDto extends PostIdsDto {
+  @IsOptional() @IsArray() @IsString({ each: true }) groupIds?: string[];
 }
 
 export class ReorderManagedPostSidebarDto {

@@ -6,6 +6,7 @@ import {
   setupBatchSchedule,
 } from './__fixtures__/managed-post-batch-schedule.fixture';
 import { WorkspaceJobStop } from '../../operations/workspace-jobs/workspace-job-registry.service';
+import { readChannelPostStates } from './telegram-channel-posts-job-state';
 import { stableJson } from '../../operations/workspace-jobs/workspace-job-fingerprint';
 import { ScheduleManagedPostsBatchDto } from './dto';
 import { TelegramManagedPostGroupBulkService } from './telegram-managed-post-group-bulk.service';
@@ -449,7 +450,7 @@ describe('TelegramPostScheduleBatchJob with the real batch', () => {
 });
 
 describe('what the job reads about its posts', () => {
-  it('knows a draft that had a time since the request', async () => {
+  it('knows a draft that was planned or out since the request', async () => {
     const findMany = jest.fn().mockResolvedValue([
       { id: 'a', status: 'DRAFT', scheduledAt: null, publishedAt: null },
       { id: 'b', status: 'SCHEDULED', scheduledAt: day(1), publishedAt: null },
@@ -457,15 +458,11 @@ describe('what the job reads about its posts', () => {
     const copies = jest
       .fn()
       .mockResolvedValue([{ telegramManagedPostId: 'a' }]);
-    const job = new TelegramPostScheduleBatchJob(
+    const posts = await readChannelPostStates(
       {
         telegramManagedPost: { findMany },
         telegramManagedPostRevision: { findMany: copies },
       } as never,
-      {} as never,
-      {} as never,
-    );
-    const posts = await job.readPosts(
       { workspaceId: 'w1', telegramChannelId: 'c1' },
       ['a', 'b'],
       day(0),
@@ -479,7 +476,8 @@ describe('what the job reads about its posts', () => {
         where: {
           telegramManagedPostId: { in: ['a'] },
           workspaceId: 'w1',
-          status: 'SCHEDULED',
+          // One that went out by itself is not sent again either.
+          status: { in: ['SCHEDULED', 'PUBLISHED'] },
           createdAt: { gte: day(0) },
         },
       }),
@@ -552,7 +550,8 @@ describe('a group returned to drafts after the job planned its post', () => {
       {
         bulk: h.service,
         authorize: () => Promise.resolve(),
-        posts: (ids) => job.readPosts(channel, ids, day(0)),
+        posts: (ids) =>
+          readChannelPostStates(prisma as never, channel, ids, day(0)),
       },
     );
     expect(post.status).toBe('DRAFT');

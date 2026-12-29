@@ -3,7 +3,12 @@ import type { WorkspaceJob, WorkspaceJobKind } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
 import { crossPromotionPlanKeys } from "@/lib/features/growth/cross-promotion-plans-api";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { leadKeys } from "@/lib/features/growth/lead-discovery-query";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import {
+  telegramAccessQueryKeys,
+  telegramChannelQueryKeys,
+} from "@/lib/features/telegram/telegram-query-invalidation";
 import {
   accountKeys,
   dashboardKeys,
@@ -98,6 +103,7 @@ const channelPosts = (title: TranslationKey): WorkspaceJobKindPresentation => ({
     ...(subject
       ? [
           telegramPostKeys.managedLists(subject.id),
+          ["telegram-managed-posts", subject.id, "group-picker"],
           telegramPostKeys.managedCalendar(subject.id),
           telegramPostKeys.postGroups(subject.id),
           telegramPostKeys.linkTargets(subject.id),
@@ -128,6 +134,25 @@ const unifiedImport: WorkspaceJobKindPresentation = {
   ],
 };
 
+/** The same reads that a sync refreshed while the page waited for it. */
+const channelSync: WorkspaceJobKindPresentation = {
+  title: "workspaceJobs.kind.channels.sync",
+  refresh: ({ subject }) =>
+    subject
+      ? telegramChannelQueryKeys(subject.id, { sourceAccessChanged: true })
+      : [],
+};
+
+/** One run can change every channel: what its card and its traffic show. */
+const allChannelsSync: WorkspaceJobKindPresentation = {
+  title: "workspaceJobs.kind.channels.sync_all",
+  refresh: () => [
+    telegramChannelKeys.lists(),
+    telegramChannelKeys.cardLists(),
+    telegramChannelKeys.trafficAttributions(),
+  ],
+};
+
 export const workspaceJobKinds: Partial<
   Record<WorkspaceJobKind, WorkspaceJobKindPresentation>
 > = {
@@ -137,6 +162,25 @@ export const workspaceJobKinds: Partial<
   "posts.schedule_batch": channelPosts("workspaceJobs.kind.posts.schedule_batch"),
   "posts.reschedule_channel": channelPosts("workspaceJobs.kind.posts.reschedule_channel"),
   "posts.unified_import": unifiedImport,
+  "posts.import_posts": channelPosts("workspaceJobs.kind.posts.import_posts"),
+  "posts.import_groups": channelPosts("workspaceJobs.kind.posts.import_groups"),
+  "posts.publish_group": channelPosts("workspaceJobs.kind.posts.publish_group"),
+  "posts.reset_group": channelPosts("workspaceJobs.kind.posts.reset_group"),
+  "posts.delete_batch": channelPosts("workspaceJobs.kind.posts.delete_batch"),
+  "channels.sync": channelSync,
+  "channels.sync_all": allChannelsSync,
+  "channels.import_account": {
+    title: "workspaceJobs.kind.channels.import_account",
+    refresh: telegramAccessQueryKeys,
+  },
+  "crm.follow_up_mailing": {
+    title: "workspaceJobs.kind.crm.follow_up_mailing",
+    refresh: () => [telegramCrmKeys.contactLists(), telegramCrmKeys.inboxConversations()],
+  },
+  "leads.refresh_sources": {
+    title: "workspaceJobs.kind.leads.refresh_sources",
+    refresh: () => [leadKeys.all()],
+  },
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,

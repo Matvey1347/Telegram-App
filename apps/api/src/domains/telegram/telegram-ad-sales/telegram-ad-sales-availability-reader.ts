@@ -217,6 +217,7 @@ export class TelegramAdSalesAvailabilityReader {
             status: true,
             createdAt: true,
             dealKind: true,
+            leadCount: true,
             financeSkipped: true,
             placements: { select: { agreedPrice: true } },
             payments: {
@@ -250,6 +251,7 @@ export class TelegramAdSalesAvailabilityReader {
               sale.advertiserTelegramSnapshot ?? sale.advertiserTelegram,
             status: sale.status,
             dealKind: sale.dealKind,
+            leadCount: sale.leadCount,
             financeSkipped: sale.financeSkipped && sale.payments.length === 0,
             paymentStatus: settleSale({
               dealKind: sale.dealKind,

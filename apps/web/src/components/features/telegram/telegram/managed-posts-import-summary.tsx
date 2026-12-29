@@ -1,27 +1,23 @@
 
 import { AlertTriangle } from "lucide-react";
-import type { TelegramManagedPostsImportProgressItem } from "@/lib/api";
+import { telegramImportRowErrorText } from "@/lib/features/telegram/telegram-posts-i18n";
 import { useI18n } from "@/providers/i18n-provider";
-import { TELEGRAM_POSTS_ERROR_KEYS } from "@telegram-system/shared";
-import type { TranslationKey } from "@/i18n/catalog";
+import type { FileImportEnd } from "./use-file-import-job";
 
 export function ManagedPostsImportStats({
   parsed,
   successful,
-  skipped,
   errors,
 }: {
   parsed: number;
   successful: number;
-  skipped: number;
   errors: number;
 }) {
   const { t } = useI18n();
   return (
-    <div className="grid gap-2 sm:grid-cols-4">
+    <div className="grid gap-2 sm:grid-cols-3">
       <ImportStat label={t("telegram.posts.import.parsedRows")} value={parsed} />
       <ImportStat label={t("telegram.posts.import.successful")} value={successful} tone="success" />
-      <ImportStat label={t("telegram.posts.import.skipped")} value={skipped} tone="warning" />
       <ImportStat label={t("telegram.posts.import.errors")} value={errors} tone="danger" />
     </div>
   );
@@ -29,8 +25,11 @@ export function ManagedPostsImportStats({
 
 export function ManagedPostsImportErrors({
   rows,
+  count,
 }: {
-  rows: TelegramManagedPostsImportProgressItem[];
+  rows: FileImportEnd["failed"];
+  /** The list the server keeps is shorter when many rows have failed. */
+  count: number;
 }) {
   const { locale, t } = useI18n();
   if (!rows.length) return null;
@@ -38,24 +37,17 @@ export function ManagedPostsImportErrors({
     <div className="rounded-lg border border-rose-800/70 bg-rose-950/25 p-3 text-sm text-rose-100">
       <div className="mb-2 flex items-center gap-2 font-medium">
         <AlertTriangle size={16} />
-        {t("telegram.posts.import.errorTitle", { count: rows.length })}
+        {t("telegram.posts.import.errorTitle", { count })}
       </div>
       <ul className="space-y-1 text-xs">
-        {rows.slice(0, 5).map((item) => {
-          const errorKey = item.errorCode && item.errorCode in TELEGRAM_POSTS_ERROR_KEYS
-            ? TELEGRAM_POSTS_ERROR_KEYS[item.errorCode as keyof typeof TELEGRAM_POSTS_ERROR_KEYS] as TranslationKey
-            : null;
-          const error = errorKey
-            ? t(errorKey, item.errorParams)
-            : locale === "en" && item.error?.trim()
-              ? item.error
-              : t("telegram.posts.import.unknownRowError");
-          return (
-            <li key={`${item.index}-${item.errorCode || item.error || "unknown"}`}>
-              {t("telegram.posts.import.errorRow", { row: item.index + 1, error })}
-            </li>
-          );
-        })}
+        {rows.slice(0, 5).map(({ index, error }) => (
+          <li key={index}>
+            {t("telegram.posts.import.errorRow", {
+              row: index + 1,
+              error: telegramImportRowErrorText(error, locale, t),
+            })}
+          </li>
+        ))}
       </ul>
     </div>
   );
@@ -68,12 +60,11 @@ function ImportStat({
 }: {
   label: string;
   value: number;
-  tone?: "muted" | "success" | "warning" | "danger";
+  tone?: "muted" | "success" | "danger";
 }) {
   const toneClass = {
     muted: "text-neutral-100",
     success: "text-emerald-200",
-    warning: "text-amber-200",
     danger: "text-rose-200",
   }[tone];
   return (

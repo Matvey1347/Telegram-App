@@ -100,6 +100,25 @@ describe('AdCampaignsController authorization', () => {
     expect(stream.stream).not.toHaveBeenCalled();
   });
 
+  it('refreshes the links and their windows to the end when the page is closed', async () => {
+    const { controller, service, inviteWindows, stream } = setup(['advertising.editAny']);
+    service.refreshInviteLinkData.mockResolvedValue({ refreshedLinks: 2 });
+    inviteWindows.refresh.mockResolvedValue(['link-2']);
+    await controller.refreshInviteLinks(user, 'a1', res);
+    const [, { action }] = stream.stream.mock.calls[0] as unknown as [
+      unknown,
+      { action: (onProgress: () => void, signal: AbortSignal) => Promise<unknown> },
+    ];
+    const progress = jest.fn();
+    await expect(action(progress, AbortSignal.abort())).resolves.toEqual({
+      refreshedLinks: 2,
+      failedWindows: ['link-2'],
+    });
+    // The signal of the closed page is not handed on.
+    expect(service.refreshInviteLinkData).toHaveBeenCalledWith('user-1', 'a1', progress);
+    expect(inviteWindows.refresh).toHaveBeenCalledWith('user-1', 'a1');
+  });
+
   it('own-scoped grants cannot edit or delete a campaign of another member', async () => {
     const { controller, service } = setup(['advertising.create', 'advertising.editOwn', 'advertising.deleteOwn']);
     await controller.create(user, {} as never);

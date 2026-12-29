@@ -39,10 +39,11 @@ describe("telegramUserAccountsApi.loginWithQr", () => {
     );
   });
 
-  it("uses the NDJSON stream for channel import progress", async () => {
-    const streamProgressAction = vi.fn().mockResolvedValue({ success: true });
+  it("adds the channels of an account as a job", async () => {
+    const admission = { job: { id: "job-1" }, replayed: false };
+    const post = vi.fn().mockResolvedValue({ data: admission });
     const api = createTelegramSourcesApi({
-      api: {} as AxiosInstance,
+      api: { post } as unknown as AxiosInstance,
       crud: vi.fn(() => ({
         list: vi.fn(),
         get: vi.fn(),
@@ -52,20 +53,17 @@ describe("telegramUserAccountsApi.loginWithQr", () => {
       })),
       getPaginated: vi.fn(),
       getAllPaginatedItems: vi.fn(),
-      streamProgressAction,
+      streamProgressAction: vi.fn(),
     });
-    const onProgress = vi.fn();
+    const channels = [{ telegramChannelId: "-1001", title: "News" }];
 
-    await api.telegramUserAccountsApi.importChannelsWithProgress(
-      "account-1",
-      [{ telegramChannelId: "-1001" }],
-      onProgress,
-    );
-
-    expect(streamProgressAction).toHaveBeenCalledWith(
-      "/telegram-user-accounts/account-1/channels/import-stream",
-      { channels: [{ telegramChannelId: "-1001" }] },
-      onProgress,
+    await expect(
+      api.telegramUserAccountsApi.importChannelsJob("account-1", channels, "key"),
+    ).resolves.toBe(admission);
+    expect(post).toHaveBeenCalledWith(
+      "/telegram-user-accounts/account-1/channels/import-jobs",
+      { channels },
+      { headers: { "Idempotency-Key": "key" } },
     );
   });
 });

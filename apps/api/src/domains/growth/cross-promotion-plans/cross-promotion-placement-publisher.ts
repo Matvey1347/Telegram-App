@@ -1,7 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
-import { rollbackPlacements } from './cross-promotion-placement-rollback';
 import { CreateCrossPromotionPlanDto } from './dto';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import {
@@ -94,85 +93,6 @@ export class CrossPromotionPlacementPublisher {
           success: true,
         },
         index + 1,
-        total,
-      );
-    }
-  }
-
-  async publishPostsNow(
-    userId: string,
-    dto: CreateCrossPromotionPlanDto,
-    createdPosts: ScheduledPost[],
-    onProgress: Progress,
-    total: number,
-    signal: AbortSignal,
-  ) {
-    const publications = publisherPublications(dto);
-    const items = publications.flatMap((publication) =>
-      publication.placements.map((placement) => ({ publication, placement })),
-    );
-    for (const [index, { publication, placement }] of items.entries()) {
-      signal.throwIfAborted();
-      const group = await this.systemPostGroups.ensureMutualPromotionGroup(
-        userId,
-        placement.telegramChannelId,
-      );
-      const post = await this.telegramChannels.createManagedPost(
-        userId,
-        placement.telegramChannelId,
-        managedPostPayload(dto, publication.post, placement),
-        { groupId: group.id },
-      );
-      // Track the post before the send: a failure mid-publish leaves an
-      // uncertain remote outcome that rollback must see, never forget.
-      createdPosts.push({
-        telegramChannelId: placement.telegramChannelId,
-        managedPostId: post.id,
-        postGroupId: group.id,
-        ...(dto.publicationPost.publisherPublications?.length
-          ? { publicationId: publication.id }
-          : {}),
-      });
-      await this.telegramChannels.publishManagedPostNow(
-        userId,
-        placement.telegramChannelId,
-        post.id,
-        {},
-      );
-      onProgress(
-        {
-          phase: 'SCHEDULING',
-          message: `Published ${index + 1} of ${items.length} posts`,
-          telegramChannelId: placement.telegramChannelId,
-          success: true,
-        },
-        index + 1,
-        total,
-      );
-    }
-  }
-
-  async rollback(
-    userId: string,
-    posts: ScheduledPost[],
-    onProgress: Progress,
-    total: number,
-  ) {
-    const retained = await rollbackPlacements(
-      this.telegramChannels,
-      userId,
-      posts,
-    );
-    if (posts.length) {
-      onProgress(
-        {
-          phase: 'ROLLING_BACK',
-          message: retained.length
-            ? `Scheduling failed; ${retained.length} posts could not be removed and were kept in Telegram Posts for manual cleanup`
-            : 'Scheduling failed; created posts were rolled back',
-          success: false,
-        },
-        Math.min(posts.length, total),
         total,
       );
     }

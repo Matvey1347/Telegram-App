@@ -1,8 +1,13 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TELEGRAM_UNIFIED_IMPORT_INSTRUCTION } from "@telegram-system/shared";
+import {
+  TELEGRAM_UNIFIED_IMPORT_INSTRUCTION,
+  type WorkspaceJob,
+} from "@telegram-system/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { telegramChannelsApi } from "@/lib/api";
+import { AxiosError } from "axios";
+import { telegramChannelsApi, workspaceJobsApi } from "@/lib/api";
+import { workspaceJobKeys } from "@/lib/query-keys";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { UnifiedImportModal } from "./unified-import-modal";
 
@@ -19,10 +24,12 @@ vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
     ...actual,
+    workspaceJobsApi: { get: vi.fn() },
     telegramChannelsApi: {
       unifiedImportContext: vi.fn(),
       previewUnifiedImport: vi.fn(),
-      applyUnifiedImportWithProgress: vi.fn(),
+      applyUnifiedImportJob: vi.fn(),
+      unifiedImportOutcome: vi.fn(),
       postGroupSummaries: vi.fn().mockResolvedValue([]),
       lookupManagedPosts: vi
         .fn()
@@ -30,17 +37,25 @@ vi.mock("@/lib/api", async (importOriginal) => {
     },
   };
 });
+const { track, retry } = vi.hoisted(() => ({ track: vi.fn(), retry: vi.fn() }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJobs: () => ({ track, retry }),
+  useWorkspaceJob: () => ({ job: undefined }),
+}));
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast, startOperation }),
 }));
 vi.mock("./managed-posts-import-source", () => ({
   ManagedPostsImportSource: ({
+    locked,
     onContent,
   }: {
+    locked: boolean;
     onContent: (content: string) => void;
   }) => (
     <button
       type="button"
+      data-locked={locked}
       onClick={() =>
         onContent(
           JSON.stringify({
@@ -552,98 +567,6 @@ describe("UnifiedImportModal", () => {
       expect(editedDate.getHours()).toBe(9);
       expect(editedDate.getMinutes()).toBe(25);
     });
-
-    vi.mocked(
-      telegramChannelsApi.applyUnifiedImportWithProgress,
-    ).mockImplementation(async (_channelId, _manifest, _hash, onProgress) => {
-      onProgress(
-        {
-          kind: "phase",
-          section: "groups",
-          status: "started",
-          message: "Processing groups",
-        },
-        0,
-        7,
-      );
-      onProgress(
-        {
-          kind: "operation",
-          section: "groups",
-          status: "success",
-          action: "CREATE",
-          ref: "group-new",
-          label: "New group",
-          message: "CREATE New group",
-        },
-        1,
-        7,
-      );
-      return {
-        manifestHash: "manifest-hash",
-        manifest: {
-          ..._manifest,
-          posts: (_manifest.posts ?? []).map((post) => ({
-            ...post,
-            imported: post.ref === "post-new" ? true : post.imported,
-          })),
-        },
-        sections: [
-          {
-            key: "groups",
-            created: 1,
-            updated: 0,
-            deleted: 0,
-            scheduled: 0,
-            unscheduled: 0,
-            failed: [],
-          },
-          {
-            key: "schedule",
-            created: 0,
-            updated: 0,
-            deleted: 0,
-            scheduled: 0,
-            unscheduled: 0,
-            failed: [{ ref: "post-new", error: "Slot became occupied" }],
-          },
-        ],
-      };
-    });
-    const importButton = screen.getByRole("button", { name: "Import" });
-    await waitFor(() => expect(importButton).toBeEnabled());
-    fireEvent.click(importButton);
-    await waitFor(() =>
-      expect(
-        telegramChannelsApi.applyUnifiedImportWithProgress,
-      ).toHaveBeenCalledOnce(),
-    );
-    expect(startOperation).not.toHaveBeenCalled();
-    expect(operation.update).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(pushToast).toHaveBeenCalledWith(
-        expect.stringContaining("failed"),
-        "error",
-      ),
-    );
-    await waitFor(() =>
-      expect(telegramChannelsApi.previewUnifiedImport).toHaveBeenLastCalledWith(
-        "channel-1",
-        expect.objectContaining({
-          posts: expect.arrayContaining([
-            expect.objectContaining({ ref: "post-new", imported: true }),
-          ]),
-        }),
-      ),
-    );
-    expect(screen.getByText("Completed with errors")).toBeVisible();
-    expect(screen.getByText("CREATE New group")).toBeVisible();
-    expect(screen.getByText("post-new: Slot became occupied")).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Calendar 3" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(screen.getByText(/Slot became occupied/)).toBeVisible();
   });
 
   it("keeps the edited publication selected after preview refresh", async () => {
@@ -704,146 +627,290 @@ describe("UnifiedImportModal", () => {
     );
   });
 
-  it("moves each successful calendar operation to Imported while the stream is still running", async () => {
-    vi.mocked(telegramChannelsApi.previewUnifiedImport).mockResolvedValue({
-      version: 1,
-      valid: true,
-      manifestHash: "live-progress-hash",
-      sections: [
-        { key: "groups", validCount: 0, invalidCount: 0, items: [] },
-        { key: "hypotheses", validCount: 0, invalidCount: 0, items: [] },
-        { key: "posts", validCount: 0, invalidCount: 0, items: [] },
-        {
-          key: "schedule",
-          validCount: 3,
-          invalidCount: 0,
-          items: [
-            {
-              ref: "post-new",
-              action: "SCHEDULE",
-              label: "New publication",
-              scheduledAt: "2026-09-16T08:10:00+02:00",
-              valid: true,
-              warnings: [],
-              errors: [],
-            },
-            {
-              ref: "post-rescheduled",
-              action: "SCHEDULE",
-              label: "Moved publication",
-              scheduledAt: "2026-09-18T08:10:00+02:00",
-              valid: true,
-              warnings: [],
-              errors: [],
-            },
-            {
-              ref: "post-scheduled",
-              action: "UNSCHEDULE",
-              label: "Scheduled publication",
-              scheduledAt: "2026-09-17T08:10:00+02:00",
-              valid: true,
-              warnings: [],
-              errors: [],
-            },
-          ],
-        },
-      ],
-    });
-    let finishStream!: () => void;
-    const streamGate = new Promise<void>((resolve) => {
-      finishStream = resolve;
-    });
-    vi.mocked(
-      telegramChannelsApi.applyUnifiedImportWithProgress,
-    ).mockImplementation(async (_channelId, input, _hash, onProgress) => {
-      onProgress(
-        {
-          kind: "operation",
-          section: "schedule",
-          status: "success",
-          action: "SCHEDULE",
-          ref: "post-new",
-          label: "New publication",
-          message: "SCHEDULE New publication",
-        },
-        1,
-        3,
-      );
-      await streamGate;
-      return {
-        manifestHash: "live-progress-result",
-        manifest: {
-          ...input,
-          schedule: (input.schedule ?? []).map((row) =>
-            row.postRef === "post-new" ? { ...row, imported: true } : row,
-          ),
-        },
-        sections: [],
-      };
-    });
+  const job = (changes: object = {}) =>
+    ({
+      id: "job",
+      kind: "posts.unified_import",
+      status: "RUNNING",
+      canRetry: false,
+      progress: { phase: "SAVING", completed: 0, total: 3, failed: 0 },
+      failures: [],
+      error: null,
+      ...changes,
+    }) as unknown as WorkspaceJob;
+  const partial = job({
+    status: "PARTIAL",
+    canRetry: true,
+    progress: { phase: "SCHEDULING", completed: 2, total: 3, failed: 1 },
+    failures: [
+      {
+        stepKey: "schedule:0",
+        title: "New publication",
+        channel: null,
+        retryable: true,
+        error: { code: "TELEGRAM_POST_SCHEDULE_IN_PAST", message: "raw" },
+      },
+    ],
+  });
 
-    render(
-      <UnifiedImportModal
-        open
-        channelId="channel-1"
-        channelTitle="Business"
-        onClose={vi.fn()}
-        onApplied={vi.fn()}
-      />,
+  /** Opens the window with a valid file and presses Import. */
+  async function startImport() {
+    vi.mocked(telegramChannelsApi.previewUnifiedImport).mockImplementation(
+      async (_channelId, manifest) => ({
+        version: 1,
+        valid: true,
+        manifestHash: "hash",
+        sections: [
+          { key: "groups", validCount: 0, invalidCount: 0, items: [] },
+          { key: "hypotheses", validCount: 0, invalidCount: 0, items: [] },
+          {
+            key: "posts",
+            validCount: 1,
+            invalidCount: 0,
+            items: [
+              {
+                ref: "post-new",
+                action: "CREATE",
+                label: "New publication",
+                valid: true,
+                warnings: [],
+                errors: [],
+              },
+            ],
+          },
+          {
+            key: "schedule",
+            validCount: 1,
+            invalidCount: 0,
+            items: [
+              {
+                ref: "post-new",
+                action: "SCHEDULE",
+                label: "New publication",
+                scheduledAt: manifest.schedule?.[0]?.scheduledAt,
+                valid: true,
+                warnings: [],
+                errors: [],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const onClose = vi.fn();
+    const onApplied = vi.fn().mockResolvedValue(undefined);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    renderWithI18n(
+      <QueryClientProvider client={client}>
+        <UnifiedImportModal
+          open
+          channelId="channel-1"
+          channelTitle="Business"
+          onClose={onClose}
+          onApplied={onApplied}
+        />
+      </QueryClientProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Paste valid JSON" }));
-    fireEvent.click(await screen.findByRole("tab", { name: "Calendar 3" }));
-    const importButton = screen.getByRole("button", { name: "Import" });
-    await waitFor(() => expect(importButton).toBeEnabled());
-    fireEvent.click(importButton);
+    await pressImport();
+    return {
+      onClose,
+      onApplied,
+      finish: (end: WorkspaceJob) =>
+        act(async () => {
+          client.setQueryData(workspaceJobKeys.detail("job"), end);
+        }),
+    };
+  }
+  const pressImport = async () => {
+    const button = screen.getByRole("button", { name: "Import" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+  };
 
+  const sourceLocked = () =>
+    screen.getByRole("button", { name: "Paste valid JSON" }).dataset.locked;
+  /** Longer than the pause before a preview is asked for. */
+  const previewSettled = () =>
+    act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+
+  it("hands the file to the server and may be closed at once", async () => {
+    vi.mocked(telegramChannelsApi.applyUnifiedImportJob).mockResolvedValue({
+      job: job(),
+      replayed: false,
+    });
+    const { onClose, onApplied, finish } = await startImport();
+    expect(await screen.findByText(/You may close the window/)).toBeVisible();
+    expect(telegramChannelsApi.applyUnifiedImportJob).toHaveBeenCalledWith(
+      "channel-1",
+      expect.objectContaining({ version: 1 }),
+      "hash",
+      expect.any(String),
+    );
+    expect(track).toHaveBeenCalledWith(job());
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await finish(job({ status: "SUCCEEDED" }));
+    await waitFor(() => expect(onApplied).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("New publication")).not.toBeInTheDocument();
+  });
+
+  it("shows what failed at its row and goes on with the same job", async () => {
+    vi.mocked(telegramChannelsApi.applyUnifiedImportJob).mockImplementation(
+      async (_channelId, manifest) => {
+        vi.mocked(telegramChannelsApi.unifiedImportOutcome).mockResolvedValue({
+          manifest: {
+            ...manifest,
+            posts: manifest.posts?.map((post) => ({ ...post, imported: true })),
+          },
+        });
+        return { job: job(), replayed: false };
+      },
+    );
+    retry.mockResolvedValue(job());
+    const { finish } = await startImport();
+    await screen.findByText(/You may close the window/);
+    await finish(partial);
+
+    expect(await screen.findByRole("tab", { name: "Calendar 1" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(
-      await screen.findByRole("button", { name: "Not imported (1)" }),
+      screen.getByText(/Publication time must be in the future/),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Imported (1)" })).toBeVisible();
+    expect(telegramChannelsApi.unifiedImportOutcome).toHaveBeenCalledWith(
+      "channel-1",
+      "job",
+    );
 
-    finishStream();
+    await pressImport();
+    await waitFor(() => expect(retry).toHaveBeenCalledWith("job"));
+    expect(telegramChannelsApi.applyUnifiedImportJob).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the job of a lost answer although it has ended meanwhile", async () => {
+    vi.mocked(telegramChannelsApi.applyUnifiedImportJob)
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockResolvedValue({ job: job({ status: "SUCCEEDED" }), replayed: true });
+    const { onClose } = await startImport();
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(sourceLocked()).toBe("true");
+    await previewSettled();
+    expect(telegramChannelsApi.previewUnifiedImport).toHaveBeenCalledTimes(1);
+    await pressImport();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    const keys = vi
+      .mocked(telegramChannelsApi.applyUnifiedImportJob)
+      .mock.calls.map((call) => call[3]);
+    expect(keys).toEqual([keys[0], keys[0]]);
+  });
+
+  it("reads an outcome that did not come instead of importing again", async () => {
+    vi.mocked(telegramChannelsApi.applyUnifiedImportJob).mockImplementation(
+      async (_channelId, manifest) => {
+        vi.mocked(telegramChannelsApi.unifiedImportOutcome)
+          .mockRejectedValueOnce(new Error("Network Error"))
+          .mockResolvedValue({
+            manifest: {
+              ...manifest,
+              posts: manifest.posts?.map((post) => ({
+                ...post,
+                imported: true,
+              })),
+            },
+          });
+        return { job: job(), replayed: false };
+      },
+    );
+    const { onApplied, finish } = await startImport();
+    await screen.findByText(/You may close the window/);
+    onApplied.mockRejectedValueOnce(new Error("No lists"));
+    vi.mocked(workspaceJobsApi.get).mockResolvedValue(partial);
+    await finish(partial);
+    expect(await screen.findByText(/nothing is imported twice/)).toBeVisible();
+    // Finished deletions would make the unmarked file invalid, and a changed
+    // file would create the finished rows again.
+    await previewSettled();
+    expect(telegramChannelsApi.previewUnifiedImport).toHaveBeenCalledTimes(1);
+    expect(sourceLocked()).toBe("true");
+    expect(screen.getByDisplayValue("New publication")).toBeDisabled();
+    await pressImport();
+    await waitFor(() =>
+      expect(telegramChannelsApi.unifiedImportOutcome).toHaveBeenCalledTimes(2),
+    );
+    expect(
+      await screen.findByText(/Publication time must be in the future/),
+    ).toBeVisible();
+    expect(telegramChannelsApi.applyUnifiedImportJob).toHaveBeenCalledTimes(1);
+    expect(retry).not.toHaveBeenCalled();
+    expect(sourceLocked()).toBe("false");
+  });
+
+  it("waits for a job whose lost retry has started it again", async () => {
+    vi.mocked(telegramChannelsApi.applyUnifiedImportJob).mockImplementation(
+      async (_channelId, manifest) => {
+        vi.mocked(telegramChannelsApi.unifiedImportOutcome).mockResolvedValue({
+          manifest,
+        });
+        return { job: job(), replayed: false };
+      },
+    );
+    const { onClose, finish } = await startImport();
+    await screen.findByText(/You may close the window/);
+    await finish(partial);
+    await screen.findByText(/completed with 1 failed/);
+
+    retry.mockRejectedValueOnce(new AxiosError("Network Error"));
+    await pressImport();
+    expect(await screen.findByText(/nothing is imported twice/)).toBeVisible();
+    expect(sourceLocked()).toBe("true");
+    vi.mocked(workspaceJobsApi.get).mockResolvedValue(job());
+    await finish(job());
+    await pressImport();
+    await screen.findByText(/You may close the window/);
+    await finish(job({ status: "SUCCEEDED" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(telegramChannelsApi.applyUnifiedImportJob).toHaveBeenCalledTimes(1);
+  });
+
+  it("imports a corrected file as a new job", async () => {
+    vi.mocked(telegramChannelsApi.applyUnifiedImportJob).mockResolvedValue({
+      job: job(),
+      replayed: false,
+    });
+    vi.mocked(telegramChannelsApi.unifiedImportOutcome).mockResolvedValue({
+      manifest: { version: 1, posts: [] },
+    });
+    const { finish } = await startImport();
+    await screen.findByText(/You may close the window/);
+    await finish(partial);
+    await screen.findByText(/completed with 1 failed/);
+    fireEvent.click(screen.getByRole("button", { name: "Paste valid JSON" }));
+    await pressImport();
+    await waitFor(() =>
+      expect(telegramChannelsApi.applyUnifiedImportJob).toHaveBeenCalledTimes(2),
+    );
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it("keeps the file and says why the server refused it", async () => {
+    vi.mocked(telegramChannelsApi.applyUnifiedImportJob).mockRejectedValue(
+      new AxiosError("failed", undefined, undefined, undefined, {
+        status: 400,
+        data: { message: "Refused" },
+      } as never),
+    );
+    await startImport();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Refused");
+    expect(sourceLocked()).toBe("false");
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Import" })).toBeEnabled(),
     );
-    expect(screen.getByText("Completed")).toBeVisible();
-    expect(screen.getByText("SCHEDULE New publication")).toBeVisible();
-  });
-
-  it("keeps a request error in the progress panel", async () => {
-    vi.mocked(telegramChannelsApi.previewUnifiedImport).mockResolvedValue({
-      version: 1,
-      valid: true,
-      manifestHash: "request-error-hash",
-      sections: [
-        { key: "groups", validCount: 0, invalidCount: 0, items: [] },
-        { key: "hypotheses", validCount: 0, invalidCount: 0, items: [] },
-        { key: "posts", validCount: 1, invalidCount: 0, items: [] },
-        { key: "schedule", validCount: 0, invalidCount: 0, items: [] },
-      ],
-    });
-    vi.mocked(
-      telegramChannelsApi.applyUnifiedImportWithProgress,
-    ).mockRejectedValue(new Error("Request failed with status code 400"));
-
-    render(
-      <UnifiedImportModal
-        open
-        channelId="channel-1"
-        channelTitle="Business"
-        onClose={vi.fn()}
-        onApplied={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Paste valid JSON" }));
-    const importButton = screen.getByRole("button", { name: "Import" });
-    await waitFor(() => expect(importButton).toBeEnabled());
-    fireEvent.click(importButton);
-
-    expect(await screen.findByText("Failed")).toBeVisible();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Request failed with status code 400",
-    );
-    expect(importButton).toBeEnabled();
+    expect(track).not.toHaveBeenCalled();
   });
 });

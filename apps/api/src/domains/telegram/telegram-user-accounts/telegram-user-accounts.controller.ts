@@ -3,6 +3,9 @@ import {
   Controller,
   Delete,
   Get,
+  GoneException,
+  Headers,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -17,11 +20,12 @@ import {
   Confirm2faPasswordDto,
   ConfirmLoginCodeDto,
   CreateTelegramUserAccountDto,
-  ImportUserAccountChannelsDto,
+  ImportUserAccountChannelsJobDto,
   StartLoginDto,
   UpdateTelegramUserAccountDto,
 } from './dto';
 import { TelegramUserAccountsService } from './telegram-user-accounts.service';
+import { TelegramUserAccountChannelsAdmissionService } from './telegram-user-account-channels-admission.service';
 import { TelegramUserAccountsGuard } from './telegram-user-accounts.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 
@@ -31,6 +35,7 @@ export class TelegramUserAccountsController {
   constructor(
     private readonly service: TelegramUserAccountsService,
     private readonly streamResponse: StreamResponseService,
+    private readonly channelsAdmission: TelegramUserAccountChannelsAdmissionService,
   ) {}
 
   private async streamAction<TItem>(
@@ -140,24 +145,23 @@ export class TelegramUserAccountsController {
       'telegram_user_account.sync_dialogs_stream',
     );
   }
-  @Post(':id/channels/import') importChannels(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: ImportUserAccountChannelsDto,
-  ) {
-    return this.service.importChannels(user.sub, id, dto);
+  /** Retired: a page opened before `import-jobs` is told to refresh. */
+  @Post([':id/channels/import', ':id/channels/import-stream'])
+  retiredImport(): never {
+    throw new GoneException({
+      code: 'TELEGRAM_CHANNEL_IMPORT_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'import-jobs',
+    });
   }
-  @Post(':id/channels/import-stream') importChannelsStream(
+  @Post(':id/channels/import-jobs')
+  @HttpCode(202)
+  admitChannels(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
-    @Body() dto: ImportUserAccountChannelsDto,
-    @Res() res: Response,
+    @Body() dto: ImportUserAccountChannelsJobDto,
+    @Headers('idempotency-key') key: string | undefined,
   ) {
-    return this.streamAction(
-      res,
-      (onProgress) =>
-        this.service.importChannels(user.sub, id, dto, onProgress),
-      'telegram_user_account.import_channels_stream',
-    );
+    return this.channelsAdmission.admit(user.sub, id, dto, key);
   }
 }

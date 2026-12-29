@@ -155,6 +155,12 @@ function startProcess(
       run,
       result,
     });
+    registry.register({
+      kind: 'channels.sync_all',
+      background: true,
+      authorize: () => Promise.resolve(true),
+      run,
+    });
   }
   return new WorkspaceJobRunner(
     table as unknown as PrismaService,
@@ -454,6 +460,36 @@ describe('WorkspaceJobRunner', () => {
     await settle();
     expect(started).toEqual(['job-3', 'job-4', 'job-2', 'job-1', 'job-5']);
     expect(table.rows.every((row) => row.status === 'SUCCEEDED')).toBe(true);
+  });
+
+  it('gives long background jobs a single place between them', async () => {
+    const table = jobTable();
+    for (let index = 0; index < 3; index += 1) {
+      table.add({ kind: 'channels.sync_all' });
+    }
+    table.add();
+    table.add();
+    const started: string[] = [];
+    const steps = new Map(table.rows.map(({ id }) => [id, gate()]));
+    startProcess(
+      table,
+      threeSteps((index, jobId) => {
+        if (index === 1) started.push(jobId);
+        return steps.get(jobId)?.closed;
+      }),
+    ).wake();
+    await settle();
+    expect(started).toEqual(['job-1', 'job-4', 'job-5']);
+
+    // The places of the others do not go to a second one either.
+    steps.get('job-4')?.open();
+    steps.get('job-5')?.open();
+    await settle();
+    expect(started).toHaveLength(3);
+
+    steps.get('job-1')?.open();
+    await settle();
+    expect(started).toEqual(['job-1', 'job-4', 'job-5', 'job-2']);
   });
 
   it('keeps one more place for a job whose post is due soon', async () => {

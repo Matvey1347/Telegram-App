@@ -16,28 +16,27 @@ describe("ManagedPostsImportErrors", () => {
         }}
       >
         <ManagedPostsImportErrors
+          count={60}
           rows={[
             {
               index: 0,
-              status: "failed",
-              error: "Internal title is required",
-              errorCode: "TELEGRAM_POST_TITLE_REQUIRED",
-              message: "failed",
+              error: {
+                code: "TELEGRAM_POST_TITLE_REQUIRED",
+                message: "Internal title is required",
+              },
             },
             {
               index: 1,
-              status: "failed",
-              error: "Unknown upstream failure",
-              message: "failed",
+              error: { code: "OTHER", message: "Unknown upstream failure" },
             },
           ]}
         />
       </I18nProvider>,
     );
 
-    expect(screen.getByText("Ошибки импорта (2)")).toBeInTheDocument();
+    expect(screen.getByText("Ошибки импорта (60)")).toBeInTheDocument();
     expect(screen.getByText("Строка 1: Укажите внутреннее название.")).toBeInTheDocument();
-    expect(screen.getByText("Строка 2: Не удалось импортировать эту строку.")).toBeInTheDocument();
+    expect(screen.getByText("Строка 2: Строка импорта не выполнена.")).toBeInTheDocument();
     expect(screen.queryByText(/Internal title|upstream failure/)).not.toBeInTheDocument();
   });
 });

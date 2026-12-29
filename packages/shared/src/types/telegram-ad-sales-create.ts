@@ -181,6 +181,7 @@ export type TelegramAdSaleEditWorkflowRequest = {
   /** Another way to price the deal, saved after everything else. */
   pricing?: { expectedAmount: number } & (
     | { dealKind: "PLACEMENT" }
-    | { dealKind: "LEADS"; unitPrice: number; count: number }
+    | { dealKind: "LEADS"; unitPrice: number; count: number; paymentLater?: false }
+    | { dealKind: "LEADS"; unitPrice?: number; count?: number; paymentLater: true }
   );
 };

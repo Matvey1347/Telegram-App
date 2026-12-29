@@ -14,12 +14,21 @@ import type { TokenEncryptionService } from '../../../common/security/token-encr
 import type { ChannelAvatarEmojiProcessorService } from '../telegram-channels/channel-avatar-emoji-processor.service';
 import type { TelegramChannelImportPolicyService } from '../telegram-channels/telegram-channel-import-policy.service';
 import type { TelegramChannelSyncOrchestrator } from '../telegram-channels/telegram-channel-sync.orchestrator';
+import { SYNC_STEP_SECTIONS } from '../telegram-channels/channel-source-state';
 import type { ImportUserAccountChannelsDto } from './dto';
 import {
   channelImportProgress,
   type ImportedTelegramUserAccountChannel,
   type TelegramUserAccountProgressCallback,
 } from './telegram-user-account-import-progress';
+
+/**
+ * The channels an account manages, read once by a caller that imports them one
+ * at a time.
+ */
+export type AccountDialogs = {
+  dialogs?: Awaited<ReturnType<TelegramMtprotoClient['getAdminChannels']>>;
+};
 
 type ProgressCallback = TelegramUserAccountProgressCallback;
 
@@ -71,6 +80,7 @@ export async function importTelegramUserAccountChannels(
   id: string,
   dto: ImportUserAccountChannelsDto,
   onProgress?: ProgressCallback,
+  known: AccountDialogs = {},
 ) {
   const account =
     await dependencies.prisma.telegramUserAccountIntegration.findFirst({
@@ -94,11 +104,12 @@ export async function importTelegramUserAccountChannels(
     iv: account.sessionIv,
     authTag: account.sessionAuthTag,
   });
-  const dialogs = await dependencies.mtprotoClient.getAdminChannels({
-    apiId: account.apiId,
-    apiHash,
-    session,
-  });
+  const dialogs = (known.dialogs ??=
+    await dependencies.mtprotoClient.getAdminChannels({
+      apiId: account.apiId,
+      apiHash,
+      session,
+    }));
   const selectedIds = new Set(
     dto.channels.map((value) => String(value.telegramChannelId)),
   );
@@ -188,6 +199,12 @@ export async function importTelegramUserAccountChannels(
             telegramChatId: channel.id,
             sourceType: 'telegram',
             lastPublicSyncedAt: new Date(),
+            // With the channel itself: a run that ends right here is repeated
+            // for a channel that already exists and keeps its dates.
+            acquisitionType: importPolicy.acquisitionType,
+            postsSyncFrom: importPolicy.postsSyncFrom,
+            inviteLinksSyncFrom: importPolicy.inviteLinksSyncFrom,
+            purchaseTransactionId: importPolicy.purchaseTransactionId,
           },
         });
     await dependencies.prisma.$executeRaw(
@@ -243,7 +260,7 @@ export async function importTelegramUserAccountChannels(
         telegramDialogChannelId: channel.id,
       },
     });
-    imported.push({
+    const added: ImportedTelegramUserAccountChannel = {
       channelId: channel.id,
       workspaceChannelId: workspaceChannel.id,
       title: workspaceChannel.title,
@@ -255,14 +272,21 @@ export async function importTelegramUserAccountChannels(
           normalized.permissions,
           normalized.role,
         ),
-    });
+    };
+    imported.push(added);
     await progress.syncing(workspaceChannel.title);
-    await dependencies.telegramChannelSyncOrchestrator.syncNow(
-      userId,
-      workspaceChannel.id,
-      {},
-      progress.forward(workspaceChannel.title),
+    const { steps } =
+      await dependencies.telegramChannelSyncOrchestrator.syncNow(
+        userId,
+        workspaceChannel.id,
+        {},
+        progress.forward(workspaceChannel.title),
+      );
+    // A section that failed does not throw. Limited visibility is an answer.
+    const unread = steps.find(
+      ({ step, status }) => status === 'failed' && SYNC_STEP_SECTIONS[step],
     );
+    if (unread) added.readError = unread.message ?? unread.step;
     await progress.completed(workspaceChannel.title);
   }
   return {

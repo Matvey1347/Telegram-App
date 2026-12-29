@@ -28,6 +28,7 @@ vi.mock("@/hooks/use-workspace-timezone", () => ({ useWorkspaceTimezone: () => "
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJobs: () => ({ track: vi.fn(), retry: vi.fn() }) }));
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: vi.fn() }),
 }));

@@ -421,6 +421,72 @@ describe('TelegramAdSalesCheckoutService', () => {
     expect(tx.transaction.create).not.toHaveBeenCalled();
   });
 
+  it('keeps a lead price without a count for payment later and creates no money', async () => {
+    const { service, tx } = setup();
+    const dto = checkoutDto();
+    await service.create(
+      'user-1',
+      plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+        ...dto,
+        dealKind: 'LEADS',
+        payment: undefined,
+        paymentLater: true,
+        idempotencyKey: 'leads-later',
+        leadUnitPrice: 2.5,
+        placements: [{ ...dto.placements[0], agreedPrice: undefined }],
+      }),
+    );
+    // The setup deliberately uses partial Prisma transaction mocks.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+    expect(tx.telegramAdSale.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          dealKind: 'LEADS',
+          leadUnitPrice: 2.5,
+          leadCount: null,
+        }),
+      }),
+    );
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+    expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+    expect(tx.transaction.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a lead price without a count unless payment is later', async () => {
+    const { service, tx } = setup();
+    const dto = checkoutDto();
+    await expect(
+      service.create(
+        'user-1',
+        plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+          ...dto,
+          dealKind: 'LEADS',
+          payment: undefined,
+          idempotencyKey: 'leads-partial',
+          leadUnitPrice: 2.5,
+          placements: [{ ...dto.placements[0], agreedPrice: undefined }],
+        }),
+      ),
+    ).rejects.toThrow(BadRequestException);
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+    expect(tx.telegramAdSale.create).not.toHaveBeenCalled();
+    await expect(
+      service.create(
+        'user-1',
+        plainToInstance(CreateTelegramAdSaleCheckoutDto, {
+          ...dto,
+          dealKind: 'LEADS',
+          payment: undefined,
+          idempotencyKey: 'leads-null',
+          leadUnitPrice: 2.5,
+          leadCount: null,
+          placements: [{ ...dto.placements[0], agreedPrice: undefined }],
+        }),
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
   it('stores the planned lead price and count of a new leads deal without creating money', async () => {
     const { service, tx } = setup();
     const dto = checkoutDto();

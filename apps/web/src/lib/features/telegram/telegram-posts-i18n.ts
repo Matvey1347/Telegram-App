@@ -1,6 +1,7 @@
 import {
   TELEGRAM_MANAGED_POST_STATUS_KEYS,
   TELEGRAM_POSTS_ERROR_KEYS,
+  type StructuredApiError,
 } from "@telegram-system/shared";
 import type { BulkActionResultItem, TelegramManagedPost } from "@/lib/api";
 import type { AppLocale, TranslationValues } from "@/i18n/types";
@@ -29,6 +30,29 @@ export function telegramRemoteStatusKey(status: string) {
       status as keyof typeof TELEGRAM_REMOTE_STATUS_KEYS
     ] ?? TELEGRAM_REMOTE_STATUS_KEYS.UNKNOWN
   );
+}
+
+/** The reason of a refusal in words; the server's own for an unknown code. */
+export function telegramPostsErrorText(
+  { code, message, params }: StructuredApiError,
+  translate: (key: TranslationKey, values?: TranslationValues) => string,
+) {
+  const key = TELEGRAM_POSTS_ERROR_KEYS[
+    code as keyof typeof TELEGRAM_POSTS_ERROR_KEYS
+  ] as TranslationKey | undefined;
+  return key ? translate(key, params) : (message ?? code);
+}
+
+/** Why a row of a file was not imported, never in another language than the page. */
+export function telegramImportRowErrorText(
+  error: StructuredApiError,
+  locale: AppLocale,
+  translate: (key: TranslationKey, values?: TranslationValues) => string,
+) {
+  return error.code in TELEGRAM_POSTS_ERROR_KEYS ||
+    (locale === "en" && error.message)
+    ? telegramPostsErrorText(error, translate)
+    : translate("telegramPosts.errors.importRowFailed");
 }
 
 const BULK_ACTION_KEYS = {

@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -13,8 +14,8 @@ import {
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../../common/pagination/pagination-query.dto';
 
-export class CreatePostGroupDto {
-  @IsString() telegramChannelId!: string;
+/** A group of an import file; the channel is the one of the import. */
+export class ImportPostGroupDto {
   @IsString() title!: string;
   @IsOptional() @IsString() description?: string | null;
   @IsOptional() @IsString() icon?: string | null;
@@ -23,12 +24,17 @@ export class CreatePostGroupDto {
   @IsOptional() @IsArray() @IsString({ each: true }) postIds?: string[];
 }
 
-export class ImportPostGroupsDto {
+export class CreatePostGroupDto extends ImportPostGroupDto {
+  @IsString() telegramChannelId!: string;
+}
+
+export class ImportPostGroupsJobDto {
   @IsArray()
+  @ArrayMinSize(1)
   @ArrayMaxSize(50)
   @ValidateNested({ each: true })
-  @Type(() => CreatePostGroupDto)
-  groups!: CreatePostGroupDto[];
+  @Type(() => ImportPostGroupDto)
+  groups!: ImportPostGroupDto[];
 }
 
 export class UpdatePostGroupDto {

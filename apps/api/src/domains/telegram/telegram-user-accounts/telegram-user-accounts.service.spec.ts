@@ -478,6 +478,7 @@ describe('TelegramUserAccountsService account checks', () => {
           2,
           4,
         );
+        return { steps: [] };
       },
     );
     const prisma = {

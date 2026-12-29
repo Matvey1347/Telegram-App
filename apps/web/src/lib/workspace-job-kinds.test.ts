@@ -42,6 +42,19 @@ describe("workspaceJobKinds", () => {
     expect(keys).toContainEqual(crossPromotionPlanKeys.all);
   });
 
+  it("refreshes the accounts and every list of channels after channels of an account were added", () => {
+    const keys = workspaceJobKinds["channels.import_account"]?.refresh({} as WorkspaceJob);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        telegramChannelKeys.sourceChannels(),
+        telegramChannelKeys.lists(),
+        telegramChannelKeys.cardLists(),
+        telegramChannelKeys.selects(),
+        networkKeys.list(),
+      ]),
+    );
+  });
+
   it("refreshes after the posts of a sale its deal, the posts and the calendars, and no other deal", async () => {
     const client = new QueryClient();
     const changed = [

@@ -4,6 +4,7 @@ import type {
   BulkActionResultItem,
   ManagedPostsSyncResult,
   PaginatedResponse,
+  TelegramFileImportOutcome,
   TelegramManagedPostCalendarResult,
   TelegramManagedPostDraftPrecondition,
   TelegramManagedPostEditorialPair,
@@ -18,6 +19,7 @@ import type {
   TelegramPostButtonRows,
   TelegramPostMediaItem,
   TelegramSlotDraftsResult,
+  WorkspaceJobAdmission,
 } from "@telegram-system/shared";
 export type { TelegramManagedPostLookupItem } from "@telegram-system/shared";
 import type {
@@ -25,8 +27,6 @@ import type {
   TelegramManagedPost,
   TelegramManagedPostLinkTarget,
   TelegramManagedPostsImportPayload,
-  TelegramManagedPostsImportProgressItem,
-  TelegramManagedPostsImportResult,
   TelegramManagedPostRevision,
 } from "../../api-types";
 import type {
@@ -391,31 +391,30 @@ export function createTelegramManagedPostsApi({
           background ? silentFeedbackConfig : undefined,
         )
       ).data,
-    importManagedPosts: async (
+    /** Imports the posts as a server job: it goes on when the page is closed. */
+    importManagedPostsJob: async (
       channelId: string,
       payload: TelegramManagedPostsImportPayload,
+      idempotencyKey: string,
     ) =>
       (
-        await api.post<TelegramManagedPostsImportResult>(
-          `/telegram-channels/${channelId}/managed-posts/import`,
+        await api.post<WorkspaceJobAdmission>(
+          `/telegram-channels/${channelId}/managed-posts/import-jobs`,
           payload,
+          {
+            ...silentFeedbackConfig,
+            headers: { "Idempotency-Key": idempotencyKey },
+          },
         )
       ).data,
-    importManagedPostsWithProgress: async (
-      channelId: string,
-      payload: TelegramManagedPostsImportPayload,
-      onProgress: StreamProgressHandler<TelegramManagedPostsImportProgressItem>,
-      options?: { signal?: AbortSignal },
-    ) =>
-      streamProgressAction<
-        TelegramManagedPostsImportResult,
-        TelegramManagedPostsImportProgressItem
-      >(
-        `/telegram-channels/${channelId}/managed-posts/import-stream`,
-        payload,
-        onProgress,
-        options,
-      ),
+    /** Which rows a finished import of posts or groups has carried out. */
+    fileImportOutcome: async (channelId: string, jobId: string) =>
+      (
+        await api.get<TelegramFileImportOutcome>(
+          `/telegram-channels/${channelId}/import-jobs/${jobId}/outcome`,
+          silentFeedbackConfig,
+        )
+      ).data,
     updateManagedPost: async (
       channelId: string,
       postId: string,

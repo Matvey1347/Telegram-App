@@ -24,6 +24,7 @@ export function DealGroupMarker({ group }: { group: TelegramPublicationPlanCalen
           {amount.partial ? <span className="ml-0.5 font-normal text-neutral-400" title={tx("Part of the deal in this slot")}>{tx("(part)")}</span> : null}
         </span>
       ) : null}
+      {!amount && group[0].amountUnspecified ? <span>{tx("Amount not specified")}</span> : null}
     </span>
   );
 }

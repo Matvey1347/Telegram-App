@@ -131,45 +131,6 @@ export type TelegramManagedPostsImportPayload = {
   assignedMemberId?: string;
   rows: TelegramManagedPostsImportRow[];
 };
-export type TelegramManagedPostsImportResultRow =
-  | {
-      index: number;
-      status: "skipped" | "failed";
-      error: string;
-    }
-  | {
-      index: number;
-      status: "created";
-      post: TelegramManagedPost;
-    }
-  | { index: number; status: "alreadyExists"; post: TelegramManagedPost }
-  | {
-      index: number;
-      status: "scheduled" | "scheduleFailed";
-      post: TelegramManagedPost;
-      error?: string;
-    };
-export type TelegramManagedPostsImportResult = {
-  createdCount: number;
-  skippedCount: number;
-  rows: TelegramManagedPostsImportResultRow[];
-};
-export type TelegramManagedPostsImportProgressItem = {
-  index: number;
-  status:
-    | "created"
-    | "skipped"
-    | "alreadyExists"
-    | "scheduled"
-    | "scheduleFailed"
-    | "failed";
-  title?: string;
-  postId?: string;
-  error?: string;
-  errorCode?: string;
-  errorParams?: import("@telegram-system/shared").TranslationParams;
-  message: string;
-};
 export type TelegramManagedPostRevision = {
   id: string;
   telegramManagedPostId: string;

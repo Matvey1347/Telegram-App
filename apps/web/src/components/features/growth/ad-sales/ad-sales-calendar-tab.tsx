@@ -5,7 +5,7 @@ import { formatDateWithWeekday } from "@/lib/date-format";
 import { useMemo } from "react";
 import { Plus } from "lucide-react";
 import type { TelegramAdAvailabilitySlot } from "@telegram-system/shared";
-import { CalendarSlotCard } from "@/components/features/growth/ad-sales/calendar-slot-card";
+import { CalendarSlotCard, isUnspecifiedLeadsAmount } from "@/components/features/growth/ad-sales/calendar-slot-card";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
@@ -266,7 +266,7 @@ export function CalendarTab(props: {
     for (const slot of slots) {
       const details = placementDetailsForSlot(slot);
       if (!details.placement) continue;
-      if (details.placement.financeSkipped) continue;
+      if (details.placement.financeSkipped || isUnspecifiedLeadsAmount(details.placement)) continue;
       const saleId = details.placement.saleId;
       if (countedSales.has(saleId)) continue;
       countedSales.add(saleId);
@@ -398,7 +398,9 @@ export function CalendarTab(props: {
                           const isFree = Boolean(
                             details.placement?.financeSkipped,
                           );
-                          const dealRevenue = isFree
+                          const dealRevenue = isUnspecifiedLeadsAmount(details.placement) && !isFree
+                            ? tx("Amount not specified")
+                            : isFree
                             ? details.placement?.dealKind === "LEADS" ? i18n?.t("adSale.leads") ?? tx("Leads") : tx("Free")
                             : saleDetails(deal.entries.map(({ slot }) => slot))
                             .filter(({ currency }) => currency).map(amountLabel).join(" · ");

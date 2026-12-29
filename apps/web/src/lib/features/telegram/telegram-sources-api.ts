@@ -6,12 +6,12 @@ import type {
   TelegramBotRuntimeEnvironment,
   UpdateTelegramBotRuntimePayload,
   TelegramLoginStartResponse,
-  TelegramChannelSyncProgressItem,
   TelegramQrLoginProgress,
   TelegramQrLoginResult,
   TelegramChannelTrafficAttributionDetail,
   TelegramChannelPerformanceHistory,
   TelegramChannelPerformanceHistoryRange,
+  WorkspaceJobAdmission,
 } from "@telegram-system/shared";
 import type {
   PaginationParams,
@@ -179,29 +179,19 @@ export function createTelegramSourcesApi({
         TelegramUserAccountSyncDialogsResponse,
         { message?: string }
       >(`/telegram-user-accounts/${id}/sync-dialogs-stream`, {}, onProgress),
-    importChannels: async (
+    /** Adds the channels as a server job: it goes on when the page is closed. */
+    importChannelsJob: async (
       id: string,
-      channels: TelegramAccountChannelImportItem[],
+      channels: (TelegramAccountChannelImportItem & { title?: string })[],
+      idempotencyKey: string,
     ) =>
       (
-        await api.post<TelegramUserAccountSyncDialogsResponse>(
-          `/telegram-user-accounts/${id}/channels/import`,
+        await api.post<WorkspaceJobAdmission>(
+          `/telegram-user-accounts/${id}/channels/import-jobs`,
           { channels },
+          { headers: { "Idempotency-Key": idempotencyKey } },
         )
       ).data,
-    importChannelsWithProgress: async (
-      id: string,
-      channels: TelegramAccountChannelImportItem[],
-      onProgress: StreamProgressHandler<TelegramChannelSyncProgressItem>,
-    ) =>
-      streamProgressAction<
-        TelegramUserAccountSyncDialogsResponse,
-        TelegramChannelSyncProgressItem
-      >(
-        `/telegram-user-accounts/${id}/channels/import-stream`,
-        { channels },
-        onProgress,
-      ),
     channels: async (id: string) =>
       (
         await api.get<TelegramSourceChannelAccess[]>(

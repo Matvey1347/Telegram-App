@@ -1,6 +1,4 @@
 import type {
-  TelegramManagedPostsImportProgressItem,
-  TelegramManagedPostsImportResult,
   TelegramManagedPostsImportRow,
   ResolvedEmoji,
 } from "@/lib/api";
@@ -394,43 +392,5 @@ export function selectionAfterEditableRowUpdate(
     selectedRowIndex: visibleRows.includes(updatedRowIndex)
       ? updatedRowIndex
       : (visibleRows[0] ?? 0),
-  };
-}
-
-export function isSuccessfulImportStatus(
-  status: TelegramManagedPostsImportProgressItem["status"],
-) {
-  return (
-    status === "created" || status === "scheduled" || status === "alreadyExists"
-  );
-}
-
-export function isFailedImportStatus(
-  status: TelegramManagedPostsImportProgressItem["status"],
-) {
-  return (
-    status === "failed" || status === "skipped" || status === "scheduleFailed"
-  );
-}
-
-export function summarizeImportProgress(
-  rows: Array<Pick<TelegramManagedPostsImportProgressItem, "status">>,
-) {
-  return {
-    successful: rows.filter((row) => isSuccessfulImportStatus(row.status))
-      .length,
-    failed: rows.filter((row) => isFailedImportStatus(row.status)).length,
-  };
-}
-
-export function summarizeResult(
-  result: TelegramManagedPostsImportResult | null,
-) {
-  if (!result) return { created: 0, skipped: 0, errors: 0 };
-  const progress = summarizeImportProgress(result.rows);
-  return {
-    created: progress.successful,
-    skipped: result.rows.filter((row) => row.status === "skipped").length,
-    errors: progress.failed,
   };
 }

@@ -125,8 +125,15 @@ import { TelegramChannelPostJobsController } from './telegram-channel-post-jobs.
 import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
 import { TelegramChannelRescheduleAdmissionService } from './telegram-channel-reschedule-admission.service';
 import { TelegramChannelRescheduleJob } from './telegram-channel-reschedule-job';
+import { TelegramChannelSyncAdmissionService } from './telegram-channel-sync-admission.service';
+import { TelegramChannelSyncJob } from './telegram-channel-sync-job';
+import { TelegramChannelSyncJobsController } from './telegram-channel-sync-jobs.controller';
 import { TelegramUnifiedImportAdmissionService } from './telegram-unified-import-admission.service';
 import { TelegramUnifiedImportJob } from './telegram-unified-import-job';
+import { TelegramFileImportAdmissionService } from './telegram-file-import-admission.service';
+import { TelegramFileImportJob } from './telegram-file-import-job';
+import { TelegramPostsActionAdmissionService } from './telegram-posts-action-admission.service';
+import { TelegramPostsActionJob } from './telegram-posts-action-job';
 import { TelegramPostScheduleBatchJob } from './telegram-post-schedule-batch-job';
 import { TelegramManagedPostBulkService } from './telegram-managed-post-bulk.service';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
@@ -201,6 +208,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
   ],
   controllers: [
     TelegramChannelPostJobsController,
+    TelegramChannelSyncJobsController,
     TelegramProductionRecoveryTransportController,
     TelegramOperatorContractController,
     ChannelAvatarEmojiController,
@@ -346,11 +354,17 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostDeliveryAlertsService,
     TelegramManagedPostPremiumEmojiRepairService,
     TelegramPostScheduleBatchJob,
+    TelegramPostsActionJob,
+    TelegramFileImportJob,
+    TelegramFileImportAdmissionService,
+    TelegramPostsActionAdmissionService,
     TelegramUnifiedImportJob,
     TelegramUnifiedImportAdmissionService,
     TelegramPostScheduleBatchAdmissionService,
     TelegramChannelRescheduleJob,
     TelegramChannelRescheduleAdmissionService,
+    TelegramChannelSyncJob,
+    TelegramChannelSyncAdmissionService,
     TelegramManagedPostBulkService,
     TelegramManagedPostMoveService,
     TelegramChannelInsightsService,

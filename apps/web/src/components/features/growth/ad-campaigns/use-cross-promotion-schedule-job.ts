@@ -41,6 +41,18 @@ export function useCrossPromotionPublishNowJob() {
   );
 }
 
+/** Replaces one partner post of a saved plan with a copy published at once, as a job. */
+export function useCrossPromotionPublishPublicationNowJob() {
+  const admit = useJobAdmission();
+  return useCallback(
+    (planId: string, publicationId: string, payload: CreateCrossPromotionPlanPayload) =>
+      admit(`${planId}:${publicationId}:${JSON.stringify(payload)}`, (key) =>
+        crossPromotionPlansApi.publishPublicationNowJob(planId, publicationId, payload, key),
+      ),
+    [admit],
+  );
+}
+
 /** Edits partner posts of a saved plan in place, as a job. */
 export function useCrossPromotionUpdatePublicationsJob() {
   const admit = useJobAdmission();

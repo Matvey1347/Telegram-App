@@ -25,17 +25,16 @@ export function useCampaignInviteLinkRefresh() {
   const [progress, setProgress] =
     useState<CampaignInviteLinkRefreshState | null>(null);
   const mutation = useMutation({
-    mutationFn: async (campaign: AdCampaign) => {
-      const result = await adCampaignsApi.refreshInviteLinkData(
+    // One request for the links and their windows, so a closed page leaves
+    // neither half done.
+    mutationFn: (campaign: AdCampaign) =>
+      adCampaignsApi.refreshInviteLinkData(
         campaign.id,
         (item, current, total) =>
           setProgress({ campaignId: campaign.id, item, current, total }),
-      );
-      const failedWindows = campaign.inviteLinkWindows?.length ? await adCampaignsApi.refreshInviteLinkWindows(campaign.id) : [];
-      return { ...result, failedWindows };
-    },
+      ),
     onSuccess: (result) => {
-      const failed = result.failedLinks.length + result.failedWindows.length;
+      const failed = result.failedLinks.length + (result.failedWindows?.length ?? 0);
       pushToast(
         failed
           ? tx("Updated {refreshedLinks} of {totalLinks} invite links. {failed} failed: {message}", { refreshedLinks: result.refreshedLinks, totalLinks: result.totalLinks, failed, message: result.failedLinks[0]?.message ?? tx("Telegram data unavailable. Last confirmed window metrics are retained") })

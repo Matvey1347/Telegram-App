@@ -106,7 +106,6 @@ export class AdCampaignsService {
       current: number,
       total: number,
     ) => void,
-    signal?: AbortSignal,
   ) {
     const workspaceId = await this.workspace(userId);
     return this.linkRead.refreshInviteLinkData(
@@ -114,7 +113,6 @@ export class AdCampaignsService {
       userId,
       id,
       onProgress,
-      signal,
     );
   }
 

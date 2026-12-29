@@ -3,6 +3,11 @@ import { describe, expect, it } from "vitest";
 import { CalendarSlotCard } from "./calendar-slot-card";
 
 describe("CalendarSlotCard", () => {
+  it("does not show a zero deal amount for unpaid leads without a count", () => {
+    render(<CalendarSlotCard slot={{ id: "s", channelId: "c", date: "2026-01-01", scheduledAt: "2026-01-01T12:00:00Z", timezone: "UTC", source: "cadence", state: "SOLD", tone: "SOLD", blockingReason: null, nextOrganicPostAt: null, productId: null, expectedViews: 0, recommendedPrice: "0", minimumPrice: "0", currency: "EUR", organicPostsCountForDay: 0, adsCountForDay: 1, existingPlacement: { id: "p", saleId: "s", status: "PUBLISHED", dealKind: "LEADS", leadCount: null, agreedPrice: "0", displayAgreedPrice: { amount: "0", currency: "EUR" } } }} agreedPrice="0" />);
+    expect(screen.queryByText(/Agreed/)).toBeNull();
+    expect(screen.getByText("Amount not specified")).toBeTruthy();
+  });
   it.each([
     [undefined, "Agreed 175 USD"],
     [undefined, "Leads"],

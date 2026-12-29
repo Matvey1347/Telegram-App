@@ -9,10 +9,17 @@ import { TelegramUserAccountLoginFinalizer } from './telegram-user-account-login
 import { TelegramUserAccountQrLoginService } from './telegram-user-account-qr-login.service';
 import { TelegramUserAccountRemovalService } from './telegram-user-account-removal.service';
 import { TelegramUserAccountCapabilityRefreshService } from './telegram-user-account-capability-refresh.service';
+import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-jobs.module';
+import { TelegramUserAccountChannelsAdmissionService } from './telegram-user-account-channels-admission.service';
+import { TelegramUserAccountChannelsJob } from './telegram-user-account-channels-job';
 import { OperationsNotificationsModule } from '../../operations/notifications/operations-notifications.module';
 
 @Module({
-  imports: [TelegramChannelsModule, OperationsNotificationsModule],
+  imports: [
+    TelegramChannelsModule,
+    OperationsNotificationsModule,
+    WorkspaceJobsModule,
+  ],
   controllers: [TelegramUserAccountsController],
   providers: [
     TelegramUserAccountsGuard,
@@ -23,6 +30,8 @@ import { OperationsNotificationsModule } from '../../operations/notifications/op
     TelegramUserAccountQrLoginService,
     TelegramUserAccountRemovalService,
     TelegramUserAccountCapabilityRefreshService,
+    TelegramUserAccountChannelsJob,
+    TelegramUserAccountChannelsAdmissionService,
   ],
   exports: [TelegramUserAccountsService],
 })

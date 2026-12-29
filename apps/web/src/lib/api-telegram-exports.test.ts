@@ -15,8 +15,6 @@ const TELEGRAM_EXPORTS = [
   "telegramChannelNetworksApi",
   "telegramUserAccountsApi",
   "telegramBotsApi",
-  "syncTelegramChannelNow",
-  "syncTelegramChannelNowWithProgress",
   "syncTelegramChannelHistorical",
   "syncTelegramChannelDeep",
   "syncTelegramChannelPostMetrics",

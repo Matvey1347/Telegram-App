@@ -16,7 +16,17 @@ export type WorkspaceJobKind =
   | "cross_promotion.publication_update"
   | "posts.schedule_batch"
   | "posts.reschedule_channel"
-  | "posts.unified_import";
+  | "posts.unified_import"
+  | "posts.import_posts"
+  | "posts.import_groups"
+  | "posts.publish_group"
+  | "posts.reset_group"
+  | "posts.delete_batch"
+  | "channels.import_account"
+  | "channels.sync"
+  | "channels.sync_all"
+  | "crm.follow_up_mailing"
+  | "leads.refresh_sources";
 
 export type WorkspaceJobStatus =
   | "QUEUED"
@@ -37,12 +47,24 @@ export type WorkspaceJobPhase =
   | "DELETING"
   | "CREATING_POSTS"
   | "SCHEDULING"
-  | "SAVING";
+  | "PUBLISHING"
+  | "SAVING"
+  | "SYNCING"
+  | "SENDING";
 
 export type WorkspaceJobSubjectType =
   | "CROSS_PROMOTION_PLAN"
   | "TELEGRAM_AD_SALE"
-  | "TELEGRAM_CHANNEL";
+  | "TELEGRAM_CHANNEL"
+  /** Reading a channel. Not the channel itself, whose posts may be planned meanwhile. */
+  | "CHANNEL_SYNC"
+  | "TELEGRAM_USER_ACCOUNT"
+  /** All channels of the workspace; the id is the workspace itself. */
+  | "WORKSPACE_CHANNELS"
+  /** Messages to all clients who did not reply; the id is the workspace. */
+  | "CRM_FOLLOW_UP"
+  /** A lead source, or all of them when the id is the workspace. */
+  | "LEAD_SOURCES";
 
 export type WorkspaceJobSubject = {
   type: WorkspaceJobSubjectType;

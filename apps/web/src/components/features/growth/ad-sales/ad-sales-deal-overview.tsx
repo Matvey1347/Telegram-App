@@ -24,6 +24,7 @@ import { useDealText } from "../use-deal-text";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
 import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
+import { plannedLeadsAmount } from "./pay-leads-model";
 
 export function DealDetailsSkeleton() {
   const tx = useUiText();
@@ -154,6 +155,8 @@ export function DealOverview(given: DealOverviewProps) {
     amount: props.sale.totalAgreedAmount ?? "0",
     currency: props.sale.settlementCurrency,
   };
+  const planned = !props.pricingTotal && plannedLeadsAmount({ ...props.sale,
+    ...(props.leadDraft ? { leadUnitPrice: props.leadDraft.price, leadCount: Number(props.leadDraft.count) || null } : {}) });
   const i18n = useOptionalI18n();
   const publications = useDeletePublications(props.sale, props.onAction);
   const [addingPayment, setAddingPayment] = useState(false);
@@ -217,7 +220,10 @@ export function DealOverview(given: DealOverviewProps) {
               {tx("Deal value")}
             </span>
             <span className="mt-0.5 block text-sm font-medium text-neutral-300">
-              <DisplayMoneyAmounts amounts={props.pricingTotal ? [{ amount: props.pricingTotal, currency: props.sale.settlementCurrency }] : props.sale.displayAgreedByCurrency ?? [dealValue]} />
+              {planned ? <>{deal.t("dealCard.estimate")}: <DisplayMoneyAmounts amounts={[{ amount: planned, currency: props.sale.settlementCurrency }]} /></>
+                : !props.pricingTotal && props.sale.dealKind === "LEADS" && props.sale.leadCount == null && !Number(props.sale.totalAgreedAmount) && !Number(props.sale.totalPaidAmount)
+                ? deal.t("dealCard.noSum")
+                : <DisplayMoneyAmounts amounts={props.pricingTotal ? [{ amount: props.pricingTotal, currency: props.sale.settlementCurrency }] : props.sale.displayAgreedByCurrency ?? [dealValue]} />}
             </span>
             <AdSalePostMetrics className="mt-1 justify-end" sale={props.sale} />
           </div>

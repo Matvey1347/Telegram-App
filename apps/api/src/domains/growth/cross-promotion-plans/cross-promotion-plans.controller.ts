@@ -31,7 +31,6 @@ import {
   ScheduleCrossPromotionPlanDto,
   UpdateCrossPromotionPlanDetailsDto,
 } from './dto';
-import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
@@ -60,7 +59,6 @@ export class CrossPromotionPlansController {
   constructor(
     private readonly service: CrossPromotionPlansService,
     private readonly scheduling: CrossPromotionPlanSchedulingService,
-    private readonly streamResponse: StreamResponseService,
     private readonly botNotification: CrossPromotionPlanBotNotificationService,
     private readonly drafts: CrossPromotionPlanDraftService,
     private readonly timeMoves: CrossPromotionPublicationTimeMoveService,
@@ -349,29 +347,10 @@ export class CrossPromotionPlansController {
     );
   }
 
+  /** Retired by task 27: a tab opened before the job flow still calls it. */
   @Post(':id/publications/:publicationId/publish-now-stream')
-  @VpPermission('posts.publish', 'advertising.editAny')
-  @UseInterceptors(CrossPromotionPlanHold)
-  replacePublicationAndPublishNow(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Param('publicationId') publicationId: string,
-    @Body() dto: CreateCrossPromotionPlanDto,
-    @Res() res: Response,
-  ) {
-    return this.streamResponse.stream(res, {
-      eventPrefix: 'cross_promotion_plan.publication_publish_now_stream',
-      persistLifecycleLogs: false,
-      action: (onProgress, signal) =>
-        this.scheduling.replacePublicationAndPublishNow(
-          user.sub,
-          id,
-          publicationId,
-          dto,
-          onProgress,
-          signal,
-        ),
-    });
+  retiredPublicationPublishNowStream() {
+    throw retiredStreamRoute(':id/publications/:publicationId/publish-now-jobs');
   }
 
   /** Retired by task 27: a tab opened before the job flow still calls it. */

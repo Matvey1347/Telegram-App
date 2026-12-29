@@ -16,6 +16,8 @@ import { TelegramChannelGptContextExporter } from './telegram-channel-gpt-contex
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
 import { TelegramChannelPostJobsController } from './telegram-channel-post-jobs.controller';
 import { TelegramChannelRescheduleAdmissionService } from './telegram-channel-reschedule-admission.service';
+import { TelegramFileImportAdmissionService } from './telegram-file-import-admission.service';
+import { TelegramPostsActionAdmissionService } from './telegram-posts-action-admission.service';
 import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelsService } from './telegram-channels.service';
@@ -50,6 +52,24 @@ const memberships = [
     workspaceId: 'ws-a',
     role: 'member',
     roleDefinition: role(['posts.publish']),
+  },
+  {
+    userId: 'editor',
+    workspaceId: 'ws-a',
+    role: 'member',
+    roleDefinition: role(['posts.editAny']),
+  },
+  {
+    userId: 'remover',
+    workspaceId: 'ws-a',
+    role: 'member',
+    roleDefinition: role(['posts.deleteAny']),
+  },
+  {
+    userId: 'creator',
+    workspaceId: 'ws-a',
+    role: 'member',
+    roleDefinition: role(['posts.create']),
   },
   {
     userId: 'otherOwner',
@@ -122,7 +142,6 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         scoped(TelegramChannelsService, (a) => ({
           scheduleManagedPost: spy('schedule', () => a),
           scheduleManagedPostForUser: spy('schedule', () => a),
-          publishPostGroup: spy('publishAll', () => a),
         })),
         scoped(TelegramPostCalendarPlannerService, (a) => ({
           apply: spy('apply', () => a),
@@ -135,6 +154,15 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         scoped(TelegramPostScheduleBatchAdmissionService, (a) => ({
           admit: spy('batchJob', () => a),
           admitSequence: spy('sequence', () => a),
+        })),
+        scoped(TelegramPostsActionAdmissionService, (a) => ({
+          publishGroup: spy('publishGroup', () => a),
+          resetGroup: spy('resetGroup', () => a),
+          deletePosts: spy('deletePosts', () => a),
+        })),
+        scoped(TelegramFileImportAdmissionService, (a) => ({
+          posts: spy('importPosts', () => a),
+          groups: spy('importGroups', () => a),
         })),
         { provide: TelegramChannelGptContextExporter, useValue: {} },
         { provide: TelegramManagedPostRecoverySnapshotService, useValue: {} },
@@ -197,12 +225,17 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       'reroll',
     ],
   ];
-  const post = (url: string, user: string, workspace?: string) =>
+  const post = (
+    url: string,
+    user: string,
+    workspace?: string,
+    body: object = {},
+  ) =>
     request(app.getHttpServer())
       .post(url)
       .set('x-user', user)
       .set('x-workspace-id', workspace ?? '')
-      .send({});
+      .send(body);
 
   it.each(routes)('%s: 403 without posts.schedule', async (_n, url) => {
     await post(url, 'publisher').expect(403);
@@ -240,6 +273,12 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
     ['c1/managed-posts/schedule-batch-stream', 'SCHEDULE_BATCH'],
     ['post-groups/g1/schedule-sequence', 'SCHEDULE_SEQUENCE'],
     ['post-groups/g1/schedule-sequence-stream', 'SCHEDULE_SEQUENCE'],
+    ['post-groups/g1/publish-all', 'GROUP_ACTION'],
+    ['post-groups/g1/reset-drafts-stream', 'GROUP_ACTION'],
+    ['c1/managed-posts/delete-batch-stream', 'DELETE_STREAM'],
+    ['c1/managed-posts/import-stream', 'IMPORT'],
+    ['c1/managed-posts/import', 'IMPORT'],
+    ['post-groups/import-stream', 'IMPORT'],
     ['c1/managed-posts/reschedule-all', 'RESCHEDULE'],
     ['c1/managed-posts/reschedule-all-stream', 'RESCHEDULE'],
   ])(
@@ -254,12 +293,31 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
     },
   );
 
-  it('publish-all requires posts.publish', async () => {
-    const url = '/telegram-channels/post-groups/g1/publish-all';
-    await post(url, 'scheduler').expect(403);
+  it.each([
+    ['post-groups/g1/publish-jobs', 'publisher', 'publishGroup'],
+    ['post-groups/g1/reset-jobs', 'editor', 'resetGroup'],
+    ['c1/managed-posts/delete-jobs', 'remover', 'deletePosts'],
+  ])('%s asks for the right of the same action', async (route, who, call) => {
+    const url = `/telegram-channels/${route}`;
+    for (const user of ['publisher', 'editor', 'remover', 'scheduler'])
+      if (user !== who) await post(url, user).expect(403);
     expect(calls).toEqual([]);
-    const res = await post(url, 'publisher');
-    expect(res.status).toBeLessThan(300);
-    expect(calls).toEqual(['publishAll']);
+    await post(url, who).expect(202);
+    expect(calls).toEqual([call]);
+  });
+
+  it('takes an import from whoever may create posts', async () => {
+    const posts = '/telegram-channels/c1/managed-posts/import-jobs';
+    const groups = '/telegram-channels/c1/post-groups/import-jobs';
+    const body = { groups: [{ title: 'G' }] };
+    await post(posts, 'editor').expect(403);
+    await post(groups, 'editor', '', body).expect(403);
+    await post(posts, 'creator').expect(202);
+    await post(groups, 'creator', '', body).expect(202);
+    // Taking posts into a group is an edit of them.
+    await post(groups, 'creator', '', {
+      groups: [{ title: 'G', postIds: ['p1'] }],
+    }).expect(403);
+    expect(calls).toEqual(['importPosts', 'importGroups']);
   });
 });

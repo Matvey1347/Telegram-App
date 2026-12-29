@@ -8,8 +8,6 @@ import {
   quietMutationConfig,
 } from "./http/api-helpers";
 export {
-  syncTelegramChannelNow,
-  syncTelegramChannelNowWithProgress,
   syncTelegramChannelHistorical,
   syncTelegramChannelDeep,
   syncTelegramChannelPostMetrics,
@@ -170,9 +168,6 @@ export type {
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostsImportRow,
   TelegramManagedPostsImportPayload,
-  TelegramManagedPostsImportProgressItem,
-  TelegramManagedPostsImportResult,
-  TelegramManagedPostsImportResultRow,
   TelegramManagedPostRevision,
   TelegramManagedPostStatus,
   TelegramPost,

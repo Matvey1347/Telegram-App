@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import type { TelegramChannelSyncOutcome } from "@telegram-system/shared";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import {
   DEFAULT_CHANNEL_SYNC_SELECTION,
@@ -104,7 +105,7 @@ export function useChannelAnalyticsQueries(id: string, persistSections = true) {
   const [postsSearch, setPostsSearch] = useState("");
   const [inviteLinksSearch, setInviteLinksSearch] = useState("");
   const [campaignsSearch, setCampaignsSearch] = useState("");
-  const [lastSyncResult, setLastSyncResult] = useState<any>(null);
+  const [lastSyncResult, setLastSyncResult] = useState<TelegramChannelSyncOutcome | null>(null);
   const [storedSections, setStoredSections] = useState<ChannelSectionState>(() =>
     readStoredChannelSections(id),
   );

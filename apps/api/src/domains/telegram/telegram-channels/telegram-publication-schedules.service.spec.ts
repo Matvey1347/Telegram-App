@@ -436,6 +436,18 @@ describe('TelegramPublicationSchedulesService', () => {
     occurrencesSpy.mockRestore();
   });
 
+  it('does not present an unpaid leads deal without a count as zero money', async () => {
+    const createdAt = new Date('2026-10-23T12:00:00.000Z');
+    prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue([{ channelId: 'channel-1', selectionMode: 'FULL', selectedSlots: [] }]);
+    prisma.telegramPublicationSchedule.findFirst.mockResolvedValue({ id: 'schedule-1', workspace: { timezone: 'UTC', primaryCurrency: 'UAH' }, slots: [] });
+    prisma.telegramManagedPost.findMany.mockResolvedValue([]);
+    const zero = new Prisma.Decimal(0);
+    const sale = { dealKind: 'LEADS', leadCount: null, title: null, createdAt, settlementCurrency: 'UAH', externalAgreedAmount: null, financeSkipped: false, advertiserName: 'Advertiser', advertiser: null, placements: [{ agreedPrice: zero, currency: 'UAH' }] };
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValue([{ id: 'p1', telegramAdSaleId: 'sale-1', telegramChannelId: 'channel-1', scheduledAt: new Date('2026-10-24T07:10:00.000Z'), agreedPrice: zero, currency: 'UAH', sale }]);
+    const calendar = await service.calendar('user-1', { scheduleId: 'schedule-1', from: '2026-10-24T00:00:00.000Z', to: '2026-10-25T00:00:00.000Z' });
+    expect(calendar.events[0]).toMatchObject({ amountUnspecified: true, dealAmount: undefined, placementAmount: undefined });
+  });
+
   it('prices each ad tile of a multi-channel sale by its own placement, not the whole deal', async () => {
     const createdAt = new Date('2026-10-23T12:00:00.000Z');
     currencyConversion.prepareHistoricalRateSources.mockResolvedValue(new Map([

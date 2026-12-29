@@ -1,32 +1,35 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Copy, Download, LoaderCircle } from "lucide-react";
 import {
   buildTelegramGptContextFilename,
   TELEGRAM_UNIFIED_IMPORT_INSTRUCTION,
+  type TelegramUnifiedImportManifest,
   type TelegramUnifiedImportPreview,
-  type TelegramUnifiedImportProgressItem,
-  type TelegramUnifiedImportResult,
+  type WorkspaceJob,
 } from "@telegram-system/shared";
 import { Button, Modal } from "@/components/ui/primitives";
-import { telegramChannelsApi } from "@/lib/api";
+import { answerLost, useJobAdmission } from "@/hooks/use-job-admission";
+import { safeApiErrorMessage } from "@/i18n/error-localization";
+import { telegramChannelsApi, workspaceJobsApi } from "@/lib/api";
+import { telegramPostsErrorText } from "@/lib/features/telegram/telegram-posts-i18n";
+import { workspaceJobEnd } from "@/lib/workspace-job-end";
 import { useAppToast } from "@/providers/toast-provider";
 import { useUiText } from "@/i18n/ui-text";
 import { useI18n } from "@/providers/i18n-provider";
+import { useWorkspaceJobs } from "@/providers/workspace-jobs-provider";
+import { FileImportProgress } from "./file-import-progress";
 import { parseUnifiedImportManifest } from "./unified-import-model";
 import { ManagedPostsImportSource } from "./managed-posts-import-source";
 import { withCurrentUnifiedImportInstruction } from "./unified-import-context-download";
 import { UnifiedImportPreview } from "./unified-import-preview";
 import {
-  applyUnifiedImportProgressToManifest,
-  reconcileUnifiedImportResult,
-  successfulUnifiedImportProgressCount,
-  summarizeUnifiedImportProgress,
-  UnifiedImportProgress,
-  type UnifiedImportProgressEntry,
-  type UnifiedImportProgressStatus,
-} from "./unified-import-progress";
+  unifiedImportFailures,
+  type UnifiedImportFailures,
+} from "./unified-import-failures";
+
 export function UnifiedImportModal({
   open,
   channelId,
@@ -49,26 +52,51 @@ export function UnifiedImportModal({
   onApplied: () => Promise<void>;
 }) {
   const { pushToast } = useAppToast();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const client = useQueryClient();
+  const admit = useJobAdmission();
+  const { retry, track } = useWorkspaceJobs();
   const tx = useUiText();
   const [raw, setRaw] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [preview, setPreview] = useState<TelegramUnifiedImportPreview | null>(
     null,
   );
-  const [result, setResult] = useState<TelegramUnifiedImportResult | null>(
-    null,
-  );
+  // `job` changes with every outcome, so the preview opens at the first failure.
+  const [failed, setFailed] = useState<{
+    job: string;
+    rows: UnifiedImportFailures;
+  }>({ job: "", rows: {} });
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewError, setPreviewError] = useState("");
-  const [applyBusy, setApplyBusy] = useState(false);
-  const [progressEntries, setProgressEntries] = useState<
-    UnifiedImportProgressEntry[]
-  >([]);
-  const [progressStatus, setProgressStatus] = useState<
-    UnifiedImportProgressStatus | "idle"
-  >("idle");
-  const [progressError, setProgressError] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [running, setRunning] = useState<WorkspaceJob | null>(null);
+  const [applyError, setApplyError] = useState("");
+  // The job to go on with while nobody has changed the file it left.
+  const [ended, setEnded] = useState<{ id: string; raw: string } | null>(null);
+  // The last file that was sent, until its outcome is read. It has no marks
+  // before that, so sent as a new job it would create the finished rows again:
+  // it cannot be edited, and Import only reads the outcome. No `jobId` means
+  // that the answer to the request did not come.
+  const [sent, setSent] = useState<{
+    raw: string;
+    manifest: TelegramUnifiedImportManifest;
+    hash: string;
+    jobId: string | null;
+  } | null>(null);
+  const unread = sent?.raw === raw ? sent : null;
+  const locked = Boolean(unread);
+  const applyBusy = asking || Boolean(running);
+  const shown = useRef(open);
+  useEffect(() => {
+    shown.current = open;
+  }, [open]);
+  const left = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    left.current = controller;
+    return () => controller.abort();
+  }, []);
   const [contextBusy, setContextBusy] = useState(false);
   const previewRequestId = useRef(0);
   const previewCounts = preview?.sections.reduce(
@@ -98,15 +126,14 @@ export function UnifiedImportModal({
     setPreviewBusy(false);
     setPreviewError("");
   };
-  const resetProgress = () => {
-    setProgressEntries([]);
-    setProgressStatus("idle");
-    setProgressError("");
+  const resetOutcome = () => {
+    setFailed(({ job }) => ({ job, rows: {} }));
+    setApplyError("");
   };
 
   useEffect(() => {
     const requestId = ++previewRequestId.current;
-    if (!open || !parsed.manifest || applyBusy) return;
+    if (!open || !parsed.manifest || applyBusy || locked) return;
     const timer = window.setTimeout(() => {
       setPreviewBusy(true);
       setPreviewError("");
@@ -129,15 +156,14 @@ export function UnifiedImportModal({
         });
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [applyBusy, channelId, open, parsed.manifest, t]);
+  }, [applyBusy, channelId, locked, open, parsed.manifest, t]);
 
   const loadFile = async (file?: File) => {
     if (!file) return;
     setRaw(await file.text());
     setFileName(file.name);
     resetPreview();
-    setResult(null);
-    resetProgress();
+    resetOutcome();
   };
   const downloadInstructionAndContext = async () => {
     if (contextBusy) return;
@@ -165,93 +191,95 @@ export function UnifiedImportModal({
       setContextBusy(false);
     }
   };
+  const refusal = (error: unknown) =>
+    safeApiErrorMessage(
+      (error as Error | null)?.cause ?? error,
+      locale,
+      t,
+      t("telegram.posts.import.unifiedApplyError"),
+    );
   const apply = async () => {
-    if (!parsed.manifest || !preview?.valid) return;
-    const controller = new AbortController();
-    setApplyBusy(true);
-    setProgressEntries([]);
-    setProgressStatus("running");
-    setProgressError("");
-    setResult(null);
-    const streamedEntries: UnifiedImportProgressEntry[] = [];
-    let streamedManifest = parsed.manifest;
+    const manifest = unread?.manifest ?? parsed.manifest;
+    const hash = unread?.hash ?? preview?.manifestHash;
+    if (!manifest || !hash || (!unread && !preview?.valid)) return;
+    const signal = left.current?.signal;
+    const again = !unread && ended?.raw === raw ? ended.id : null;
+    let begun = Boolean(unread?.jobId);
+    setAsking(true);
+    resetOutcome();
+    setSent({ raw, manifest, hash, jobId: unread?.jobId ?? again });
     try {
-      const result = await telegramChannelsApi.applyUnifiedImportWithProgress(
+      let job: WorkspaceJob;
+      if (unread?.jobId) {
+        job = await workspaceJobsApi.get(unread.jobId);
+        track(job);
+      } else if (again) job = await retry(again);
+      // Not `admitAnew`: a job that has ended meanwhile did this file.
+      else
+        job = await admit(`${channelId}:${hash}`, (key) =>
+          telegramChannelsApi.applyUnifiedImportJob(
+            channelId,
+            manifest,
+            hash,
+            key,
+          ),
+        );
+      begun = true;
+      setSent({ raw, manifest, hash, jobId: job.id });
+      setAsking(false);
+      setRunning(job);
+      const end = await workspaceJobEnd(client, job, signal);
+      if (signal?.aborted) return;
+      // The job layer refreshes the lists too, so its failure stops nothing.
+      await onApplied().catch(() => undefined);
+      if (!end) throw new Error("The job cannot be read");
+      if (end.status === "SUCCEEDED") {
+        setSent(null);
+        setRaw("");
+        setFileName(null);
+        resetPreview();
+        setEnded(null);
+        if (shown.current) onClose();
+        return;
+      }
+      // The rows that are done come back marked: the next import, with the
+      // failed ones corrected or not, leaves them alone.
+      const outcome = await telegramChannelsApi.unifiedImportOutcome(
         channelId,
-        parsed.manifest,
-        preview.manifestHash,
-        (
-          item: TelegramUnifiedImportProgressItem,
-          current: number,
-          total: number,
-        ) => {
-          streamedEntries.push({ item, current, total });
-          setProgressEntries([...streamedEntries]);
-          const nextManifest = applyUnifiedImportProgressToManifest(
-            streamedManifest,
-            item,
-          );
-          if (nextManifest !== streamedManifest) {
-            streamedManifest = nextManifest;
-            setRaw(JSON.stringify(streamedManifest, null, 2));
-          }
-        },
-        { signal: controller.signal },
+        end.id,
       );
-      setResult(result);
-      setRaw(JSON.stringify(result.manifest, null, 2));
+      setSent(null);
+      const marked = JSON.stringify(outcome.manifest, null, 2);
+      setRaw(marked);
       setFileName(null);
-      const finalEntries = reconcileUnifiedImportResult(
-        streamedEntries,
-        result,
+      setEnded(end.canRetry ? { id: end.id, raw: marked } : null);
+      setFailed({
+        job: end.id,
+        rows: unifiedImportFailures(
+          outcome.manifest,
+          end.failures,
+          ({ error }) => telegramPostsErrorText(error, t),
+        ),
+      });
+      setApplyError(
+        end.status === "CANCELLED"
+          ? t("telegram.posts.import.unifiedStopped")
+          : end.failures.length
+            ? t("telegram.posts.import.unifiedPartial", {
+                count: end.progress.failed,
+              })
+            : refusal(end.error),
       );
-      setProgressEntries(finalEntries);
-      await onApplied();
-      const failed = result.sections.reduce(
-        (total, section) => total + section.failed.length,
-        0,
-      );
-      const completedSummary = summarizeUnifiedImportProgress(finalEntries);
-      const countMessage = t(
-        "telegram.posts.import.progressCounts",
-        completedSummary,
-      );
-      if (failed) {
-        setProgressStatus("completed-with-errors");
-        pushToast(
-          `${t("telegram.posts.import.unifiedPartial", { count: failed })} ${countMessage}`,
-          "error",
-        );
-      } else {
-        setProgressStatus("completed");
-        pushToast(
-          `${t("telegram.posts.import.unifiedApplied", {
-            hash: result.manifestHash.slice(0, 8),
-          })} ${countMessage}`,
-          "success",
-        );
-      }
     } catch (error) {
-      if (controller.signal.aborted) {
-        const summary = summarizeUnifiedImportProgress(streamedEntries);
-        const stoppedMessage = t("telegram.posts.import.stopped", {
-          successful: successfulUnifiedImportProgressCount(summary),
-          failed: summary.failed,
-        });
-        setProgressStatus("cancelled");
-        setProgressError(stoppedMessage);
-        pushToast(stoppedMessage, "info");
-      } else {
-        const errorMessage =
-          error instanceof Error
-            ? error.message
-            : t("telegram.posts.import.unifiedApplyError");
-        setProgressStatus("failed");
-        setProgressError(errorMessage);
-        pushToast(errorMessage, "error");
-      }
+      if (signal?.aborted) return;
+      const lost = begun || answerLost(error);
+      if (!lost) setSent(null);
+      setApplyError(
+        lost ? t("telegram.posts.import.unifiedUnread") : refusal(error),
+      );
     } finally {
-      setApplyBusy(false);
+      setAsking(false);
+      setRunning(null);
     }
   };
 
@@ -261,7 +289,7 @@ export function UnifiedImportModal({
       onClose={onClose}
       title={t("telegram.posts.import.unifiedTitle")}
       size="xl"
-      loading={applyBusy}
+      loading={asking}
     >
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
@@ -292,19 +320,18 @@ export function UnifiedImportModal({
           content={raw}
           fileName={fileName}
           disabled={applyBusy}
+          locked={locked}
           onContent={(content) => {
             setRaw(content);
             resetPreview();
-            setResult(null);
-            resetProgress();
+            resetOutcome();
           }}
           onFile={(file) => void loadFile(file)}
           onClear={() => {
             setRaw("");
             setFileName(null);
             resetPreview();
-            setResult(null);
-            resetProgress();
+            resetOutcome();
           }}
           onCopyContent={() => {
             void navigator.clipboard.writeText(raw).then(
@@ -341,25 +368,24 @@ export function UnifiedImportModal({
             channelTelegramChatId={channelTelegramChatId}
             captionLengthMax={captionLengthMax}
             messageLengthMax={messageLengthMax}
-            disabled={applyBusy}
-            result={result}
+            disabled={applyBusy || locked}
+            key={failed.job}
+            failed={failed.rows}
             onChange={(manifest) => {
               setRaw(JSON.stringify(manifest, null, 2));
               setFileName(null);
               previewRequestId.current += 1;
               setPreviewBusy(true);
               setPreviewError("");
-              setResult(null);
-              resetProgress();
+              resetOutcome();
             }}
           />
         ) : null}
-        {progressStatus !== "idle" ? (
-          <UnifiedImportProgress
-            entries={progressEntries}
-            status={progressStatus}
-            errorMessage={progressError || undefined}
-          />
+        <FileImportProgress job={running} />
+        {applyError ? (
+          <p role="alert" className="text-sm text-rose-400">
+            {applyError}
+          </p>
         ) : null}
         <div className="sticky -bottom-4 z-10 flex items-center justify-between gap-3 border-t border-neutral-800 bg-neutral-900/95 px-1 py-3 backdrop-blur">
           {preview && !preview.valid && previewCounts ? (
@@ -373,7 +399,9 @@ export function UnifiedImportModal({
             <Button
               type="button"
               loading={applyBusy}
-              disabled={!preview?.valid || previewBusy || applyBusy}
+              disabled={
+                applyBusy || (!locked && (!preview?.valid || previewBusy))
+              }
               onClick={() => void apply()}
             >
               {applyBusy ? null : <CheckCircle2 size={16} />}

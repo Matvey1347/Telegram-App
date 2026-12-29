@@ -43,21 +43,6 @@ export function createTelegramChannelHelpers({
   silentFeedbackConfig: AxiosRequestConfig;
 }) {
   return {
-    syncTelegramChannelNow: async (
-      channelId: string,
-      payload: TelegramChannelSyncNowPayload = {},
-    ) =>
-      (await api.post(`/telegram-channels/${channelId}/sync-now`, payload))
-        .data,
-    syncTelegramChannelNowWithProgress: (
-      channelId: string,
-      onProgress: StreamProgressHandler<TelegramChannelSyncProgressItem>,
-      payload: TelegramChannelSyncNowPayload = {},
-    ) =>
-      streamProgressAction<
-        SyncOperationResult & Record<string, unknown>,
-        TelegramChannelSyncProgressItem
-      >(`/telegram-channels/${channelId}/sync-now-stream`, payload, onProgress),
     syncTelegramChannelHistorical: async (
       channelId: string,
       payload: Record<string, unknown>,

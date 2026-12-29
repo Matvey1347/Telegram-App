@@ -2,6 +2,12 @@ import { localDateTimeInputToIso } from "@/components/ui/time-input";
 
 export type PayLeadsCounts = Record<string, string>;
 
+export function automaticLeadsPrice(sales: Array<{ id: string; settlementCurrency?: string | null; leadUnitPrice?: string | null }>, currency: string, counts: PayLeadsCounts) {
+  const prices = sales.filter((sale) => sale.settlementCurrency === currency && counts[sale.id]?.trim())
+    .map((sale) => sale.leadUnitPrice ? String(Number(sale.leadUnitPrice)) : "");
+  return prices.length && prices[0] && prices.every((price) => price === prices[0]) ? prices[0] : "";
+}
+
 export function payLeadsSummary(unitPrice: string, counts: PayLeadsCounts) {
   const price = Number(unitPrice.replace(",", "."));
   const priceCents = Math.round(price * 100);
@@ -24,6 +30,14 @@ export function payLeadsSummary(unitPrice: string, counts: PayLeadsCounts) {
     total: (totalCents / 100).toFixed(2),
     invalid: !priceOk || badCount || rows.length === 0 || rows.length > 100 || !Number.isSafeInteger(totalCents),
   };
+}
+
+/** An indicative total is not an amount owed until the leads are paid or priced. */
+export function plannedLeadsAmount(sale: { dealKind?: string | null; leadUnitPrice?: string | null; leadCount?: number | null;
+  totalAgreedAmount?: string | null; totalPaidAmount?: string | null }) {
+  if (sale.dealKind !== "LEADS" || Number(sale.totalAgreedAmount ?? 0) !== 0 || Number(sale.totalPaidAmount ?? 0) !== 0) return null;
+  const summary = payLeadsSummary(sale.leadUnitPrice ?? "", { lead: String(sale.leadCount ?? "") });
+  return summary.invalid ? null : summary.total;
 }
 
 export function buildPayLeadsPayload(input: {
