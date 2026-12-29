@@ -279,7 +279,7 @@ export const telegramCrmApi = {
     (await api.post<WorkspaceJobAdmission>("/telegram-crm/follow-up/unanswered/jobs", { workspaceId, text }, { headers: { "Idempotency-Key": idempotencyKey } })).data,
   sendManualMessage: async (
     conversationId: string,
-    payload: { text: string; clientIdempotencyKey: string; replyToMessageId?: string; followUpWaterline?: string } & Partial<CrmCopilotSendApproval>,
+    payload: { text: string; clientIdempotencyKey: string; replyToMessageId?: string } & Partial<CrmCopilotSendApproval>,
   ) =>
     (
       await api.post<CrmManualMessageResult>(
