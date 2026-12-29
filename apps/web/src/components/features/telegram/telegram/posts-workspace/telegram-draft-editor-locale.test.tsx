@@ -79,8 +79,11 @@ describe("post editor language", () => {
     expect(screen.getAllByText("Не удалять автоматически").length).toBeGreaterThan(0);
     expect(screen.getByText("Медиа (фото, видео, GIF)")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Выбрать файлы" })).toBeInTheDocument();
+    expect(screen.getByText("Ссылка на медиа")).toBeVisible();
     expect(englishTexts()).toEqual([]);
     enterUrl("Прямая ссылка на фото, видео или GIF", "Добавить");
+    expect(screen.getByText("Ссылка на медиа")).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Ссылка на медиа" })).toHaveValue("not a link");
     expect(pushToast).toHaveBeenCalledWith("Вставьте ссылку, которая начинается с http или https.", "error");
   });
 

@@ -324,6 +324,7 @@ const channelWindows = {
   "channelWindows.post.mediaRemove": "Remove media",
   "channelWindows.post.mediaUploading": "Uploading media…",
   "channelWindows.post.mediaUrl": "Direct image, video or GIF URL",
+  "channelWindows.post.mediaUrlLabel": "Media URL",
   "channelWindows.post.mediaAdd": "Add",
   "channelWindows.post.mediaLimit": "Up to {count} photos/videos; GIF is sent separately.",
   "channelWindows.post.kindPhoto": "PHOTO",
