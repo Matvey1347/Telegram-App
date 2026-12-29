@@ -121,7 +121,9 @@ export function quickRegularPaymentError(
 ) {
   if (archivedAccount) return "regularPaymentAccountUnavailable";
   if (!error) return null;
-  if (payingRegular && isAxiosError<{ message?: string }>(error)) {
+  if (payingRegular && isAxiosError<{ message?: string; code?: string }>(error)) {
+    if (error.response?.data?.code === "FINANCE_IMPORT_IN_PROGRESS")
+      return "regularPaymentImportInProgress";
     if (error.response?.status === 409) return "regularPaymentConflict";
     if (
       error.response?.status === 404 &&
