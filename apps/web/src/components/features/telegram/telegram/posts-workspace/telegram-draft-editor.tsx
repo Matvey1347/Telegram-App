@@ -19,6 +19,7 @@ import {
   History,
 } from "lucide-react";
 import { ManagedPostReadOnlyPanel } from "@/components/features/telegram/telegram/managed-post-read-only-panel";
+import { usePostsAccess } from "../use-posts-access";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import { useAppearance } from "@/providers/appearance-provider";
@@ -215,6 +216,7 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
     setRestorePreviewRevision,
     setRestoreConfirmationValue,
   } = model;
+  const access = usePostsAccess();
   const v2 = useAppearance().appearance.design === "v2";
   const iconPicker = {
     iconId: icon, onChange: changePostIcon, onPendingChange: setIconPending,
@@ -419,19 +421,19 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
                 label: t("telegram.posts.editor.saveDraft"),
                 iconEmoji: "📝",
               },
-              {
+              ...(access.publish ? [{
                 value: "publish",
                 label: t("telegram.posts.editor.publishNow"),
                 iconEmoji: "🚀",
-              },
-              {
+              }] : []),
+              ...(access.schedule ? [{
                 value: "schedule",
                 label: managedPostScheduleUi({
                   hasInlineButtons: buttonRows.length > 0,
                   t,
                 }).label,
                 iconEmoji: "🕒",
-              },
+              }] : []),
             ]}
           />
         </FormField>

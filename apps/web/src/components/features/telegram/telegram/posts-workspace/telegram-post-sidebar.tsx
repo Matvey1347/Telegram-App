@@ -31,6 +31,7 @@ import {
 } from "./telegram-post-workspace-model";
 import { PendingPostRow } from "./telegram-post-editor-rows";
 import { ManagedPostAiBadge } from "./managed-post-ai-badge";
+import { usePostsAccess } from "../use-posts-access";
 import { PostIcon } from "../managed-post-identity";
 import type { TelegramPostWorkspaceModel } from "./use-telegram-post-workspace";
 
@@ -125,6 +126,7 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
     busy,
     setBulkDeleteOpen,
   } = model;
+  const access = usePostsAccess();
   const [editorialOpen, setEditorialOpen] = useState<Record<string, boolean>>({});
   return (
     <Card className="min-w-0">
@@ -227,7 +229,7 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
               const statusNumberingEnabled = Boolean(
                 section.group?.statusNumberingEnabled,
               );
-              const sectionReadOnly = aiOnly || Boolean(section.editorial) || section.posts.some(
+              const sectionReadOnly = !access.edit || aiOnly || Boolean(section.editorial) || section.posts.some(
                 (post) => post.readOnlyTelegramPost || (!section.group && Boolean(post.groupId)),
               );
               const toggleSection = () => {
@@ -501,7 +503,7 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
                                 ) : null}
                               </span>
                             </div>
-                            {!post.readOnlyTelegramPost ? (
+                            {access.edit && !post.readOnlyTelegramPost ? (
                               <button
                                 type="button"
                                 title={t("telegram.posts.editor.moveToChannel")}
@@ -521,7 +523,7 @@ export function TelegramPostSidebar({ model }: { model: Model }) {
                                 <MoveRight size={14} />
                               </button>
                             ) : null}
-                            {!post.readOnlyTelegramPost && !hasUncertainPublication(post) ? (
+                            {access.remove && !post.readOnlyTelegramPost && !hasUncertainPublication(post) ? (
                               <button
                                 type="button"
                                 aria-label={t(
