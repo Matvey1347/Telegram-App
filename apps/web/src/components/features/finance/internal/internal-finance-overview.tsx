@@ -88,10 +88,9 @@ function useFinanceOverview(v2: boolean) {
   const [editor, setEditor] = useState<FinanceEditor>(null);
   const can = financePermissions(workspace?.access);
   useCreateRequest(["finance", "expense", "income", "transfer"], (kind) => {
-    if (!can.canCreate) return;
     if (kind === "finance" && v2) setEditor({ kind: "money" });
     else setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind === "income" ? "income" : "expense" });
-  });
+  }, can.canCreate);
   const [deleting, setDeleting] = useState<Exclude<FinanceEditor, null> | null>(null);
   const [accountScope, setAccountScope] = useState<AccountScope>(v2 ? "all" : "mine");
   const [accountPage, setAccountPage] = useState<PageState>({

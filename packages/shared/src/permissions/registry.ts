@@ -154,6 +154,7 @@ export const WORKSPACE_FEATURE_REGISTRY = [
     navigation: ["adCampaigns"],
     search: ["adCampaigns", "promos", "adSources"],
     dashboard: ["advertisingMetrics"],
+    extra: [{ capability: "schedule", sensitivity: "standard" }],
   }),
   feature({
     id: "finance",

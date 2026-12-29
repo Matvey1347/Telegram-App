@@ -7,6 +7,12 @@ const sold = (telegramAdProductId: string | null, feedDurationHoursSnapshot: num
   ({ telegramAdProductId, feedDurationHoursSnapshot, isPermanentSnapshot });
 
 describe("formats of a sale", () => {
+  it("offers an inactive channel format as a feed without a product or price", () => {
+    const formats = withEveryFeed({ a: [product("a72", "1/72", { isActive: false, defaultFixedPrice: "42" })] }, () => "USD").a;
+    const option = formats.find((item) => item.name === "1/72");
+    expect(option).toMatchObject({ id: "feed:72", defaultFixedPrice: null });
+    expect(adFormatRequest(option?.id, 180)).toEqual({ telegramAdProductId: null, feedDurationHours: 72, topDurationMinutes: 180 });
+  });
   it("offers 24, 48, 72 hours and no auto-delete in every channel, after the channel's own formats", () => {
     const formats = withEveryFeed({ a: [product("a24", "1/24"), product("w", "Weekend")], b: [] }, () => "USD", ["c"]);
     expect(formats.a.map((item) => [item.id, item.name])).toEqual([["a24", "1/24"], ["w", "Weekend"], ["feed:48", "1/48"], ["feed:72", "1/72"], ["feed:permanent", "No auto-delete"]]);

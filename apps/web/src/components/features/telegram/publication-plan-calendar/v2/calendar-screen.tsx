@@ -22,7 +22,7 @@ import { CalendarViews, ChannelDay, dateLabel, heading, type ViewProps } from ".
 import { calendarCopy } from "./calendar-copy";
 import { useCalendar } from "./use-calendar";
 import { useNow } from "./use-now";
-import { AddWindow } from "./add-window";
+import { AddWindow, publicationActionsFor } from "./add-window";
 import { canMove } from "./calendar-move";
 import { MoveDialog } from "./move-dialog";
 import { EventDetails } from "./event-details";
@@ -72,10 +72,11 @@ export function CalendarScreen() {
   const close = () => setPanel(undefined);
   // Paging keeps the date inside the period, so forward and back returns to it.
   const anchor = period==="day" ? day : cursor||today;
+  const canAdd = publicationActionsFor(workspace?.access).length>0;
   const p: ViewProps = {
     allChannels, partial, networks:networks.data, withPosts:workspaceCan(workspace?.access,"dashboard.view"), days, day, today, now, ru, period, channels:visible, data, kind,
     select:setSelected, open:group=>setPanel({group}), showDay:d=>setPanel({day:d}),
-    add:(add,slot)=>setPanel({add,slot}), canMove:e=>canMove(e,workspace?.access,now),
+    add:canAdd ? (add,slot)=>setPanel({add,slot}) : undefined, canMove:e=>canMove(e,workspace?.access,now),
     move:(move,initial)=>setPanel({move,initial}),
   };
   const kinds = { AD:ru?"Реклама":"Ads", VP:ru?"ВП":"VP", CONTENT:ru?"Посты":"Posts" };
@@ -135,8 +136,8 @@ export function CalendarScreen() {
     {panel==="plans" && <PublicationSchedulesModal onClose={close}/>}
     {typeof panel==="object" && ("day" in panel ?
       <Modal open onClose={close} closeLabel={ru?"Закрыть":"Close"} title={heading(panel.day,today,ru)}
-        footer={panel.day>=today && <Button className="w-full" onClick={()=>setPanel({add:panel.day})}>{ru?"Добавить на ":"Add on "}{dateLabel(panel.day,ru)}</Button>}>
-        {!partial && kind!=="CONTENT" && data.get(panel.day)?.slots.some(slot=>!slot.top && isOpenSlot(slot,now)) && <p className="mb-2 text-sm text-neutral-500">{ru?"Серое время свободно. Нажми, чтобы занять.":"Grey time is free. Press it to fill it."}</p>}
+        footer={canAdd && panel.day>=today && <Button className="w-full" onClick={()=>setPanel({add:panel.day})}>{ru?"Добавить на ":"Add on "}{dateLabel(panel.day,ru)}</Button>}>
+        {canAdd && !partial && kind!=="CONTENT" && data.get(panel.day)?.slots.some(slot=>!slot.top && isOpenSlot(slot,now)) && <p className="mb-2 text-sm text-neutral-500">{ru?"Серое время свободно. Нажми, чтобы занять.":"Grey time is free. Press it to fill it."}</p>}
         <ChannelDay d={panel.day} p={p} inWindow/></Modal> :
       "add" in panel ? <AddWindow day={panel.add} slot={panel.slot} channel={channels.find(c=>c.id===panel.slot?.channelId)}
         today={today} ru={ru} access={workspace?.access} close={close}/> :

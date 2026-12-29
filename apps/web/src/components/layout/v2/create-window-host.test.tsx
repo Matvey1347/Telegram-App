@@ -124,6 +124,12 @@ describe("create windows over the current page", () => {
     expect(screen.queryAllByRole("button").map((button) => button.textContent)).toEqual(["Add", "navigation.create.close", "navigation.create.finance"]);
   });
 
+  it("offers paid requests only together with the right to edit a sale", () => {
+    const kinds = (permissionKeys: string[]) => createMenuFor({ isOwner: false, permissionKeys }).map((action) => action.kind);
+    expect(kinds(["adSales.sales.registerPayment"])).toEqual([]);
+    expect(kinds(["adSales.sales.registerPayment", "adSales.sales.editOwn"])).toEqual(["pay-leads"]);
+  });
+
   it("keeps the old links outside the new shell", () => {
     render(<CreateSheet open actions={createMenuFor(owner)} onClose={() => undefined} />);
     expect(row("navigation.create.sale")).toHaveAttribute("href", "/ad-sales/sales?create-new=sale");

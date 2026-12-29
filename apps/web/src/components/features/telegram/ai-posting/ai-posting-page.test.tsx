@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   resolveCustomEmojiDocuments: vi.fn(),
 }));
 
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("@/lib/api", () => ({
   api: { get: mocks.get, put: mocks.put, post: mocks.post },
   iconsApi: {

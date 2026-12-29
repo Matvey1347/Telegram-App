@@ -71,10 +71,12 @@ it("retries the failed job of a repeated sale", async () => {
   expect(attemptKept()).toBe(false);
 });
 
-it.each([["its retry fails", "FAILED", true], ["it was cancelled", "CANCELLED", false]])("does not call the sale done without its post when %s", async (_, status, canRetry) => {
+it.each([["its retry fails", "FAILED", true, undefined], ["it was cancelled", "CANCELLED", false, "AD_SALE_SAVED_WITHOUT_THIS_POST"]])("does not call the sale done without its post when %s", async (_, status, canRetry, code) => {
   checkout.mockResolvedValue(repeated(status, canRetry));
   jobs.retry.mockRejectedValue(new Error("Network Error"));
-  expect(await submit("v2", withPost)).toBeInstanceOf(Error);
+  const error = await submit("v2", withPost);
+  expect(error).toBeInstanceOf(Error);
+  expect((error as { code?: string }).code).toBe(code);
   expect(pushToast).not.toHaveBeenCalled();
   expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceJobKeys.active() });
   // With a new key the next press would make a second deal.

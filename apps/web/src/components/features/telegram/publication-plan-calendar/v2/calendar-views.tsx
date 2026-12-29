@@ -20,7 +20,9 @@ export type ViewProps = {
   ru: boolean; now: number; period: Period; today: string; day: string; days: string[];
   channels: Channel[]; allChannels?: Channel[]; partial?: boolean; networks?: TelegramChannelNetworkOption[]; data: Map<string, Day>; kind?: Event["kind"];
   select: (day: string) => void; showDay: (day: string) => void;
-  open: (group: Event[]) => void; add: (day: string, slot?: Slot) => void;
+  open: (group: Event[]) => void;
+  /** Left out for a reader who may create nothing; free places are then only shown. */
+  add?: (day: string, slot?: Slot) => void;
   canMove: (event: Event) => boolean; move: (event: Event, day: string) => void;
 };
 
@@ -88,8 +90,8 @@ export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWind
         <Link aria-label={channelName(c.title)} href={`/telegram-posts/${c.id}/calendar`}><Avatar channel={c}/></Link>
         <div className="min-w-0"><b>{channelName(c.title)}</b><div className={s.places}>
           {items.map(item => "state" in item ?
-            <button key={item.slotId} data-warning={item.top} disabled={!isOpenSlot(item,p.now)}
-              onClick={() => { if (isOpenSlot(item,Date.now())) p.add(d,item); }}>
+            <button key={item.slotId} data-warning={item.top} disabled={!p.add || !isOpenSlot(item,p.now)}
+              onClick={() => { if (isOpenSlot(item,Date.now())) p.add?.(d,item); }}>
               {item.time}{item.state==="OCCUPIED" ? " · "+calendarCopy(ru).occupied : item.top && (ru ? " топ" : " top")}</button> :
             <button key={item.id} data-kind={tone(item)} data-past={Date.parse(item.scheduledAt)<=p.now} onClick={() => p.open([item])}>
               <b>{item.time}</b> {item.title}</button>)}
@@ -100,7 +102,7 @@ export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWind
       </div>;
     })}
     {channels.length > 12 && <button className={s.more} onClick={() => setMore(!more)}>{more ? (ru?"Свернуть":"Less") : (ru?"Показать все":"Show all")}</button>}
-    {!inWindow && d >= p.today && <Button className="w-full" variant="secondary" onClick={() => p.add(d)}><Plus size={18}/>{ru?"Добавить на ":"Add on "}{dateLabel(d,ru)}</Button>}
+    {!inWindow && p.add && d >= p.today && <Button className="w-full" variant="secondary" onClick={() => p.add?.(d)}><Plus size={18}/>{ru?"Добавить на ":"Add on "}{dateLabel(d,ru)}</Button>}
   </>;
 }
 
@@ -163,7 +165,7 @@ export function CalendarViews(p: ViewProps) {
         className={s.date} data-current={today===d} data-old={d<today} aria-label={dateLabel(d,ru)}>
         <button className={s.head} onClick={()=>p.showDay(d)}>
           <b>{dateLabel(d,ru,{weekday:"short"})} {+d.slice(-2)}</b>
-          {free ? <span>{copy.freeCount} {free}</span> : d>=today && <Plus size={15} aria-label={copy.add}/>}
+          {free ? <span>{copy.freeCount} {free}</span> : p.add && d>=today && <Plus size={15} aria-label={copy.add}/>}
           {empty && <span className={s.postHint}>{copy.noPosts}</span>}
         </button>
         {spans.filter(span=>span.from===i).map(span=>card(span.card,span))}

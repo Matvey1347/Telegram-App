@@ -6,6 +6,7 @@ import {
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { PROMOTION_SCHEDULE_KEYS } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
@@ -36,6 +37,10 @@ export class CrossPromotionPermissionGuard implements CanActivate {
     }>();
     const userId = request.user.sub;
     for (const permission of policy.permissions) {
+      if (permission === 'advertising.schedule') {
+        await this.authorization.requireAny(userId, PROMOTION_SCHEDULE_KEYS);
+        continue;
+      }
       if (
         !permission.startsWith('advertising.') ||
         !permission.endsWith('Any')

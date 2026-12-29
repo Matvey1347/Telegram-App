@@ -23,6 +23,8 @@ it("moves one placement without scheduling an unscheduled reservation", async ()
 it("restricts VP moves to the publication and original instant, preserving punctuation in IDs", async () => {
   const vp: Event = {...ad, kind:"VP", adSaleId:null, id:"plan:pub:1:a:"+from, crossPromotionPlanId:"plan"};
   expect(canMove(vp,access,0)).toBe(false);
+  expect(canMove(vp,{...access,permissionKeys:["advertising.editOwn","advertising.schedule"]},0)).toBe(true);
+  expect(canMove({...vp,kind:"CONTENT",status:"SCHEDULED"},{...access,permissionKeys:["advertising.schedule"]},0)).toBe(false);
   await moveOne(vp,to);
   expect(crossPromotionPlansApi.movePublicationTimes).toHaveBeenCalledWith("plan","pub:1",from,to);
 });

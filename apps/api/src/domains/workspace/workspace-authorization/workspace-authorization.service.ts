@@ -4,6 +4,7 @@ import { WorkspaceRole } from '@prisma/client';
 import type { Request } from 'express';
 import {
   accessibleWorkspaceFeatureIds,
+  canWriteInWorkspace,
   effectiveWorkspacePermissionKeys,
   hasWorkspacePermission,
   type EffectiveWorkspaceAccess,
@@ -65,6 +66,25 @@ export class WorkspaceAuthorizationService {
       );
     }
     return context;
+  }
+
+  async requireAny(userId: string, permissionKeys: readonly string[]) {
+    const context = await this.context(userId);
+    if (!permissionKeys.some((key) => hasWorkspacePermission(context, key))) {
+      throw new ForbiddenException('Insufficient workspace permission');
+    }
+    return context;
+  }
+
+  async canWrite(userId: string) {
+    return canWriteInWorkspace(await this.context(userId));
+  }
+
+  /** For material every editor shares (icons, emoji packs, uploads): refuses view-only roles. */
+  async requireWriter(userId: string) {
+    if (!(await this.canWrite(userId))) {
+      throw new ForbiddenException('This workspace role is view-only');
+    }
   }
 
   async requireOwnOrAny(

@@ -16,6 +16,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
   CreateCustomIconDto,
   CreateEmojiIconDto,
@@ -27,7 +28,10 @@ import { IconsService, MAX_ICON_BYTES } from './icons.service';
 @UseGuards(JwtAuthGuard)
 @Controller('icons')
 export class IconsController {
-  constructor(private readonly service: IconsService) {}
+  constructor(
+    private readonly service: IconsService,
+    private readonly authorization: WorkspaceAuthorizationService,
+  ) {}
 
   @Get()
   findAll(@CurrentUser() user: JwtUser, @Query() query: ListIconsQueryDto) {
@@ -53,7 +57,11 @@ export class IconsController {
   }
 
   @Post('custom')
-  createCustom(@CurrentUser() user: JwtUser, @Body() dto: CreateCustomIconDto) {
+  async createCustom(
+    @CurrentUser() user: JwtUser,
+    @Body() dto: CreateCustomIconDto,
+  ) {
+    await this.authorization.requireWriter(user.sub);
     return this.service.createCustom(user.sub, dto);
   }
 
@@ -66,12 +74,19 @@ export class IconsController {
   }
 
   @Post('emoji')
-  createEmoji(@CurrentUser() user: JwtUser, @Body() dto: CreateEmojiIconDto) {
-    return this.service.createEmoji(user.sub, dto);
+  async createEmoji(
+    @CurrentUser() user: JwtUser,
+    @Body() dto: CreateEmojiIconDto,
+  ) {
+    // A view-only member still picks an emoji for their own profile picture.
+    return (await this.authorization.canWrite(user.sub))
+      ? this.service.createEmoji(user.sub, dto)
+      : this.service.pickEmoji(user.sub, dto);
   }
 
   @Delete(':id')
-  remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  async remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.authorization.requireWriter(user.sub);
     return this.service.remove(user.sub, id);
   }
 }

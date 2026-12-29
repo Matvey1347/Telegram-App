@@ -7,6 +7,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { PROMOTION_SCHEDULE_KEYS } from '@telegram-system/shared';
 import {
   CurrentUser,
   type JwtUser,
@@ -42,7 +43,7 @@ export class CrossPromotionPendingPlacementsController {
     @Body() dto: AddCrossPromotionPendingPublicationDto,
   ) {
     return this.service.addPublication(user.sub, id, pendingId, dto, () =>
-      this.authorization.require(user.sub, 'posts.schedule'),
+      this.authorization.requireAny(user.sub, PROMOTION_SCHEDULE_KEYS),
     );
   }
 
