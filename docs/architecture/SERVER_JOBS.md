@@ -1071,8 +1071,10 @@ guard: после проверки входа, до проверки тела з
       переходит в `RESCHEDULING`; когда хотя бы один канал получил пост, он `ACTIVE`.
       Если пост партнёра с тех пор изменил кто-то другой, задание ничего не
       удаляет: `CROSS_PROMOTION_PUBLICATION_UPDATE_SUPERSEDED`.
-    - 12е: web («Опубликовать сейчас» у одного поста партнёра) и отказ 410
-      старого `…/publications/:publicationId/publish-now-stream`.
+    - 12е (сделано): web (модалка ВП и календарь) сохраняет реквизиты ВП и
+      запускает задание через `publishPublicationNowJob`; окно закрывается после
+      приёма. Старый `…/publications/:publicationId/publish-now-stream`
+      отвечает 410, метод сервиса с откатом удалён. Шаг 12 закрыт.
 13. **ВП: обновление поста партнёра.** Идёт срезами:
     - 13а (сделано): `POST
       /cross-promotion-plans/:id/publication-update-jobs?publicationId=…`
