@@ -126,6 +126,19 @@ describe("day board", () => {
     expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("clears a picked future day when today changes at midnight", () => {
+    const client = new QueryClient();
+    const base = { refreshNow: vi.fn(), timezone: "UTC", channels: [], postableChannels: [], items: [] };
+    const board = (now: Date, days: string[]) => <QueryClientProvider client={client}>
+      <DayBoard calendar={{ ...base, now, days } as unknown as DayCalendar} showPastDays onNavigate={() => undefined} />
+    </QueryClientProvider>;
+    const { rerender } = render(board(new Date(at("23:59", 22)), ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"]));
+    fireEvent.click(screen.getByRole("button", { name: "Fri 25" }));
+    expect(screen.getByRole("button", { name: "Fri 25" })).toHaveAttribute("aria-pressed", "true");
+    rerender(board(new Date(at("00:01", 23)), ["2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]));
+    expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("keeps navigation available when a date fails to load", () => {
     const navigate = vi.fn();
     vi.setSystemTime(new Date(at("11:20")));

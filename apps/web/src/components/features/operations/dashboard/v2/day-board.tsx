@@ -50,6 +50,12 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate, showPast
   }, [days, now, timezone]);
   const stripDays = showPastDays ? overviewDays : days;
   const [picked, setPicked] = useState<string | null>(null);
+  const observedToday = useRef(today);
+  useEffect(() => {
+    if (observedToday.current === today) return;
+    observedToday.current = today;
+    setPicked(null);
+  }, [today]);
   const day = picked && days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("all");
   const [week, setWeek] = useState(false);
