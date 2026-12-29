@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { ADVERTISE_SYSTEM_GROUP_KEY } from './telegram-channels.internal';
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
@@ -32,7 +33,7 @@ integration('A failed post waiting for its retry keeps its slot', () => {
     const { hostname } = new URL(connectionString!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname))
       throw new Error('Publication PostgreSQL tests require localhost');
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
   });

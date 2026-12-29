@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { AiUsageFilter } from '@telegram-system/shared';
 import { AiUsageReadService } from './ai-usage-read.service';
 import { priceAiUsage } from '../../telegram/telegram-bots/core/ai-usage-cost';
@@ -37,7 +38,7 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
       throw new Error(
         'AI usage integration tests require a localhost database',
       );
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
     [workspaceId, otherWorkspaceId] = await Promise.all(
       ['AI usage QA', 'AI usage QA other'].map(async (name) => {
         const { id } = await db.workspace.create({ data: { name } });

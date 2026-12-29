@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return -- proxies forward Prisma delegates unchanged. */
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { findCanonicalAdvertiser } from './telegram-advertiser-identity-resolver';
 import { linkAdvertiserToMatchingCrmPeer } from '../telegram-ad-sales/telegram-ad-sales-advertiser-identity';
@@ -24,7 +25,7 @@ integration('CRM advertiser identity on PostgreSQL', () => {
       )
     )
       throw new Error('Requires disposable localhost PostgreSQL');
-    prisma = new PrismaClient({
+    prisma = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
     workspaceId = (

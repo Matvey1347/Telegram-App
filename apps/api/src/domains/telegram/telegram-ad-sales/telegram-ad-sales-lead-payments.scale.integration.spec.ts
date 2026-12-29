@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { payLeads } from './telegram-ad-sales-lead-payments';
 import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
@@ -23,7 +24,7 @@ integration('Batch lead payment scale in PostgreSQL', () => {
     ) {
       throw new Error('Requires a localhost ad_sales_qa_* scratch database');
     }
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
 
   afterAll(async () => {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { AccountsService } from './accounts.service';
 import { lockAccountCurrency } from './account-currency-lock';
@@ -15,7 +16,7 @@ integration('Account currency change vs movement history (PostgreSQL)', () => {
   let userId: string;
   const marker = `ZZ-334-${randomUUID()}`;
   const client = () =>
-    new PrismaClient({
+    testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString!, max: 3 }),
     });
 

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
 import { type Prisma, PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { CrossPromotionPendingPlacementsService } from './cross-promotion-pending-placements.service';
 import { openPendingByPlan } from './cross-promotion-pending-placement';
@@ -31,7 +32,7 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     const target = new URL(connection!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname))
       throw new Error('Tests require a disposable localhost database');
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connection! }),
     });
     await db.$connect();

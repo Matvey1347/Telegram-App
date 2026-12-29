@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { TelegramBotInviteCountersService } from '../telegram-channels/telegram-bot-invite-counters.service';
 import { TelegramSystemBotInviteEventsService } from './telegram-system-bot-invite-events.service';
@@ -21,7 +22,7 @@ integration('bot invite counters and owner snapshots', () => {
       !['localhost', '127.0.0.1', '[::1]'].includes(new URL(database!).hostname)
     )
       throw new Error('Tests require a local database');
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: database! }),
     });
     service = new TelegramBotInviteCountersService(db as never);

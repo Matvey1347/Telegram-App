@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   includeSaleRelations,
@@ -38,7 +39,7 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
       'options',
       '-c enable_indexscan=off -c enable_indexonlyscan=off -c enable_bitmapscan=off',
     );
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url.toString() }),
     });
   });

@@ -1,5 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { ForbiddenException } from '@nestjs/common';
 import type { PrismaService } from '../../../../prisma/prisma.service';
 import type { TelegramLeadPolicy } from './lead-policy.service';
@@ -11,7 +11,7 @@ const url = process.env.LEAD_CONTACT_TEST_DATABASE_URL;
   'contact resolver with PostgreSQL and controlled MTProto',
   () => {
     it('creates review candidates, keeps evidence and honors revocation', async () => {
-      const prisma = new PrismaClient({
+      const prisma = testPrismaClient({
         adapter: new PrismaPg({ connectionString: url! }),
       });
       const db = prisma as PrismaService;

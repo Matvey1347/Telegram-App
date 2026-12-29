@@ -1,6 +1,7 @@
 import { Client } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
 import { TelegramManagedPostIdentityService } from '../telegram-channels/telegram-managed-post-identity.service';
 import {
@@ -98,7 +99,7 @@ run('format of an unpublished placement (real Postgres)', () => {
     prisma.telegramManagedPost.findUnique({ where: { id } });
 
   beforeAll(async () => {
-    prisma = new PrismaClient({
+    prisma = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url }),
     });
     workspaceId = (await prisma.workspace.create({ data: { name: 'ZZ 9884' } }))

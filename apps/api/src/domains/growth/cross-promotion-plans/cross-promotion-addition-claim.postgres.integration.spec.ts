@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 import { saveCompletedPlan } from './cross-promotion-completed-save';
@@ -17,7 +18,7 @@ integration('addition claim on PostgreSQL', () => {
     const target = new URL(connection!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname))
       throw new Error('Tests require a disposable localhost database');
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connection! }),
     });
     await db.$connect();

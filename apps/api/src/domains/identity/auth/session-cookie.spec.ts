@@ -6,7 +6,7 @@ import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import supertest from 'supertest';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -196,7 +196,7 @@ describe('HTTP session', () => {
       ) {
         throw new Error('Use local test PostgreSQL on port 5433');
       }
-      const prisma = new PrismaClient({
+      const prisma = testPrismaClient({
         adapter: new PrismaPg({ connectionString }),
       });
       const jwt = new JwtService({ secret });
