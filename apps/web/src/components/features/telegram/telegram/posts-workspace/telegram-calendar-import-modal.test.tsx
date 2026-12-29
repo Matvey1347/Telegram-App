@@ -171,6 +171,10 @@ it("lets the window be closed once the server has the plan, not before", async (
 it("leaves another import window alone when the job of a closed one ends", async () => {
   start();
   await accepted();
+  // The answer is heard a moment before the window learns it may be closed.
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Close dialog" })).toBeEnabled(),
+  );
   fireEvent.keyDown(document, { key: "Escape" });
   await waitFor(() =>
     expect(screen.getByRole("status")).toHaveTextContent("null"),

@@ -56,9 +56,14 @@ export class TelegramManagedPostImportParserService {
   public normalizeManagedPostImportRow(row: ImportTelegramManagedPostRowDto): {
     value?: NormalizedManagedPostImportRow;
     error?: string;
+    errorCode?: string;
   } {
     const title = this.stringFromImportCell(row.title);
-    if (!title) return { error: 'Title is required' };
+    if (!title)
+      return {
+        error: 'Title is required',
+        errorCode: 'TELEGRAM_POST_TITLE_REQUIRED',
+      };
     const text =
       this.cleanRepeatedMarkdownLinks(this.stringFromImportCell(row.text)) ||
       null;
@@ -82,7 +87,10 @@ export class TelegramManagedPostImportParserService {
       if (Number.isNaN(scheduledAt.getTime()))
         return { error: 'scheduledAt must be a valid ISO timestamp' };
       if (scheduledAt.getTime() <= Date.now())
-        return { error: 'scheduledAt must be in the future' };
+        return {
+          error: 'scheduledAt must be in the future',
+          errorCode: 'TELEGRAM_POST_SCHEDULE_IN_PAST',
+        };
     }
     const rawGroupId = row.groupId;
     if (

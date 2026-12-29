@@ -4,9 +4,9 @@ import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChannelReimportDeleteModal } from "./channel-reimport-delete-modal";
 
-const { deletePostGroup, postGroupSummaries, pushToast, startOperation } =
+const { deleteByJob, postGroupSummaries, pushToast, startOperation } =
   vi.hoisted(() => ({
-    deletePostGroup: vi.fn(),
+    deleteByJob: vi.fn(),
     postGroupSummaries: vi.fn(),
     pushToast: vi.fn(),
     startOperation: vi.fn(),
@@ -15,12 +15,14 @@ const { deletePostGroup, postGroupSummaries, pushToast, startOperation } =
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   telegramChannelsApi: {
-    deletePostGroup,
     postGroupSummaries,
-    deleteManagedPosts: vi.fn(),
     lookupManagedPosts: vi.fn(),
   },
   withQuietApiFeedback: <T,>(action: () => Promise<T>) => action(),
+}));
+
+vi.mock("./use-posts-delete-job", () => ({
+  usePostsDeleteJob: () => deleteByJob,
 }));
 
 vi.mock("@/providers/toast-provider", () => ({
@@ -67,9 +69,9 @@ describe("ChannelReimportDeleteModal save feedback", () => {
     ]);
   });
 
-  it("disables the footer during deletion, shows one alert and closes on success", async () => {
+  it("hands the file to a server job and closes once the server has it", async () => {
     let resolve!: () => void;
-    deletePostGroup.mockReturnValue(new Promise<void>((r) => (resolve = r)));
+    deleteByJob.mockReturnValue(new Promise<void>((r) => (resolve = r)));
     const onClose = renderModal();
     fireEvent.click(await loadFile());
 
@@ -83,12 +85,13 @@ describe("ChannelReimportDeleteModal save feedback", () => {
 
     resolve();
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(pushToast).toHaveBeenCalledTimes(1);
-    expect(pushToast).toHaveBeenCalledWith("Deleted 1 items.", "success");
+    expect(deleteByJob).toHaveBeenCalledWith({ postIds: [], groupIds: ["g1"] });
+    // The shared job layer tells the outcome.
+    expect(pushToast).not.toHaveBeenCalled();
   });
 
   it("keeps the window and the file on failure with one error alert", async () => {
-    deletePostGroup.mockRejectedValue(new Error("boom"));
+    deleteByJob.mockRejectedValue(new Error("boom"));
     const onClose = renderModal();
     fireEvent.click(await loadFile());
 

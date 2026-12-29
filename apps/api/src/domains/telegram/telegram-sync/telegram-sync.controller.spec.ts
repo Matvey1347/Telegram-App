@@ -1,48 +1,37 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, GoneException } from '@nestjs/common';
 import { DailyAnalyticsSyncRunReadService } from './daily-analytics-sync-run-read.service';
 import { TelegramSyncController } from './telegram-sync.controller';
 
 describe('TelegramSyncController workspace sync', () => {
-  it('runs a manual workspace sync for the authenticated member', async () => {
-    const workspaceService = {
-      resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
-    };
-    const fullSync = {
-      syncWorkspace: jest.fn().mockResolvedValue({ total: 2 }),
-    };
-    const controller = new TelegramSyncController(
-      workspaceService as never,
+  const controller = (admission: object) =>
+    new TelegramSyncController(
       {} as never,
       {} as never,
-      fullSync as never,
       {} as never,
       { require: jest.fn() } as never,
+      admission as never,
     );
-    const selection = {
-      syncIncludePublicInfo: true,
-      syncIncludeInviteLinks: false,
-      syncIncludeHistoricalPosts: false,
-      syncIncludePostMetrics: false,
-      syncIncludeOlderPosts: false,
-      syncIncludeChannelStats: false,
-      syncIncludeManagedPosts: false,
-      syncIncludeAudienceSnapshot: false,
-    };
 
-    await controller.runWorkspaceSync({ sub: 'user-1' } as never, {
-      selection,
-    });
+  it('hands the synchronization of every channel to a job', async () => {
+    const selection = { syncIncludePublicInfo: true } as never;
+    const admit = jest.fn().mockResolvedValue({ job: { id: 'job-1' } });
+    await expect(
+      controller({ admit }).admitWorkspaceSync(
+        { sub: 'user-1' } as never,
+        'key-1',
+        { selection },
+      ),
+    ).resolves.toEqual({ job: { id: 'job-1' } });
+    expect(admit).toHaveBeenCalledWith('user-1', selection, 'key-1');
+  });
 
-    expect(fullSync.syncWorkspace).toHaveBeenCalledWith({
-      workspaceId: 'workspace-1',
-      actor: { type: 'MANUAL', userId: 'user-1' },
-      selection,
-    });
+  it('tells a page opened before jobs to refresh', () => {
+    expect(() => controller({}).retiredWorkspaceSync()).toThrow(GoneException);
   });
 });
 
 describe('TelegramSyncController without channels.editAny', () => {
-  it.each(['runWorkspaceSync', 'streamWorkspaceSync', 'runDailyAnalytics'])(
+  it.each(['admitWorkspaceSync', 'runDailyAnalytics'])(
     '%s starts nothing',
     async (route) => {
       const start = jest.fn();
@@ -51,9 +40,8 @@ describe('TelegramSyncController without channels.editAny', () => {
         { resolveWorkspaceIdForUser: jest.fn() } as never,
         {} as never,
         { runDailyAnalyticsSync: start } as never,
-        { syncWorkspace: start } as never,
-        { stream: start } as never,
         { require } as never,
+        { admit: start } as never,
       ) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
       await expect(
         controller[route]({ sub: 'user-1' }, {}, {}),
@@ -79,7 +67,6 @@ describe('TelegramSyncController daily analytics diagnostics', () => {
       new DailyAnalyticsSyncRunReadService({
         dailyAnalyticsSyncRun: runs,
       } as never),
-      {} as never,
       {} as never,
       {} as never,
       {} as never,

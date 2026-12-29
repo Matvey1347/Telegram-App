@@ -28,6 +28,7 @@ export function FinanceDebtCreateModal({
   onLoadMore,
   loadingMore,
   pendingSettlement,
+  pendingMessage,
   retryingSettlement,
   onRetrySettlement,
 }: {
@@ -43,6 +44,7 @@ export function FinanceDebtCreateModal({
   onLoadMore?: () => void;
   loadingMore: boolean;
   pendingSettlement: { amount: string; settlementDate: string } | null;
+  pendingMessage?: string;
   retryingSettlement: boolean;
   onRetrySettlement: () => void;
 }) {
@@ -136,7 +138,7 @@ export function FinanceDebtCreateModal({
             </FormField>
             {pendingSettlement ? (
               <>
-                <ErrorState text={t.pendingSettlement} />
+                <ErrorState text={pendingMessage ?? t.pendingSettlement} />
                 <p className="text-sm text-neutral-300">
                   {pendingSettlement.amount} ·{" "}
                   {pendingSettlement.settlementDate}

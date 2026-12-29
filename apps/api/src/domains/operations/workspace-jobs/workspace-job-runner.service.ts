@@ -168,10 +168,19 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
   }
 
   private scope(): Prisma.WorkspaceJobWhereInput {
+    const isBackground = (kind: string) => this.registry.isBackground(kind);
+    // The end of the running one wakes the runner, which looks here again.
+    const taken = [...this.running.values()].some(({ kind }) =>
+      isBackground(kind),
+    );
     return {
       // Stated outright so the partial index of unfinished jobs applies.
       status: { in: ['QUEUED', 'RUNNING'] },
-      kind: { in: this.registry.kinds() },
+      kind: {
+        in: this.registry
+          .kinds()
+          .filter((kind) => !(taken && isBackground(kind))),
+      },
       id: { notIn: [...this.running.keys()] },
     };
   }

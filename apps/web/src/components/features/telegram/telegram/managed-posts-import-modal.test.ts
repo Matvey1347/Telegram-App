@@ -11,7 +11,6 @@ import {
   importRowTab,
   rowIndicesForTab,
   selectionAfterEditableRowUpdate,
-  summarizeImportProgress,
 } from "@/components/features/telegram/telegram/managed-posts-import-model";
 import {
   buildManagedPostInternalLinks,
@@ -170,17 +169,6 @@ describe("managed posts import parsing", () => {
         imported: false,
       }),
     ).toEqual({ tab: "new", selectedRowIndex: 0 });
-  });
-
-  it("counts schedule failures as failed rather than imported", () => {
-    expect(
-      summarizeImportProgress([
-        { status: "created" },
-        { status: "scheduled" },
-        { status: "scheduleFailed" },
-        { status: "skipped" },
-      ]),
-    ).toEqual({ successful: 2, failed: 2 });
   });
 
   it("removes a post from the editable import rows before serializing JSON", () => {

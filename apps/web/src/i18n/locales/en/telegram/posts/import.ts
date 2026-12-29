@@ -27,16 +27,14 @@ const messages = {
   "telegram.posts.import.importingGroups": "Importing groups…",
   "telegram.posts.import.result":
     "Import finished: {successful} successful, {failed} failed.",
+  "telegram.posts.import.stopped":
+    "Import stopped: {successful} successful, {failed} failed. The other rows can be imported again.",
   "telegram.posts.import.groupsError": "Could not import groups.",
   "telegram.posts.import.groupsButton": "Import {count} groups",
   "telegram.posts.import.deleteTitle": "Delete by reimport file",
   "telegram.posts.import.deleteHint":
     "Only IDs found in this channel can be deleted. Posts are deleted first; deleting a group does not delete posts outside the file.",
   "telegram.posts.import.deleteOperation": "Delete channel content",
-  "telegram.posts.import.deleting": "Deleting selected posts and groups…",
-  "telegram.posts.import.postsDeleted": "Posts deleted. Removing groups…",
-  "telegram.posts.import.deletingGroups": "Deleting groups…",
-  "telegram.posts.import.deletedItems": "Deleted {count} items.",
   "telegram.posts.import.deleteError": "Could not delete channel content.",
   "telegram.posts.import.unknownIds": "Unknown IDs in this channel: {ids}",
   "telegram.posts.import.postsToDelete": "Posts to delete · {count}",
@@ -75,13 +73,11 @@ const messages = {
   "telegram.posts.import.time": "Time",
   "telegram.posts.import.parsedRows": "Parsed rows",
   "telegram.posts.import.successful": "Successful",
-  "telegram.posts.import.skipped": "Skipped",
   "telegram.posts.import.errors": "Errors",
   "telegram.posts.import.position": "{current} of {total}",
   "telegram.posts.import.clearSchedule": "Clear schedule",
   "telegram.posts.import.errorTitle": "Import errors ({count})",
   "telegram.posts.import.errorRow": "Row {row}: {error}",
-  "telegram.posts.import.unknownRowError": "Could not import this row.",
   "telegram.posts.import.pastedText": "Pasted text",
   "telegram.posts.import.copy": "Copy",
   "telegram.posts.import.replace": "Replace",
@@ -106,8 +102,6 @@ const messages = {
     "Import finished: {successful} successful, {failed} failed.",
   "telegram.posts.import.failedRowsHint":
     "Failed rows stay outside Imported and can be retried.",
-  "telegram.posts.import.stopped":
-    "Import stopped. {successful} successful, {failed} failed before cancellation.",
   "telegram.posts.import.postsError": "Could not import managed posts",
   "telegram.posts.import.dataRequired":
     "Paste rows or upload a JSON, CSV, TSV, or TXT file first.",
@@ -117,8 +111,8 @@ const messages = {
     "All posts are already marked as imported.",
   "telegram.posts.import.importing": "Importing…",
   "telegram.posts.import.importButton": "Import posts",
-  "telegram.posts.import.batchHint":
-    "Up to {count} posts are processed per request. Larger imports are processed sequentially in batches.",
+  "telegram.posts.import.tooManyRows":
+    "A file may have up to {count} new posts. Split it and import the parts one after another.",
   "telegram.posts.import.unifiedTitle": "Import",
   "telegram.posts.import.unifiedUpload": "Upload JSON",
   "telegram.posts.import.unifiedCopyPrompt": "Copy unified instructions",
@@ -141,25 +135,14 @@ const messages = {
   "telegram.posts.import.unifiedPreviewError": "Could not preview the import",
   "telegram.posts.import.unifiedPreviewing": "Building preview…",
   "telegram.posts.import.unifiedApplyError": "Could not apply the import",
-  "telegram.posts.import.unifiedApplied": "Import applied ({hash})",
+  "telegram.posts.import.unifiedAccepted":
+    "The import runs on the server. You may close the window and the page.",
+  "telegram.posts.import.unifiedUnread":
+    "The outcome of the import could not be read. Press Import again to read it: nothing is imported twice. Until then the file cannot be edited.",
+  "telegram.posts.import.unifiedStopped":
+    "The import was stopped. The rows that are done are marked; the others can be imported again.",
   "telegram.posts.import.unifiedPartial":
     "Import completed with {count} failed operations. Review the details before retrying.",
-  "telegram.posts.import.progressTitle": "Import progress",
-  "telegram.posts.import.progressStarting": "Starting the import stream…",
-  "telegram.posts.import.progressSuccessful": "Successful",
-  "telegram.posts.import.progressStatus.running": "In progress",
-  "telegram.posts.import.progressStatus.completed": "Completed",
-  "telegram.posts.import.progressStatus.completed-with-errors":
-    "Completed with errors",
-  "telegram.posts.import.progressStatus.failed": "Failed",
-  "telegram.posts.import.progressStatus.cancelled": "Cancelled",
-  "telegram.posts.import.progressCounts":
-    "Created {created} · Updated {updated} · Deleted {deleted} · Scheduled {scheduled} · Unscheduled {unscheduled}",
-  "telegram.posts.import.progressCreated": "Created",
-  "telegram.posts.import.progressUpdated": "Updated",
-  "telegram.posts.import.progressDeleted": "Deleted",
-  "telegram.posts.import.progressScheduled": "Scheduled",
-  "telegram.posts.import.progressUnscheduled": "Unscheduled",
   "telegram.posts.import.unifiedValid": "Valid: {valid} · Errors: {invalid}",
   "telegram.posts.import.cancel": "Cancel",
   "telegram.posts.import.previewAction": "Preview",

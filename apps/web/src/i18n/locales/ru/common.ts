@@ -17,6 +17,7 @@ import dealCard from "./deal-card";
 import newSale from "./new-sale";
 import postChoice from "./post-choice";
 import moneyForms from "./money-forms";
+import workspaceJobs from "./workspace-jobs";
 
 const common = {
   "common.selectAnotherDate": "Выбрать другую дату",
@@ -587,26 +588,7 @@ const common = {
   "common.processing": "Выполняется",
   "common.stopOperation": "Остановить операцию",
   "common.closeNotification": "Закрыть уведомление",
-  "workspaceJobs.title": "Фоновое задание",
-  "workspaceJobs.kind.ad_sale.checkout": "Планирование постов сделки",
-  "workspaceJobs.kind.ad_sale.edit": "Сохранение сделки",
-  "workspaceJobs.kind.ad_sale.cancel_publications": "Отмена публикаций сделки",
-  "workspaceJobs.kind.cross_promotion.schedule": "Планирование взаимопиара",
-  "workspaceJobs.kind.cross_promotion.remove": "Удаление взаимопиара",
-  "workspaceJobs.kind.posts.schedule_batch": "Планирование публикаций",
-  "workspaceJobs.kind.posts.reschedule_channel": "Проверка и перепланирование постов",
-  "workspaceJobs.kind.posts.unified_import": "Импорт групп и постов",
-  "workspaceJobs.queued": "Ждёт в очереди…",
-  "workspaceJobs.stopping": "Останавливаю…",
-  "workspaceJobs.phase.VALIDATING": "Проверяю данные",
-  "workspaceJobs.phase.DELETING": "Удаляю посты",
-  "workspaceJobs.phase.CREATING_POSTS": "Создаю посты",
-  "workspaceJobs.phase.SCHEDULING": "Планирую публикации",
-  "workspaceJobs.phase.SAVING": "Сохраняю",
-  "workspaceJobs.result.SUCCEEDED": "Готово: {completed} из {total}",
-  "workspaceJobs.result.PARTIAL": "Сделано {completed} из {total}, с ошибкой: {failed}",
-  "workspaceJobs.result.FAILED": "Не выполнено: сделано {completed} из {total}",
-  "workspaceJobs.result.CANCELLED": "Остановлено: сделано {completed} из {total}",
+  ...workspaceJobs,
   "common.premiumEmoji": "Премиум-эмодзи Telegram",
   "telegram.posts.error.generic":
     "Не удалось выполнить действие с публикациями Telegram.",
@@ -642,6 +624,21 @@ const common = {
   "telegramPosts.errors.invalidSchedule":
     "Укажите корректные дату и время публикации.",
   "telegramPosts.errors.nothingToReschedule": "В канале нет запланированных постов.",
+  "telegramChannels.errors.syncFailed": "Канал не синхронизирован полностью.",
+  "telegramChannels.errors.syncNothingSelected": "Выберите, что синхронизировать.",
+  "telegramChannels.errors.syncNoChannels": "Нет каналов, которыми управляет воркспейс.",
+  "telegramChannels.errors.importFailed": "Канал не добавлен.",
+  "telegramChannels.errors.importNotFound": "Аккаунт больше не управляет этим каналом.",
+  "telegramChannels.errors.accountNotConnected": "Аккаунт Telegram не подключён. Подключите его снова.",
+  "leadDiscovery.errors.sourceRefreshFailed": "Источник не обновлён. Проверьте доступ аккаунта к каналу.",
+  "leadDiscovery.errors.nothingToRefresh": "Нет подключённых и включённых источников.",
+  "workspaceJobs.errors.subjectBusy": "Здесь ещё идёт другая операция. Дождитесь её окончания.",
+  "crmMailing.errors.workspaceChanged": "Workspace сменился в другой вкладке. Обновите страницу.",
+  "crmMailing.errors.noRecipients": "Писать некому: все клиенты ответили.",
+  "crmMailing.errors.limited": "Telegram временно ограничил аккаунт. Продолжите позже.",
+  "crmMailing.errors.refused": "Сообщение не отправлено.",
+  "crmMailing.errors.unconfirmed": "Отправка не подтверждена. Проверьте чат.",
+  "crmMailing.errors.noLongerEligible": "Клиенту уже не нужно напоминание.",
   "telegramPosts.errors.returnedToDraft": "Время публикации прошло, пост снова в черновиках.",
   "telegramPosts.errors.scheduleInPast":
     "Время публикации должно быть в будущем.",
@@ -673,6 +670,10 @@ const common = {
   "telegramPosts.errors.importRowFailed": "Строка импорта не выполнена.",
   "telegramPosts.errors.importDependencyFailed":
     "Не выполнена строка, от которой зависит эта.",
+  "telegramPosts.errors.actionFailed": "Не удалось выполнить действие с постом.",
+  "telegramPosts.errors.nothingToDo": "В группе нет постов для этого действия.",
+  "telegramPosts.errors.changedMeanwhile": "Пост за это время изменил кто-то другой, его не трогали.",
+  "telegramPosts.errors.linkedByScheduled": "На пост ссылаются запланированные посты. Сначала снимите их с публикации.",
   "telegramPosts.errors.notEditable": "Эту публикацию нельзя изменить.",
   "telegramPosts.errors.notScheduled": "Эта публикация не запланирована.",
   "telegramPosts.errors.batchLimitExceeded":

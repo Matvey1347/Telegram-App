@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { TelegramManagedPostStatus } from '@prisma/client';
 import { createHash } from 'crypto';
+import { structuredErrorPayload } from '../../../common/http/structured-http-error';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { ImportTelegramManagedPostsDto } from './dto';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 import {
-  ManagedPostImportProgressHandler,
   ManagedPostImportResultRow,
   NormalizedManagedPostImportRow,
 } from './telegram-channels.internal';
@@ -22,6 +22,16 @@ import {
   telegramPostsBadRequest,
   telegramPostsNotFound,
 } from './telegram-posts.errors';
+
+/** Why a row was not carried out: the text for a log, the code for a person. */
+const refusal = (error: unknown, code: string, message: string) => {
+  const payload = structuredErrorPayload(error, code, message);
+  return {
+    error: error instanceof Error ? error.message : message,
+    errorCode: payload.code,
+    ...(payload.params ? { errorParams: payload.params } : {}),
+  };
+};
 
 @Injectable()
 export class TelegramManagedPostImportService {
@@ -74,8 +84,6 @@ export class TelegramManagedPostImportService {
     userId: string,
     channelId: string,
     dto: ImportTelegramManagedPostsDto,
-    onProgress?: ManagedPostImportProgressHandler,
-    signal?: AbortSignal,
   ) {
     const maxBatchSize = 25;
     if (dto.rows.length > maxBatchSize) {
@@ -124,6 +132,8 @@ export class TelegramManagedPostImportService {
         index: row.index,
         status: 'skipped' as const,
         error: row.error ?? 'Row is invalid',
+        errorCode: row.errorCode ?? 'TELEGRAM_POST_IMPORT_ROW_INVALID',
+        ...(row.errorCode ? {} : { errorParams: { row: row.index + 1 } }),
       }));
     const validRows = normalized.filter(
       (row): row is { index: number; value: NormalizedManagedPostImportRow } =>
@@ -199,25 +209,7 @@ export class TelegramManagedPostImportService {
         })
       : 0;
     let defaultGroupPositionOffset = 0;
-    let processedRows = 0;
-    for (const invalid of rows.filter((row) => row.status === 'skipped')) {
-      if (signal?.aborted) break;
-      processedRows += 1;
-      onProgress?.(
-        {
-          index: invalid.index,
-          status: 'skipped',
-          error: invalid.error,
-          errorCode: 'TELEGRAM_POST_IMPORT_ROW_INVALID',
-          errorParams: { row: invalid.index + 1 },
-          message: `Row ${invalid.index + 1} skipped: ${invalid.error}`,
-        },
-        processedRows,
-        normalized.length,
-      );
-    }
     for (const row of validRowsWithIcons) {
-      if (signal?.aborted) break;
       const identity = identityFor(row.value);
       let post = existingByIdentity.get(identity);
       if (post) {
@@ -250,43 +242,16 @@ export class TelegramManagedPostImportService {
               index: row.index,
               status: 'scheduleFailed',
               post,
-              error:
-                error instanceof Error
-                  ? error.message
-                  : 'Could not schedule post',
+              ...refusal(
+                error,
+                'TELEGRAM_POST_PUBLISH_FAILED',
+                'Could not schedule post',
+              ),
             });
           }
         } else {
           rows.push({ index: row.index, status: 'alreadyExists', post });
         }
-        processedRows += 1;
-        const resultRow = rows.at(-1);
-        onProgress?.(
-          {
-            index: row.index,
-            status: resultRow?.status ?? 'alreadyExists',
-            title: row.value.title,
-            postId: post.id,
-            error:
-              resultRow && 'error' in resultRow ? resultRow.error : undefined,
-            errorCode:
-              resultRow?.status === 'scheduleFailed'
-                ? 'TELEGRAM_POST_PUBLISH_FAILED'
-                : undefined,
-            errorParams:
-              resultRow?.status === 'scheduleFailed'
-                ? { title: row.value.title }
-                : undefined,
-            message:
-              resultRow?.status === 'scheduleFailed'
-                ? `Could not schedule ${row.value.title}: ${resultRow.error}`
-                : resultRow?.status === 'scheduled'
-                  ? `Post scheduled: ${row.value.title}`
-                  : `Post already exists: ${row.value.title}`,
-          },
-          processedRows,
-          normalized.length,
-        );
         continue;
       }
       const effectiveGroupId =
@@ -357,10 +322,11 @@ export class TelegramManagedPostImportService {
               index: row.index,
               status: 'scheduleFailed',
               post,
-              error:
-                error instanceof Error
-                  ? error.message
-                  : 'Could not schedule post',
+              ...refusal(
+                error,
+                'TELEGRAM_POST_PUBLISH_FAILED',
+                'Could not schedule post',
+              ),
             };
           }
         }
@@ -390,48 +356,13 @@ export class TelegramManagedPostImportService {
           rows.push({
             index: row.index,
             status: 'skipped',
-            error:
-              error instanceof Error ? error.message : 'Could not create post',
+            ...refusal(
+              error,
+              'TELEGRAM_POST_IMPORT_ROW_FAILED',
+              'Could not create post',
+            ),
           });
       }
-      processedRows += 1;
-      const resultRow = rows.at(-1);
-      onProgress?.(
-        {
-          index: row.index,
-          status:
-            resultRow?.status === 'scheduled' ||
-            resultRow?.status === 'scheduleFailed' ||
-            resultRow?.status === 'skipped'
-              ? resultRow.status
-              : 'created',
-          title: row.value.title,
-          postId: post?.id,
-          error:
-            resultRow && 'error' in resultRow ? resultRow.error : undefined,
-          errorCode:
-            resultRow?.status === 'scheduleFailed'
-              ? 'TELEGRAM_POST_PUBLISH_FAILED'
-              : resultRow?.status === 'skipped'
-                ? 'TELEGRAM_POST_IMPORT_ROW_INVALID'
-                : undefined,
-          errorParams:
-            resultRow?.status === 'scheduleFailed' ||
-            resultRow?.status === 'skipped'
-              ? { title: row.value.title }
-              : undefined,
-          message:
-            resultRow?.status === 'scheduleFailed'
-              ? `Could not schedule ${row.value.title}: ${resultRow.error}`
-              : resultRow?.status === 'skipped'
-                ? `Could not import ${row.value.title}: ${resultRow.error}`
-                : resultRow?.status === 'scheduled'
-                  ? `Post scheduled: ${row.value.title}`
-                  : `Post created: ${row.value.title}`,
-        },
-        processedRows,
-        normalized.length,
-      );
     }
     for (const groupId of touchedGroupIds)
       await this.prisma.$transaction((tx) =>

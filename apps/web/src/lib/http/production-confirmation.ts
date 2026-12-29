@@ -17,7 +17,7 @@ export function confirmProductionAction(
       !/^\/api\/telegram-ad-sales\/[^/]+\/placements\/[^/]+\/(?:publish|reconcile-published)$/u.test(path))
   ) return;
 
-  const postIds = /\/managed-posts\/(?:reschedule-all-stream|delete-batch(?:-stream)?)$/u.test(path)
+  const postIds = /\/managed-posts\/(?:reschedule-all-stream|delete-batch|delete-jobs)$/u.test(path)
     ? (payload as { postIds?: string[] } | undefined)?.postIds
     : undefined;
   if (!workspace) throw new CanceledError("Select a production workspace first.");

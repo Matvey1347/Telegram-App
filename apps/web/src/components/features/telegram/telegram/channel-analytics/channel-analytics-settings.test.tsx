@@ -12,6 +12,9 @@ import { ChannelMenuV2 } from "../v2/channel-menu-v2";
 import { TelegramChannelAnalyticsScreen } from "./channel-analytics-screen";
 
 const access = vi.hoisted(() => ({ isOwner: false, permissionKeys: [] as string[] }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJobs: () => ({ track: vi.fn() }),
+}));
 vi.mock("next/navigation", () => ({ usePathname: () => "/telegram-channels", useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access } }) }));
 vi.mock("@/components/layout/app-shell", () => ({ AppShell: ({ children }: { children: React.ReactNode }) => children }));

@@ -6,8 +6,8 @@ import type {
   TelegramUnifiedImportManifest,
   TelegramUnifiedImportPreview as PreviewResult,
   TelegramUnifiedImportPreviewSection,
-  TelegramUnifiedImportResult,
 } from "@telegram-system/shared";
+import type { UnifiedImportFailures } from "./unified-import-failures";
 import { useI18n } from "@/providers/i18n-provider";
 import { UnifiedImportPostsPreview } from "./unified-import-posts-preview";
 import {
@@ -54,7 +54,7 @@ export function UnifiedImportPreview({
   captionLengthMax = 1024,
   messageLengthMax = 4096,
   disabled,
-  result,
+  failed = {},
   onChange,
 }: {
   preview: PreviewResult;
@@ -66,19 +66,20 @@ export function UnifiedImportPreview({
   captionLengthMax?: number;
   messageLengthMax?: number;
   disabled: boolean;
-  result?: TelegramUnifiedImportResult | null;
+  /** Rows the last import could not carry out, by section. */
+  failed?: UnifiedImportFailures;
   onChange: (manifest: TelegramUnifiedImportManifest) => void;
 }) {
   const { t } = useI18n();
-  const initialFailedSection = result?.sections.find(
-    (section) => section.failed.length > 0,
-  );
-  const initialFailedRef = initialFailedSection?.failed[0]?.ref;
+  const initialFailedKey = preview.sections.find(
+    ({ key }) => failed[key]?.length,
+  )?.key;
+  const initialFailedRef = initialFailedKey && failed[initialFailedKey]?.[0]?.ref;
   const initialFailedItem = preview.sections
-    .find((section) => section.key === initialFailedSection?.key)
+    .find((section) => section.key === initialFailedKey)
     ?.items.find((item) => item.ref === initialFailedRef);
   const initialFailedOperation: Operation | undefined = initialFailedItem
-    ? initialFailedSection?.key === "schedule"
+    ? initialFailedKey === "schedule"
       ? initialFailedItem.action === "UNSCHEDULE"
         ? "unschedule"
         : "schedule"
@@ -89,16 +90,16 @@ export function UnifiedImportPreview({
           : "update"
     : undefined;
   const [activeSection, setActiveSection] = useState<SectionKey>(
-    initialFailedSection?.key ?? "posts",
+    initialFailedKey ?? "posts",
   );
   const [focusedPostRef, setFocusedPostRef] = useState<string | null>(
-    initialFailedSection?.key === "posts" ? (initialFailedRef ?? null) : null,
+    initialFailedKey === "posts" ? (initialFailedRef ?? null) : null,
   );
   const [operationBySection, setOperationBySection] = useState<
     Partial<Record<SectionKey, Operation>>
   >(
-    initialFailedSection && initialFailedOperation
-      ? { [initialFailedSection.key]: initialFailedOperation }
+    initialFailedKey && initialFailedOperation
+      ? { [initialFailedKey]: initialFailedOperation }
       : {},
   );
   const definitions = [
@@ -178,9 +179,7 @@ export function UnifiedImportPreview({
     selected.key === "schedule"
       ? []
       : operationItems.filter((item) => item.errors.length > 0);
-  const failures =
-    result?.sections.find((section) => section.key === selected.key)?.failed ??
-    [];
+  const failures = failed[selected.key] ?? [];
   const removeEntityOperation = (
     section: "groups" | "hypotheses" | "posts",
     ref: string,

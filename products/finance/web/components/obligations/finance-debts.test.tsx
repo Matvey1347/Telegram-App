@@ -77,6 +77,24 @@ beforeEach(() => {
 });
 
 describe("FinanceDebts", () => {
+  it("explains an import conflict and retries the same repayment command", async () => {
+    api.settleDebt.mockRejectedValueOnce({ isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } } })
+      .mockResolvedValueOnce({ debt: { ...debt, amount: "30", version: 2 }, duplicate: false,
+        transaction: { id: "settlement", accountId: "cash", type: "EXPENSE", amount: "12", currency: "USD", occurredAt: "2026-09-08T00:00:00.000Z" } });
+    renderDebts();
+    fireEvent.click(await screen.findByRole("button", { name: "Settle" }));
+    const dialog = screen.getByRole("dialog");
+    const submit = within(dialog).getByRole("button", { name: "Create transaction" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.change(within(dialog).getByLabelText("Amount"), { target: { value: "12" } });
+    fireEvent.click(submit);
+    expect(await within(dialog).findByText("Import is in progress. Please try again in a minute.")).toBeInTheDocument();
+    expect(screen.queryByText(/previous repayment has an unconfirmed result/i)).not.toBeInTheDocument();
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Check / retry repayment" }));
+    await waitFor(() => expect(api.settleDebt).toHaveBeenCalledTimes(2));
+    expect(api.settleDebt.mock.calls[1]).toEqual(api.settleDebt.mock.calls[0]);
+  });
+
   it("renders embedded summaries and an explicit overdue state without row reads", async () => {
     renderDebts();
 

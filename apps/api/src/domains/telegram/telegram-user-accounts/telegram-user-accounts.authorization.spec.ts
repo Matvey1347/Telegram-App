@@ -6,6 +6,7 @@ import { RequestContextService } from '../../../common/request-context/request-c
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { TelegramUserAccountChannelsAdmissionService } from './telegram-user-account-channels-admission.service';
 import { TelegramUserAccountsGuard } from './telegram-user-accounts.guard';
 import { TelegramUserAccountsController } from './telegram-user-accounts.controller';
 import { TelegramUserAccountsService } from './telegram-user-accounts.service';
@@ -53,6 +54,10 @@ describe('MTProto account HTTP authorization', () => {
         { provide: RequestContextService, useValue: { set: jest.fn() } },
         { provide: StreamResponseService, useValue: {} },
         {
+          provide: TelegramUserAccountChannelsAdmissionService,
+          useValue: {},
+        },
+        {
           provide: TelegramUserAccountsService,
           useValue: { remove, startLogin, update },
         },
@@ -87,6 +92,17 @@ describe('MTProto account HTTP authorization', () => {
     await del().expect(403);
     expect(remove).not.toHaveBeenCalled();
   });
+  it.each(['import', 'import-stream'])(
+    'tells a page opened before the job that %s is retired',
+    async (path) => {
+      role = 'owner';
+      const { body } = await request(app.getHttpServer())
+        .post(`/telegram-user-accounts/account/channels/${path}`)
+        .send({ channels: [{ telegramChannelId: '-1001' }] })
+        .expect(410);
+      expect(body).toMatchObject({ code: 'TELEGRAM_CHANNEL_IMPORT_RETIRED' });
+    },
+  );
   it.each([
     ['post', '/telegram-user-accounts'],
     ['patch', '/telegram-user-accounts/account'],
@@ -99,6 +115,7 @@ describe('MTProto account HTTP authorization', () => {
     ['post', '/telegram-user-accounts/account/sync-dialogs-stream'],
     ['post', '/telegram-user-accounts/account/channels/import'],
     ['post', '/telegram-user-accounts/account/channels/import-stream'],
+    ['post', '/telegram-user-accounts/account/channels/import-jobs'],
   ] as const)('refuses %s %s without permission', async (method, path) => {
     await request(app.getHttpServer())
       [method](path)

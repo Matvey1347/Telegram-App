@@ -4,6 +4,9 @@ import { expect, it, vi } from "vitest";
 import type { TelegramChannelNetwork } from "@/lib/api";
 import { useTelegramChannelsWorkspaceMutations } from "./use-telegram-channels-workspace-mutations";
 
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJobs: () => ({ track: vi.fn() }),
+}));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn(), setProgress: vi.fn(), clearProgress: vi.fn() }) }));
 vi.mock("@/lib/api", async (load) => {
   const api = await load<typeof import("@/lib/api")>();

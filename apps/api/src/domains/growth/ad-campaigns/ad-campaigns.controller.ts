@@ -171,9 +171,15 @@ export class AdCampaignsController {
     await this.requireEdit(user.sub);
     return this.streamResponse.stream(response, {
       eventPrefix: 'ad_campaign.refresh_invite_links',
+      // The windows are read without progress: keeps the proxy from hanging up.
+      heartbeatIntervalMs: 15_000,
       persistLifecycleLogs: false,
-      action: (onProgress, signal) =>
-        this.service.refreshInviteLinkData(user.sub, id, onProgress, signal),
+      // Once asked, the whole refresh is done here: a closed page only stops
+      // watching it. Saved numbers are read again when the page is back.
+      action: async (onProgress) => ({
+        ...(await this.service.refreshInviteLinkData(user.sub, id, onProgress)),
+        failedWindows: await this.inviteWindows.refresh(user.sub, id),
+      }),
     });
   }
 

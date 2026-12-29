@@ -50,8 +50,6 @@ export const telegramChannelHelpers = createTelegramChannelHelpers({
 });
 
 export const {
-  syncTelegramChannelNow,
-  syncTelegramChannelNowWithProgress,
   syncTelegramChannelHistorical,
   syncTelegramChannelDeep,
   syncTelegramChannelPostMetrics,

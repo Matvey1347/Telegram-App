@@ -1,6 +1,5 @@
 import type {
   TelegramUnifiedImportManifest,
-  TelegramUnifiedImportProgressItem,
   TelegramUnifiedImportSectionResult,
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
@@ -13,13 +12,13 @@ import type { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { isScheduledAsAsked } from './telegram-post-schedule-batch-job';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { resolveUnifiedImportHypothesisIconId } from './telegram-unified-import-icon';
-import {
-  reportUnifiedImportOperation,
-  TelegramUnifiedImportProgressReporter,
-  type TelegramUnifiedImportProgressCallback,
-} from './telegram-unified-import-progress';
 
-type Section = TelegramUnifiedImportProgressItem['section'];
+export type UnifiedImportStage =
+  | 'groups'
+  | 'hypotheses'
+  | 'posts'
+  | 'schedule'
+  | 'deletions';
 type Results = Record<
   TelegramUnifiedImportSectionResult['key'],
   TelegramUnifiedImportSectionResult
@@ -37,13 +36,11 @@ export type UnifiedImportServices = {
 };
 
 export type UnifiedImportHooks = {
-  onProgress?: TelegramUnifiedImportProgressCallback;
-  signal?: AbortSignal;
   /** Runs before a row that is not done yet. Its error ends the import. */
   beforeRow?: () => Promise<void>;
   afterRow?: (row: {
     key: string;
-    section: Section;
+    section: UnifiedImportStage;
     label: string;
     error?: unknown;
   }) => Promise<void>;
@@ -85,11 +82,6 @@ export async function applyUnifiedImportRows(
     posts: result('posts'),
     schedule: result('schedule'),
   };
-  const progress = new TelegramUnifiedImportProgressReporter(
-    manifest,
-    hooks.onProgress,
-    hooks.signal,
-  );
   const refs = new Map<string, string>();
   const resolveRef = (ref: string, entity: 'Group' | 'Hypothesis') => {
     const id = refs.get(ref);
@@ -103,55 +95,43 @@ export async function applyUnifiedImportRows(
   const step = async (
     row: { imported?: boolean },
     about: {
-      section: Section;
+      section: UnifiedImportStage;
       counted: keyof Results;
       key: string;
       ref: string;
       label: string;
-      action: NonNullable<TelegramUnifiedImportProgressItem['action']>;
     },
     work: () => Promise<Count>,
   ) => {
-    const { section, key, ref, label, action, counted } = about;
-    const tell = (status: 'success' | 'failed' | 'skipped', error?: string) =>
-      reportUnifiedImportOperation(
-        progress,
-        section,
-        action,
-        ref,
-        label,
-        status,
-        error,
-      );
-    if (row.imported) return tell('skipped');
+    const { section, key, ref, label, counted } = about;
+    if (row.imported) return;
     await hooks.beforeRow?.();
-    let failure: { error: unknown; message: string } | null = null;
+    let failure: unknown;
     try {
       results[counted][await work()]++;
       row.imported = true;
     } catch (error) {
       row.imported = false;
       const message = error instanceof Error ? error.message : 'Import failed';
-      failure = { error, message };
+      failure = error;
       results[counted].failed.push({ ref, error: message });
     }
-    await hooks.afterRow?.({ key, section, label, error: failure?.error });
-    if (failure) tell('failed', failure.message);
-    else tell('success');
+    await hooks.afterRow?.({ key, section, label, error: failure });
   };
   /** After a restart an entity that is gone has been deleted by us. */
   const remove = async (action: () => Promise<unknown>) => {
     try {
       await action();
     } catch (error) {
-      const gone = (error as { getStatus?: () => number }).getStatus?.() === 404;
+      const gone =
+        (error as { getStatus?: () => number }).getStatus?.() === 404;
       if (!hooks.resumed || !gone) throw error;
     }
     return 'deleted' as const;
   };
   const entity = (
     section: 'groups' | 'hypotheses' | 'posts',
-    row: { ref: string; action: 'CREATE' | 'UPDATE' | 'ARCHIVE' | 'DELETE' },
+    row: { ref: string },
     label: string,
   ) => ({
     section,
@@ -159,14 +139,12 @@ export async function applyUnifiedImportRows(
     key: `${section}:${row.ref}`,
     ref: row.ref,
     label,
-    action: row.action,
   });
   /** What a row made or changed is what the rows after it link to. */
   const link = (row: { ref: string; id?: string }) => {
     if (row.id) refs.set(row.ref, row.id);
   };
 
-  progress.phase('groups', 'started');
   for (const row of manifest.groups ?? []) {
     const about = entity('groups', row, row.title ?? row.id ?? row.ref);
     if (row.imported) link(row);
@@ -192,9 +170,7 @@ export async function applyUnifiedImportRows(
       return 'created';
     });
   }
-  progress.phase('groups', 'completed');
 
-  progress.phase('hypotheses', 'started');
   for (const row of manifest.hypotheses ?? []) {
     const label = row.value?.name ?? row.id ?? row.ref;
     const about = entity('hypotheses', row, label);
@@ -256,15 +232,15 @@ export async function applyUnifiedImportRows(
       return 'updated';
     });
   }
-  progress.phase('hypotheses', 'completed');
 
-  progress.phase('posts', 'started');
   for (const row of manifest.posts ?? []) {
     const about = entity('posts', row, row.title ?? row.id ?? row.ref);
     if (row.imported) link(row);
     await step(row, about, async () => {
       if (row.action === 'DELETE')
-        return remove(() => moves.deleteManagedPost(userId, channelId, row.id!));
+        return remove(() =>
+          moves.deleteManagedPost(userId, channelId, row.id!),
+        );
       // Resolved first: a missing one must not leave a post behind.
       const hypothesisIds = row.hypothesisRefs?.map((ref) =>
         resolveRef(ref, 'Hypothesis'),
@@ -309,9 +285,7 @@ export async function applyUnifiedImportRows(
       return 'updated';
     });
   }
-  progress.phase('posts', 'completed');
 
-  progress.phase('schedule', 'started');
   const titles = new Map(
     (manifest.posts ?? []).map((post) => [post.ref, post.title ?? post.ref]),
   );
@@ -344,7 +318,6 @@ export async function applyUnifiedImportRows(
         key: `schedule:${index}`,
         ref: row.postRef ?? row.postId ?? 'schedule',
         label: `${name} · ${time}`,
-        action,
       },
       async () => {
         const postId =
@@ -374,9 +347,7 @@ export async function applyUnifiedImportRows(
       },
     );
   }
-  progress.phase('schedule', 'completed');
 
-  progress.phase('deletions', 'started');
   const removals = [
     {
       counted: 'posts',
@@ -405,17 +376,10 @@ export async function applyUnifiedImportRows(
           key,
           ref: key,
           label: `${kind} ${row.id}`,
-          action: 'DELETE',
         },
         () => remove(() => removeOne(row.id)),
       );
     }
   }
-  progress.phase('deletions', 'completed');
-  return [
-    results.groups,
-    results.hypotheses,
-    results.posts,
-    results.schedule,
-  ];
+  return [results.groups, results.hypotheses, results.posts, results.schedule];
 }

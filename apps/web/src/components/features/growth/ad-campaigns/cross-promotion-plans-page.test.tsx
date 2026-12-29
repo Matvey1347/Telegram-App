@@ -35,7 +35,7 @@ vi.mock("./use-cross-promotion-schedule-job", () => ({
   useCrossPromotionScheduleJob: () => scheduleJob,
   useCrossPromotionResumeJob: () => resumeJob,
   useCrossPromotionRescheduleJob: () => rescheduleJob,
-  useCrossPromotionPublishNowJob: () => publishNowJob,
+  useCrossPromotionPublishNowJob: () => publishNowJob, useCrossPromotionPublishPublicationNowJob: () => vi.fn(),
   useCrossPromotionUpdatePublicationsJob: () => updatePublicationsJob,
   useCrossPromotionRemovalJob: () => removalJob,
 }));

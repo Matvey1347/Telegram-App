@@ -5,6 +5,7 @@ import type {
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import type { CrmRuntimeAccount } from './telegram-crm-account-session.service';
 import { TelegramOperatorSessionHandoff } from '@api/telegram/shared/mtproto/telegram-mtproto-session-pool';
+import { CrmAccountNotReadyHere } from './telegram-crm-runtime-operations';
 import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
 
 // Runtime behavior is tested as the owner, independent of a developer's relay environment.
@@ -474,6 +475,42 @@ describe('TelegramCrmRuntimeManager', () => {
       await manager.onApplicationShutdown();
     },
   );
+
+  it('tells an account that is not connected here yet from a disconnected one', async () => {
+    let eligible = true;
+    const manager = new TelegramCrmRuntimeManager(
+      {} as never,
+      {
+        startupAccounts: () => Promise.resolve([account]),
+        find: () => Promise.resolve(account),
+        isLiveEligible: () => eligible,
+      } as never,
+      {} as never,
+      {} as never,
+      new TelegramAccountRuntimeNotifier(),
+      {} as never,
+      undefined,
+      undefined,
+      { acquire: () => Promise.resolve(false), release: jest.fn() } as never,
+    );
+    const refusal = () =>
+      manager
+        .withLiveAccountHandle(account.workspaceId, account.id, () =>
+          Promise.resolve(undefined),
+        )
+        .catch((error: unknown) => error);
+    // Before the start of the runtime, then while another instance owns it.
+    expect(await refusal()).toBeInstanceOf(CrmAccountNotReadyHere);
+    await manager.onApplicationBootstrap();
+    expect(await refusal()).toBeInstanceOf(CrmAccountNotReadyHere);
+    eligible = false;
+    const disconnected = await refusal();
+    expect(disconnected).not.toBeInstanceOf(CrmAccountNotReadyHere);
+    expect(disconnected).toMatchObject({
+      message: 'LEAD_EXISTING_LIVE_ACCOUNT_REQUIRED',
+    });
+    await manager.onApplicationShutdown();
+  });
 
   it('does not start CRM runtime in an explicitly disabled compatibility host', async () => {
     const previous = process.env.CRM_RUNTIME_ENABLED;

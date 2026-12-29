@@ -27,16 +27,14 @@ const messages = {
   "telegram.posts.import.importingGroups": "Импортируем группы…",
   "telegram.posts.import.result":
     "Импорт завершён: успешно — {successful}, с ошибкой — {failed}.",
+  "telegram.posts.import.stopped":
+    "Импорт остановлен: успешно — {successful}, с ошибкой — {failed}. Остальные строки можно импортировать снова.",
   "telegram.posts.import.groupsError": "Не удалось импортировать группы.",
   "telegram.posts.import.groupsButton": "Импортировать группы: {count}",
   "telegram.posts.import.deleteTitle": "Удалить по файлу повторного импорта",
   "telegram.posts.import.deleteHint":
     "Можно удалить только ID, найденные в этом канале. Сначала удаляются публикации; удаление группы не затронет публикации вне файла.",
   "telegram.posts.import.deleteOperation": "Удалить содержимое канала",
-  "telegram.posts.import.deleting": "Удаляем выбранные публикации и группы…",
-  "telegram.posts.import.postsDeleted": "Публикации удалены. Удаляем группы…",
-  "telegram.posts.import.deletingGroups": "Удаляем группы…",
-  "telegram.posts.import.deletedItems": "Удалено элементов: {count}.",
   "telegram.posts.import.deleteError": "Не удалось удалить содержимое канала.",
   "telegram.posts.import.unknownIds": "Неизвестные ID в этом канале: {ids}",
   "telegram.posts.import.postsToDelete": "Публикации для удаления · {count}",
@@ -79,14 +77,11 @@ const messages = {
   "telegram.posts.import.time": "Время",
   "telegram.posts.import.parsedRows": "Разобрано строк",
   "telegram.posts.import.successful": "Успешно",
-  "telegram.posts.import.skipped": "Пропущено",
   "telegram.posts.import.errors": "Ошибки",
   "telegram.posts.import.position": "{current} из {total}",
   "telegram.posts.import.clearSchedule": "Очистить расписание",
   "telegram.posts.import.errorTitle": "Ошибки импорта ({count})",
   "telegram.posts.import.errorRow": "Строка {row}: {error}",
-  "telegram.posts.import.unknownRowError":
-    "Не удалось импортировать эту строку.",
   "telegram.posts.import.pastedText": "Вставленный текст",
   "telegram.posts.import.copy": "Копировать",
   "telegram.posts.import.replace": "Заменить",
@@ -111,8 +106,6 @@ const messages = {
     "Импорт завершён: успешно — {successful}, с ошибкой — {failed}.",
   "telegram.posts.import.failedRowsHint":
     "Строки с ошибкой не попадают в импортированные, их можно повторить.",
-  "telegram.posts.import.stopped":
-    "Импорт остановлен. До отмены успешно — {successful}, с ошибкой — {failed}.",
   "telegram.posts.import.postsError": "Не удалось импортировать публикации",
   "telegram.posts.import.dataRequired":
     "Вставьте строки или загрузите файл JSON, CSV, TSV либо TXT.",
@@ -122,8 +115,8 @@ const messages = {
     "Все публикации уже отмечены как импортированные.",
   "telegram.posts.import.importing": "Импортируем…",
   "telegram.posts.import.importButton": "Импортировать публикации",
-  "telegram.posts.import.batchHint":
-    "За один запрос обрабатывается до {count} публикаций. Более крупный импорт выполняется последовательными пакетами.",
+  "telegram.posts.import.tooManyRows":
+    "В одном файле может быть до {count} новых постов. Разделите файл и импортируйте части по очереди.",
   "telegram.posts.import.unifiedTitle": "Импорт",
   "telegram.posts.import.unifiedUpload": "Загрузить JSON",
   "telegram.posts.import.unifiedCopyPrompt": "Скопировать общую инструкцию",
@@ -147,25 +140,14 @@ const messages = {
   "telegram.posts.import.unifiedPreviewError": "Не удалось проверить импорт",
   "telegram.posts.import.unifiedPreviewing": "Готовим предпросмотр…",
   "telegram.posts.import.unifiedApplyError": "Не удалось применить импорт",
-  "telegram.posts.import.unifiedApplied": "Импорт применён ({hash})",
+  "telegram.posts.import.unifiedAccepted":
+    "Импорт идёт на сервере. Окно и страницу можно закрыть.",
+  "telegram.posts.import.unifiedUnread":
+    "Итог импорта не прочитался. Нажмите «Импорт» ещё раз, чтобы его прочитать: повторно ничего не создастся. До этого файл нельзя править.",
+  "telegram.posts.import.unifiedStopped":
+    "Импорт остановлен. Готовые строки отмечены, остальные можно импортировать снова.",
   "telegram.posts.import.unifiedPartial":
     "Импорт завершён с ошибками: {count}. Проверьте детали перед повтором.",
-  "telegram.posts.import.progressTitle": "Прогресс импорта",
-  "telegram.posts.import.progressStarting": "Запускаем поток импорта…",
-  "telegram.posts.import.progressSuccessful": "Успешно",
-  "telegram.posts.import.progressStatus.running": "Выполняется",
-  "telegram.posts.import.progressStatus.completed": "Завершён",
-  "telegram.posts.import.progressStatus.completed-with-errors":
-    "Завершён с ошибками",
-  "telegram.posts.import.progressStatus.failed": "Ошибка",
-  "telegram.posts.import.progressStatus.cancelled": "Остановлен",
-  "telegram.posts.import.progressCounts":
-    "Создано {created} · Обновлено {updated} · Удалено {deleted} · Запланировано {scheduled} · Снято {unscheduled}",
-  "telegram.posts.import.progressCreated": "Создано",
-  "telegram.posts.import.progressUpdated": "Обновлено",
-  "telegram.posts.import.progressDeleted": "Удалено",
-  "telegram.posts.import.progressScheduled": "Запланировано",
-  "telegram.posts.import.progressUnscheduled": "Снято",
   "telegram.posts.import.unifiedValid":
     "Корректно: {valid} · Ошибок: {invalid}",
   "telegram.posts.import.cancel": "Отмена",
