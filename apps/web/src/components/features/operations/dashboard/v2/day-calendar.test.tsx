@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { boardDays, boardRange, calendarItems, chosenFormat, formatCheck } from "./day-calendar-model";
+import { boardDays, boardRange, boardStripDays, calendarItems, chosenFormat, formatCheck } from "./day-calendar-model";
 import { useChannelOrder } from "./use-channel-order";
 import { useDayCalendar } from "./use-day-calendar";
 
@@ -35,6 +35,12 @@ const publication = (over: Partial<DashboardPublication>): DashboardPublication 
 });
 
 describe("day calendar", () => {
+  it("keeps five past days before today in the day-board strip", () => {
+    expect(boardStripDays("UTC", new Date("2026-12-29T11:00:00Z"))).toEqual([
+      "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28",
+      "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02",
+    ]);
+  });
   it("reads five whole local days, also over a clock change", () => {
     const days = boardDays("Europe/Kyiv", new Date("2026-10-22T22:30:00Z"));
     expect(days).toEqual(["2026-10-23", "2026-10-24", "2026-10-25", "2026-10-26", "2026-10-27"]);
@@ -91,10 +97,15 @@ describe("board channels", () => {
   });
   beforeEach(() => { listOptions.mockReset(); read.mockClear(); owned.channels = CHANNELS; });
 
-  it("reads the days further on, without a gap or a repeat", () => {
-    const [first, second] = [board().result.current.days, board(5).result.current.days];
-    expect(new Set([...first, ...second]).size).toBe(10);
-    expect(Date.parse(second[0]) - Date.parse(first.at(-1)!)).toBe(86_400_000);
+  it("loads past days with today and the next four days", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-29T11:00:00Z"));
+      const first = board().result.current;
+      expect(first.days).toHaveLength(5);
+      expect(first.stripDays).toEqual(boardStripDays("UTC", first.now));
+      expect(read.mock.calls.at(-1)?.[2]).toEqual({ from: "2026-12-24T00:00:00.000Z", to: "2027-01-03T00:00:00.000Z" });
+    } finally { vi.useRealTimers(); }
   });
 
   it("keeps a selected date when today changes at midnight", () => {

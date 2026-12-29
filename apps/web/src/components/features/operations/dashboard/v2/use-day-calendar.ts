@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useDashboardCalendar } from "@/lib/features/telegram/use-dashboard-calendar";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
-import { boardDays, boardRange, calendarItems } from "./day-calendar-model";
+import { boardDays, boardRange, boardStripDays, calendarItems } from "./day-calendar-model";
 import { useChannelOrder } from "./use-channel-order";
 import { useWakeAt } from "./use-wake-at";
 
@@ -24,8 +24,13 @@ export function useDayCalendar(skip = 0, selected?: string | null) {
   }, [refreshNow]);
   const today = boardDays(timezone, now)[0];
   const tomorrow = boardDays(timezone, now)[1];
-  const days = useMemo(() => boardDays("UTC", new Date(Date.parse(`${selected ?? today}T12:00:00Z`) + skip * 86_400_000)), [today, skip, selected]);
-  const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
+  const anchor = useMemo(() => {
+    const anchor = new Date(Date.parse(`${selected ?? today}T12:00:00Z`) + skip * 86_400_000);
+    return anchor;
+  }, [today, skip, selected]);
+  const days = useMemo(() => boardDays("UTC", anchor), [anchor]);
+  const stripDays = useMemo(() => boardStripDays("UTC", anchor, anchor.toISOString().slice(0, 10)), [anchor]);
+  const range = useMemo(() => boardRange(stripDays, timezone), [stripDays, timezone]);
   const { query: channelsQuery, channels: owned, saleableChannels } = useAdSalesChannels(true);
   // Nobody sells a place in a test channel, so the board neither shows nor counts it.
   const sold = useMemo(() => owned.filter((channel) => !channel.isTest), [owned]);
@@ -42,7 +47,7 @@ export function useDayCalendar(skip = 0, selected?: string | null) {
   }, [calendar.data, now]);
   useWakeAt(Math.min(nextSlot ?? Infinity, zonedDateTimeToUtc(tomorrow, "00:00", timezone).getTime()), refreshNow);
   return {
-    now, refreshNow, timezone, days, channels, items, networks,
+    now, refreshNow, timezone, days, stripDays, channels, items, networks,
     postableChannels: saleableChannels,
     slots: calendar.data?.adSlotsByChannel,
     carriedTops: calendar.data?.carriedTops,

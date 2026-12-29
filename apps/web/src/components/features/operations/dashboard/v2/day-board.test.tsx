@@ -53,6 +53,19 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("day board", () => {
+  it("opens on today with earlier days beside it", () => {
+    const offsetLeft = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("aria-pressed") === "true" ? 400 : 0;
+    });
+    const offsetWidth = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(70);
+    try {
+      show({ stripDays: ["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"] }, [], [], "as is");
+      expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Mon 21" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Today" }).parentElement?.scrollLeft).toBe(248);
+    } finally { offsetLeft.mockRestore(); offsetWidth.mockRestore(); }
+  });
+
   it("can request a past date and return to today", () => {
     const navigate = vi.fn();
     vi.setSystemTime(new Date(at("11:20")));

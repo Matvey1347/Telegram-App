@@ -41,8 +41,10 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();
   const { networks = [], days, timezone, now, refreshNow, channels, postableChannels, items, slots, carriedTops } = calendar;
-  const [picked, setPicked] = useState(days[0]);
-  const day = days.includes(picked) ? picked : days[0];
+  const stripDays = calendar.stripDays ?? days;
+  const today = channelLocalDateKey(now, timezone);
+  const [picked, setPicked] = useState(() => calendar.stripDays && stripDays.includes(today) ? today : days[0]);
+  const day = stripDays.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("all");
   const [week, setWeek] = useState(false);
   const [place, setPlace] = useState<ExactSlot | null>(null);
@@ -54,6 +56,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
   const [placing, setPlacing] = useState<ExactSlot | null>(null);
   const expired = placeOpen && place && Date.parse(place.at) <= now.getTime() ? place.at : missed;
   const gridRef = useRef<HTMLDivElement>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
   const board = useMemo(
     () => buildBoard({ mode, day, timezone, now, channelIds: channels.map(({ id }) => id), items, slots, carriedTops }),
     [mode, day, timezone, now, channels, items, slots, carriedTops],
@@ -72,7 +75,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
   }, [board, now]);
   useWakeAt(placeOpen && place ? Date.parse(place.at) : null, refreshNow);
   useWakeAt(Number.isFinite(nextConflictChange) ? nextConflictChange : null, refreshNow);
-  const nowTime = channelLocalTime(now, timezone), today = channelLocalDateKey(now, timezone);
+  const nowTime = channelLocalTime(now, timezone);
   const historical = day < today;
   const current = day === today ? board.labels.findLastIndex((time) => time <= nowTime) : 0;
   // A long day opens at the present, with the hour before it still in view, not at midnight.
@@ -81,6 +84,11 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
     const column = grid?.querySelector<HTMLElement>("[data-start]");
     if (grid) grid.scrollLeft = column ? column.offsetLeft - 50 : 0;
   }, [current, day, mode, calendar.loading, calendar.failed]);
+  useEffect(() => {
+    const strip = stripRef.current;
+    const selected = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (strip && selected) strip.scrollLeft = Math.max(0, selected.offsetLeft - selected.offsetWidth * 2 - 12);
+  }, [day, stripDays]);
 
   const actions = dayAction ? [] : createActionsFor(workspace?.access).filter(({ kind }) => PLACE_KINDS.includes(kind));
   // Posts and sales need the right to post in this very channel; their own windows leave such channels out.
@@ -148,8 +156,8 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
       </div>}
       {calendar.failed ? <ErrorState text={ru ? "Не удалось загрузить календарь дня" : "Could not load the day calendar"} onRetry={calendar.retry} />
         : calendar.loading ? <Skeleton className={styles.calendarLoading} /> : <>
-      <div className={styles.days}>
-        {days.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => setPicked(key)}>{dayName(key)}</button>)}
+      <div ref={stripRef} className={styles.days}>
+        {stripDays.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => setPicked(key)}>{dayName(key)}</button>)}
       </div>
       {expired && <p role="alert" className={styles.warning}>
         {ru ? `Время ${channelLocalTime(expired, timezone)} уже прошло. Выберите другое.` : `${channelLocalTime(expired, timezone)} has already passed. Pick another time.`}

@@ -16,6 +16,14 @@ export function boardDays(timezone: string, now: Date) {
     new Date(Date.UTC(year, month - 1, day + index)).toISOString().slice(0, 10));
 }
 
+/** Day-board window: five days before the selected day, then that day and four after. */
+export function boardStripDays(timezone: string, now: Date, selected?: string | null) {
+  const anchor = selected ?? channelLocalDateKey(now, timezone);
+  const [year, month, day] = anchor.split("-").map(Number);
+  return Array.from({ length: BOARD_DAYS * 2 }, (_, index) =>
+    new Date(Date.UTC(year, month - 1, day + index - BOARD_DAYS)).toISOString().slice(0, 10));
+}
+
 /** [from, to) between local midnights, so a day with a clock change stays whole. */
 export function boardRange(days: string[], timezone: string) {
   const end = new Date(`${days[days.length - 1]}T00:00:00Z`);
