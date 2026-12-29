@@ -16,10 +16,8 @@ import {
 import { SyncStatusModal } from "./channel-analytics-sync-status";
 import type { useChannelAnalyticsQueries } from "./use-channel-analytics-queries";
 import type { useChannelAnalyticsReport } from "./use-channel-analytics-report";
-import {
-  summarizeSync,
-  type useChannelAnalyticsMutations,
-} from "./use-channel-analytics-mutations";
+import type { useChannelAnalyticsMutations } from "./use-channel-analytics-mutations";
+import { summarizeSync } from "../channel-sync-summary";
 import { useUiText } from "@/i18n/ui-text";
 
 /* Blocks of the channel analytics page shared by the classic and v2 layouts. */
@@ -167,12 +165,6 @@ export function ChannelAnalyticsModals({
         statusContent={
           <div className="rounded-md border border-slate-800 bg-slate-900/40 p-3 text-sm text-slate-300">
             <p>
-              {tx("Now syncing:")}{" "}
-              {syncMutation.isPending
-                ? tx("data from available connected sources")
-                : tx("idle")}
-            </p>
-            <p>
               {tx("Last sync payload:")}{" "}
               {lastSyncResult
                 ? summarizeSync(lastSyncResult, tx)
@@ -180,17 +172,13 @@ export function ChannelAnalyticsModals({
             </p>
           </div>
         }
-        onSyncAll={() => {
-          setSyncScopeOpen(false);
+        onSyncAll={() =>
           syncMutation.mutate({
             ...DEFAULT_CHANNEL_SYNC_SELECTION,
             postLimit: syncPostLimit,
-          });
-        }}
-        onSubmit={(payload) => {
-          setSyncScopeOpen(false);
-          syncMutation.mutate(payload);
-        }}
+          })
+        }
+        onSubmit={syncMutation.mutate}
       />
     </>
   );

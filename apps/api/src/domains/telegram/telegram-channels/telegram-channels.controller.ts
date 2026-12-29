@@ -40,7 +40,6 @@ import {
   PublishTelegramManagedPostDto,
   ReplaceTelegramManagedPostDto,
   SlotDraftsQueryDto,
-  SyncNowDto,
   UpdateTelegramChannelDto,
   UpdateTelegramPostManualMetricsDto,
   UpdateTelegramManagedPostDto,
@@ -589,27 +588,13 @@ export class TelegramChannelsController {
     return this.service.remove(user.sub, id);
   }
 
-  @Post(':id/sync-now') async syncNow(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: SyncNowDto,
-  ) {
-    await this.authorization.require(user.sub, 'channels.editAny');
-    return this.service.syncNow(user.sub, id, dto);
-  }
-
-  @Post(':id/sync-now-stream') async syncNowStream(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: SyncNowDto,
-    @Res() res: Response,
-  ) {
-    await this.authorization.require(user.sub, 'channels.editAny');
-    return this.streamBulkAction(
-      res,
-      (onProgress) => this.service.syncNow(user.sub, id, dto, onProgress),
-      'telegram_channel.sync_now_stream',
-    );
+  /** Retired: a page opened before `sync-jobs` is told to refresh. */
+  @Post([':id/sync-now', ':id/sync-now-stream']) retiredSyncNow(): never {
+    throw new GoneException({
+      code: 'TELEGRAM_CHANNEL_SYNC_STREAM_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'sync-jobs',
+    });
   }
 
   @Post(':id/sync/historical') async syncHistorical(

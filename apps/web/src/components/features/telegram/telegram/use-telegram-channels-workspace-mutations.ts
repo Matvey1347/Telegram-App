@@ -3,17 +3,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTelegramChannelLifecycleMutations } from "@/components/features/telegram/telegram/use-telegram-channel-lifecycle-mutations";
 import {
-  syncTelegramChannelNowWithProgress,
   telegramChannelNetworksApi,
   telegramChannelsApi,
   type ImportedTelegramSource,
   type TelegramChannel,
   type TelegramChannelAdAnalysisPayload,
   type TelegramChannelNetwork,
-  type TelegramChannelSyncNowPayload,
   type UpdateTelegramChannelNetworkPayload,
 } from "@/lib/api";
-import { scheduleProgressDismiss, syncProgressToToast } from "@/lib/progress";
+import { scheduleProgressDismiss } from "@/lib/progress";
 import { useAppToast } from "@/providers/toast-provider";
 import { networkKeys, telegramChannelKeys } from "@/lib/query-keys";
 import {
@@ -21,7 +19,6 @@ import {
   prependTelegramChannelToCaches,
   removeTelegramChannelFromCaches,
 } from "@/lib/features/telegram/telegram-channel-cache";
-import { invalidateTelegramChannelQueries } from "@/lib/features/telegram/telegram-query-invalidation";
 import {
   type TelegramChannelsTab as TelegramTab,
 } from "@/components/features/telegram/telegram/telegram-channels-route-state";
@@ -29,8 +26,8 @@ import { reconcileNetworkUpdate } from "./network-membership";
 import {
   requestErrorMessage,
   isPersonSource,
-  summarizeSync,
 } from "./telegram-channels-workspace-utils";
+import { useChannelSyncJob } from "./use-channel-sync-job";
 import { useUiText } from "@/i18n/ui-text";
 
 export function useTelegramChannelsWorkspaceMutations({
@@ -289,79 +286,8 @@ export function useTelegramChannelsWorkspaceMutations({
         "error",
       ),
   });
-  const syncNowMutation = useMutation({
-    mutationFn: async ({
-      channel,
-      payload,
-    }: {
-      channel: TelegramChannel;
-      payload: TelegramChannelSyncNowPayload;
-    }) => {
-      const progressId = `telegram-channel-sync:${channel.id}`;
-      setProgress({
-        id: progressId,
-        title: tx("Sync {title}", { title: channel.title }),
-        current: 0,
-        total: 8,
-        message: tx("Starting sync…"),
-        iconUrl: channel.photoUrl || undefined,
-      });
-      try {
-        const result = await syncTelegramChannelNowWithProgress(
-          channel.id,
-          (item, current, total) => {
-            setProgress(
-              syncProgressToToast({
-                id: progressId,
-                title: tx("Sync {title}", { title: channel.title }),
-                item,
-                current,
-                total,
-                iconUrl: channel.photoUrl || undefined,
-              }),
-            );
-          },
-          payload,
-        );
-        const partial = result?.status === "partial";
-        const failed = result?.status === "failed";
-        setProgress({
-          id: progressId,
-          title: tx("Sync {title}", { title: channel.title }),
-          current: 8,
-          total: 8,
-          message: failed
-            ? tx("Channel sync failed")
-            : partial
-              ? tx("Channel sync completed partially")
-              : tx("Channel sync completed"),
-          completed: !failed,
-          successCount: failed ? 0 : partial ? 0 : 1,
-          failedCount: failed ? 1 : 0,
-          skippedCount: partial ? 1 : 0,
-          iconUrl: channel.photoUrl || undefined,
-        });
-        scheduleProgressDismiss(clearProgress, progressId);
-        return { channelId: channel.id, result };
-      } catch (error) {
-        clearProgress(progressId);
-        throw error;
-      }
-    },
-    onSettled: (_result, _error, { channel }) =>
-      invalidateTelegramChannelQueries(queryClient, channel.id, {
-        sourceAccessChanged: true,
-      }),
-    onSuccess: ({ result }) => {
-      setSyncTargetChannel(null);
-      pushToast(
-        summarizeSync(result, tx),
-        result?.status === "partial" ? "info" : "success",
-        8000,
-      );
-    },
-    onError: (requestError: unknown) =>
-      pushToast(requestErrorMessage(requestError, tx("Sync failed.")), "error"),
+  const syncNowMutation = useChannelSyncJob({
+    onAdmitted: () => setSyncTargetChannel(null),
   });
 
   return {
