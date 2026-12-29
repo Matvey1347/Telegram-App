@@ -89,6 +89,55 @@ it("keeps drafts isolated by workspace and clears the matching draft after succe
   expect(screen.queryByDisplayValue("Workspace A post")).not.toBeInTheDocument();
 });
 
+it("uses the current version of an unchanged selected post after reopening", async () => {
+  const submit = vi.fn().mockResolvedValue(undefined);
+  const window = (current: CrossPromotionPlan) => <QueryClientProvider client={new QueryClient()}><PendingPublicationModal plan={current} pending={pending} timezone="UTC" onClose={vi.fn()} onSubmit={submit} /></QueryClientProvider>;
+  const first = renderWithI18n(window(plan));
+  await userEvent.click(screen.getByRole("button", { name: "Choose a post" }));
+  await userEvent.click(screen.getByRole("option", { name: /Ready post/ }));
+  first.unmount();
+  const updated = { ...plan, publicationPost: { publisherPublications: [{ id: "ready", post: { ...post, title: "Fixed post", text: "Fresh post" }, placements: [] }] } } as unknown as CrossPromotionPlan;
+  renderWithI18n(window(updated));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Choose a post" })).toHaveTextContent("Fixed post"));
+  await userEvent.click(screen.getByRole("button", { name: "Schedule publication" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ post: expect.objectContaining({ text: "Fresh post" }) }));
+});
+
+it("keeps edits made to a selected post even if the original changes", async () => {
+  const submit = vi.fn().mockResolvedValue(undefined);
+  const window = (current: CrossPromotionPlan) => <QueryClientProvider client={new QueryClient()}><PendingPublicationModal plan={current} pending={pending} timezone="UTC" onClose={vi.fn()} onSubmit={submit} /></QueryClientProvider>;
+  const first = renderWithI18n(window(plan));
+  await userEvent.click(screen.getByRole("button", { name: "Choose a post" }));
+  await userEvent.click(screen.getByRole("option", { name: /Ready post/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+  await userEvent.clear(screen.getByPlaceholderText("Post text"));
+  await userEvent.type(screen.getByPlaceholderText("Post text"), "My edited post");
+  first.unmount();
+  const updated = { ...plan, publicationPost: { publisherPublications: [{ id: "ready", post: { ...post, text: "Fresh post" }, placements: [] }] } } as unknown as CrossPromotionPlan;
+  renderWithI18n(window(updated));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Schedule publication" })).toBeEnabled());
+  await userEvent.click(screen.getByRole("button", { name: "Schedule publication" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ post: expect.objectContaining({ text: "My edited post" }) }));
+});
+
+it("keeps the same instants if the workspace time zone changes while the draft is closed", async () => {
+  const submit = vi.fn().mockResolvedValue(undefined);
+  const window = (timezone: string) => <QueryClientProvider client={new QueryClient()}><PendingPublicationModal plan={plan} pending={pending} timezone={timezone} onClose={vi.fn()} onSubmit={submit} /></QueryClientProvider>;
+  const first = renderWithI18n(window("UTC"));
+  await userEvent.click(screen.getByRole("radio", { name: /Write here/ }));
+  await userEvent.type(screen.getByPlaceholderText("Post text"), "Post");
+  fireEvent.change(screen.getByRole("textbox", { name: "Time: Alpha" }), { target: { value: "12:30" } });
+  first.unmount();
+  renderWithI18n(window("Europe/Warsaw"));
+  expect(await screen.findByDisplayValue("Post")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Time: Alpha" })).toHaveValue("13:30");
+  await userEvent.click(screen.getByRole("button", { name: "Schedule publication" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0][0].placements[0].scheduledAt).toBe("2035-01-01T12:30:00.000Z");
+});
+
 it("waits for the new post's media to upload before scheduling", async () => {
   let finish!: (item: { kind: "PHOTO"; url: string }) => void;
   uploads.send.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));

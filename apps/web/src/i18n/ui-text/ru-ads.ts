@@ -157,6 +157,7 @@ const ru: Record<string, string> = {
   "Partner publication": "Публикация партнёра",
   "No longer needed": "Уже не нужно",
   "The suggested time is not reserved.": "Указанное время не забронировано.",
+  "Times are shown in {timezone}.": "Время указано для {timezone}.",
   "Publication removed": "Выход снят",
   "Add post": "Добавить пост",
   "Post added": "Пост добавлен",
