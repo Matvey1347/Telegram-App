@@ -78,6 +78,27 @@ without content, with unusable media or a dead link, or identical to one already
 time. The row delete repeats the send condition (`onlySettled`), so a send that
 became uncertain meanwhile also keeps the post.
 
+## Recovering a missing future native schedule
+
+An operator with `posts.schedule` can ask to recover one ordinary system post
+through the bot. The operation reads the original sender's complete queue,
+looks up the exact scheduled IDs and reads complete channel history since the
+post was created, followed by the sender's queue again. It refuses incomplete
+reads or the original IDs. Other queued IDs must belong uniquely to another
+system-owned native schedule of the same sender; published IDs must have an
+acknowledged send operation of another non-imported system post, or a uniquely
+verified, content-matching text-only system publication. Attribution
+is checked again in the same serializable transaction as the update; unknown,
+imported or shared identities refuse the change. The transaction also rejects
+claims, send journal, admission, native recovery, pending moves, protected
+groups, changed state and deadlines within 15 seconds. It keeps the accepted
+time and optional slot and wakes the normal bot delivery lane; it sends no
+message itself. A pending move remains ineligible until it is reconciled.
+
+Regression: `telegram-missing-future-recovery.postgres.integration.spec.ts`,
+`telegram-missing-future-evidence.spec.ts` and
+`telegram-mtproto-history-read.spec.ts`.
+
 ## Durable recovery and remote uncertainty
 
 Each immediate send now has an immutable post/ordinal/payload/source identity.

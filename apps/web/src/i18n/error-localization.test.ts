@@ -10,9 +10,14 @@ const translate = (key: string, values?: Record<string, unknown>) => ({
   "telegramPosts.errors.postNotFound": "Публикация не найдена.",
   "telegramPosts.errors.batchLimitExceeded": `Лимит: ${values?.limit}`,
   "telegram.posts.error.generic": "Не удалось выполнить действие.",
+  "telegramPosts.errors.missingUnproven": "Не удалось подтвердить отсутствие поста.",
 }[key] || key);
 
 describe("Telegram Posts API error localization", () => {
+  it("explains unproven missing schedules in Russian", () => {
+    expect(safeApiErrorMessage(apiError("TELEGRAM_POST_MISSING_UNPROVEN", "not proven"), "ru", translate, "Fallback"))
+      .toBe("Не удалось подтвердить отсутствие поста.");
+  });
   it("maps a stable backend machine code to its canonical translation key", () => {
     expect(localizedApiErrorKey(apiError("TELEGRAM_MANAGED_POST_NOT_FOUND", "Post not found")))
       .toBe("telegramPosts.errors.postNotFound");
