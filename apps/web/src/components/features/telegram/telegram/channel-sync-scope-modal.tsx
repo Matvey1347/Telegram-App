@@ -1,11 +1,11 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Button, Modal } from "@/components/ui/primitives";
+import { admitAnew, useJobAdmission } from "@/hooks/use-job-admission";
 import { telegramChannelsApi } from "@/lib/api";
 import type { TelegramChannel, TelegramChannelSyncSelection } from "@/lib/api";
-import { telegramChannelKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
 import { ChannelPostSyncLimitField } from "./channel-post-sync-limit-field";
 import { useUiText } from "@/i18n/ui-text";
@@ -251,11 +251,6 @@ export function ChannelSyncScopeModal({
   );
 }
 
-function requestErrorMessage(error: unknown, fallback: string) {
-  const responseError = error as { response?: { data?: { message?: string } } };
-  return responseError.response?.data?.message || fallback;
-}
-
 export function WorkspaceChannelSyncModal({
   open,
   onClose,
@@ -264,7 +259,7 @@ export function WorkspaceChannelSyncModal({
   onClose: () => void;
 }) {
   const tx = useUiText();
-  const queryClient = useQueryClient();
+  const admit = useJobAdmission();
   const { pushToast } = useAppToast();
   const [selection, setSelection] = useState<TelegramChannelSyncSelection>(
     storedWorkspaceSyncSelection,
@@ -273,35 +268,17 @@ export function WorkspaceChannelSyncModal({
     setSelection(next);
     storeWorkspaceSyncSelection(next);
   };
+  // The shared job layer shows the progress and refreshes the lists.
   const mutation = useMutation({
     mutationFn: () =>
-      telegramChannelsApi.syncWorkspaceChannelsWithProgress(selection, () => undefined),
-    onSuccess: async (result) => {
-      onClose();
-      // The aggregate run can update every channel card. Refetch the list
-      // family once instead of issuing a browser request per channel.
-      await queryClient.invalidateQueries({
-        queryKey: telegramChannelKeys.lists(),
-      });
-      await queryClient.invalidateQueries({
-        queryKey: telegramChannelKeys.cardLists(),
-      });
-      await queryClient.invalidateQueries({
-        queryKey: telegramChannelKeys.trafficAttributions(),
-      });
-      pushToast(
-        result.summary ||
-          tx("Synced {successful}/{total} channels.", { successful: result.successful, total: result.total }),
-        result.failed > 0 ? "info" : "success",
-        8000,
-      );
-    },
-    onError: (error: unknown) => {
-      pushToast(
-        requestErrorMessage(error, tx("Workspace channel sync failed.")),
-        "error",
-      );
-    },
+      admit(
+        JSON.stringify(selection),
+        admitAnew((key) =>
+          telegramChannelsApi.syncWorkspaceChannelsJob(selection, key),
+        ),
+      ),
+    onSuccess: onClose,
+    onError: (error: Error) => pushToast(error.message, "error"),
   });
 
   return (
@@ -309,7 +286,7 @@ export function WorkspaceChannelSyncModal({
       open={open}
       title={tx("Sync all channels")}
       description={tx("Choose what to synchronize across active channels your workspace can administer.")}
-      helperText={tx("This runs as one workspace operation. Channel-specific saved scopes are not changed.")}
+      helperText={tx("This goes on when the page is closed. Channel-specific saved scopes are not changed.")}
       selection={selection}
       isSyncing={mutation.isPending}
       submitLabel={tx("Sync all channels")}

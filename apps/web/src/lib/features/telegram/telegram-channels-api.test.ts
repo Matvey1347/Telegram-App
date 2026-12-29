@@ -2,21 +2,10 @@ import type { AxiosInstance } from "axios";
 import { describe, expect, it, vi } from "vitest";
 import { createTelegramChannelsApi } from "./telegram-channels-api";
 
-describe("telegramChannelsApi.syncWorkspaceChannels", () => {
-  it("runs one workspace request with the complete selected scope", async () => {
-    const post = vi.fn().mockResolvedValue({
-      data: {
-        workspaceName: "Workspace",
-        total: 100,
-        successful: 99,
-        failed: 1,
-        skipped: 0,
-        durationMs: 1200,
-        summary: "Synced 99/100 channels, 1 failed.",
-        failures: [],
-      },
-    });
-    const quietMutationConfig = { headers: { "x-feedback": "quiet" } };
+describe("telegramChannelsApi.syncWorkspaceChannelsJob", () => {
+  it("starts one job with the complete selected scope and its key", async () => {
+    const admission = { job: { id: "job-1" }, replayed: false };
+    const post = vi.fn().mockResolvedValue({ data: admission });
     const client = createTelegramChannelsApi({
       api: { post } as unknown as AxiosInstance,
       crud: vi.fn(() => ({
@@ -31,12 +20,12 @@ describe("telegramChannelsApi.syncWorkspaceChannels", () => {
       streamBulkAction: vi.fn(),
       streamProgressAction: vi.fn(),
       silentFeedbackConfig: {},
-      quietMutationConfig,
+      quietMutationConfig: {},
     });
     const selection = {
       syncIncludePublicInfo: true,
       syncIncludeInviteLinks: false,
-      syncIncludeHistoricalPosts: true,
+      syncIncludeHistoricalPosts: false,
       syncIncludePostMetrics: true,
       syncIncludeOlderPosts: false,
       syncIncludeChannelStats: true,
@@ -44,53 +33,13 @@ describe("telegramChannelsApi.syncWorkspaceChannels", () => {
       syncIncludeAudienceSnapshot: true,
     };
 
-    const result = await client.syncWorkspaceChannels(selection);
-
-    expect(post).toHaveBeenCalledOnce();
+    await expect(
+      client.syncWorkspaceChannelsJob(selection, "key-1"),
+    ).resolves.toBe(admission);
     expect(post).toHaveBeenCalledWith(
-      "/telegram-sync/workspace-channels/run",
+      "/telegram-sync/workspace-channels/jobs",
       { selection },
-      quietMutationConfig,
-    );
-    expect(result.total).toBe(100);
-  });
-
-  it("streams workspace channel and step progress", async () => {
-    const streamProgressAction = vi.fn().mockResolvedValue({ total: 25 });
-    const client = createTelegramChannelsApi({
-      api: {} as AxiosInstance,
-      crud: vi.fn(() => ({
-        list: vi.fn(),
-        get: vi.fn(),
-        create: vi.fn(),
-        update: vi.fn(),
-        remove: vi.fn(),
-      })),
-      getPaginated: vi.fn(),
-      getAllPaginatedItems: vi.fn(),
-      streamBulkAction: vi.fn(),
-      streamProgressAction,
-      silentFeedbackConfig: {},
-      quietMutationConfig: {},
-    });
-    const selection = {
-      syncIncludePublicInfo: false,
-      syncIncludeInviteLinks: true,
-      syncIncludeHistoricalPosts: false,
-      syncIncludePostMetrics: false,
-      syncIncludeOlderPosts: false,
-      syncIncludeChannelStats: false,
-      syncIncludeManagedPosts: false,
-      syncIncludeAudienceSnapshot: false,
-    };
-    const onProgress = vi.fn();
-
-    await client.syncWorkspaceChannelsWithProgress(selection, onProgress);
-
-    expect(streamProgressAction).toHaveBeenCalledWith(
-      "/telegram-sync/workspace-channels/run-stream",
-      { selection },
-      onProgress,
+      { headers: { "Idempotency-Key": "key-1" } },
     );
   });
 });
