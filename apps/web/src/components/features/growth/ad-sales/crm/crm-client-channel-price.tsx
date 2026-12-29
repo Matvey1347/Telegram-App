@@ -56,7 +56,10 @@ function PriceEditor({ advertiserId, saved, channel, compact, close }: {
   const display = useFinanceDisplay();
   const [title, setTitle] = useState(channel?.title ?? "");
   const [price, setPrice] = useState(saved.leadUnitPrice ?? "");
-  const [currency, setCurrency] = useState(saved.leadCurrency ?? (compact ? display.currency ?? display.primaryCurrency ?? "UAH" : ""));
+  const [currency, setCurrency] = useState(() => {
+    const clientCurrency = channel && client.getQueryData<TelegramClientLeadPrice>(clientLeadPriceKey(advertiserId))?.leadCurrency;
+    return saved.leadCurrency ?? clientCurrency ?? (compact || channel ? display.currency ?? display.primaryCurrency ?? "UAH" : "");
+  });
   const normalized = price.trim().replace(",", ".");
   const valid = (!channel || title.trim()) && (!normalized || (/^\d{1,13}(?:\.\d{1,2})?$/.test(normalized) && /[1-9]/.test(normalized) && Boolean(currency)));
   const change = useMutation({

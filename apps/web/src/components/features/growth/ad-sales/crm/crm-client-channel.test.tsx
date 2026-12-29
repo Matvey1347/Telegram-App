@@ -45,7 +45,7 @@ const show = (canEdit = true) =>
       <CrmClientLinks advertiserId="client-1" canEdit={canEdit} />
     </QueryClientProvider>,
   );
-const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label, { selector: "input" }), { target: { value } });
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
 describe("the client's channels", () => {
@@ -231,6 +231,19 @@ describe("the client's channels", () => {
     expect(await screen.findByText("Books")).toBeVisible();
     expect(api.renameAdvertiserChannel).toHaveBeenCalledOnce();
     expect(api.setAdvertiserChannelLeadPrice).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the client's currency for a first channel price without copying the amount", async () => {
+    api.getClientLeadPrice.mockResolvedValue({ leadUnitPrice: "10", leadCurrency: "USD" });
+    api.setAdvertiserChannelLeadPrice.mockResolvedValue(channel({ leadUnitPrice: "12", leadCurrency: "USD" }));
+    show();
+    await screen.findByText("10 USD");
+    press("Edit Cooking");
+    expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("");
+    type("Price per lead", "12");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    press("Save");
+    await waitFor(() => expect(api.setAdvertiserChannelLeadPrice).toHaveBeenCalledWith("client-1", "channel-1", "12", "USD"));
   });
 
   it("offers other currencies without requiring finance access", async () => {
