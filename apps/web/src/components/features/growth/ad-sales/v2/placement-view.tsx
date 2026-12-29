@@ -59,7 +59,10 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
   const soldId = placement.telegramAdProductId;
   const soldFeedId = placement.isPermanentSnapshot ? "feed:permanent" : `feed:${placement.feedDurationHoursSnapshot}`;
   const soldFeed = props.products.find((product) => product.id === soldFeedId);
-  const products = soldId && !props.products.some((product) => product.id === soldId) && soldFeed
+  const soldProduct = props.products.find((product) => product.id === soldId && product.isActive === false);
+  const products = soldProduct
+    ? props.products.filter((product) => !product.id.startsWith("feed:") || product.name !== soldProduct.name)
+    : soldId && !props.products.some((product) => product.id === soldId) && soldFeed
     ? props.products.map((product) => product.id === soldFeedId ? { ...product, id: soldId } : product)
     : props.products;
   const formats = [{ id: "", name: t("dealCard.placement.noFormat") }, ...products];

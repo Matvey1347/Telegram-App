@@ -346,6 +346,9 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
                 (candidate) => candidate.name === changes.formatName,
               )
             : undefined;
+        const soldProduct = placement && props.productsByChannelId[placement.telegramChannelId]?.find(
+          (candidate) => candidate.id === placement.telegramAdProductId,
+        );
         if (changes.formatName && !product) {
           throw new Error(t("dealCard.error.formatUnavailable", { format: changes.formatName }));
         }
@@ -357,7 +360,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           }),
           // What is already out keeps the format it was sold in.
           ...(product && placement && canCancelPlacement(placement)
-            ? { telegramAdProductId: pickFormat(placement, product.id, productsByChannelId[placement.telegramChannelId] ?? []) } : {}),
+            ? { telegramAdProductId: soldProduct?.name === changes.formatName ? placementFormatId(placement) : pickFormat(placement, product.id, productsByChannelId[placement.telegramChannelId] ?? []) } : {}),
           ...(changes.topMinutes && placement && canCancelPlacement(placement) ? { topDurationMinutes: changes.topMinutes } : {}),
         };
       });
@@ -691,7 +694,10 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     currency,
     channelName: channels.get(placement.telegramChannelId)?.title ?? t("dealCard.channelFallback"),
     channelPhotoUrl: channels.get(placement.telegramChannelId)?.photoUrl ?? null,
-    products: productsByChannelId[placement.telegramChannelId] ?? [],
+    products: [
+      ...(productsByChannelId[placement.telegramChannelId] ?? []),
+      ...(v2 ? (props.productsByChannelId[placement.telegramChannelId] ?? []).filter((product) => product.isActive === false && product.id === placement.telegramAdProductId) : []),
+    ],
     onChange: changePlacement,
     onLoadPosts: () => props.onLoadPlacementPosts?.(placement) ?? Promise.resolve([]),
     onSave: (managedPostDraft, postAttachment, postPlan) => save(placement.id, managedPostDraft, postAttachment, undefined, postPlan),
