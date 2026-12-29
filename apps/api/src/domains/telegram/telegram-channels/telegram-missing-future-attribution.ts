@@ -149,8 +149,9 @@ export async function assertOtherMessagesOwned(
         owner.telegramIdVerificationStatus !== 'VERIFIED' ||
         owner.telegramMessageIds.length !== 1 ||
         !message ||
-        message.hasMedia ||
-        message.groupedId ||
+        message.hasMedia !== false ||
+        message.groupedId !== null ||
+        typeof message.text !== 'string' ||
         !message.text ||
         !normalizeTelegramPlainText(message.text) ||
         normalizeManagedPostMarkup(owner.text ?? '') !==
