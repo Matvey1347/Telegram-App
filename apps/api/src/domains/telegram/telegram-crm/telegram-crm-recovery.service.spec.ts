@@ -333,6 +333,22 @@ describe('CRM difference peer recovery', () => {
     }
   });
 
+  it('checks old chats for cards once per connection and again after a failure, without failing recovery', async () => {
+    const h = setup();
+    const findMany = jest.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue([]);
+    Object.assign(h.prisma, { telegramCrmPeer: { findMany } });
+    const recover = async () => {
+      const result = await h.service.recover({ account, handle: h.handle as never, captureQueue: () => [] });
+      await new Promise((resolve) => setImmediate(resolve));
+      return result;
+    };
+    expect(await recover()).toMatchObject({ outcome: 'SUCCESS' });
+    expect(findMany).toHaveBeenCalledTimes(1);
+    await recover();
+    await recover();
+    expect(findMany).toHaveBeenCalledTimes(2);
+  });
+
   it('uses the workspace fallback after the assigned member was removed', async () => {
     const h = setup();
     h.prisma.telegramUserAccountIntegration.findFirst.mockResolvedValue({ assignedMember: null });
