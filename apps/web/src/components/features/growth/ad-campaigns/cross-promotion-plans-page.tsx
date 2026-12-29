@@ -405,6 +405,10 @@ function CrossPromotionPlansContent({
     },
     onSettled: () => { void qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }); void refreshCalendar(); },
   });
+  const submitPending = async (selection: NonNullable<typeof pendingToComplete>, payload: AddCrossPromotionPendingPublicationPayload) => {
+    const saved = await completePendingMutation.mutateAsync({ selection, payload });
+    if (!matchesPendingPublication(saved, selection.pending.id, payload)) throw new Error("Saved publication differs from the request");
+  };
   const resumeMutation = useMutation({
     mutationFn: (plan: CrossPromotionPlan) => resumeJob(plan.id),
     // Progress and outcome are the job's toast; a refusal has only this.
@@ -651,9 +655,9 @@ function CrossPromotionPlansContent({
       />
       {pendingToComplete && (pendingToComplete.pending.side === "PARTNER"
         ? <PendingPartnerModal key={pendingToComplete.pending.id} plan={pendingToComplete.plan} pending={pendingToComplete.pending} channels={channelsQuery.data ?? []}
-          onClose={() => setPendingToComplete(null)} onSubmit={async (payload) => { await completePendingMutation.mutateAsync({ selection: pendingToComplete, payload }); }} />
+          onClose={() => setPendingToComplete(null)} onSubmit={(payload) => submitPending(pendingToComplete, payload)} />
         : <PendingPublicationModal key={pendingToComplete.pending.id} plan={pendingToComplete.plan} pending={pendingToComplete.pending} timezone={timezone}
-          onClose={() => setPendingToComplete(null)} onSubmit={async (payload) => { await completePendingMutation.mutateAsync({ selection: pendingToComplete, payload }); }} />)}
+          onClose={() => setPendingToComplete(null)} onSubmit={(payload) => submitPending(pendingToComplete, payload)} />)}
     </>
   );
 }
