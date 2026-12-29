@@ -81,6 +81,14 @@ describe("channel catalog permissions", () => {
     expect(screen.getByText("Delete channel")).toBeInTheDocument();
   });
 
+  it("offers syncing all channels only when it is allowed", () => {
+    const props = { tab: "channels" as const, canCreateChannels: false, hasChannels: true, canConnectAccount: false, onCreateNetwork: vi.fn(), onConnectAccount: vi.fn(), onExport: vi.fn(), onImport: vi.fn() };
+    const { rerender } = render(<TelegramChannelsHeaderActions {...props} />);
+    expect(screen.queryByRole("button", { name: "Sync all channels" })).not.toBeInTheDocument();
+    rerender(<TelegramChannelsHeaderActions {...props} onSyncAll={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Sync all channels" })).toBeInTheDocument();
+  });
+
   it("hides Import and Create network in the header without channels.create", () => {
     const props = { hasChannels: true, canConnectAccount: false, onCreateNetwork: vi.fn(), onConnectAccount: vi.fn(), onSyncAll: vi.fn(), onExport: vi.fn(), onImport: vi.fn() };
     const { rerender } = render(<TelegramChannelsHeaderActions {...props} tab="channels" canCreateChannels={false} />);

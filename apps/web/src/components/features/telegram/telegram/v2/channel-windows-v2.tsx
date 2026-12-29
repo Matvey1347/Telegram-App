@@ -36,7 +36,7 @@ export function ChannelWindowsV2({ channel, view, onClose, ...actions }: { chann
       leadingHeaderAction={<TelegramEntityAvatar imageUrl={channel.photoUrl} kind="channel" alt={channelName(channel.title)} size="sm" />}>
       {owned ? null : (
         <div className="mb-3">
-          <ExternalChannelAdAnalysis channel={channel} onEdit={(analysis) => actions.onEditAnalysis(channel, analysis)} onDelete={(analysis) => actions.onDeleteAnalysis(channel, analysis)} />
+          <ExternalChannelAdAnalysis channel={channel} can={actions.analysisCan} onEdit={(analysis) => actions.onEditAnalysis(channel, analysis)} onDelete={(analysis) => actions.onDeleteAnalysis(channel, analysis)} />
         </div>
       )}
       <HistoryPanel channelId={channel.id} fallbackPaybackPercent={economics?.paybackPercent} fallbackAdsLeft={economics?.estimatedAdsRemaining}

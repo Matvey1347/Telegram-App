@@ -6,6 +6,7 @@ import { MemberBadge } from "@/components/features/workspace/member-badge";
 import { Button, IconButton } from "@/components/ui/primitives";
 import { useWindowText } from "./use-window-text";
 import { useUiText } from "@/i18n/ui-text";
+import type { AdAnalysisPermissions } from "./telegram-channels-permissions";
 
 const statusLabels = {
   NEW: "channelWindows.statusNew", APPROVED: "channelWindows.statusApproved", REJECTED: "channelWindows.statusRejected",
@@ -19,10 +20,13 @@ function formatLocalDate(value: string | Date | null | undefined, locale?: strin
 
 export function ExternalChannelAdAnalysis({
   channel,
+  can,
   onEdit,
   onDelete,
 }: {
   channel: TelegramChannel;
+  /** Left out: the member only reads the analysis. */
+  can?: AdAnalysisPermissions;
   onEdit: (analysis?: TelegramChannelAdAnalysis) => void;
   onDelete: (analysis: TelegramChannelAdAnalysis) => void;
 }) {
@@ -34,9 +38,11 @@ export function ExternalChannelAdAnalysis({
     return (
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-slate-700 bg-slate-950/40 px-3 py-2">
         <span className="text-xs text-slate-400">{say("channelWindows.noAnalysis")}</span>
-        <Button type="button" variant="secondary" onClick={() => onEdit()}>
-          {say("channelWindows.analyze")}
-        </Button>
+        {can?.canCreate ? (
+          <Button type="button" variant="secondary" onClick={() => onEdit()}>
+            {say("channelWindows.analyze")}
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -82,19 +88,23 @@ export function ExternalChannelAdAnalysis({
       </span>
       <MemberBadge member={latest.assignedMember} />
       <div className="ml-auto flex items-center gap-2">
-        <IconButton
-          type="button"
-          aria-label={say("channelWindows.editAnalysis")}
-          title={say("channelWindows.editAnalysis")}
-          onClick={() => onEdit(latest)}
-        />
-        <IconButton
-          type="button"
-          kind="delete"
-          aria-label={say("channelWindows.deleteAnalysis")}
-          title={say("channelWindows.deleteAnalysis")}
-          onClick={() => onDelete(latest)}
-        />
+        {can?.canEdit(latest) ? (
+          <IconButton
+            type="button"
+            aria-label={say("channelWindows.editAnalysis")}
+            title={say("channelWindows.editAnalysis")}
+            onClick={() => onEdit(latest)}
+          />
+        ) : null}
+        {can?.canDelete(latest) ? (
+          <IconButton
+            type="button"
+            kind="delete"
+            aria-label={say("channelWindows.deleteAnalysis")}
+            title={say("channelWindows.deleteAnalysis")}
+            onClick={() => onDelete(latest)}
+          />
+        ) : null}
       </div>
       {(summary?.historyCount ?? 0) > 1 ? (
         <span className="text-xs text-slate-500">

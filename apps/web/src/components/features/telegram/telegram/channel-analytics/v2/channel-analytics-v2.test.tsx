@@ -40,7 +40,8 @@ function setup() {
   render(
     <ChannelAnalyticsV2
       id="c1"
-      settingsAllowed
+      canEdit
+      canEditPosts
       queries={queries as never}
       report={report as never}
       syncMutation={{ isPending: false } as never}

@@ -14,6 +14,7 @@ import { TelegramChannelFinancialReadService } from './telegram-channel-financia
 import { TelegramChannelHistoricalSyncService } from './telegram-channel-historical-sync.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { TelegramPostMetricsService } from './telegram-post-metrics.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
 @Injectable()
 export class TelegramChannelInsightsService {
@@ -27,6 +28,7 @@ export class TelegramChannelInsightsService {
     private readonly telegramChannelCatalogService: TelegramChannelCatalogService,
     private readonly telegramChannelHistoricalSyncService: TelegramChannelHistoricalSyncService,
     private readonly telegramPostMetricsService: TelegramPostMetricsService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
   private readonly logger = new Logger('TelegramChannelsService');
 
@@ -137,6 +139,12 @@ export class TelegramChannelInsightsService {
       where: { id: analysisId, workspaceId, telegramChannelId: channelId },
     });
     if (!existing) throw new NotFoundException('Ad analysis not found');
+    await this.authorization.requireOwnOrAny(
+      userId,
+      existing,
+      'advertising.editOwn',
+      'advertising.editAny',
+    );
     const assignedMemberId =
       dto.assignedMemberId === undefined
         ? undefined
@@ -196,9 +204,15 @@ export class TelegramChannelInsightsService {
       await this.telegramChannelsSupportService.workspace(userId);
     const existing = await this.prisma.telegramChannelAdAnalysis.findFirst({
       where: { id: analysisId, workspaceId, telegramChannelId: channelId },
-      select: { id: true },
+      select: { id: true, assignedMemberId: true },
     });
     if (!existing) throw new NotFoundException('Ad analysis not found');
+    await this.authorization.requireOwnOrAny(
+      userId,
+      existing,
+      'advertising.deleteOwn',
+      'advertising.deleteAny',
+    );
     return this.prisma.telegramChannelAdAnalysis.delete({
       where: { id: analysisId },
     });
