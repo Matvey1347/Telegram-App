@@ -30,7 +30,8 @@ const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
 const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
 const STATE = join(STATE_DIR, "dispatch-state.json");
 const STAGE1_RESERVE_MAX = 12; // fewer ready stage-1 builds than this: stages 2+ may use the free slots
-export const LIMITS = { total: 36, verify: 14, finish: 8, groshlyMin: 2, cooldownMs: 60 * 60_000, maxLoad: 24, maxAttempts: 3, exhaustedRetryMs: 12 * 3600_000, minFreeMemPct: 12 };
+// total, maxLoad and minFreeMemPct keep the owner's 24 GB Mac from restarting (2026-12-29).
+export const LIMITS = { total: 20, verify: 8, finish: 8, groshlyMin: 2, cooldownMs: 60 * 60_000, maxLoad: 16, maxAttempts: 3, exhaustedRetryMs: 12 * 3600_000, minFreeMemPct: 20 };
 // delegate.mjs owns model routing: standard starts on Terra even when this
 // dispatcher requests a preferred provider; other tiers may honor preference.
 // Cost policy (owner 2026-12-15): "critical" only from the title (the body
