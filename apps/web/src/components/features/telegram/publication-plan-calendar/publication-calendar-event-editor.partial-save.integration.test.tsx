@@ -21,12 +21,11 @@ vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
     get: async () => (await planList.load())[0],
     saveDraft: vi.fn(),
     updateCompleted: vi.fn(),
-    replacePublicationAndPublishNow: vi.fn(),
   },
 }));
 vi.mock("@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job", () => ({
   useCrossPromotionRescheduleJob: () => rescheduleJob,
-  useCrossPromotionPublishNowJob: () => vi.fn(),
+  useCrossPromotionPublishNowJob: () => vi.fn(), useCrossPromotionPublishPublicationNowJob: () => vi.fn(),
   useCrossPromotionUpdatePublicationsJob: () => vi.fn(),
 }));
 vi.mock("@/lib/api", async (importOriginal) => ({

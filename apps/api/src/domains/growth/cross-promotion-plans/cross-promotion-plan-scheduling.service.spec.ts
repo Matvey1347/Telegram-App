@@ -412,46 +412,6 @@ describe('CrossPromotionPlanSchedulingService', () => {
     expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
   });
 
-  it('drops the cancelled, never published record when publishing now instead', async () => {
-    const { service, plans, telegram, remoteDeletion } = setup();
-    plans.removalContext.mockResolvedValue({
-      workspaceId: 'workspace-1',
-      remotePostIds: ['old-post'],
-      cancelledPostIds: ['old-post'],
-    });
-    remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({ failed: 0 });
-    telegram.deleteManagedPost.mockRejectedValueOnce(new Error('stop here'));
-
-    await expect(
-      service.replacePublicationAndPublishNow(
-        'user-1',
-        'plan-1',
-        'legacy-publisher-publication',
-        {
-          ...payload,
-          publicationPost: {
-            ...payload.publicationPost,
-            publisherPublications: [
-              {
-                id: 'legacy-publisher-publication',
-                post: payload.publicationPost,
-                placements: [],
-              },
-            ],
-          },
-        } as never,
-        jest.fn(),
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow('stop here');
-    expect(telegram.deleteManagedPost).toHaveBeenCalledWith(
-      'user-1',
-      'old-channel',
-      'old-post',
-      { onlySettled: true },
-    );
-  });
-
   describe('a replacement that must not start', () => {
     const publicationId = 'legacy-publisher-publication';
     const refusals = [
@@ -518,32 +478,6 @@ describe('CrossPromotionPlanSchedulingService', () => {
       );
       expectUntouched(context);
     });
-
-    it.each(refusals.slice(0, 2))(
-      'publishes nothing now when %s',
-      async (_name, code) => {
-        const context = start(code);
-        await expect(
-          context.service.replacePublicationAndPublishNow(
-            'user-1',
-            'plan-1',
-            publicationId,
-            payload,
-            jest.fn(),
-            new AbortController().signal,
-          ),
-        ).rejects.toBe(context.refusal);
-        expect(context.plans.assertReplaceable).toHaveBeenCalledWith(
-          'user-1',
-          ['old-post'],
-          ['channel-1', 'channel-2'].map((telegramChannelId) => ({
-            telegramChannelId,
-            post: expect.objectContaining({ text: 'Text' }),
-          })),
-        );
-        expectUntouched(context);
-      },
-    );
   });
 
   describe('addPlacements: a partner post added to a plan that already started', () => {
