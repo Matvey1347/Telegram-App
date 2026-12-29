@@ -31,7 +31,7 @@ export function placementLinkId(
 
 export function activePostLinks(choice: AdSaleClientLink | null, placements: Array<{ key: string; managedPostDraft?: PlacementManagedPostDraft | null }>) {
   if (!choice?.fromPost) return choice;
-  const replaced = placements.filter(item => !item.managedPostDraft?.creativeFor);
+  const replaced = placements.filter(item => !item.managedPostDraft?.creativeLink);
   if (!replaced.length) return choice;
   if (replaced.length === placements.length) return null;
   return { ...choice, own: { ...choice.own, ...Object.fromEntries(replaced.map(item => [item.key, ""])) } };

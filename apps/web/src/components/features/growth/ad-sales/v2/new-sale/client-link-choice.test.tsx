@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { followOwnLinks, ownLinkCount, placementLinkId, type AdSaleClientLink } from "../../ad-sale-client-link";
+import { activePostLinks, followOwnLinks, ownLinkCount, placementLinkId, type AdSaleClientLink } from "../../ad-sale-client-link";
 
 const chosen: AdSaleClientLink = { advertiserId: "client-1", linkId: "a", label: "Cooking", own: {} };
 
 describe("placement links in restored drafts", () => {
+  it("does not revive a previously selected link for a new creative without one", () => {
+    const post = { title: "New", text: "t.me/+new", imageUrls: [], buttonRows: [], promoId: "other", creativeFor: "client-1|" };
+    expect(activePostLinks({ ...chosen, fromPost: true }, [{ key: "p", managedPostDraft: post }])).toBeNull();
+  });
+
   it("moves an own link with its publication and forgets it when that is not certain", () => {
     const at = (channelId: string, day: number) => ({ key: `placement:${channelId}:${day}`, channelId });
     const own = (links: Record<string, string>, before: ReturnType<typeof at>[], after: ReturnType<typeof at>[], ids = ["c1", "c2"]) =>
