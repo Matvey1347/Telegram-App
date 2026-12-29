@@ -31,10 +31,10 @@ describe('TelegramSystemBotConfigService', () => {
 
   it('uses the shared frontend URL and removes its trailing slash', () => {
     const service = createService({
-      FRONTEND_URL: 'https://telegram-system-web.vercel.app/',
+      FRONTEND_URL: 'https://frontend.example/',
     });
 
-    expect(service.frontendUrl).toBe('https://telegram-system-web.vercel.app');
+    expect(service.frontendUrl).toBe('https://frontend.example');
   });
 
   it('builds the webhook URL from the canonical public API origin', () => {
