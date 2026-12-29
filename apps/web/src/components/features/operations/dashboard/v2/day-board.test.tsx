@@ -272,7 +272,7 @@ describe("day board", () => {
     expect(deal.closest("div")).toHaveStyle({ gridColumn: "3" });
     expect(deal.closest("div")!.querySelectorAll("a, button")).toHaveLength(1);
     expect(deal).toHaveTextContent("at 12:10 post");
-    expect(deal).toHaveTextContent("on top 10 min: at 12:10 an ordinary post");
+    expect(deal).toHaveTextContent("on top 10 min: at 12:10 an ordinary post comes out");
     // A free place of the same minute stands in the same column.
     expect(screen.getByRole("button", { name: "Sea, 12:00: free" }).closest("div")).toHaveStyle({ gridColumn: "3" });
     expect(screen.getByRole("button", { name: "City, 12:10, post lunch" }).closest("div")).toHaveStyle({ gridColumn: "4" });
