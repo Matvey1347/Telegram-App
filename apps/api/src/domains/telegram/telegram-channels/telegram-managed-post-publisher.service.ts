@@ -21,6 +21,11 @@ import {
   assertRescheduleActive,
   rescheduleContext,
 } from './telegram-managed-post-rescheduler.remote';
+import {
+  isOrganicPost,
+  publicationSendGuard,
+  wantsPremiumEmojiSender,
+} from './managed-post-premium-emoji-sender';
 import { managedPostPublisherInclude } from './managed-post-publisher-read-model';
 import { recountRemovalTime } from './managed-post-removal-time';
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
@@ -60,8 +65,6 @@ import {
 import { resolveManagedPostPublisherSource } from './telegram-managed-post-publisher-source';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import {
-  ADVERTISE_SYSTEM_GROUP_KEY,
-  MUTUAL_PROMOTION_SYSTEM_GROUP_KEY,
   TELEGRAM_CAPTION_LIMIT,
   TELEGRAM_TEXT_MESSAGE_LIMIT,
 } from './telegram-channels.internal';
@@ -132,7 +135,7 @@ export class TelegramManagedPostPublisherService {
           _count: { select: { adSalePlacements: true } },
           group: { select: { systemKey: true } },
           mutualPromotionDelivery: { select: { id: true } },
-          ...(autopilotBotSchedule && { botAdLink: { select: { id: true } } }),
+          botAdLink: { select: { id: true } },
         },
       }),
       this.prisma.telegramChannel.findFirst({
@@ -223,6 +226,7 @@ export class TelegramManagedPostPublisherService {
       botAdLink,
       ...initialPost
     } = foundPost;
+    const organic = isOrganicPost({ _count, group, mutualPromotionDelivery });
     let post = initialPost;
     let mediaItems = normalizeTelegramPostMediaItems(
       post.mediaItems,
@@ -284,6 +288,7 @@ export class TelegramManagedPostPublisherService {
       scheduleAt,
       requireTelegramNativeSchedule,
       requiresScheduledBot,
+      premiumEmoji: wantsPremiumEmojiSender(foundPost, buttonRows.length > 0),
     });
     if (scheduleAt && source.sourceType !== TelegramSourceType.MTPROTO) {
       // LOCAL can schedule production-bot work without reading the production token.
@@ -493,9 +498,7 @@ export class TelegramManagedPostPublisherService {
                       ),
                     )
                 : undefined,
-              signal:
-                rescheduleContext.getStore()?.signal ??
-                managedPostDeliveryContext.getStore()?.signal,
+              ...publicationSendGuard(rescheduleContext.getStore()?.signal),
               onUploadProgress: (progressPercent) =>
                 onRescheduleProgress?.(
                   'SCHEDULING_AGAIN',
@@ -542,11 +545,7 @@ export class TelegramManagedPostPublisherService {
           render: { ...render, legacyRichText: resolvedText },
           hasAcknowledgedActor: Boolean(actor),
           isOperatorRequest: Boolean(operator),
-          repairOrganicPhotoEmoji:
-            !(_count?.adSalePlacements ?? 0) &&
-            !mutualPromotionDelivery &&
-            group?.systemKey !== ADVERTISE_SYSTEM_GROUP_KEY &&
-            group?.systemKey !== MUTUAL_PROMOTION_SYSTEM_GROUP_KEY,
+          repairOrganicPhotoEmoji: organic,
         });
         ids = botDelivery.messageIds;
         if (botDelivery.needsEmojiRepair || botDelivery.verifyPhotoCaption) {

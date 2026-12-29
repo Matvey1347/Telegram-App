@@ -382,6 +382,20 @@ export class TelegramManagedPostSendJournalService {
   }
 
   async rejected(key: string, error: Rejection) {
+    const delivery = managedPostDeliveryContext.getStore();
+    // Whatever stopped the Premium account, nothing was sent and it is no
+    // verdict on the post: the bot takes over in the same claim.
+    if (delivery?.premiumFirst && delivery.premiumSender) {
+      await this.prisma.telegramManagedPostSendOperation.updateMany({
+        where: { id: key, status: 'STARTED' },
+        data: {
+          status: 'SENDER_REFUSED',
+          errorCode: error.errorCode ?? null,
+          retryAt: null,
+        },
+      });
+      return;
+    }
     if (error.notSent) {
       const exhausted =
         await this.prisma.telegramManagedPostSendOperation.updateMany({

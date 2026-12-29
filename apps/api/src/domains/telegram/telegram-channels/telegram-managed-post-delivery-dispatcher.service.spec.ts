@@ -742,6 +742,46 @@ describe('durable publication dispatch', () => {
     expect(contexts.map((set) => set?.size)).toEqual([0, 0]);
   });
 
+  it('gives the post to the bot in the same claim when the Premium account is disconnected', async () => {
+    const test = setup();
+    const row = storedPost(test);
+    const attempts: unknown[] = [];
+    test.publication.publishManagedPost.mockImplementation(async () => {
+      const delivery = managedPostDeliveryContext.getStore()!;
+      attempts.push([delivery.premiumFirst, [...delivery.refusedSenders!]]);
+      if (delivery.premiumFirst) {
+        delivery.premiumSender = 'MTPROTO:premium';
+        row.status = 'FAILED';
+        throw new Error('Telegram user account is not connected');
+      }
+      row.status = 'PUBLISHED';
+      return { status: 'PUBLISHED' };
+    });
+    await test.service.dispatch(post);
+    await flush();
+    expect(attempts).toEqual([
+      [true, []],
+      [false, ['MTPROTO:premium']],
+    ]);
+    expect(row.status).toBe('PUBLISHED');
+    expect(test.alerts.notify).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['with an earlier refusal', { state: 'BLOCKED', senderRefused: true }],
+    ['a bot already started', { state: 'READY', acceptedVia: 'BOT' }],
+  ])('does not offer a post %s to the Premium account', async (_name, seen) => {
+    const test = setup();
+    test.journal.summarise.mockResolvedValue({ ...seen, retryAt: null });
+    let premiumFirst: boolean | undefined;
+    test.publication.publishManagedPost.mockImplementation(async () => {
+      premiumFirst = managedPostDeliveryContext.getStore()!.premiumFirst;
+    });
+    await test.service.dispatch(post);
+    await flush();
+    expect(premiumFirst).toBe(false);
+  });
+
   it('does not try another sender after a content rejection', async () => {
     const test = setup();
     test.journal.summarise
