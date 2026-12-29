@@ -38,7 +38,7 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
   const channelOf = (placement?: SalePlacementDraft) => channels.find(channel => channel.id === placement?.channelId);
   const choice = (owner: string, items: SalePlacementDraft[], value: PostValue, channel: TelegramChannel | undefined, change: (update: (current: PostValue) => PostValue) => void) => {
     const { draft } = value;
-    const client = creativeClient(sale.clientLink, sale.selectedAdvertiserId ?? null, items.map(item => item.key), placements.length);
+    const client = creativeClient(sale.clientLink, sale.selectedAdvertiserId ?? null, items.map(item => item.key), placements.length, sale.advertiserContact);
     const typed = draft && openPostLink(draft)?.typed?.trim();
     return <PostChoice preview={draft && typed && isPostLink(typed) ? withAllPostLinks(draft, linkAddress(typed)) : undefined} key={owner} owner={owner} bot={bot} sources={leads ? LEAD_SOURCES : SOURCES} value={value} channel={channel ?? {}} workspaceId={workspaceId}
       onChange={update => { onEdit(); change(current => linkedPost(update(current), client)); }}
@@ -58,6 +58,15 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
               const old = previous?.advertiserId === advertiserId ? previous : { ...common, linkId: "", label: "" };
               return { ...old, urls, fromPost: true, own: { ...old.own, [owner]: link.id } };
             });
+          }
+          if (leads && !client.advertiserId && next.creativeLink && !next.openLink) {
+            const url = next.creativeLink, manualFor = sale.advertiserContact;
+            sale.setClientLink(previous => ({
+              advertiserId: "", manualFor, linkId: "", label: "", own: {}, fromPost: true,
+              urls: separate && placements.length > 1
+                ? { ...(previous?.manualFor === manualFor ? previous.urls : {}), [owner]: url }
+                : { "": url },
+            }));
           }
           change(current => ({ ...current, draft: titledPost(next) }));
         }} />} />;

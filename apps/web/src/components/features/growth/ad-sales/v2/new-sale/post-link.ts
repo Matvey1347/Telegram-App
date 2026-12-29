@@ -6,7 +6,11 @@ import type { PlacementManagedPostDraft } from "../../placement-post/placement-p
  * Whole addresses only: "t.me/…" inside another address or word is not a link of its own.
  * In the text of a forwarded post every special sign has a backslash: "https\://t.me/\+abc".
  */
-const ADDRESS = /(?<![\p{L}\p{N}])https?\\?:\/\/(?:\\[_#+~:]|[^\s<>()[\]"'`*|\\])+|(?<![\p{L}\p{N}_.@:/=-])(?:t|telegram)\.me\/(?:\\[_#+~:]|[^\s<>()[\]"'`*|\\])+/giu;
+const SCHEME = /(?<![\p{L}\p{N}])(?:https?\\?:\/\/|tg:\/\/(?:join|resolve|user)\b)/u;
+const DOMAIN = /(?<![\p{L}\p{N}_.@:/=-])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}(?![\p{L}\p{N}])/u;
+// A URL may contain balanced parentheses inside a Markdown link target.
+const TAIL = /(?:\\[_#+~:]|\((?:[^\s<>()]|\([^\s<>()]*\))*\)|[^\s<>()[\]"'`*|\\])*/;
+const ADDRESS = new RegExp(`(?:${SCHEME.source}|${DOMAIN.source})${TAIL.source}`, "giu");
 const TELEGRAM = /^(?:https?:\/\/)?(?:t|telegram)\.me\/./i;
 const ONE_LINK = /^(?:https?:\/\/)?(?:t|telegram)\.me\/[\w+/?=&-]*[\w/=-]$/i;
 /** The punctuation that follows an address in a sentence. The signs an address itself may end with, like "=", stay in it. */
@@ -64,10 +68,13 @@ export const linkAddress = (url: string) => url.startsWith("@") ? `https://t.me/
 
 /** Bot imports escape the scheme and the placeholder in managed markup. */
 export function withAllPostLinks<T extends PlacementManagedPostDraft>(draft: T, url: string): T {
-  const text = mapAddresses(draft.text, true, address =>
-    address.includes("\\") ? PROMO_INVITE_LINK_TOKEN : address
-  ).replaceAll(escaped(PROMO_INVITE_LINK_TOKEN), PROMO_INVITE_LINK_TOKEN);
-  const { post } = replaceAllLinksInPost({ ...draft, text, buttonRows: [] }, url);
+  const mask = (value: string, markup = false) => mapAddresses(value, markup, () => PROMO_INVITE_LINK_TOKEN);
+  const text = mask(draft.text, true).replaceAll(escaped(PROMO_INVITE_LINK_TOKEN), PROMO_INVITE_LINK_TOKEN);
+  const { post } = replaceAllLinksInPost({
+    ...draft, text, buttonRows: [],
+    plainText: draft.plainText && mask(draft.plainText),
+    formattedHtml: draft.formattedHtml && mask(draft.formattedHtml),
+  }, url);
   return { ...post, buttonRows: draft.buttonRows.map(row => row.map(button => ({ ...button, url }))) };
 }
 

@@ -8,6 +8,8 @@ export type AdSaleClientLink = {
   linkId: string;
   /** Destinations chosen on the post step follow the placement across post sources. */
   urls?: Record<string, string>;
+  /** Before the buyer has a CRM ID, bind manual URLs to the entered contact. */
+  manualFor?: string;
   fromPost?: boolean;
   /** The client's channel of `linkId`, for the review. */
   label: string;
@@ -71,7 +73,7 @@ export function followOwnLinks(
 
 /** What was really chosen: "no link" is the same as not having looked at the links at all. */
 export const chosenLink = (choice: AdSaleClientLink | null | undefined) =>
-  choice && (choice.linkId || Object.keys(choice.own).length) ? choice : null;
+  choice && (choice.manualFor !== undefined || choice.linkId || Object.keys(choice.own).length) ? choice : null;
 
 /** How many of the current publications have a link of their own. */
 export function ownLinkCount(choice: AdSaleClientLink, placementKeys: string[]) {
@@ -87,7 +89,12 @@ export function creativeClient(
   advertiserId: string | null,
   postKeys: string[],
   placements: number,
+  contact?: string,
 ): CreativeClient {
+  if (!advertiserId && choice?.manualFor !== undefined && choice.manualFor === contact) {
+    const urls = new Set(postKeys.map(key => choice.urls?.[key] ?? choice.urls?.[""]));
+    return { advertiserId, url: urls.size === 1 ? [...urls][0] : undefined, mixed: urls.size > 1 };
+  }
   const ids = new Set(postKeys.map((key) => placementLinkId(choice, advertiserId, key, placements)));
   const [linkId] = ids;
   return ids.size === 1 ? { advertiserId, linkId, url: linkId ? choice?.urls?.[linkId] : undefined, mixed: false } : { advertiserId, mixed: ids.size > 1 };

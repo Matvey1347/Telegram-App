@@ -68,7 +68,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     scope: sale.draftId && saleImportOwner(sale.draftId), wholeRow: ALL_PLACEMENTS, enabled: open && !sale.externalSale && !sale.pendingDrafts.length && placements.length > 0,
     onImported: (owner, draft) => setPlacements(current => current.map(item => item.telegramPostId || owner !== ALL_PLACEMENTS && owner !== item.key ? item
       : withPostValue(item, linkedPost(withBotPost(postValue(item), draft),
-        creativeClient(sale.clientLink, sale.selectedAdvertiserId, [item.key], current.length))))),
+        creativeClient(sale.clientLink, sale.selectedAdvertiserId, [item.key], current.length, sale.advertiserContact))))),
   });
   // The placement that waited for its own post is no longer in the sale.
   const waitsForNothing = Boolean(bot.waitingFor) && bot.waitingFor !== ALL_PLACEMENTS && placements.length > 0 && !placements.some(item => item.key === bot.waitingFor);

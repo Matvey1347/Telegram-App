@@ -28,3 +28,16 @@ it("repairs a draft saved with the client link selected but not applied", () => 
   const sale = restorePosts([{ key: "p", managedPostDraft: draft } as never]);
   expect(sale.placements[0].managedPostDraft?.text).toBe("https://t.me/+chosen https://t.me/+chosen");
 });
+
+it("keeps adjacent emoji and underline while replacing scheme-less addresses and deep links", () => {
+  const post = { title: "Test", imageUrls: [], buttonRows: [],
+    text: "++Канал: https://t.me/+old++ https://t.me/+old🔥 www.shop.ru [Go](example.com/x) tg://join?invite=old",
+    formattedHtml: '<u>Канал: https://t.me/+old</u> https://t.me/+old🔥 www.shop.ru <a href="example.com/x">Go</a> tg://join?invite=old',
+    plainText: "Канал: https://t.me/+old https://t.me/+old🔥 www.shop.ru Go tg://join?invite=old" };
+  const url = "https://t.me/+new";
+  expect(withAllPostLinks(post, url)).toMatchObject({
+    text: `++Канал: ${url}++ ${url}🔥 ${url} [Go](${url}) ${url}`,
+    plainText: `Канал: ${url} ${url}🔥 ${url} Go ${url}`,
+    formattedHtml: `<u>Канал: ${url}</u> ${url}🔥 ${url} <a href="${url}">Go</a> ${url}`,
+  });
+});

@@ -121,6 +121,18 @@ it("keeps per-placement choices separate when the next post is entered", async (
   expect(problem()).toBe("");
 });
 
+it("keeps a manual destination for a new buyer when replacing the post", async () => {
+  renderWithI18n(<Step items={[placement("c1", "t.me/one")]} leads />);
+  fireEvent.change(screen.getByRole("textbox", { name: /Link in the post/ }), { target: { value: "t.me/+manual" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  fireEvent.click(screen.getByRole("radio", { name: /Write here/ }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "Next t.me/two" } });
+  expect(state()).toBe("shared,Next https://t.me/+manual");
+  await chooseCreative("Best one");
+  expect(state()).toBe("shared,Join https://t.me/+manual now");
+  expect(problem()).toBe("");
+});
+
 it("selects a saved link, changes every city button and offers manual mode", async () => {
   const post = { ...written("Join t.me/+old"), buttonRows: [[{ text: "Kyiv", url: "https://t.me/kyiv", style: "primary" as const }]] };
   renderWithI18n(<Step items={[placement("c1", null, { managedPostDraft: post })]} leads own={{}} />);

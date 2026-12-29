@@ -24,6 +24,7 @@ export function PostLinkField({ draft, client, onChange }: {
   const typed = openPostLink(draft)?.typed, url = typed?.trim() ?? "";
   const selected = typed === undefined ? client.linkId : undefined;
   const wrong = typed !== undefined && !isPostLink(url);
+  const error = save.errorKey ?? (wrong && (url || !client.linkId) ? "newSale.linkWrong" : null);
   const choose = (link?: TelegramAdvertiserLink) => {
     if (latest.current !== draft || links.isLoading || links.isError) return;
     const next = linkAddress(link?.url ?? url);
@@ -43,7 +44,7 @@ export function PostLinkField({ draft, client, onChange }: {
       <ClientLinkChoice links={list} selected={selected} choose={link => { if (!save.isPending) choose(link); }} />}
     {selected ? <Button variant="secondary" onClick={() => onChange({ ...draft, openLink: { link: "", typed: "" } })}>
       {t("newSale.enterOwnLink")}
-    </Button> : <StepField label={t("newSale.postLink")} hint={(wrong && (url || !client.linkId) || save.errorKey) && <span role="alert" className="text-rose-300">{t(save.errorKey ?? "newSale.linkWrong")}</span>}>
+    </Button> : <StepField label={t("newSale.postLink")} hint={error && <span role="alert" className="text-rose-300">{t(error)}</span>}>
       <input type="url" inputMode="url" placeholder="https://t.me/+…" value={typed ?? draft.creativeLink ?? ""} disabled={save.isPending}
         onChange={event => { save.reset(); onChange({ ...draft, openLink: { link: "", typed: event.target.value } }); }} />
     </StepField>}

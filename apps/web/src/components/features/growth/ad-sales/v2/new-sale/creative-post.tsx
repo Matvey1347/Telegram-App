@@ -32,7 +32,8 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
   });
   const links = useSaleLinks(advertiserId);
   const chosenLink = links.data?.find(link => link.id === client.linkId);
-  const clientUrl = chosenLink && !client.mixed ? linkAddress(chosenLink.url) : null;
+  const destination = client.url ?? chosenLink?.url;
+  const clientUrl = destination && !client.mixed ? linkAddress(destination) : null;
   // Without the chosen link a copy would go out with the creative's own address.
   const waiting = Boolean(client.linkId) && !client.mixed && !chosenLink;
   const linkLost = waiting && (links.isError || Boolean(links.data));
