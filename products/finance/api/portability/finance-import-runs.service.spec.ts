@@ -133,6 +133,18 @@ describe('FinanceImportRunsService', () => {
     ).not.toContain('Jane');
   });
 
+  it('stops an import that hangs, so the next one can start', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const runs = new FinanceImportRunsService();
+    jest.spyOn(runs['logger'], 'error').mockImplementation();
+    const { signal, reject } = controlled(runs);
+    jest.advanceTimersByTime(10 * 60 * 1000);
+    expect(signal.aborted).toBe(true);
+    reject(new Error('Import cancelled'));
+    await settled();
+    expect(runs.current('profile-1')?.state).toBe('FAILED');
+  });
+
   it('forgets a finished import after an hour but never a running one', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate'] });
     const runs = new FinanceImportRunsService();

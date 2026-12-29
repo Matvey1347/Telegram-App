@@ -27,14 +27,15 @@ type Entry = {
   abort: AbortController;
 };
 
+/** The write is one transaction of two minutes at most; the rest is for the exchange rates read before it. */
+const RUN_LIMIT_MS = 10 * 60 * 1000;
 /** How long the end of an import can still be read by a page that comes back. */
 const FINISHED_RUN_TTL_MS = 60 * 60 * 1000;
 
 /**
  * Carries an import on after its request is answered, so a closed page does not break it.
  *
- * The state lives in the memory of the process on purpose. An import is one database transaction of at most two
- * minutes: a restart rolls it back together with this state, so there is nothing to resume, and a finished import has
+ * The state lives in the memory of the process on purpose. An import writes in one database transaction: a restart rolls it back together with this state, so there is nothing to resume, and a finished import has
  * its receipt in the history. No table, no timer and no idle query are needed.
  */
 @Injectable()
@@ -92,6 +93,12 @@ export class FinanceImportRunsService {
   }
 
   private async carryOut({ run, abort }: Entry, work: ImportWork) {
+    let late = false;
+    const limit = setTimeout(() => {
+      late = true;
+      abort.abort();
+    }, RUN_LIMIT_MS);
+    limit.unref();
     try {
       const result = await work((item, current, total) => {
         if (run.progress && current < run.progress.current) return;
@@ -100,13 +107,14 @@ export class FinanceImportRunsService {
       run.result = result;
       run.state = 'SUCCEEDED';
     } catch (error) {
-      if (abort.signal.aborted) {
+      if (abort.signal.aborted && !late) {
         run.state = 'CANCELLED';
       } else {
         run.error = this.describe(error);
         run.state = 'FAILED';
       }
     } finally {
+      clearTimeout(limit);
       run.finishedAt = new Date().toISOString();
     }
   }
