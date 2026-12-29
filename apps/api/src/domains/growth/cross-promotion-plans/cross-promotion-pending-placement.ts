@@ -100,18 +100,43 @@ export async function openPendingByPlan(
     where: { workspaceId, planId: { in: planIds }, ...OPEN_PENDING },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
+  const channelIds = normalizePlanIds(
+    rows.flatMap((row) => [
+      ...json<CrossPromotionChannelPlacementInput[]>(row.placements, []).map(
+        (slot) => slot.telegramChannelId,
+      ),
+      ...(row.targetChannelId ? [row.targetChannelId] : []),
+    ]),
+  );
+  const channels = channelIds.length
+    ? await prisma.telegramChannel.findMany({
+        where: { workspaceId, id: { in: channelIds } },
+        select: { id: true, title: true },
+      })
+    : [];
+  const titles = new Map(
+    channels.map((channel) => [channel.id, channel.title]),
+  );
   const byPlan = new Map<string, CrossPromotionPendingPlacement[]>();
   for (const row of rows) {
     const items = byPlan.get(row.planId) ?? [];
+    const placements = json<CrossPromotionChannelPlacementInput[]>(
+      row.placements,
+      [],
+    );
+    const ids = [
+      ...placements.map((slot) => slot.telegramChannelId),
+      ...(row.targetChannelId ? [row.targetChannelId] : []),
+    ];
     items.push({
       id: row.id,
       side: row.side,
-      placements: json<CrossPromotionChannelPlacementInput[]>(
-        row.placements,
-        [],
-      ),
+      placements,
       targetChannelId: row.targetChannelId,
       createdAt: row.createdAt.toISOString(),
+      channelTitles: Object.fromEntries(
+        ids.flatMap((id) => (titles.has(id) ? [[id, titles.get(id)!]] : [])),
+      ),
     });
     byPlan.set(row.planId, items);
   }
