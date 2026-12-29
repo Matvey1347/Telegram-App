@@ -203,6 +203,8 @@ export async function financeDataSnapshot(
         amount: decimal(row.amount),
         recurrence: row.recurrence,
         intervalCount: row.intervalCount,
+        anchorDay: row.anchorDay,
+        anchorMonth: row.anchorMonth,
         nextOccurrenceAt: row.nextOccurrenceAt.toISOString(),
         scheduleTimezone: row.scheduleTimezone,
         note: row.note,

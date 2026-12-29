@@ -234,17 +234,23 @@ export async function writeFinanceObligationImport(input: {
   const preparedPayments = regularPayments.map((row) => {
     const id = randomUUID();
     const nextOccurrenceAt = new Date(row.nextOccurrenceAt);
-    const anchor = financeRecurrenceAnchor(
-      financeLocalCalendarDate(nextOccurrenceAt, row.scheduleTimezone),
-      row.recurrence,
-    );
+    const localDate = financeLocalCalendarDate(nextOccurrenceAt, row.scheduleTimezone);
+    const anchor = financeRecurrenceAnchor(localDate, row.recurrence);
+    const [year, month, day] = localDate.split('-').map(Number);
+    const monthLength = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const compatible = row.anchorDay != null &&
+      Math.min(row.anchorDay, monthLength) === day &&
+      (row.recurrence === 'MONTHLY' ||
+        (row.recurrence === 'YEARLY' && row.anchorMonth === month));
     return {
       id,
       row,
       account: accountByRef.get(row.accountRef)!,
       category: row.categoryRef ? categoryByRef.get(row.categoryRef)! : null,
       nextOccurrenceAt,
-      anchor,
+      anchor: compatible
+        ? { anchorDay: row.anchorDay!, anchorMonth: row.recurrence === 'YEARLY' ? row.anchorMonth! : null }
+        : anchor,
       status: row.status ?? ('ACTIVE' as const),
     };
   });

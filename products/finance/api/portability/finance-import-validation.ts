@@ -99,6 +99,8 @@ export const sectionFields: Record<ImportSection, readonly string[]> = {
     'amount',
     'recurrence',
     'intervalCount',
+    'anchorDay',
+    'anchorMonth',
     'nextOccurrenceAt',
     'scheduleTimezone',
     'note',

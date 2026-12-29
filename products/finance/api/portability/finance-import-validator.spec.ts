@@ -350,6 +350,15 @@ describe('validateFinanceImportDocument', () => {
     );
   });
 
+  it('rejects invalid regular-payment calendar anchors', () => {
+    const invalid = completeDocument();
+    invalid.data.regularPayments![0].anchorDay = 32;
+    expect(errorPath(invalid).path).toBe('data.regularPayments[0].anchorDay');
+    invalid.data.regularPayments![0].anchorDay = 31;
+    invalid.data.regularPayments![0].anchorMonth = 13;
+    expect(errorPath(invalid).path).toBe('data.regularPayments[0].anchorMonth');
+  });
+
   it('accepts a historical payment on the account used before the subscription changed', () => {
     const document = completeDocument();
     document.data.transactions!.push({
