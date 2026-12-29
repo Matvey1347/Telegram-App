@@ -26,6 +26,14 @@ export function payLeadsSummary(unitPrice: string, counts: PayLeadsCounts) {
   };
 }
 
+/** An indicative total is not an amount owed until the leads are paid or priced. */
+export function plannedLeadsAmount(sale: { dealKind?: string | null; leadUnitPrice?: string | null; leadCount?: number | null;
+  totalAgreedAmount?: string | null; totalPaidAmount?: string | null }) {
+  if (sale.dealKind !== "LEADS" || Number(sale.totalAgreedAmount ?? 0) !== 0 || Number(sale.totalPaidAmount ?? 0) !== 0) return null;
+  const summary = payLeadsSummary(sale.leadUnitPrice ?? "", { lead: String(sale.leadCount ?? "") });
+  return summary.invalid ? null : summary.total;
+}
+
 export function buildPayLeadsPayload(input: {
   accountId: string;
   currency: string;

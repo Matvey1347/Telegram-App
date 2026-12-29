@@ -170,6 +170,11 @@ describe("a sale paid later (#9888)", () => {
     expect(restored({ paymentLater: true, financeSkipped: true })).toMatchObject({ paymentLater: false, financeSkipped: true });
   });
 
+  it("keeps lead deferral and the placement choice through a saved draft", () => {
+    expect(restored({ leads: true, financeSkipped: true, paymentLater: true, placementPaymentLater: true }))
+      .toMatchObject({ leads: true, financeSkipped: true, paymentLater: true, placementPaymentLater: true });
+  });
+
   it("counts the switch and its account as answers", () => {
     const opened = restored({});
     expect(hasMeaningfulAdSaleDraft({ ...opened, paymentLater: true }, opened)).toBe(true);

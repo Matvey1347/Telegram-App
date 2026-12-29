@@ -2710,6 +2710,23 @@ it("keeps both switches and an empty account in a draft, and opens an older draf
   expect(screen.getByText(/^Paid:/)).toBeInTheDocument();
 });
 
+it("restores the placement payment choice after a leads draft", async () => {
+  const user = userEvent.setup();
+  renderSale({ savedDrafts: savedSale({ leads: true, financeSkipped: false, paymentLater: true, placementPaymentLater: true,
+    leadPrice: "5", leadCurrency: "UAH", selectedChannelIds: ["channel-1"], placements: [savedPlacement("channel-1", "a-24")] }) });
+  await openSaved();
+  await next(); await question("How much per lead?");
+  expect(paySwitch("Paid later")).toBeChecked();
+  await user.click(button("Back")); await question("When and for how long?");
+  await user.click(button("Back")); await question("In which channels?");
+  await user.click(button("Back")); await question("Who bought it?");
+  await user.click(button("Regular"));
+  await next(); await question("In which channels?");
+  await next(); await question("When and for how long?");
+  await next(); await question("How much is it?");
+  expect(paySwitch("Paid later")).toBeChecked();
+});
+
 it("does not let the classic window send a sale as paid later", async () => {
   api.availability.mockResolvedValue({ slots: [] });
   schedule.occurrencesByChannels.mockResolvedValue({});

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { isAxiosError } from "axios";
 import { flushSync } from "react-dom";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
@@ -17,6 +17,7 @@ type Form = {
   paidDate: string;
   paidTime: string;
   unitPrice: string;
+  automaticPrice: string;
   counts: Record<string, string>;
   /** Idempotency key of every payment sent from this form and not confirmed yet, by what it asked for. */
   attempts: Record<string, string>;
@@ -35,6 +36,7 @@ function normalizeForm(value: unknown, fallback: Form): Form {
     paidDate: typeof v.paidDate === "string" ? v.paidDate : fallback.paidDate,
     paidTime: typeof v.paidTime === "string" ? v.paidTime : fallback.paidTime,
     unitPrice: typeof v.unitPrice === "string" ? v.unitPrice : "",
+    automaticPrice: typeof v.automaticPrice === "string" ? v.automaticPrice : "",
     counts: strings(v.counts),
     attempts: strings(v.attempts),
   };
@@ -115,13 +117,13 @@ export function usePayLeads(onClose: () => void) {
       paidDate: localDateKey(new Date()),
       paidTime: localTimeKey(new Date()),
       unitPrice: "",
+      automaticPrice: "",
       counts: {},
       attempts: {},
     }),
     [],
   );
   const [form, setForm] = useState<Form>(initial);
-  const automaticPrice = useRef<string | null>(null);
   const { paidDate, paidTime, unitPrice, counts } = form;
   const accountId = form.accountId || active[0]?.id || "";
   const normalize = useCallback(
@@ -173,16 +175,14 @@ export function usePayLeads(onClose: () => void) {
   };
   const setCount = (saleId: string, count: string) => {
     const nextCounts = { ...counts, [saleId]: count };
-    const automatic = !unitPrice || unitPrice === automaticPrice.current;
+    const automatic = !unitPrice || unitPrice === form.automaticPrice;
     const selected = deals.filter((sale) => nextCounts[sale.id]?.trim());
     const prices = selected.map((sale) => sale.leadUnitPrice ? String(Number(sale.leadUnitPrice)) : "");
     const price = prices.length && prices[0] && prices.every((value) => value === prices[0]) ? prices[0] : "";
-    if (automatic) automaticPrice.current = price || null;
-    setForm((f) => ({ ...f, counts: { ...f.counts, [saleId]: count }, ...(automatic ? { unitPrice: price } : {}) }));
+    setForm((f) => ({ ...f, counts: { ...f.counts, [saleId]: count }, ...(automatic ? { unitPrice: price, automaticPrice: price } : {}) }));
   };
   const patch = (next: Partial<Omit<Form, "counts" | "attempts">>) => {
-    if (next.unitPrice !== undefined) automaticPrice.current = null;
-    setForm((f) => ({ ...f, ...next }));
+    setForm((f) => ({ ...f, ...next, ...(next.unitPrice !== undefined ? { automaticPrice: "" } : {}) }));
   };
   return {
     form, patch, setCount, accountId, currency, active, deals, summary, paidAt, drafts, submit,

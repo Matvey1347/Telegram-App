@@ -140,6 +140,25 @@ describe("PayLeadsModal", () => {
     expect(api.payLeads.mock.calls[0][0]).toMatchObject({ unitPrice: 6.57, sales: [{ saleId: "s1", count: 3 }] });
   });
 
+  it("replaces an automatic price after restoring a payment draft and choosing another deal", async () => {
+    api.listSalesPage.mockReset();
+    api.listSalesPage.mockResolvedValue({ items: [
+      { id: "s1", advertiserName: "Ann", settlementCurrency: "EUR", leadUnitPrice: "6.5" },
+      { id: "s2", advertiserName: "Bob", settlementCurrency: "EUR", leadUnitPrice: "8" },
+    ] });
+    const view = () => <QueryClientProvider client={new QueryClient()}><PayLeadsModal channels={[]} onClose={vi.fn()} /></QueryClientProvider>;
+    const first = render(view());
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Ann" }));
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("6.5");
+    await waitFor(() => expect(localStorage.length).toBeGreaterThan(0));
+    first.unmount();
+    render(view());
+    fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Ann" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Bob" }));
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("8");
+  });
+
   it("loads accounts on first open and pays two checked deals in Russian", async () => {
     api.listSalesPage.mockResolvedValue({
       items: ["Ann", "Bob", "Cid"].map(id => ({

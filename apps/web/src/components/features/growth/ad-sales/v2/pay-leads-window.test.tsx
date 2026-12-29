@@ -179,7 +179,29 @@ it("prefills the selected deal price even if the client's current price differs"
   expect(sent()[0].sales).toMatchObject([{ saleId: "a1", count: 3, unitPrice: 6.57 }]);
 });
 
+it("prefills a common deal price and leaves different prices empty", async () => {
+  api.listSalesPage.mockResolvedValue({ items: [
+    deal("a1", "Ann", "c1", { leadUnitPrice: "6.5" }),
+    deal("a2", "Ann", "c2", { leadUnitPrice: "6.5" }),
+  ] });
+  const view = open();
+  await choose("Ann");
+  fireEvent.click(button("Select all"));
+  expect(screen.getByLabelText("Price per lead")).toHaveValue("6.5");
+  view.unmount();
+  localStorage.clear();
+  api.listSalesPage.mockResolvedValue({ items: [
+    deal("a1", "Ann", "c1", { leadUnitPrice: "6.5" }),
+    deal("a2", "Ann", "c2", { leadUnitPrice: "8" }),
+  ] });
+  open();
+  await choose("Ann");
+  fireEvent.click(button("Select all"));
+  expect(screen.getByLabelText("Price per lead")).toHaveValue("");
+});
+
 it("uses the saved client price and one count for the selected deals", async () => {
+  api.listSalesPage.mockResolvedValue({ items: [deal("a1", "Ann", "c1"), deal("a2", "Ann", "c2")] });
   open();
   await choose("Ann");
   fireEvent.click(button("Select all"));

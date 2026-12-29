@@ -7,7 +7,7 @@ import { DealsHeader } from "./deals-header";
 import { SalesListV2 } from "./sales-list-v2";
 
 vi.mock("@/providers/i18n-provider", () => {
-  const i18n = { locale: "ru", t: (key: string) => key };
+  const i18n = { locale: "ru", t: (key: string) => ({ "dealCard.noSum": "сумма не указана", "dealCard.estimate": "Ориентир" } as Record<string, string>)[key] ?? key };
   return { useI18n: () => i18n, useOptionalI18n: () => i18n };
 });
 
@@ -29,6 +29,12 @@ describe("v2 deals in Russian", () => {
     wrap(<SalesListV2 {...list} sales={[{ ...sale, dealKind: "LEADS", leadCount: null,
       totalAgreedAmount: "0", outstandingAmount: "0" }]} />);
     expect(screen.getByText("сумма не указана")).toBeInTheDocument();
+  });
+
+  it("shows a planned amount when a deferred deal has both price and count", () => {
+    wrap(<SalesListV2 {...list} sales={[{ ...sale, dealKind: "LEADS", leadUnitPrice: "5", leadCount: 10,
+      totalAgreedAmount: "0", outstandingAmount: "0" }]} />);
+    expect(screen.getByText(/ориентир/i)).toHaveTextContent("50");
   });
 
   it("names the page and has one main button: in the row of the title, not in the list", () => {

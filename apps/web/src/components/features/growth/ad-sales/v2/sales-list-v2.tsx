@@ -16,17 +16,20 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useSendPublicationConfirmation } from "../../use-send-publication-confirmation";
 import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
 import { adSaleClientLabel, advertiserAvatarUrl, type SalesTab } from "../ad-sales-sales-tab";
-import { isUnpaidLeadsDeal } from "../pay-leads-model";
+import { isUnpaidLeadsDeal, plannedLeadsAmount } from "../pay-leads-model";
 import { PaymentStatus } from "./payment-status";
 import { activePlacements, groupDeals, hasRunningSpan, placementStateText, shownPlacement, type DealGroup } from "./sales-list-model";
 import { channelName } from "@/lib/channel-name";
 import { useUiText } from "@/i18n/ui-text";
+import { useDealText } from "../../use-deal-text";
 
 /** The deal's sum, as the prototype shows it; what has arrived is on the deal card. */
 function Amount({ sale }: { sale: TelegramAdSaleListItem }) {
-  const i18n = useOptionalI18n();
+  const { t: dealText } = useDealText();
+  const planned = plannedLeadsAmount(sale);
+  if (planned) return <span>{dealText("dealCard.estimate")}: <NativeMoney amount={planned} currency={sale.settlementCurrency} displayMode="code" /></span>;
   if (sale.dealKind === "LEADS" && sale.leadCount == null && !Number(sale.totalAgreedAmount) && !Number(sale.totalPaidAmount))
-    return <span>{i18n?.locale === "ru" ? "сумма не указана" : "Amount not specified"}</span>;
+    return <span>{dealText("dealCard.noSum")}</span>;
   if (sale.financeSkipped) return null;
   const agreed = sale.displayAgreedByCurrency ?? (sale.displayAgreedAmount ? [sale.displayAgreedAmount] : null);
   if (agreed) return agreed.map((money) => <span key={money.currency} className="block"><DisplayMoneyAmount money={money} /></span>);

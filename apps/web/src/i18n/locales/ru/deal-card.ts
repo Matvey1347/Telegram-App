@@ -14,6 +14,7 @@ const dealCard = {
   "dealCard.unsaved": "Правки ещё не сохранены.",
   "dealCard.discard": "Отменить правки",
   "dealCard.noSum": "сумма не указана",
+  "dealCard.estimate": "Ориентир",
   "dealCard.stale": "Сделку изменили в другом месте. Ваши правки на месте, но сохранить их можно только после загрузки свежей версии.",
   "dealCard.reload": "Загрузить свежую сделку (правки пропадут)",
   "dealCard.sharedPostSaved": "Общий пост обновлён.",

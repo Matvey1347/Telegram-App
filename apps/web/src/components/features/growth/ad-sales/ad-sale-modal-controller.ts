@@ -1,5 +1,5 @@
 import { isExternalAdSaleClientContact } from "@telegram-system/shared";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import { getAdSaleCheckoutWorkspace, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { useQuery } from "@tanstack/react-query";
@@ -86,7 +86,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,
-    saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped, paymentLater: laterChosen, setPaymentLater,
+    saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped, paymentLater: laterChosen, setPaymentLater, placementPaymentLater, setPlacementPaymentLater,
     accountId: chosenAccountId, accountCurrency, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
@@ -110,7 +110,6 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   });
   const chooseLeads = useLeadsDefaultChannels({ leads, setLeads, draftId, channelSelectionMode, setChannelSelectionMode,
     selectedNetworkId, selectedChannelIds, setSelectedChannelIds, slotChannelId: initialChannelId }, channels);
-  const placementLater = useRef(false);
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);
   // Every window keeps it, also one without the switch: a shared draft must not turn into money that never came.
   const paymentLater = !externalSale && (leads || !financeSkipped) && laterChosen;
@@ -507,7 +506,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     );
   // prettier-ignore
   return {
-    leads, setLeads: (next: boolean) => { if (next !== leads) { if (next) placementLater.current = laterChosen; setPaymentLater(next || placementLater.current); } chooseLeads(next); }, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads: (next: boolean) => { if (next !== leads) { if (next) setPlacementPaymentLater(laterChosen); setPaymentLater(next || placementPaymentLater); } chooseLeads(next); }, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,
