@@ -12,6 +12,8 @@ import type {
   TelegramCrmMtprotoUpdate,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import type { CrmRuntimeAccount } from './telegram-crm-account-session.service';
+import { ResponseCacheService } from '../../../common/response-cache.service';
+import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { TelegramCrmBatchStoreService } from './telegram-crm-batch-store.service';
 
 const UPDATE_BATCH_LIMIT = 100;
@@ -37,6 +39,8 @@ export class TelegramCrmRecoveryService {
     private readonly batchStore: TelegramCrmBatchStoreService,
     @Optional()
     private readonly folderRefresh?: TelegramCrmFolderRefreshService,
+    @Optional() private readonly events?: TelegramCrmEventHub,
+    @Optional() private readonly responseCache?: ResponseCacheService,
   ) {}
 
   async recover(input: {
@@ -204,7 +208,7 @@ export class TelegramCrmRecoveryService {
         if (difference.final) {
           if (!this.cardsEnsured.has(input.handle)) {
             this.cardsEnsured.add(input.handle);
-            void this.ensureExistingCards(input.account, input.isCurrent);
+            void this.ensureExistingCards(input);
           }
           const actions = input.handle.chatActions;
           if (actions?.getReadStates && !this.unreadRepaired.has(input.handle)) {
@@ -365,22 +369,38 @@ export class TelegramCrmRecoveryService {
   }
 
   /** Runs beside message recovery and never delays or fails it. */
-  private async ensureExistingCards(
-    account: CrmRuntimeAccount,
-    isCurrent?: () => boolean,
-  ) {
+  private async ensureExistingCards({ account, handle, isCurrent }: {
+    account: CrmRuntimeAccount;
+    handle: TelegramCrmMtprotoHandle;
+    isCurrent?: () => boolean;
+  }) {
     try {
       const { ownerMemberId, createdByUserId } = await this.autoContact(account);
-      const { failed } = await ensureExistingCrmCards(this.prisma, {
+      const { linked, failed } = await ensureExistingCrmCards(this.prisma, {
         workspaceId: account.workspaceId,
         accountId: account.id,
         fallback: { ownerMemberId, userId: createdByUserId },
         isCurrent,
       });
-      if (failed)
+      if (linked) {
+        this.responseCache?.clearWorkspacePath(account.workspaceId, '/telegram-crm/contacts');
+        // Open chat lists reload on this event.
+        this.events?.emit({
+          type: 'folders.updated',
+          workspaceId: account.workspaceId,
+          occurredAt: new Date().toISOString(),
+          ownerMemberId: null,
+        });
+      }
+      if (failed) {
+        this.cardsEnsured.delete(handle);
         this.logger.warn(`CRM cards were not created for ${failed} chats.`);
-    } catch {
-      this.logger.warn('CRM cards for existing chats were not checked.');
+      }
+    } catch (error) {
+      this.cardsEnsured.delete(handle);
+      this.logger.warn(
+        `CRM cards for existing chats were not checked: ${error instanceof Error ? error.name : 'unknown error'}.`,
+      );
     }
   }
 
