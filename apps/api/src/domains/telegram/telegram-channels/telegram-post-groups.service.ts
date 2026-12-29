@@ -12,7 +12,6 @@ import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   CreatePostGroupDto,
-  ImportPostGroupsDto,
   PostGroupsQueryDto,
   PostIdsDto,
   ReorderPostGroupDto,
@@ -247,7 +246,10 @@ export class TelegramPostGroupsService {
   }
 
   async repairChannelSystemGroups(userId: string, channelId: string) {
-    const { workspaceId } = await this.workspaceService.requireWorkspaceRole(userId, ['owner']);
+    const { workspaceId } = await this.workspaceService.requireWorkspaceRole(
+      userId,
+      ['owner'],
+    );
     const channel = await this.prisma.telegramChannel.findFirst({
       where: { id: channelId, workspaceId, isActive: true },
       select: { assignedMemberId: true },
@@ -265,8 +267,14 @@ export class TelegramPostGroupsService {
       channelId,
       assignedMemberId,
     );
-    await this.telegramPostGroupStore.normalizeChannelPostGroupNumberingOnRead(workspaceId, channelId);
-    this.telegramChannelsSupportService.invalidateTelegramChannelReadCache(userId, workspaceId);
+    await this.telegramPostGroupStore.normalizeChannelPostGroupNumberingOnRead(
+      workspaceId,
+      channelId,
+    );
+    this.telegramChannelsSupportService.invalidateTelegramChannelReadCache(
+      userId,
+      workspaceId,
+    );
     return { repaired: true };
   }
 
@@ -409,48 +417,6 @@ export class TelegramPostGroupsService {
       membership.workspaceId,
       previousGroupIds.groupId,
     );
-  }
-
-  async importPostGroups(
-    userId: string,
-    dto: ImportPostGroupsDto,
-    onProgress?: (item: unknown, current: number, total: number) => void,
-  ) {
-    const results: Array<Record<string, unknown>> = [];
-    for (const [index, group] of dto.groups.entries()) {
-      try {
-        const created = await this.createPostGroup(userId, group);
-        const item = {
-          index,
-          title: group.title,
-          success: true,
-          action: 'CREATED',
-          groupId: created.id,
-          message: `Created ${group.title}`,
-        };
-        results.push(item);
-        onProgress?.(item, index + 1, dto.groups.length);
-      } catch (error) {
-        const item = {
-          index,
-          title: group.title,
-          success: false,
-          action: 'FAILED',
-          error:
-            error instanceof Error ? error.message : 'Could not create group',
-          message: `Failed ${group.title}`,
-        };
-        results.push(item);
-        onProgress?.(item, index + 1, dto.groups.length);
-      }
-    }
-    return {
-      total: results.length,
-      successCount: results.filter((item) => item.success).length,
-      failedCount: results.filter((item) => !item.success).length,
-      skippedCount: 0,
-      results,
-    };
   }
 
   async updatePostGroup(

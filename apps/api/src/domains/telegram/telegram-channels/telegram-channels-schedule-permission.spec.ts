@@ -276,6 +276,9 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
     ['post-groups/g1/publish-all', 'GROUP_ACTION'],
     ['post-groups/g1/reset-drafts-stream', 'GROUP_ACTION'],
     ['c1/managed-posts/delete-batch-stream', 'DELETE_STREAM'],
+    ['c1/managed-posts/import-stream', 'IMPORT'],
+    ['c1/managed-posts/import', 'IMPORT'],
+    ['post-groups/import-stream', 'IMPORT'],
     ['c1/managed-posts/reschedule-all', 'RESCHEDULE'],
     ['c1/managed-posts/reschedule-all-stream', 'RESCHEDULE'],
   ])(

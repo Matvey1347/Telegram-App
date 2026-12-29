@@ -266,23 +266,6 @@ export type TelegramFileImportOutcome = {
   done: number[];
 };
 
-export type TelegramManagedPostsImportProgressItem = {
-  index: number;
-  status:
-    | "created"
-    | "skipped"
-    | "alreadyExists"
-    | "scheduled"
-    | "scheduleFailed"
-    | "failed";
-  title?: string;
-  postId?: string;
-  error?: string;
-  errorCode?: string;
-  errorParams?: import("../i18n/contracts").TranslationParams;
-  message: string;
-};
-
 
 export type TelegramManagedPostEditorialPair = {
   postId: string;

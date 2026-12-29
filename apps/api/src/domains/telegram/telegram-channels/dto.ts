@@ -38,7 +38,6 @@ export {
 export {
   CreatePostGroupDto,
   ImportPostGroupDto,
-  ImportPostGroupsDto,
   ImportPostGroupsJobDto,
   UpdatePostGroupDto,
   PostGroupsQueryDto,

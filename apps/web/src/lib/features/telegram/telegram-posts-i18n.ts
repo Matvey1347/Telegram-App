@@ -43,6 +43,18 @@ export function telegramPostsErrorText(
   return key ? translate(key, params) : (message ?? code);
 }
 
+/** Why a row of a file was not imported, never in another language than the page. */
+export function telegramImportRowErrorText(
+  error: StructuredApiError,
+  locale: AppLocale,
+  translate: (key: TranslationKey, values?: TranslationValues) => string,
+) {
+  return error.code in TELEGRAM_POSTS_ERROR_KEYS ||
+    (locale === "en" && error.message)
+    ? telegramPostsErrorText(error, translate)
+    : translate("telegramPosts.errors.importRowFailed");
+}
+
 const BULK_ACTION_KEYS = {
   PUBLISHED: "telegram.posts.bulk.published",
   SCHEDULED: "telegram.posts.bulk.scheduled",

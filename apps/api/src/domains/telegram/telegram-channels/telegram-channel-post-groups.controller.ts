@@ -17,7 +17,6 @@ import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import {
   CreatePostGroupDto,
-  ImportPostGroupsDto,
   MovePostChannelDto,
   PostGroupsQueryDto,
   PostIdsDto,
@@ -49,15 +48,6 @@ export class TelegramChannelPostGroupsController {
   }
 
   /** Posts named in a new group leave their old one, which is an edit of both. */
-  private async requireGroupCreate(
-    userId: string,
-    groups: readonly CreatePostGroupDto[] = [],
-  ) {
-    await this.authorization.require(userId, 'posts.create');
-    if (groups.some((group) => group.postIds?.length))
-      await this.authorization.require(userId, 'posts.editAny');
-  }
-
   @Get('post-groups')
   postGroups(@CurrentUser() user: JwtUser, @Query() query: PostGroupsQueryDto) {
     return this.service.postGroups(user.sub, query);
@@ -68,22 +58,20 @@ export class TelegramChannelPostGroupsController {
     @CurrentUser() user: JwtUser,
     @Body() dto: CreatePostGroupDto,
   ) {
-    await this.requireGroupCreate(user.sub, [dto]);
+    await this.authorization.require(user.sub, 'posts.create');
+    if (dto.postIds?.length)
+      await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.createPostGroup(user.sub, dto);
   }
 
+  /** Retired: a page opened before `import-jobs` is told to refresh. */
   @Post('post-groups/import-stream')
-  async importPostGroupsStream(
-    @CurrentUser() user: JwtUser,
-    @Body() dto: ImportPostGroupsDto,
-    @Res() res: Response,
-  ) {
-    await this.requireGroupCreate(user.sub, dto.groups);
-    return this.streamBulkAction(
-      res,
-      (onProgress) => this.service.importPostGroups(user.sub, dto, onProgress),
-      'telegram_channel.post_groups_import_stream',
-    );
+  retiredImport(): never {
+    throw new GoneException({
+      code: 'TELEGRAM_POST_IMPORT_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'import-jobs',
+    });
   }
 
   @Get('post-groups/:groupId')

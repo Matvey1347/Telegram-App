@@ -20,7 +20,6 @@ import {
   CreateTelegramManagedPostDto,
   CreateTelegramChannelDto,
   HistoricalSyncDto,
-  ImportTelegramManagedPostsDto,
   ManagedPostLinkTargetsQueryDto,
   ManagedPostsCalendarQueryDto,
   TelegramChannelSelectQueryDto,
@@ -257,30 +256,14 @@ export class TelegramChannelsController {
     return this.service.createManagedPost(user.sub, id, dto);
   }
 
-  @Post(':id/managed-posts/import')
-  async importManagedPosts(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: ImportTelegramManagedPostsDto,
-  ) {
-    await this.authorization.require(user.sub, 'posts.create');
-    return this.service.importManagedPosts(user.sub, id, dto);
-  }
-
-  @Post(':id/managed-posts/import-stream')
-  async importManagedPostsStream(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: ImportTelegramManagedPostsDto,
-    @Res() res: Response,
-  ) {
-    await this.authorization.require(user.sub, 'posts.create');
-    return this.streamBulkAction(
-      res,
-      (onProgress, signal) =>
-        this.service.importManagedPosts(user.sub, id, dto, onProgress, signal),
-      'telegram_channel.managed_posts_import_stream',
-    );
+  /** Retired: a page opened before `import-jobs` is told to refresh. */
+  @Post([':id/managed-posts/import', ':id/managed-posts/import-stream'])
+  retiredImport(): never {
+    throw new GoneException({
+      code: 'TELEGRAM_POST_IMPORT_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'import-jobs',
+    });
   }
 
   @Patch(':id/managed-posts/:postId')
@@ -363,7 +346,13 @@ export class TelegramChannelsController {
       eventPrefix: 'telegram_channel.managed_post_schedule_stream',
       heartbeatIntervalMs: 10_000,
       action: (onProgress) =>
-        this.service.scheduleManagedPostForUser(user.sub, id, postId, dto, onProgress),
+        this.service.scheduleManagedPostForUser(
+          user.sub,
+          id,
+          postId,
+          dto,
+          onProgress,
+        ),
     });
   }
 
@@ -380,7 +369,8 @@ export class TelegramChannelsController {
     return this.streamResponse.stream(res, {
       eventPrefix: 'telegram_channel.managed_post_replace_stream',
       heartbeatIntervalMs: 10_000,
-      action: () => this.service.replaceScheduledPost(user.sub, id, postId, dto),
+      action: () =>
+        this.service.replaceScheduledPost(user.sub, id, postId, dto),
     });
   }
 
@@ -577,7 +567,10 @@ export class TelegramChannelsController {
     response.send(buffer);
   }
 
-  @Delete(':id') async remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  @Delete(':id') async remove(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+  ) {
     await this.authorization.require(user.sub, 'channels.deleteAny');
     return this.service.remove(user.sub, id);
   }

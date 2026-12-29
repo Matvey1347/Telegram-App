@@ -18,7 +18,7 @@
 
 Отдельно от формы живут точечные операции: `PATCH :id/publications/:pid/times` (перенос
 времени, `time-move`), `…/telegram` (правка содержимого в Telegram), `…/channels/:cid/schedule`,
-`…/replace-schedule`, `…/publish-now-stream`, `PATCH :id/details` (метаданные), `PATCH :id/title`.
+`…/replace-schedule`, `…/publish-now-jobs`, `PATCH :id/details` (метаданные), `PATCH :id/title`.
 
 ## Состояния
 

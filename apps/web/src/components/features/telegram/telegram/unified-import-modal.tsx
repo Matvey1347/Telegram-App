@@ -10,7 +10,6 @@ import {
   type WorkspaceJob,
 } from "@telegram-system/shared";
 import { Button, Modal } from "@/components/ui/primitives";
-import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
 import { useJobAdmission } from "@/hooks/use-job-admission";
 import { safeApiErrorMessage } from "@/i18n/error-localization";
 import { telegramChannelsApi } from "@/lib/api";
@@ -20,6 +19,7 @@ import { useAppToast } from "@/providers/toast-provider";
 import { useUiText } from "@/i18n/ui-text";
 import { useI18n } from "@/providers/i18n-provider";
 import { useWorkspaceJobs } from "@/providers/workspace-jobs-provider";
+import { FileImportProgress } from "./file-import-progress";
 import { parseUnifiedImportManifest } from "./unified-import-model";
 import { ManagedPostsImportSource } from "./managed-posts-import-source";
 import { withCurrentUnifiedImportInstruction } from "./unified-import-context-download";
@@ -364,14 +364,7 @@ export function UnifiedImportModal({
             }}
           />
         ) : null}
-        {running ? (
-          <div className="space-y-2">
-            <p role="status" className="text-sm text-neutral-300">
-              {t("telegram.posts.import.unifiedAccepted")}
-            </p>
-            <WorkspaceJobProgress summary={running} />
-          </div>
-        ) : null}
+        <FileImportProgress job={running} />
         {applyError ? (
           <p role="alert" className="text-sm text-rose-400">
             {applyError}

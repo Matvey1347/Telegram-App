@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { ValidationPipe, type Type } from '@nestjs/common';
 import {
   CreatePostGroupDto,
-  ImportPostGroupsDto,
+  ImportPostGroupsJobDto,
   PostGroupsQueryDto,
   PublishPostGroupDto,
   ReorderPostGroupDto,
@@ -36,10 +36,12 @@ describe('post group DTOs (ValidationPipe)', () => {
   });
 
   it('validates nested groups and caps an import at 50', async () => {
-    await accepts(ImportPostGroupsDto, { groups: [group] });
-    await rejects(ImportPostGroupsDto, { groups: [{ title: 't' }] });
-    await rejects(ImportPostGroupsDto, {
-      groups: Array.from({ length: 51 }, () => group),
+    await accepts(ImportPostGroupsJobDto, { groups: [{ title: 't' }] });
+    // The channel is the one of the route.
+    await rejects(ImportPostGroupsJobDto, { groups: [group] });
+    await rejects(ImportPostGroupsJobDto, { groups: [] });
+    await rejects(ImportPostGroupsJobDto, {
+      groups: Array.from({ length: 51 }, () => ({ title: 't' })),
     });
   });
 

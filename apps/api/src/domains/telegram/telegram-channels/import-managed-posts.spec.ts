@@ -273,24 +273,18 @@ describe('TelegramChannelsService importManagedPosts', () => {
 
   it('skips invalid rows and still creates valid rows', async () => {
     const { service, create } = setup();
-    const onProgress = jest.fn();
 
-    const result = await service.importManagedPosts(
-      'user',
-      'channel',
-      {
-        postGroupId: 'group-1',
-        rows: [
-          { title: '   ', text: 'No title' },
-          { title: 'Bad image', urls: 42 },
-          {
-            title: 'Good',
-            urls: 'https://example.com/one.png, https://example.com/two.png',
-          },
-        ],
-      },
-      onProgress,
-    );
+    const result = await service.importManagedPosts('user', 'channel', {
+      postGroupId: 'group-1',
+      rows: [
+        { title: '   ', text: 'No title' },
+        { title: 'Bad image', urls: 42 },
+        {
+          title: 'Good',
+          urls: 'https://example.com/one.png, https://example.com/two.png',
+        },
+      ],
+    });
 
     expect(result.createdCount).toBe(1);
     expect(result.skippedCount).toBe(2);
@@ -311,25 +305,6 @@ describe('TelegramChannelsService importManagedPosts', () => {
       expect.objectContaining({ index: 2, status: 'created' }),
     ]);
     expect(create).toHaveBeenCalledTimes(1);
-    expect(onProgress).toHaveBeenCalledWith(
-      expect.objectContaining({
-        index: 0,
-        status: 'skipped',
-        error: 'Title is required',
-      }),
-      1,
-      3,
-    );
-    expect(onProgress).toHaveBeenCalledWith(
-      expect.objectContaining({
-        index: 2,
-        status: 'created',
-        title: 'Good',
-        message: 'Post created: Good',
-      }),
-      3,
-      3,
-    );
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -437,7 +412,6 @@ describe('TelegramChannelsService importManagedPosts', () => {
 
   it('reports schedule errors and retries scheduling the existing draft', async () => {
     const { service, create } = setup();
-    const onProgress = jest.fn();
     const publish = jest
       .spyOn(service as any, 'publishManagedPost')
       .mockRejectedValueOnce(new Error('Telegram rejected the image'))
@@ -458,12 +432,7 @@ describe('TelegramChannelsService importManagedPosts', () => {
       ],
     };
 
-    const failed = await service.importManagedPosts(
-      'user',
-      'channel',
-      payload,
-      onProgress,
-    );
+    const failed = await service.importManagedPosts('user', 'channel', payload);
     const retried = await service.importManagedPosts(
       'user',
       'channel',
@@ -478,15 +447,6 @@ describe('TelegramChannelsService importManagedPosts', () => {
         error: 'Telegram rejected the image',
         errorCode: 'TELEGRAM_POST_PUBLISH_FAILED',
       }),
-    );
-    expect(onProgress).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: 'scheduleFailed',
-        error: 'Telegram rejected the image',
-        message: expect.stringContaining('Telegram rejected the image'),
-      }),
-      1,
-      1,
     );
     expect(retried.createdCount).toBe(1);
     expect(retried.skippedCount).toBe(0);
@@ -530,25 +490,6 @@ describe('TelegramChannelsService importManagedPosts', () => {
       status: 'SCHEDULED',
       scheduleMode: 'LOCAL',
     });
-  });
-
-  it('stops before the next row when the import stream is aborted', async () => {
-    const { service, create } = setup();
-    const controller = new AbortController();
-
-    const result = await service.importManagedPosts(
-      'user',
-      'channel',
-      { rows: [{ title: 'First' }, { title: 'Second' }] },
-      () => controller.abort(),
-      controller.signal,
-    );
-
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(result.rows).toHaveLength(1);
-    expect(result.rows[0]).toEqual(
-      expect.objectContaining({ status: 'created' }),
-    );
   });
 
   it('requires the selected group to belong to the current workspace and channel', async () => {

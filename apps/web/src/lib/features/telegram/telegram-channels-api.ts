@@ -50,8 +50,6 @@ import type {
   TelegramManagedPost,
   TelegramManagedPostLinkTarget,
   TelegramManagedPostsImportPayload,
-  TelegramManagedPostsImportProgressItem,
-  TelegramManagedPostsImportResult,
   TelegramManagedPostRevision,
   TelegramPost,
   TelegramPostAnalyticsItem,
@@ -434,9 +432,10 @@ export function createTelegramChannelsApi({
           background ? silentFeedbackConfig : undefined,
         )
       ).data,
-    importPostGroupsWithProgress: async (
+    /** Imports the groups as a server job: it goes on when the page is closed. */
+    importPostGroupsJob: async (
+      channelId: string,
       groups: Array<{
-        telegramChannelId: string;
         title: string;
         description?: string | null;
         icon?: string | null;
@@ -444,13 +443,18 @@ export function createTelegramChannelsApi({
         statusNumberingEnabled?: boolean;
         postIds?: string[];
       }>,
-      onProgress: StreamProgressHandler<StreamBatchItem>,
+      idempotencyKey: string,
     ) =>
-      streamProgressAction<StreamBatchResult, StreamBatchItem>(
-        "/telegram-channels/post-groups/import-stream",
-        { groups },
-        onProgress,
-      ),
+      (
+        await api.post<WorkspaceJobAdmission>(
+          `/telegram-channels/${channelId}/post-groups/import-jobs`,
+          { groups },
+          {
+            ...silentFeedbackConfig,
+            headers: { "Idempotency-Key": idempotencyKey },
+          },
+        )
+      ).data,
     updatePostGroup: async (
       groupId: string,
       payload: {

@@ -8,7 +8,6 @@ import { TelegramUnifiedImportController } from './telegram-unified-import.contr
 /** Post groups, planner formats and slots, and the unified import need posts.* rights. */
 const GROUPS = [
   ['createPostGroup', [{}], 'posts.create'],
-  ['importPostGroupsStream', [{}, {}], 'posts.create', 'importPostGroups'],
   ['updatePostGroup', ['g1', {}], 'posts.editAny'],
   ['deletePostGroup', ['g1'], 'posts.deleteAny'],
   ['addPostsToGroup', ['g1', {}], 'posts.editAny'],
@@ -109,27 +108,17 @@ describe('post structure write permissions', () => {
 
 describe('posts named in a new group', () => {
   const group = { postIds: ['p1'] };
-  it.each([
-    ['createPostGroup', [group], undefined],
-    [
-      'importPostGroupsStream',
-      [{ groups: [{}, group] }, {}],
-      'importPostGroups',
-    ],
-  ] as const)(
-    '%s also needs the right to edit posts',
-    async (name, args, target) => {
-      const route: Route = [name, args, 'posts.create', target];
-      const type =
-        TelegramChannelPostGroupsController as unknown as ControllerType;
-      const refused = call(route, type, ['posts.create']);
-      await expect(refused.result).rejects.toThrow('posts.editAny');
-      expect(refused.write).not.toHaveBeenCalled();
-      const allowed = call(route, type, ['posts.create', 'posts.editAny']);
-      await allowed.result;
-      expect(allowed.write).toHaveBeenCalledTimes(1);
-    },
-  );
+  it('also need the right to edit posts', async () => {
+    const route: Route = ['createPostGroup', [group], 'posts.create'];
+    const type =
+      TelegramChannelPostGroupsController as unknown as ControllerType;
+    const refused = call(route, type, ['posts.create']);
+    await expect(refused.result).rejects.toThrow('posts.editAny');
+    expect(refused.write).not.toHaveBeenCalled();
+    const allowed = call(route, type, ['posts.create', 'posts.editAny']);
+    await allowed.result;
+    expect(allowed.write).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('unifiedImportPermissions', () => {

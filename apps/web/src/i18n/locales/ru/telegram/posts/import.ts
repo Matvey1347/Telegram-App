@@ -78,14 +78,11 @@ const messages = {
   "telegram.posts.import.time": "Время",
   "telegram.posts.import.parsedRows": "Разобрано строк",
   "telegram.posts.import.successful": "Успешно",
-  "telegram.posts.import.skipped": "Пропущено",
   "telegram.posts.import.errors": "Ошибки",
   "telegram.posts.import.position": "{current} из {total}",
   "telegram.posts.import.clearSchedule": "Очистить расписание",
   "telegram.posts.import.errorTitle": "Ошибки импорта ({count})",
   "telegram.posts.import.errorRow": "Строка {row}: {error}",
-  "telegram.posts.import.unknownRowError":
-    "Не удалось импортировать эту строку.",
   "telegram.posts.import.pastedText": "Вставленный текст",
   "telegram.posts.import.copy": "Копировать",
   "telegram.posts.import.replace": "Заменить",
@@ -119,8 +116,8 @@ const messages = {
     "Все публикации уже отмечены как импортированные.",
   "telegram.posts.import.importing": "Импортируем…",
   "telegram.posts.import.importButton": "Импортировать публикации",
-  "telegram.posts.import.batchHint":
-    "За один запрос обрабатывается до {count} публикаций. Более крупный импорт выполняется последовательными пакетами.",
+  "telegram.posts.import.tooManyRows":
+    "В одном файле может быть до {count} новых постов. Разделите файл и импортируйте части по очереди.",
   "telegram.posts.import.unifiedTitle": "Импорт",
   "telegram.posts.import.unifiedUpload": "Загрузить JSON",
   "telegram.posts.import.unifiedCopyPrompt": "Скопировать общую инструкцию",
