@@ -1,5 +1,6 @@
 "use client";
 
+import { useLayoutEffect, useRef } from "react";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { type TelegramManagedPost, telegramChannelsApi } from "@/lib/api";
 import { telegramPostKeys } from "@/lib/query-keys";
@@ -24,7 +25,7 @@ type Input = Pick<
   > &
   Pick<
     ReturnType<typeof useTelegramPostEditorState>,
-    "editing" | "setSelectedPostIds"
+    "editing" | "selectedPostIds" | "setSelectedPostIds"
   > &
   Pick<ReturnType<typeof useTelegramPostSelection>, "reset">;
 
@@ -36,20 +37,24 @@ export function createTelegramPostDeletion(input: Input) {
     localizedApiError,
     channelId,
     channelPhotoUrl,
-    onPostSelect,
-    editing,
     setSelectedPostIds,
-    reset,
   } = input;
 
   const modalAction = useModalAction();
   const deleteByJob = usePostsDeleteJob(channelId);
+  // A job ends minutes later: another post may be open and others selected.
+  const latest = useRef(input);
+  useLayoutEffect(() => {
+    latest.current = input;
+  });
   const forget = (deleted: Set<string>) => {
+    const { editing, selectedPostIds, reset, onPostSelect } = latest.current;
     if (editing?.id && deleted.has(editing.id)) {
       reset();
       onPostSelect(null);
     }
-    setSelectedPostIds((current) => current.filter((id) => !deleted.has(id)));
+    // After `reset`, which clears the selection too.
+    setSelectedPostIds(selectedPostIds.filter((id) => !deleted.has(id)));
   };
 
   /** Several posts take minutes: the server goes on without the page. */

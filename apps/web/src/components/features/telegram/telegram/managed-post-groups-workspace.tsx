@@ -323,8 +323,9 @@ export function PostGroupsWorkspace({
   const hand = async (
     action: string,
     request: Parameters<typeof admitAnew>[0],
+    repeatable = true,
   ) => {
-    await admitJob(action, admitAnew(request)).catch((error: Error) => {
+    await admitJob(action, repeatable ? admitAnew(request) : request).catch((error: Error) => {
       throw error.cause ?? error;
     });
   };
@@ -641,8 +642,16 @@ export function PostGroupsWorkspace({
             t("telegram.posts.groups.publishProgress"),
           )}
           onSubmit={(options) =>
-            hand(`publish:${group!.id}:${JSON.stringify(options)}`, (key) =>
-              telegramChannelsApi.publishPostGroupJob(group!.id, options, key),
+            hand(
+              `publish:${group!.id}:${JSON.stringify(options)}`,
+              (key) =>
+                telegramChannelsApi.publishPostGroupJob(
+                  group!.id,
+                  options,
+                  key,
+                ),
+              // After a lost answer a second job would send the posts again.
+              !options.republishPublished,
             )
           }
         />
