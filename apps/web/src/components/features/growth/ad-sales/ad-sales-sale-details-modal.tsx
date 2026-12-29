@@ -23,6 +23,7 @@ import { adSaleClientName } from "./ad-sale-placement-value";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { PlacementEditor, type PaymentDraft, type PlacementDraft, type PlacementEditorProps, type PlacementPostOption } from "./ad-sales-sale-detail-editors";
 import { resolvePaymentTime } from "./payment-time";
+import { equalPaymentAllocations, normalizedPaymentAllocations } from "./payment-draft-allocations";
 import { ReceiptNotSent } from "./pending-receipt";
 import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { allocationsExceedAmount, equalPaymentAllocations as equalLeadPaymentAllocations, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, normalizedPaymentAllocations as normalizedLeadPaymentAllocations, priceBelowAllocations } from "./payment-reallocation";
