@@ -37,7 +37,8 @@ it("starts empty and adds one promo: a channel, then a ready promo as a plain ro
   expect(screen.queryByRole("button", { name: /A new link for every channel/ })).toBeNull();
   await user.click(screen.getByRole("button", { name: /Add a promo/ }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Channel b" }));
-  expect(spies.onAdd).toHaveBeenCalledWith("b");
+  expect(spies.onAdd).toHaveBeenCalledWith("b", expect.any(String));
+  const rowId = spies.onAdd.mock.calls[0][1];
   // The post of the new promo is asked right away: write one or take a ready promo.
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).getByRole("button", { name: /Create a post/ })).toBeVisible();
@@ -45,7 +46,7 @@ it("starts empty and adds one promo: a channel, then a ready promo as a plain ro
   expect(promo).toHaveTextContent("🌴");
   expect(dialog.querySelector("img")).toBeNull();
   await user.click(promo);
-  expect(spies.onPromo).toHaveBeenCalledWith("b", "p-b");
+  expect(spies.onPromo).toHaveBeenCalledWith(rowId, "p-b");
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -68,7 +69,7 @@ it("takes the own post once it is written and confirmed", async () => {
   expect(spies.onOwn).toHaveBeenCalledOnce();
 });
 
-it("lists the added promos with their links and never offers a channel twice", async () => {
+it("offers an already selected channel when adding another promo", async () => {
   const user = userEvent.setup(), spies = show(["a", "b"]);
   expect(screen.getByRole("button", { name: /Link a.*https:\/\/t\.me\/\+a.*Change/ })).toBeVisible();
   expect(screen.getByRole("button", { name: "A new link for every channel: 2" })).toBeVisible();
@@ -76,10 +77,47 @@ it("lists the added promos with their links and never offers a channel twice", a
   expect(spies.onRemove).toHaveBeenCalledWith("a");
   await user.click(screen.getByRole("button", { name: /Add a promo/ }));
   expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Channel c" })).toBeVisible();
-  expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Channel a" })).toBeNull();
+  expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Channel a" })).toBeVisible();
 });
 
 it("hides the link for every channel while there is one promo", () => {
   show(["a"]);
   expect(screen.queryByRole("button", { name: /A new link for every channel/ })).toBeNull();
+});
+
+it("keeps repeated channel promos independent when removing a row", async () => {
+  const user = userEvent.setup();
+  const spies = show([], {
+    targets: [
+      { clientId: "first", telegramChannelId: "a", promoId: "p-a", inviteLinkId: "l-a" },
+      { clientId: "second", telegramChannelId: "a", promoId: "q-a", inviteLinkId: "l-b" },
+    ],
+    sources: { first: source("a"), second: { ...source("a"), link: source("b").link } },
+  });
+  expect(screen.getByRole("button", { name: /Promo a.*Change/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Second a.*Change/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Link b.*Change/ })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /Second a.*Change/ }));
+  await user.click(screen.getByRole("radio", { name: "Promo a" }));
+  expect(spies.onPromo).toHaveBeenCalledWith("second", "p-a");
+  await user.click(screen.getAllByRole("button", { name: "Remove: Channel a" })[1]);
+  expect(spies.onRemove).toHaveBeenCalledWith("second");
+});
+
+it("writes a separate custom post for the chosen repeated row", async () => {
+  const user = userEvent.setup(), onCustom = vi.fn();
+  show([], {
+    onCustom,
+    targets: [
+      { clientId: "first", telegramChannelId: "a", promoId: "p-a", inviteLinkId: "l-a" },
+      { clientId: "second", telegramChannelId: "a", promoId: "q-a", inviteLinkId: "l-b" },
+    ],
+    sources: { first: source("a"), second: source("a") },
+  });
+  await user.click(screen.getByRole("button", { name: /Second a.*Change/ }));
+  await user.click(screen.getByRole("button", { name: /Create a post/ }));
+  await user.click(screen.getByRole("radio", { name: /Write here/ }));
+  await user.type(screen.getByPlaceholderText("Post text"), "Second creative");
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(onCustom).toHaveBeenCalledWith("second", expect.objectContaining({ text: "Second creative" }));
 });

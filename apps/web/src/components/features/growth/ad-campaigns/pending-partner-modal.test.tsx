@@ -31,7 +31,7 @@ it("adds the selected promo with its tracking link to the partner debt", async (
   await userEvent.click(await screen.findByRole("option", { name: /Tracking link/ }));
   await userEvent.click(screen.getByRole("button", { name: "Add post" }));
   await waitFor(() => expect(submit).toHaveBeenCalledOnce());
-  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ target: { telegramChannelId: "channel", promoId: "promo", inviteLinkId: "link" }, placements: [], post: expect.objectContaining({ text: "Join https://t.me/+example" }) }));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ target: { clientId: "debt", telegramChannelId: "channel", promoId: "promo", inviteLinkId: "link" }, placements: [], post: expect.objectContaining({ text: "Join https://t.me/+example" }) }));
 });
 
 it("does not close the debt with a post that omits its tracking link", async () => {

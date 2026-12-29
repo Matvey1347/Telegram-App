@@ -217,8 +217,8 @@ export function CrossPromotionPlanModal({
   }, [botTargetStorageKey, open]);
   const targetIds = targets.map((target) => target.telegramChannelId);
   const resolvedTarget = (target: (typeof targets)[number], index: number) =>
-    resolvedTargets.current.get(`target:${index}`) ??
-    resolvedTargets.current.get(target.telegramChannelId);
+    target.clientId ? resolvedTargets.current.get(target.clientId) :
+      resolvedTargets.current.get(`target:${index}`) ?? resolvedTargets.current.get(target.telegramChannelId);
   const updateTargetIds = (ids: string[]) =>
     setTargets(
       ids.map(
@@ -302,7 +302,7 @@ export function CrossPromotionPlanModal({
     targets.every(
       (target) =>
         target.inviteLinkId &&
-        (outboundMode === "CUSTOM" ? hasOutboundPost : target.promoId),
+        (outboundMode === "CUSTOM" ? hasOutboundPost : target.promoId || (target.customPost && hasCrossPromotionPostContent(target.customPost))),
     );
   const placement = (channelId: string, settings: CrossPromotionPlacementSettingsValue, defaultDate: string) =>
     crossPromotionPlacement({ channelId, settings, date: defaultDate, time, timezone, products: productsByChannelId });
@@ -433,7 +433,7 @@ export function CrossPromotionPlanModal({
       });
       const partnerPending = allowPending && outboundMode === "PROMO"
         ? targets.filter(isExplicitPartnerLater).map((target) => ({
-          clientId: `partner-${target.telegramChannelId}`, side: "PARTNER" as const,
+          clientId: `partner-${target.clientId ?? target.telegramChannelId}`, side: "PARTNER" as const,
           targetChannelId: target.telegramChannelId, placements: [],
         })) : [];
       const targetEntries = kind === "OWN_CHANNELS"
@@ -461,15 +461,17 @@ export function CrossPromotionPlanModal({
           publisherPublications,
           partnerPublications: (kind === "DIRECT_MUTUAL" ? targetEntries : []).map(({ target, index: originalIndex }, index) => {
             const resolved = resolvedTarget(target, originalIndex);
+            const previous = initial?.publicationPost.partnerPublications?.find((item) => target.clientId && item.target?.clientId === target.clientId)
+              ?? (target.clientId?.startsWith("legacy-") ? initial?.publicationPost.partnerPublications?.[originalIndex] : undefined);
             const generated =
-              outboundMode === "PROMO" && resolved?.promo && resolved.inviteLink
+              target.customPost ?? (outboundMode === "PROMO" && resolved?.promo && resolved.inviteLink
                 ? renderSelectedPromoDraft(
                     resolved.promo,
                     resolved.inviteLink.url,
                   )
-                : outboundPost;
+                : outboundPost);
             return {
-              id: `partner-${index + 1}`,
+              id: previous?.id ?? (target.clientId ? `partner-${target.clientId}` : `partner-${index + 1}`),
               target,
               post: generated,
               placements: partnerPlacements,
@@ -478,6 +480,7 @@ export function CrossPromotionPlanModal({
           partnerPublicationPost: (() => {
             if (outboundMode === "CUSTOM") return outboundPost;
             const first = targetEntries[0];
+            if (first?.target.customPost) return first.target.customPost;
             const resolved = first ? resolvedTarget(first.target, first.index) : undefined;
             return resolved?.promo && resolved.inviteLink
               ? renderSelectedPromoDraft(
@@ -704,6 +707,7 @@ export function CrossPromotionPlanModal({
         resolveOutboundPreview={(targetIndex = 0) => {
           if (outboundMode === "CUSTOM") return outboundPost;
           const target = targets[targetIndex];
+          if (target?.customPost) return target.customPost;
           const resolved = target
             ? resolvedTarget(target, targetIndex)
             : undefined;

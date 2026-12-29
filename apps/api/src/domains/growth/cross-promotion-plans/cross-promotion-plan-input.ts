@@ -133,6 +133,14 @@ export async function validatePlanInput(
   const publisherChannelIds = normalizePlanIds(dto.publisherChannelIds);
   if (!publisherChannelIds.length)
     throw new BadRequestException('Select at least one publishing channel');
+  const promoIds = dto.targets.flatMap((target) =>
+    target.clientId ? [target.clientId] : [],
+  );
+  if (
+    dto.kind === 'DIRECT_MUTUAL' &&
+    new Set(promoIds).size !== promoIds.length
+  )
+    throw new BadRequestException('Promo identities must be unique');
   if (dto.advertiserId) {
     const advertiser = await prisma.telegramAdvertiser.findFirst({
       where: { id: dto.advertiserId, workspaceId },

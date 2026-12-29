@@ -10,8 +10,8 @@ vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => false }))
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("./cross-promotion-plan-view", () => ({
   CrossPromotionPlanView: (props: Parameters<typeof import("./cross-promotion-plan-view").CrossPromotionPlanView>[0]) => {
-    props.resolvedTargets.current.set("target:0", { promo: { id: "p1", text: "Text of p1 {{invite_link}}" }, inviteLink: { url: "https://t.me/+one" } } as never);
-    props.resolvedTargets.current.set("target:1", { promo: { id: "p2", text: "Text of p2 {{invite_link}}" }, inviteLink: { url: "https://t.me/+two" } } as never);
+    props.resolvedTargets.current.set(props.state.targets[0]?.clientId ?? "target:0", { promo: { id: "p1", text: "Text of p1 {{invite_link}}" }, inviteLink: { url: "https://t.me/+one" } } as never);
+    props.resolvedTargets.current.set(props.state.targets[1]?.clientId ?? "target:1", { promo: { id: "p2", text: "Text of p2 {{invite_link}}" }, inviteLink: { url: "https://t.me/+two" } } as never);
     return <><button type="button" onClick={props.onSubmit}>Submit</button><span>{props.state.error}</span></>;
   },
 }));

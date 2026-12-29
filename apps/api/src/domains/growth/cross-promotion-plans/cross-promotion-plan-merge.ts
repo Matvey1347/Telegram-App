@@ -153,7 +153,9 @@ export function combineHistoricalPlans(
         ...json<CrossPromotionTargetInput[]>(source.targets, []),
       ],
       (item) =>
-        `${item.telegramChannelId}:${item.promoId ?? ''}:${item.inviteLinkId}`,
+        item.clientId
+          ? `id:${item.clientId}`
+          : `legacy:${item.telegramChannelId}:${item.promoId ?? ''}:${item.inviteLinkId}`,
     ),
     publicationPost,
     placementPostIds: uniqueBy(

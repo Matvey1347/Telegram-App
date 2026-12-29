@@ -19,6 +19,8 @@ import type {
 } from '@telegram-system/shared';
 
 export class CrossPromotionTargetDto {
+  @IsOptional() @IsString() @Matches(/\S/) @MaxLength(64) clientId?: string;
+  @IsOptional() @IsObject() customPost?: TelegramSystemBotPostDraft;
   @IsString() telegramChannelId!: string;
   @IsOptional() @IsString() promoId?: string | null;
   @IsString() inviteLinkId!: string;

@@ -27,4 +27,29 @@ describe('cross-promotion partner channels removal', () => {
       pipe.transform({ ...payload, partnerChannelIds: ['legacy'] }, meta),
     ).rejects.toBeDefined();
   });
+
+  it('accepts independent promos of one channel and keeps their identities', async () => {
+    const targets = [
+      {
+        clientId: 'one',
+        telegramChannelId: 'channel',
+        promoId: 'p1',
+        inviteLinkId: 'link1',
+      },
+      {
+        clientId: 'two',
+        telegramChannelId: 'channel',
+        inviteLinkId: 'link2',
+        customPost: {
+          text: 'Second post',
+          title: '',
+          imageUrls: [],
+          buttonRows: [],
+        },
+      },
+    ];
+    await expect(
+      pipe.transform({ ...payload, targets }, meta),
+    ).resolves.toMatchObject({ targets });
+  });
 });

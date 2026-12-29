@@ -168,7 +168,7 @@ export function CrossPromotionPartnerSide({
                   if (!channel) return null;
                   return (
                     <section
-                      key={`${channel.id}-${index}`}
+                      key={target.clientId ?? `${channel.id}-${index}`}
                       className="min-w-0 space-y-3 border-t border-neutral-800 pt-3 sm:rounded-xl sm:border sm:bg-neutral-950/55 sm:p-3"
                     >
                       <div className="grid min-w-0 grid-cols-1 items-end gap-3 [&>*]:min-w-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
@@ -180,6 +180,7 @@ export function CrossPromotionPartnerSide({
                                 targets.map((item, itemIndex) =>
                                   itemIndex === index
                                     ? {
+                                        clientId: item.clientId,
                                         telegramChannelId,
                                         promoId:
                                           outboundMode === "CUSTOM" ? null : "",
@@ -260,7 +261,7 @@ export function CrossPromotionPartnerSide({
                           )
                         }
                         onResolved={(value) =>
-                          onResolved(`target:${index}`, value)
+                          onResolved(target.clientId ?? `target:${index}`, value)
                         }
                       />
                     </section>

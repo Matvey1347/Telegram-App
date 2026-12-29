@@ -209,7 +209,7 @@ export function CrossPromotionPlanCard({
         <div data-promotion-results className="pointer-events-none relative mx-3 mt-2 divide-y divide-neutral-800 overflow-hidden rounded-lg border border-neutral-800 bg-black/20" style={v2 ? { background: "transparent", border: 0 } : undefined}>
           {plan.targetResults.map((target, index) => (
             <div
-              key={`target:${target.telegramChannelId}:${target.inviteLinkId}`}
+              key={target.clientId ? `${target.clientId}:${target.publisherChannelId ?? ""}` : `target:${target.telegramChannelId}:${target.inviteLinkId}:${index}`}
               className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 text-xs sm:gap-x-3"
             >
               <div className="flex w-full min-w-0 max-w-full items-center gap-1 sm:w-auto sm:max-w-[45%] sm:shrink-0" title={target.title}>

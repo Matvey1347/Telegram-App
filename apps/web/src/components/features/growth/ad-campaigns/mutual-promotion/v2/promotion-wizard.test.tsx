@@ -65,7 +65,7 @@ function open(kind: CrossPromotionPlanKind, initial: CrossPromotionPlan | null =
     </QueryClientProvider>;
   };
   const rendered = renderWithI18n(window(networkOptionsState, networks));
-  return { ...spies, refreshNetworks: (options: TelegramChannelNetworkOption[]) => rendered.rerender(window(undefined, options)) };
+  return { ...spies, unmount: rendered.unmount, refreshNetworks: (options: TelegramChannelNetworkOption[]) => rendered.rerender(window(undefined, options)) };
 }
 const next = (user: UserEvent, name: RegExp | string = "Next") => user.click(screen.getByRole("button", { name }));
 /** My channels of the partner post are picked in their own dialog on the last step. */
@@ -844,6 +844,41 @@ const savedDraft = (targets: object[]) => ({ ...last, status: "DRAFT", placement
   publicationPost: { ...ready(), formDraft: { title: "", publisherIds: ["a"], partnerIds: [], partnerContact: "@saved_partner", partnerTelegram: "@saved_partner", date: "2030-01-11", time: "12:00",
     post: ready(), targets, publisherSettings: { formatIds: { a: "a-124" }, times: {} } } } }) as unknown as CrossPromotionPlan;
 const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); };
+
+it("saves two promos for the same channel and opens both for editing", async () => {
+  vi.mocked(promosApi.listPage).mockImplementation(async ({ telegramChannelId: id, archived } = {}) => ({
+    items: archived ? [] : [{ id: `p-${id}`, title: `Promo ${id}`, status: "active" }, { id: `q-${id}`, title: `Second ${id}`, status: "active" }],
+    pagination: { hasNextPage: false, totalPages: 1 },
+  }) as never);
+  const user = userEvent.setup(), first = open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "@partner_two");
+  await next(user);
+  await addPromo(user, "a");
+  await user.click(screen.getByRole("button", { name: /Add a promo/ }));
+  await user.click(within(screen.getByRole("dialog", { name: "Which channel does the partner advertise?" })).getByRole("button", { name: "Channel a" }));
+  await user.click(await screen.findByRole("radio", { name: "Second a" }));
+  await next(user);
+  await chooseMine(user, "a");
+  await openPost(user);
+  await user.click(screen.getByRole("radio", { name: /Write here/ }));
+  await user.type(screen.getByPlaceholderText("Post text"), "Partner post");
+  await next(user);
+  await next(user, "Schedule");
+  await waitFor(() => expect(first.onSubmit).toHaveBeenCalledOnce());
+  const saved = first.onSubmit.mock.calls[0][0];
+  expect(saved.targets).toEqual([
+    expect.objectContaining({ telegramChannelId: "a", promoId: "p-a" }),
+    expect.objectContaining({ telegramChannelId: "a", promoId: "q-a" }),
+  ]);
+  expect(saved.targets[0].clientId).not.toBe(saved.targets[1].clientId);
+  first.unmount();
+  const plan = { ...savedDraft(saved.targets), ...saved, status: "SCHEDULED", id: "saved", targetResults: [], publisherResults: [], partnerResults: [], placementPostIds: [] } as CrossPromotionPlan;
+  open("DIRECT_MUTUAL", plan);
+  await screen.findByRole("heading", { name: "Review" });
+  await user.click(screen.getByRole("button", { name: "Step 2" }));
+  expect(await screen.findByRole("button", { name: /Promo a.*Change/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Second a.*Change/ })).toBeVisible();
+});
 
 it("schedules a restored draft with an explicit partner debt", async () => {
   const { onSubmit } = open("DIRECT_MUTUAL", savedDraft([later()]));

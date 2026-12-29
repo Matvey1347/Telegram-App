@@ -152,8 +152,9 @@ export function CrossPromotionTargetEditor({
                   const selectedPromo = promos.find(
                     (promo) => promo.id === promoId,
                   );
+                  const { customPost: _customPost, ...rest } = value;
                   const next = {
-                    ...value,
+                    ...rest,
                     promoId,
                   };
                   onChange(next);

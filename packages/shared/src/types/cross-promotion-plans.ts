@@ -11,6 +11,10 @@ export type CrossPromotionPlanStatus =
   | "CANCELLED";
 
 export type CrossPromotionTargetInput = {
+  /** Stable identity of this promo, independent of the channel it advertises. */
+  clientId?: string;
+  /** An independently written post for this promo, if no saved promo was chosen. */
+  customPost?: TelegramSystemBotPostDraft;
   telegramChannelId: string;
   promoId?: string | null;
   inviteLinkId: string;
@@ -159,6 +163,7 @@ export type CrossPromotionPlan = CreateCrossPromotionPlanPayload & {
     subscribersCount: number | null;
   }>;
   targetResults: Array<{
+    clientId?: string;
     telegramChannelId: string;
     publisherChannelId?: string;
     inviteLinkId: string;

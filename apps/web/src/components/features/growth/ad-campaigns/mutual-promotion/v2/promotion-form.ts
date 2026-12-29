@@ -6,6 +6,7 @@ import type { useCrossPromotionDraftState } from "../../use-cross-promotion-draf
 import type { PostValue } from "@/components/features/telegram/post-choice/post-value";
 import { withPublishers, type Exits } from "./exits";
 import { answeredPost, postValue } from "./post-answer";
+import { identifyRepeatedTargets } from "../../cross-promotion-plan-draft";
 import { promotionPartner, type Partner } from "./partners";
 
 type State = ReturnType<typeof useCrossPromotionDraftState>;
@@ -77,16 +78,26 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
       current.find((target) => target.telegramChannelId === telegramChannelId)
         ?? { telegramChannelId, promoId: state.outboundMode === "CUSTOM" ? null : "", inviteLinkId: "" })),
     /** One more promo the partner publishes. Its post stays open until the person picks one: nothing is chosen for them. */
-    addTarget: (telegramChannelId: string) => state.setTargets((current) => current.some((target) => target.telegramChannelId === telegramChannelId)
-      ? current : [...current, { telegramChannelId, promoId: null, inviteLinkId: "" }]),
-    removeTarget: (telegramChannelId: string) => state.setTargets((current) => current.filter((target) => target.telegramChannelId !== telegramChannelId)),
+    addTarget: (telegramChannelId: string, clientId: string) => state.setTargets((current) =>
+      [...current, { clientId, telegramChannelId, promoId: null, inviteLinkId: "" }]),
+    removeTarget: (id: string) => state.setTargets((current) => current.filter((target) => (target.clientId ?? target.telegramChannelId) !== id)),
+    chooseTargetPost: (id: string, post: NonNullable<CrossPromotionTargetInput["customPost"]>) => {
+      state.setOutboundMode("PROMO");
+      state.setTargets((current) => current.map(({ partnerPostLater, ...target }) => {
+        const materialized = direct && state.outboundMode === "CUSTOM" ? { ...target, customPost: state.outboundPost, promoId: null } : target;
+        return (target.clientId ?? target.telegramChannelId) === id
+          ? { ...materialized, customPost: post, promoId: null }
+          : { ...materialized, ...(partnerPostLater ? { partnerPostLater } : {}) };
+      }));
+    },
     /** Leaving the own post gives the other channels their default promo back ("" means not chosen yet). */
     choosePromo: (channelId: string, promoId: string | null) => {
       const wasOwn = state.outboundMode === "CUSTOM";
       state.setOutboundMode("PROMO");
-      eachTarget(({ partnerPostLater, ...target }) => target.telegramChannelId === channelId
+      eachTarget(({ partnerPostLater, customPost, ...target }) => (target.clientId ?? target.telegramChannelId) === channelId
         ? { ...target, promoId, ...(direct && promoId === null ? { partnerPostLater: true as const } : {}) }
-        : wasOwn ? { ...target, promoId: "" } : { ...target, ...(partnerPostLater ? { partnerPostLater } : {}) });
+        : wasOwn && direct ? { ...target, promoId: null, customPost: state.outboundPost }
+        : wasOwn ? { ...target, promoId: "" } : { ...target, ...(customPost ? { customPost } : {}), ...(partnerPostLater ? { partnerPostLater } : {}) });
     },
     /** Copies who, where, format and time; the day, the post and fresh links are chosen again. */
     repeat: (plan: CrossPromotionPlan, channels: readonly TelegramChannel[]) => {
@@ -101,8 +112,9 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
       }, plan.publisherChannelIds.filter(known)));
       const custom = plan.publicationPost.partnerPostSource === "CUSTOM";
       state.setOutboundMode("PROMO");
-      state.setTargets([...new Map(plan.targets.filter((target) => known(target.telegramChannelId)).map((target) =>
-        [target.telegramChannelId, { telegramChannelId: target.telegramChannelId, promoId: custom ? "" : target.promoId || "", inviteLinkId: "" }])).values()]);
+      const repeated = plan.targets.filter((target) => known(target.telegramChannelId)).map((target) =>
+        ({ telegramChannelId: target.telegramChannelId, promoId: custom ? "" : target.promoId || "", inviteLinkId: "" }));
+      state.setTargets(identifyRepeatedTargets(direct ? repeated : [...new Map(repeated.map((target) => [target.telegramChannelId, target])).values()]));
     },
   };
 }

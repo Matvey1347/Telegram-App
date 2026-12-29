@@ -35,6 +35,14 @@ export const emptyCrossPromotionPost = (): TelegramSystemBotPostDraft => ({
   buttonRows: [],
 });
 
+/** Old plans have no row ids. Give only ambiguous rows identities when reopening. */
+export function identifyRepeatedTargets(targets: CrossPromotionTargetInput[]): CrossPromotionTargetInput[] {
+  const counts = new Map<string, number>();
+  for (const target of targets) if (!target.clientId) counts.set(target.telegramChannelId, (counts.get(target.telegramChannelId) ?? 0) + 1);
+  return targets.map((target) => !target.clientId && (counts.get(target.telegramChannelId) ?? 0) > 1
+    ? { ...target, clientId: `legacy-${crypto.randomUUID()}` } : target);
+}
+
 type StoredPlacement = NonNullable<
   CrossPromotionPlacementPost["publisherPlacements"]
 >[number];

@@ -29,6 +29,7 @@ import { promotionDraftNamespace } from "./promotion-draft-namespace";
 import {
   emptyCrossPromotionPost as emptyPost,
   hasMeaningfulCrossPromotionDraft,
+  identifyRepeatedTargets,
   sameCrossPromotionDraftValue,
   normalizeCrossPromotionModalDraft,
   placementSettingsFromStored,
@@ -140,7 +141,7 @@ export function useCrossPromotionDraftState({
       setPartnerAdvertiserId(draft.partnerAdvertiserId ?? null);
       setPartnerContact(draft.partnerContact ?? "");
       setPartnerTelegram(draft.partnerTelegram ?? "");
-      setTargets(draft.targets);
+      setTargets(identifyRepeatedTargets(draft.targets));
       setPost(draft.post);
       setAdditionalPublisherPosts(draft.additionalPublisherPosts ?? []);
       setMainPublication(draft.mainPublication);
@@ -227,7 +228,7 @@ export function useCrossPromotionDraftState({
           targetsByChannel.set(target.telegramChannelId, base);
         }
         setTargets([...targetsByChannel.values()]);
-      } else setTargets(initialTargets);
+      } else setTargets(identifyRepeatedTargets(initialTargets));
       const storedPublications = initialPost?.publisherPublications ?? [];
       setPost(
         { ...emptyPost(), ...(initialPost?.ownSourcePost ?? storedPublications[0]?.post ?? initial?.publicationPost) },
