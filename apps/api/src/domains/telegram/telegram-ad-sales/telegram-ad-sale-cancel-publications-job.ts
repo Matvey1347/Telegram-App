@@ -97,8 +97,9 @@ export class TelegramAdSaleCancelPublicationsJob implements OnModuleInit {
     // Taken up again by itself after a pause; on the last attempt, told.
     const mayWait = job.attemptCount < WORKSPACE_JOB_MAX_ATTEMPTS;
     let waiting = 0;
-    const report = () =>
-      progress({ phase: 'DELETING', completed, failed: failed.length });
+    // The count of failures never goes down, and a run that waits may yet clear
+    // them: they are told once, with the result.
+    const report = () => progress({ phase: 'DELETING', completed });
     const fail = (
       placement: (typeof asked)[number],
       code: string,
