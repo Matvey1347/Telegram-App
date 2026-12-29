@@ -12,8 +12,9 @@ import { telegramChannelsApi, telegramChannelNetworksApi } from "@/lib/api";
 import { CrossPromotionPlanModal } from "../../cross-promotion-plan-modal";
 
 vi.mock("@/hooks/use-auth",()=>({useAuth:()=>({workspace:{id:"w",timezone:"Europe/Warsaw",access:{isOwner:true,permissionKeys:[]}}})}));
+const publishNow = vi.hoisted(() => vi.fn());
 vi.mock("@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job", () => ({
-  useCrossPromotionRescheduleJob: () => vi.fn(), useCrossPromotionPublishNowJob: () => vi.fn(), useCrossPromotionUpdatePublicationsJob: () => vi.fn(),
+  useCrossPromotionRescheduleJob: () => vi.fn(), useCrossPromotionPublishNowJob: () => vi.fn(), useCrossPromotionPublishPublicationNowJob: () => publishNow, useCrossPromotionUpdatePublicationsJob: () => vi.fn(),
 }));
 const editor = vi.hoisted(() => ({ changes: [] as ((post: TelegramSystemBotPostDraft) => void)[], drafts: [] as TelegramSystemBotPostDraft[] }));
 vi.mock("@/components/features/telegram/telegram/telegram-post-draft-editor", () => ({
@@ -65,7 +66,7 @@ async function openPost(user: UserEvent, row: number) {
 const days = () => within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button");
 const written = (text: string) => ({ title: "", text, imageUrls: [], buttonRows: [] }) as unknown as TelegramSystemBotPostDraft;
 
-it("keeps the calendar error after replacement succeeds but saving details fails", async () => {
+it.each(["details","job",null])("saves the details, then starts the replacement; refused: %s", async (refusal) => {
   const at = "2030-01-11T11:00:00.000Z", post = written("Old post");
   const placement = {telegramChannelId:"a",scheduledAt:at,telegramAdProductId:null};
   const plan = {...last,id:"vp-1",status:"ACTIVE",scheduledAt:at,advertiserId:"crm",partnerTelegramUsername:"@partner_one",partnerChannelIds:[],targets:[],
@@ -73,8 +74,10 @@ it("keeps the calendar error after replacement succeeds but saving details fails
     baselineTargetCounters:[],baselinePublisherSubscribers:[],targetResults:[],publisherResults:[],partnerResults:[],
     publicationPost:{...post,publisherPlacements:[placement],publisherPublications:[{id:"pub-1",post,placements:[placement]}]}} as unknown as CrossPromotionPlan;
   vi.spyOn(crossPromotionPlansApi,"get").mockResolvedValue(plan);
-  const replace = vi.spyOn(crossPromotionPlansApi,"replacePublicationAndPublishNow").mockResolvedValue({} as never);
-  vi.spyOn(crossPromotionPlansApi,"updateDetails").mockRejectedValue(new Error("Details could not be saved"));
+  const details = vi.spyOn(crossPromotionPlansApi,"updateDetails");
+  publishNow.mockReset().mockResolvedValue({id:"job-1"});
+  if (refusal === "details") details.mockRejectedValue(new Error("Refused")); else details.mockResolvedValue(plan);
+  if (refusal === "job") publishNow.mockRejectedValue(new Error("Refused"));
   vi.spyOn(telegramChannelsApi,"select").mockResolvedValue(channels as never);
   vi.spyOn(telegramChannelNetworksApi,"listOptions").mockResolvedValue([]);
   const close=vi.fn();
@@ -89,10 +92,13 @@ it("keeps the calendar error after replacement succeeds but saving details fails
   await user.click(screen.getByRole("button",{name:"Done"}));
   await user.click(screen.getByRole("button",{name:"Save changes"}));
   await user.click(await screen.findByRole("button",{name:"Delete and publish now"}));
-  expect(await screen.findByText("Details could not be saved")).toBeVisible();
-  expect(screen.getByRole("button",{name:"Save changes"})).toBeDisabled();
-  expect(replace).toHaveBeenCalledOnce();
-  expect(close).not.toHaveBeenCalled();
+  if (refusal) {
+    expect(await screen.findByText("Refused")).toBeVisible();
+    expect(close).not.toHaveBeenCalled();
+  } else await vi.waitFor(()=>expect(close).toHaveBeenCalled());
+  // The plan refuses other changes while the job runs.
+  expect(details).toHaveBeenCalledOnce();
+  expect(publishNow).toHaveBeenCalledTimes(refusal === "details" ? 0 : 1);
 });
 
 it("opens an own-channels calendar event on its own review", async () => {

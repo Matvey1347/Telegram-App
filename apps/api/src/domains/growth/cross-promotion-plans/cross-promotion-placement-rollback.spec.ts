@@ -1,6 +1,7 @@
+import type { Prisma } from '@prisma/client';
 import { TelegramManagedPostMoveService } from '../../telegram/telegram-channels/telegram-managed-post-move.service';
 import type { ScheduledPost } from './cross-promotion-placement-input';
-import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
+import { rollbackPlacements } from './cross-promotion-placement-rollback';
 
 const updatedAt = new Date();
 
@@ -54,17 +55,10 @@ function setup(states: Record<string, State>) {
     deleteManagedPost: (
       ...args: Parameters<TelegramManagedPostMoveService['deleteManagedPost']>
     ) => move.deleteManagedPost(...args),
-    createManagedPost: jest.fn(),
-    publishManagedPostNow: jest.fn(),
   };
-  const publisher = new CrossPromotionPlacementPublisher(
-    {} as never,
-    telegramChannels as never,
-    {
-      ensureMutualPromotionGroup: jest.fn().mockResolvedValue({ id: 'g' }),
-    } as never,
-  );
-  return { telegramChannels, remoteDeletion, publisher, managedPost };
+  const rollback = (posts: ScheduledPost[]) =>
+    rollbackPlacements(telegramChannels, 'u', posts);
+  return { remoteDeletion, rollback, managedPost };
 }
 
 const post = (id: string) => ({
@@ -73,9 +67,9 @@ const post = (id: string) => ({
   postGroupId: 'g',
 });
 
-describe('CrossPromotionPlacementPublisher.rollback', () => {
+describe('rollbackPlacements', () => {
   it('deletes the Telegram message before the local row of a published post', async () => {
-    const { publisher, managedPost, remoteDeletion } = setup({
+    const { rollback, managedPost, remoteDeletion } = setup({
       a: { status: 'PUBLISHED', telegramMessageIds: ['10'] },
     });
     const order: string[] = [];
@@ -87,7 +81,7 @@ describe('CrossPromotionPlacementPublisher.rollback', () => {
       order.push('local');
       return Promise.resolve();
     });
-    await publisher.rollback('u', [post('a')], jest.fn(), 1);
+    await rollback([post('a')]);
     expect(order).toEqual(['remote', 'local']);
     expect(managedPost.delete.mock.calls[0]?.[0].where).toMatchObject({
       workspaceId: 'w',
@@ -104,7 +98,7 @@ describe('CrossPromotionPlacementPublisher.rollback', () => {
   });
 
   it('keeps the record when the remote deletion fails, and still rolls back the rest', async () => {
-    const { publisher, managedPost, remoteDeletion } = setup({
+    const { rollback, managedPost, remoteDeletion } = setup({
       a: { status: 'PUBLISHED', telegramMessageIds: ['10'] },
       b: { status: 'DRAFT', telegramMessageIds: [] },
     });
@@ -112,96 +106,41 @@ describe('CrossPromotionPlacementPublisher.rollback', () => {
       failed: 1,
       results: [{ postId: 'a', success: false }],
     });
-    const messages: string[] = [];
-    await publisher.rollback(
-      'u',
-      [post('b'), post('a')],
-      (event) => {
-        if (event.message) messages.push(event.message);
-      },
-      2,
-    );
+    const retained = await rollback([post('b'), post('a')]);
     expect(managedPost.delete).toHaveBeenCalledTimes(1);
     expect(managedPost.delete.mock.calls[0]?.[0].where.id).toBe('b');
-    expect(messages.join()).toContain('1 posts could not be removed');
+    expect(retained).toEqual([post('a')]);
   });
 
   it('never releases a PUBLISHING post with an uncertain outcome', async () => {
-    const { publisher, managedPost, remoteDeletion } = setup({
+    const { rollback, managedPost, remoteDeletion } = setup({
       a: { status: 'PUBLISHING', telegramMessageIds: [] },
     });
-    await publisher.rollback('u', [post('a')], jest.fn(), 1);
+    await rollback([post('a')]);
     expect(managedPost.delete).not.toHaveBeenCalled();
     expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
   });
 
   it('keeps a FAILED post whose remote outcome is UNKNOWN', async () => {
-    const { publisher, managedPost } = setup({
+    const { rollback, managedPost } = setup({
       a: {
         status: 'FAILED',
         telegramRemoteStatus: 'UNKNOWN',
         telegramMessageIds: [],
       },
     });
-    await publisher.rollback('u', [post('a')], jest.fn(), 1);
+    await rollback([post('a')]);
     expect(managedPost.delete).not.toHaveBeenCalled();
   });
 
   it('retains the row if its state cannot be read', async () => {
-    const { publisher, managedPost, remoteDeletion } = setup({
+    const { rollback, managedPost, remoteDeletion } = setup({
       a: { status: 'PUBLISHED', telegramMessageIds: ['10'] },
     });
     managedPost.findFirst.mockRejectedValueOnce(new Error('lookup failed'));
-    await publisher.rollback('u', [post('a')], jest.fn(), 1);
+    await rollback([post('a')]);
     expect(managedPost.findFirst).toHaveBeenCalledTimes(1);
     expect(managedPost.delete).not.toHaveBeenCalled();
     expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
   });
 });
-
-describe('CrossPromotionPlacementPublisher.publishPostsNow', () => {
-  it('rolls back the first send after the second channel fails', async () => {
-    const { publisher, telegramChannels, managedPost, remoteDeletion } = setup({
-      a: { status: 'PUBLISHED', telegramMessageIds: ['10'] },
-      b: {
-        status: 'FAILED',
-        telegramRemoteStatus: 'UNKNOWN',
-        telegramMessageIds: [],
-      },
-    });
-    telegramChannels.createManagedPost
-      .mockResolvedValueOnce({ id: 'a' })
-      .mockResolvedValueOnce({ id: 'b' });
-    telegramChannels.publishManagedPostNow
-      .mockResolvedValueOnce({})
-      .mockRejectedValueOnce(new Error('second send failed'));
-    remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({
-      results: [{ postId: 'a', success: true }],
-    });
-    const created: ScheduledPost[] = [];
-    const dto = {
-      title: 'VP',
-      publicationPost: {},
-      publisherChannelIds: ['c-a', 'c-b'],
-      scheduledAt: new Date().toISOString(),
-    };
-    await expect(
-      publisher.publishPostsNow(
-        'u',
-        dto as never,
-        created,
-        jest.fn(),
-        2,
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow('second send failed');
-    expect(created.map(({ managedPostId }) => managedPostId)).toEqual([
-      'a',
-      'b',
-    ]);
-    await publisher.rollback('u', created, jest.fn(), 2);
-    expect(managedPost.delete).toHaveBeenCalledTimes(1);
-    expect(managedPost.delete.mock.calls[0]?.[0].where.id).toBe('a');
-  });
-});
-import type { Prisma } from '@prisma/client';

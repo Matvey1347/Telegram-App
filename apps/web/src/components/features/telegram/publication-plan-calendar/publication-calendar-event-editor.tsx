@@ -11,7 +11,7 @@ import type {
 } from "@telegram-system/shared";
 import { AdSalesSaleDetailsDialog } from "@/components/features/growth/ad-sales/ad-sales-sale-details-dialog";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
-import { useCrossPromotionPublishNowJob,
+import { useCrossPromotionPublishNowJob, useCrossPromotionPublishPublicationNowJob,
   useCrossPromotionUpdatePublicationsJob, useCrossPromotionRescheduleJob } from "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job";
 import { CrossPromotionPlanModal } from "@/components/features/growth/ad-campaigns/cross-promotion-plan-modal";
 import { CrossPromotionPlanCard } from "@/components/features/growth/ad-campaigns/cross-promotion-plan-card";
@@ -169,6 +169,7 @@ function SelectedCalendarEventEditor({ event, onClose, displayCurrency }: Calend
   };
   const rescheduleJob = useCrossPromotionRescheduleJob();
   const publishNowJob = useCrossPromotionPublishNowJob();
+  const publishPublicationNowJob = useCrossPromotionPublishPublicationNowJob();
   const updatePublicationsJob = useCrossPromotionUpdatePublicationsJob();
   const updateDetailsMutation = useMutation({
     mutationFn: (details: UpdateCrossPromotionPlanDetails) => {
@@ -225,7 +226,7 @@ function SelectedCalendarEventEditor({ event, onClose, displayCurrency }: Calend
     },
   });
   const replacePublicationMutation = useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       publicationId,
       payload,
     }: {
@@ -233,16 +234,12 @@ function SelectedCalendarEventEditor({ event, onClose, displayCurrency }: Calend
       payload: CreateCrossPromotionPlanPayload;
     }) => {
       if (!plan) throw new Error(ru ? "Прямой обмен больше недоступен." : "Direct exchange is no longer available.");
-      return crossPromotionPlansApi.replacePublicationAndPublishNow(
-        plan.id,
-        publicationId,
-        payload,
-        () => undefined,
-      );
+      // Saved first: the plan refuses other changes while the job runs.
+      await crossPromotionPlansApi.updateDetails(plan.id, publicationEditDetails(plan, payload));
+      return publishPublicationNowJob(plan.id, publicationId, payload);
     },
-    onSuccess: async () => {
-      await refreshPlan();
-    },
+    onSuccess: onClose,
+    onSettled: refreshPlan,
   });
   const saveDraftMutation = useMutation({
     mutationFn: ({
