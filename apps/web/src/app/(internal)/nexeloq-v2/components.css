@@ -144,8 +144,7 @@ html[data-design="v2"] [data-entity-avatar="photo"] { border: 0; background: non
 html[data-design="v2"] [data-entity-avatar="photo"] > div { display: none; }
 /* The shared classic Modal keeps its markup: on a phone it is the v2 sheet with 44 px targets. */
 @media (max-width: 767px) {
-  html[data-design="v2"] .nx-sheet::before { content: ""; flex: none; align-self: center; width: 38px; height: 4px; border-radius: 4px; background: var(--color-neutral-700); }
-  html[data-design="v2"] .nx-layer[data-menu] .nx-sheet::before { content: none; }
+  html[data-design="v2"] .nx-layer:not([data-menu])::backdrop { backdrop-filter: none; }
   /* 44 px to catch, 20 px in the layout: the title lets the finger through, the header buttons keep their taps. */
   html[data-design="v2"] .nx-menu-grab { display: grid; place-items: start center; flex: none; height: 44px; margin: -8px -16px -16px; padding-top: 16px; touch-action: none; }
   html[data-design="v2"] .nx-layer[data-menu] .nx-head { pointer-events: none; }
