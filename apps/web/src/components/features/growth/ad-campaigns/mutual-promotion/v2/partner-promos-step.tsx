@@ -46,6 +46,7 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
   const [writing, setWriting] = useState(false);
   const [writingKey, setWritingKey] = useState("");
   const [writingValue, setWritingValue] = useState<PostValue>({ source: "bot", draft: null });
+  const [writingSeen, setWritingSeen] = useState<TelegramSystemBotPostDraft>();
   const [preview, setPreview] = useState<{ post: TelegramSystemBotPostDraft; channel: TelegramChannel } | null>(null);
   const [creating, setCreating] = useState<{ channel: TelegramChannel; key: string }[]>([]);
   const channelOf = (id: string) => channels.find((channel) => channel.id === id);
@@ -103,6 +104,7 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
           const target = targets.find((item) => (item.clientId ?? item.telegramChannelId) === posting.key);
           const draft = target?.customPost ?? (own.on ? own.value.draft : null);
           setWritingKey(posting.key);
+          setWritingSeen(target?.customPost);
           setWritingValue({ source: draft ? "write" : "bot", draft });
           setPosting(null); setWriting(true);
         }} />
@@ -120,9 +122,13 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
     </Modal>}
     {writing && (() => {
       const target = targets.find((item) => (item.clientId ?? item.telegramChannelId) === writingKey);
-      const value = { ...writingValue, draft: writingValue.draft ?? (writingValue.source === "bot" ? target?.customPost : null) ?? null };
+      const incoming = writingValue.source === "bot" && target?.customPost !== writingSeen ? target?.customPost : undefined;
+      const value = incoming ? { ...writingValue, draft: incoming } : writingValue;
       return <OwnPostDialog own={onCustom ? { on: Boolean(target?.customPost), value } : own} channel={channelOf(target?.telegramChannelId ?? "")} bot={bot}
-        owner={onCustom ? `target:${writingKey}` : OWN_POST} onChange={onCustom ? (update) => setWritingValue((current) => update(current)) : onOwnPost}
+        owner={onCustom ? `target:${writingKey}` : OWN_POST} onChange={onCustom ? (update) => {
+          setWritingValue((current) => update(incoming ? { ...current, draft: incoming } : current));
+          setWritingSeen(target?.customPost);
+        } : onOwnPost}
         onUse={onCustom ? () => { if (value.draft) onCustom(writingKey, value.draft); } : onOwn} onClose={() => setWriting(false)} />;
     })()}
     {preview && <PostPreviewDialog {...preview} connected={bot.connected === true} onClose={() => setPreview(null)} />}

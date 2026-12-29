@@ -116,6 +116,47 @@ describe('mergeHistorical', () => {
     });
   });
 
+  it('deduplicates equivalent promos between historical plans but keeps repeats within a plan', async () => {
+    const first = {
+      clientId: 'first',
+      telegramChannelId: 't-1',
+      promoId: 'p-1',
+      inviteLinkId: 'l-1',
+    };
+    const second = { ...first, clientId: 'second' };
+    const duplicate = { ...first, clientId: 'other-plan' };
+    const { service, tx } = setup({
+      'plan-1': planRow('plan-1', { targets: [first, second] }),
+      'plan-2': planRow('plan-2', { targets: [duplicate] }),
+    });
+    await service.mergeHistorical('user-1', 'plan-1', 'plan-2');
+    expect(tx.crossPromotionPlan.update.mock.calls[0][0].data).toMatchObject({
+      targets: [first, second],
+    });
+  });
+
+  it('keeps different posts using the same channel and link across historical plans', async () => {
+    const first = {
+      clientId: 'first',
+      telegramChannelId: 't-1',
+      inviteLinkId: 'l-1',
+      customPost: { text: 'One' },
+    };
+    const second = {
+      ...first,
+      clientId: 'second',
+      customPost: { text: 'Two' },
+    };
+    const { service, tx } = setup({
+      'plan-1': planRow('plan-1', { targets: [first] }),
+      'plan-2': planRow('plan-2', { targets: [second] }),
+    });
+    await service.mergeHistorical('user-1', 'plan-1', 'plan-2');
+    expect(tx.crossPromotionPlan.update.mock.calls[0][0].data).toMatchObject({
+      targets: [first, second],
+    });
+  });
+
   it('combines both plans into the target and deletes the source in one transaction', async () => {
     const { service, tx, prisma } = setup(both());
     const result = (await service.mergeHistorical(

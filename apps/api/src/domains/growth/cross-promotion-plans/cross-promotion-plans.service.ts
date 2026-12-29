@@ -121,7 +121,11 @@ export class CrossPromotionPlansService {
     await validatePlanInput(this.prisma, workspaceId, dto);
   }
 
-  async create(userId: string, dto: ScheduleCrossPromotionPlanDto, id?: string) {
+  async create(
+    userId: string,
+    dto: ScheduleCrossPromotionPlanDto,
+    id?: string,
+  ) {
     const workspaceId = await this.workspace(userId);
     await validatePendingPlacements(this.prisma, workspaceId, dto);
     const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
@@ -165,7 +169,10 @@ export class CrossPromotionPlansService {
       .map((plan) => plan.id);
     const row = await this.prisma.$transaction(async (tx) => {
       const title = dto.title.trim();
-      await acquirePostgresTransactionLock(tx, `cross-promotion:${workspaceId}:${dto.kind}:${scheduledAt.toISOString()}`);
+      await acquirePostgresTransactionLock(
+        tx,
+        `cross-promotion:${workspaceId}:${dto.kind}:${scheduledAt.toISOString()}`,
+      );
       const duplicate = await tx.crossPromotionPlan.findFirst({
         where: {
           workspaceId,
@@ -178,9 +185,11 @@ export class CrossPromotionPlansService {
         select: { status: true },
       });
       if (duplicate) {
-        throw new ConflictException(duplicate.status === 'DRAFT'
-          ? 'This promotion already exists. Continue scheduling from its draft.'
-          : 'This promotion already exists for the selected time and channels.');
+        throw new ConflictException(
+          duplicate.status === 'DRAFT'
+            ? 'This promotion already exists. Continue scheduling from its draft.'
+            : 'This promotion already exists for the selected time and channels.',
+        );
       }
       if (closingIds.length) {
         await tx.crossPromotionPlan.updateMany({
@@ -270,7 +279,10 @@ export class CrossPromotionPlansService {
     db?: Pick<Prisma.TransactionClient, 'crossPromotionPlan'>,
   ) {
     return this.placements.claimRescheduling(
-      await this.workspace(userId), id, replacement, db,
+      await this.workspace(userId),
+      id,
+      replacement,
+      db,
     );
   }
 
@@ -282,7 +294,11 @@ export class CrossPromotionPlansService {
     tx?: Prisma.TransactionClient,
   ) {
     return this.placements.saveReschedulingPlacements(
-      await this.workspace(userId), id, placements, revision, tx,
+      await this.workspace(userId),
+      id,
+      placements,
+      revision,
+      tx,
     );
   }
 
@@ -370,6 +386,13 @@ export class CrossPromotionPlansService {
     });
     if (!existing)
       throw new NotFoundException('Cross-promotion plan not found');
+    if (
+      details.partnerPostSource &&
+      (existing.kind !== 'DIRECT_MUTUAL' || !details.targets)
+    )
+      throw new BadRequestException(
+        'Partner post source requires direct-exchange targets',
+      );
     if (details.advertiserId) {
       const advertiser = await this.prisma.telegramAdvertiser.findFirst({
         where: { id: details.advertiserId, workspaceId },
@@ -378,23 +401,60 @@ export class CrossPromotionPlansService {
       if (!advertiser)
         throw new NotFoundException('Partner CRM client is unavailable');
     }
-    if (details.iconId && !(await this.prisma.icon.findFirst({
-      where: { id: details.iconId, OR: [{ workspaceId }, { workspaceId: null }] },
-      select: { id: true },
-    }))) throw new BadRequestException('Promotion icon is unavailable');
-    const updated = await this.prisma.crossPromotionPlan.update({
-      where: { id, workspaceId },
-      data: {
-        ...await crossPromotionTrackingPatch(this.prisma, existing, details.targets),
-        ...(details.iconId !== undefined ? {
-          publicationPost: { ...(existing.publicationPost as CrossPromotionPlacementPost), iconId: details.iconId },
-        } : {}),
-        title: details.title.trim(),
-        advertiserId: details.advertiserId || null,
-        partnerTelegramUsername:
-          details.partnerTelegramUsername?.trim() || null,
-      },
-    });
+    if (
+      details.iconId &&
+      !(await this.prisma.icon.findFirst({
+        where: {
+          id: details.iconId,
+          OR: [{ workspaceId }, { workspaceId: null }],
+        },
+        select: { id: true },
+      }))
+    )
+      throw new BadRequestException('Promotion icon is unavailable');
+    const updated = await this.prisma.crossPromotionPlan
+      .update({
+        where: {
+          id,
+          workspaceId,
+          ...(details.partnerPostSource ? { revision: existing.revision } : {}),
+        },
+        data: {
+          ...(await crossPromotionTrackingPatch(
+            this.prisma,
+            existing,
+            details.targets,
+          )),
+          ...(details.iconId !== undefined || details.partnerPostSource
+            ? {
+                publicationPost: {
+                  ...(existing.publicationPost as CrossPromotionPlacementPost),
+                  ...(details.iconId !== undefined
+                    ? { iconId: details.iconId }
+                    : {}),
+                  ...(details.partnerPostSource
+                    ? { partnerPostSource: details.partnerPostSource }
+                    : {}),
+                },
+              }
+            : {}),
+          title: details.title.trim(),
+          advertiserId: details.advertiserId || null,
+          partnerTelegramUsername:
+            details.partnerTelegramUsername?.trim() || null,
+        },
+      })
+      .catch((error: unknown) => {
+        if (
+          details.partnerPostSource &&
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2025'
+        )
+          throw new ConflictException(
+            'Promotion changed while saving; reopen it and try again',
+          );
+        throw error;
+      });
     return this.readService.shape(workspaceId, updated);
   }
 
@@ -406,19 +466,36 @@ export class CrossPromotionPlansService {
     addition?: CompletedSaveAddition,
   ) {
     const workspaceId = await this.workspace(userId);
-    return saveCompletedPlan(this.prisma, this.readService, workspaceId, id, dto, addition);
+    return saveCompletedPlan(
+      this.prisma,
+      this.readService,
+      workspaceId,
+      id,
+      dto,
+      addition,
+    );
   }
 
-  unsentAdditions(userId: string, id: string, dto: CreateCrossPromotionPlanDto) {
-    return this.workspace(userId).then((ws) => this.placements.unsentAdditions(ws, id, dto));
+  unsentAdditions(
+    userId: string,
+    id: string,
+    dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.workspace(userId).then((ws) =>
+      this.placements.unsentAdditions(ws, id, dto),
+    );
   }
 
   unsentRemovals(userId: string, id: string, dto: CreateCrossPromotionPlanDto) {
-    return this.workspace(userId).then((ws) => this.placements.unsentRemovals(ws, id, dto));
+    return this.workspace(userId).then((ws) =>
+      this.placements.unsentRemovals(ws, id, dto),
+    );
   }
 
   unsentChanges(userId: string, id: string, dto: CreateCrossPromotionPlanDto) {
-    return this.workspace(userId).then((ws) => storedUnsentChanges(this.prisma, ws, id, dto));
+    return this.workspace(userId).then((ws) =>
+      storedUnsentChanges(this.prisma, ws, id, dto),
+    );
   }
 
   workspaceIdOf(userId: string) {
@@ -426,7 +503,9 @@ export class CrossPromotionPlansService {
   }
 
   claimedSnapshot(userId: string, id: string, revision: number) {
-    return this.workspace(userId).then((ws) => this.placements.claimedSnapshot(ws, id, revision));
+    return this.workspace(userId).then((ws) =>
+      this.placements.claimedSnapshot(ws, id, revision),
+    );
   }
 
   preflightAddition(
@@ -434,19 +513,34 @@ export class CrossPromotionPlansService {
     id: string,
     dto: CreateCrossPromotionPlanDto,
     claim: NonNullable<CompletedSaveAddition['claim']>,
-    added: Awaited<ReturnType<CrossPromotionPlanPlacementStore['unsentAdditions']>>,
+    added: Awaited<
+      ReturnType<CrossPromotionPlanPlacementStore['unsentAdditions']>
+    >,
   ) {
     return this.workspace(userId).then((ws) =>
       this.placements.preflightAddition(ws, id, dto, claim, added),
     );
   }
 
-  claimAddition(userId: string, id: string, pendingId?: string, preserveError = false) {
-    return this.workspace(userId).then((ws) => this.placements.claimAddition(ws, id, pendingId, preserveError));
+  claimAddition(
+    userId: string,
+    id: string,
+    pendingId?: string,
+    preserveError = false,
+  ) {
+    return this.workspace(userId).then((ws) =>
+      this.placements.claimAddition(ws, id, pendingId, preserveError),
+    );
   }
 
-  releaseAddition(userId: string, id: string, claim: NonNullable<CompletedSaveAddition['claim']>) {
-    return this.workspace(userId).then((ws) => this.placements.releaseAddition(ws, id, claim));
+  releaseAddition(
+    userId: string,
+    id: string,
+    claim: NonNullable<CompletedSaveAddition['claim']>,
+  ) {
+    return this.workspace(userId).then((ws) =>
+      this.placements.releaseAddition(ws, id, claim),
+    );
   }
 
   async mergeHistorical(userId: string, id: string, sourcePlanId: string) {
@@ -484,7 +578,14 @@ export class CrossPromotionPlansService {
     claimToken: string,
   ) {
     await this.placements.writeChannelReplacement(
-      await this.workspace(userId), id, publicationId, channelId, dto, replacement, 'RESCHEDULING', claimToken,
+      await this.workspace(userId),
+      id,
+      publicationId,
+      channelId,
+      dto,
+      replacement,
+      'RESCHEDULING',
+      claimToken,
     );
   }
 
@@ -495,16 +596,23 @@ export class CrossPromotionPlansService {
     replacements: ReplacementPost[],
   ) {
     await assertReplaceable(
-      this.prisma, await this.workspace(userId), replacedPostIds, replacements,
+      this.prisma,
+      await this.workspace(userId),
+      replacedPostIds,
+      replacements,
     );
   }
 
   linksPost(userId: string, managedPostId: string) {
-    return this.workspace(userId).then((ws) => this.placements.linksPost(ws, managedPostId));
+    return this.workspace(userId).then((ws) =>
+      this.placements.linksPost(ws, managedPostId),
+    );
   }
 
   claimChannelRescheduling(userId: string, id: string) {
-    return this.workspace(userId).then((ws) => this.placements.claimChannelRescheduling(ws, id));
+    return this.workspace(userId).then((ws) =>
+      this.placements.claimChannelRescheduling(ws, id),
+    );
   }
 
   async markRescheduling(
@@ -568,7 +676,10 @@ export class CrossPromotionPlansService {
     const placements = json<
       Array<{ telegramChannelId: string; managedPostId: string }>
     >(row.placementPostIds, []);
-    const linkedPosts = { workspaceId, id: { in: placements.map(({ managedPostId }) => managedPostId) } };
+    const linkedPosts = {
+      workspaceId,
+      id: { in: placements.map(({ managedPostId }) => managedPostId) },
+    };
     await this.prisma.$transaction(async (tx) => {
       await tx.telegramManagedPost.deleteMany({
         where: {
@@ -576,22 +687,49 @@ export class CrossPromotionPlansService {
           NOT: unsettledPublication,
           OR: [
             { telegramRemoteStatus: 'AUTO_DELETED' },
-            { status: { not: 'PUBLISHED' }, telegramMessageIds: { isEmpty: true }, telegramScheduledMessageIds: { isEmpty: true } },
+            {
+              status: { not: 'PUBLISHED' },
+              telegramMessageIds: { isEmpty: true },
+              telegramScheduledMessageIds: { isEmpty: true },
+            },
           ],
         },
       });
-      if (await tx.telegramManagedPost.findFirst({ where: linkedPosts, select: { id: true } })) {
-        throw new ConflictException('A linked publication is still in progress or awaiting confirmation from Telegram.');
+      if (
+        await tx.telegramManagedPost.findFirst({
+          where: linkedPosts,
+          select: { id: true },
+        })
+      ) {
+        throw new ConflictException(
+          'A linked publication is still in progress or awaiting confirmation from Telegram.',
+        );
       }
       // Posts of an addition that stopped halfway would go out without their plan.
       await tx.crossPromotionPendingPlacement.deleteMany({
-        where: { planId: row.id, workspaceId, placementPostIds: { equals: [] } },
+        where: {
+          planId: row.id,
+          workspaceId,
+          placementPostIds: { equals: [] },
+        },
       });
-      if ((await tx.crossPromotionPendingPlacement.findMany({ where: { planId: row.id }, select: { id: true } })).length)
+      if (
+        (
+          await tx.crossPromotionPendingPlacement.findMany({
+            where: { planId: row.id },
+            select: { id: true },
+          })
+        ).length
+      )
         throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
       // A replacement may have linked a new post since the read: keep the plan that leads to it.
       const { count } = await tx.crossPromotionPlan.deleteMany({
-        where: { id: row.id, placementPostIds: { equals: row.placementPostIds as Prisma.InputJsonValue } },
+        where: {
+          id: row.id,
+          placementPostIds: {
+            equals: row.placementPostIds as Prisma.InputJsonValue,
+          },
+        },
       });
       if (!count) throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
     });
@@ -601,12 +739,20 @@ export class CrossPromotionPlansService {
   async removalContext(userId: string, id: string, revision?: number) {
     const workspaceId = await this.workspace(userId);
     const row = await this.prisma.crossPromotionPlan.findFirst({
-      where: { id, workspaceId, ...(revision !== undefined && { status: 'RESCHEDULING', revision }) },
+      where: {
+        id,
+        workspaceId,
+        ...(revision !== undefined && { status: 'RESCHEDULING', revision }),
+      },
       select: {
         id: true,
         title: true,
         placementPostIds: true,
-        pendingPlacements: { where: { NOT: { placementPostIds: { equals: [] } } }, select: { id: true }, take: 1 },
+        pendingPlacements: {
+          where: { NOT: { placementPostIds: { equals: [] } } },
+          select: { id: true },
+          take: 1,
+        },
       },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');

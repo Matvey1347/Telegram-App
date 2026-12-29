@@ -1,4 +1,5 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import * as scheduledTaskWakeNotifier from '../../../common/scheduled-task-wake-notifier';
@@ -376,6 +377,53 @@ describe('CrossPromotionPlansService', () => {
     });
     expect(update.data).not.toHaveProperty('publicationPost');
     expect(update.data).not.toHaveProperty('placementPostIds');
+  });
+
+  it('keeps individual promo choices when changing a legacy shared post', async () => {
+    const { service, prisma, row } = setup();
+    const publicationPost = {
+      ...payload.publicationPost,
+      partnerPostSource: 'CUSTOM' as const,
+    };
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce({
+      ...row,
+      revision: 7,
+      status: 'SCHEDULED',
+      publicationPost,
+    });
+    await service.updateDetails('user-1', row.id, {
+      title: row.title,
+      targets: payload.targets,
+      partnerPostSource: 'PROMO',
+    });
+    const [update] = prisma.crossPromotionPlan.update.mock.calls[0];
+    expect(update.data).toMatchObject({
+      publicationPost: { ...publicationPost, partnerPostSource: 'PROMO' },
+    });
+    expect(update.where).toMatchObject({ revision: 7 });
+    expect(update.data).not.toHaveProperty('placementPostIds');
+  });
+
+  it('refuses a stale mode update instead of overwriting newer publication data', async () => {
+    const { service, prisma, row } = setup();
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce({
+      ...row,
+      revision: 7,
+      status: 'SCHEDULED',
+    });
+    prisma.crossPromotionPlan.update.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('changed', {
+        code: 'P2025',
+        clientVersion: 'test',
+      }),
+    );
+    await expect(
+      service.updateDetails('user-1', row.id, {
+        title: row.title,
+        targets: payload.targets,
+        partnerPostSource: 'PROMO',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('allows a direct exchange without partner channels or promo targets', async () => {

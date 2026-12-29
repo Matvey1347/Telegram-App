@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
-import { CreateCrossPromotionPlanDto } from './dto';
+import { CreateCrossPromotionPlanDto, UpdateCrossPromotionPlanDetailsDto } from './dto';
 
 const pipe = new ValidationPipe({
   whitelist: true,
@@ -51,5 +51,17 @@ describe('cross-promotion partner channels removal', () => {
     await expect(
       pipe.transform({ ...payload, targets }, meta),
     ).resolves.toMatchObject({ targets });
+  });
+
+  it('accepts the individual-post mode when saving edited targets', async () => {
+    await expect(
+      pipe.transform(
+        { title: 'Promotion', targets: [], partnerPostSource: 'PROMO' },
+        {
+          type: 'body',
+          metatype: UpdateCrossPromotionPlanDetailsDto,
+        },
+      ),
+    ).resolves.toMatchObject({ partnerPostSource: 'PROMO' });
   });
 });

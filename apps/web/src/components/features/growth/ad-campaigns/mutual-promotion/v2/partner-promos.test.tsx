@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
 import type { Promo, TelegramChannel, TelegramInviteLinkOption } from "@/lib/api";
@@ -120,4 +120,29 @@ it("writes a separate custom post for the chosen repeated row", async () => {
   await user.type(screen.getByPlaceholderText("Post text"), "Second creative");
   await user.click(screen.getByRole("button", { name: "Done" }));
   expect(onCustom).toHaveBeenCalledWith("second", expect.objectContaining({ text: "Second creative" }));
+});
+
+it("keeps bot media when editing an imported post", async () => {
+  const user = userEvent.setup(), onCustom = vi.fn();
+  const imported = { ...emptyCrossPromotionPost(), text: "From bot", imageUrls: ["https://example.test/photo.jpg"] };
+  const replacement = { ...emptyCrossPromotionPost(), text: "Another bot post", imageUrls: ["https://example.test/other.jpg"] };
+  function Example() {
+    const [post, setPost] = useState<typeof imported>();
+    return <><button onClick={() => setPost(imported)}>Receive post</button><button onClick={() => setPost(replacement)}>Receive another</button>
+      <PartnerPromosStep targets={[{ clientId: "row", telegramChannelId: "a", promoId: null, inviteLinkId: "l-a", customPost: post }]}
+        channels={channels} sources={{ row: source("a") }} own={{ on: false, value: { source: "bot", draft: null } }} bot={bot}
+        linkTitle={() => "Link"} onAdd={vi.fn()} onRemove={vi.fn()} onTarget={vi.fn()} onPromo={vi.fn()} onLater={vi.fn()}
+        onOwn={vi.fn()} onOwnPost={vi.fn()} onCustom={onCustom} /></>;
+  }
+  renderWithI18n(<QueryClientProvider client={new QueryClient()}><Example /></QueryClientProvider>);
+  await user.click(screen.getByRole("button", { name: /No post chosen.*Change/ }));
+  await user.click(screen.getByRole("button", { name: /Create a post/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Receive post" }));
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await user.type(screen.getByPlaceholderText("Post text"), "!");
+  expect(screen.getByRole("dialog", { name: "Own post" }).querySelector('img[src="https://example.test/photo.jpg"]')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Receive another" }));
+  await waitFor(() => expect(screen.getByPlaceholderText("Post text")).toHaveValue("Another bot post"));
+  await user.click(screen.getAllByRole("button", { name: "Done" }).at(-1)!);
+  expect(onCustom).toHaveBeenCalledWith("row", expect.objectContaining({ text: "Another bot post", imageUrls: ["https://example.test/other.jpg"] }));
 });

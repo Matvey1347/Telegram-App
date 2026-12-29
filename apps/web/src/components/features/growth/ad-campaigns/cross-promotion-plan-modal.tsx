@@ -556,8 +556,13 @@ export function CrossPromotionPlanModal({
     setSubmittingSchedule(true);
     try {
       setError("");
+      const comparableTargets = targets.map((target) => {
+        if (!target.clientId?.startsWith("legacy-") || initial?.targets.some((saved) => saved.clientId === target.clientId)) return target;
+        const { clientId: _temporaryId, ...persisted } = target;
+        return persisted;
+      });
       const trackingChanged = kind === "DIRECT_MUTUAL" &&
-        JSON.stringify(targets) !== JSON.stringify(initial?.targets ?? []);
+        JSON.stringify(comparableTargets) !== JSON.stringify(initial?.targets ?? []);
       if (trackingChanged && !promoReady && targets.length) {
         const message = tx("Choose the promoted channel, promo and tracking invite link.");
         setError(message);
@@ -575,6 +580,7 @@ export function CrossPromotionPlanModal({
       await onUpdateDetails({
         title: effectiveTitle,
         ...(trackingChanged ? { targets } : {}),
+        ...(trackingChanged && outboundMode !== (initial?.publicationPost.partnerPostSource ?? "PROMO") ? { partnerPostSource: outboundMode } : {}),
         ...(iconId !== (initial?.publicationPost.iconId ?? null) ? { iconId } : {}),
         advertiserId,
         partnerTelegramUsername:

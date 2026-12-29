@@ -92,8 +92,11 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
   const onDefault = useCallback((id: string, patch: Partial<(typeof targets)[number]>) => {
     const row = targets.find((target) => (target.clientId ?? target.telegramChannelId) === id);
     if (editingPlan && plan?.targets.some(target => (target.clientId ?? target.telegramChannelId) === id || (id.startsWith("legacy-") && !target.clientId && target.telegramChannelId === row?.telegramChannelId))) return;
-    onTarget(id, patch);
-  }, [editingPlan, plan, onTarget, targets]);
+    setTargets((current) => {
+      if (patch.inviteLinkId && current.some((target) => (target.clientId ?? target.telegramChannelId) !== id && target.inviteLinkId === patch.inviteLinkId)) return current;
+      return current.map((target) => (target.clientId ?? target.telegramChannelId) === id ? { ...target, ...patch } : target);
+    });
+  }, [editingPlan, plan, setTargets, targets]);
 
   /** Everything the user answers goes through here: only then closing asks about the draft. */
   const act = <A extends unknown[]>(change: (...args: A) => void) => (...args: A) => { setTouched(true); change(...args); };
