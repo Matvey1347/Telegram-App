@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { isAxiosError } from "axios";
 import {
   useInfiniteQuery,
   useMutation,
@@ -36,6 +37,11 @@ import { FinanceMobileTransactionRow } from "@consumer-finance/web/components/le
 import { DesktopTransactionTable } from "@consumer-finance/web/components/ledger/finance-desktop-transaction-table";
 import { financePeriodDateRange } from "@consumer-finance/web/components/planning/finance-period-selector";
 import { FinanceCursorPagination } from "@consumer-finance/web/components/ui/finance-cursor-pagination";
+
+function importInProgress(error: unknown) {
+  return isAxiosError<{ code?: string }>(error) &&
+    error.response?.data?.code === "FINANCE_IMPORT_IN_PROGRESS";
+}
 
 export function FinanceTransactions({
   botId,
@@ -151,7 +157,10 @@ export function FinanceTransactions({
       invalidateDerived();
       pushToast(t.transactionDeleted, "info");
     },
-    onError: () => pushToast(t.transactionDeleteError, "error"),
+    onError: (error) => pushToast(
+      importInProgress(error) ? t.regularPaymentImportInProgress : t.transactionDeleteError,
+      "error",
+    ),
   });
   const undo = useMutation({
     mutationFn: (id: string) => consumerFinanceApi.undoTransaction(botId, id),
@@ -171,7 +180,12 @@ export function FinanceTransactions({
       invalidateDerived();
       pushToast(t.transactionRestored, "success");
     },
-    onError: () => pushToast(t.transactionUndoError, "error"),
+    onError: (error) => pushToast(
+      importInProgress(error)
+        ? t.regularPaymentImportInProgress
+        : t.transactionUndoError,
+      "error",
+    ),
   });
   if (accounts.isLoading || categories.isLoading)
     return <LoadingState text={t.loadingReferences} />;
