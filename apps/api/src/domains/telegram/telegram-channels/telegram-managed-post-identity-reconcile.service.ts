@@ -4,7 +4,6 @@ import {
   TelegramManagedPostOrigin,
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostStatus,
-  TelegramSourceType,
   type TelegramChannel,
 } from '@prisma/client';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
@@ -96,7 +95,6 @@ export class TelegramManagedPostIdentityReconcileService {
           where: {
             status: 'ACKED',
             ordinal: 0,
-            sourceType: TelegramSourceType.BOT,
           },
           select: { sourceId: true, messageIds: true },
           take: 1,
@@ -226,7 +224,6 @@ export class TelegramManagedPostIdentityReconcileService {
         const receipt = post.sendOperations?.[0];
         const acknowledgedPhoto =
           post.status === TelegramManagedPostStatus.PUBLISHED &&
-          post.sourceType === TelegramSourceType.BOT &&
           post.telegramLinkSource === TelegramManagedPostLinkSource.AUTO &&
           post.publishMode === 'MEDIA_WITH_CAPTION' &&
           /!\[(?:📢|📣)\]\(tg:\/\/emoji\?id=\d+\)/.test(post.text ?? '') &&

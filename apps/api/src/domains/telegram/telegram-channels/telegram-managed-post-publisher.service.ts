@@ -23,6 +23,7 @@ import {
 } from './telegram-managed-post-rescheduler.remote';
 import {
   isOrganicPost,
+  premiumEmojiHtml,
   publicationSendGuard,
   wantsPremiumEmojiSender,
 } from './managed-post-premium-emoji-sender';
@@ -477,10 +478,7 @@ export class TelegramManagedPostPublisherService {
             params: {
               ...this.telegramChannelAccessService.accountCredentials(account),
               channel: channelReference,
-              html,
-              textHtmlParts,
-              captionHtml,
-              followupHtmlParts,
+              ...(await premiumEmojiHtml(this.prisma, render)),
               imageUrls: post.imageUrls,
               mediaItems,
               scheduleAt,

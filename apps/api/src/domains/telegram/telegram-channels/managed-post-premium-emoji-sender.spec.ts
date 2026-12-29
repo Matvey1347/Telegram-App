@@ -1,4 +1,5 @@
 import {
+  premiumEmojiHtml,
   publicationSendGuard,
   wantsPremiumEmojiSender,
 } from './managed-post-premium-emoji-sender';
@@ -191,6 +192,34 @@ describe('preparation limit', () => {
     jest.advanceTimersByTime(60_000);
     expect(signal!.aborted).toBe(false);
   });
+});
+
+it('sends the emoji the avatar document was made for, only on this path', async () => {
+  const html = '<tg-emoji emoji-id="55">📢</tg-emoji> Channel';
+  const fixed = '<tg-emoji emoji-id="55">📣</tg-emoji> Channel';
+  const render = {
+    html,
+    captionHtml: html,
+    textHtmlParts: [html],
+    followupHtmlParts: [html],
+  };
+  const prisma = {
+    channelAvatarEmojiAsset: {
+      findMany: jest.fn().mockResolvedValue([{ customEmojiId: '55' }]),
+    },
+  } as never;
+  await expect(
+    managedPostDeliveryContext.run(
+      delivery({ premiumSender: 'MTPROTO:premium' }),
+      () => premiumEmojiHtml(prisma, render),
+    ),
+  ).resolves.toEqual({
+    html: fixed,
+    captionHtml: fixed,
+    textHtmlParts: [fixed],
+    followupHtmlParts: [fixed],
+  });
+  await expect(premiumEmojiHtml(prisma, render)).resolves.toEqual(render);
 });
 
 it('publishes through the Premium account once and never edits the message', async () => {
