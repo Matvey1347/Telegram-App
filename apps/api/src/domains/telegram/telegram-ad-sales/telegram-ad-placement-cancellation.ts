@@ -180,8 +180,12 @@ async function startCancellation(
   });
 }
 
-async function takePostOff(
-  operations: Operations,
+/** Takes an unpublished post off, or proves what became of it when Telegram's answer was lost. */
+export async function takePostOff(
+  operations: Pick<
+    Operations,
+    'telegramManagedPostMoveService' | 'telegramManagedPostPublicationService'
+  >,
   userId: string,
   workspaceId: string,
   post: { channelId: string; postId: string },
