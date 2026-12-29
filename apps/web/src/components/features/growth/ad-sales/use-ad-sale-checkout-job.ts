@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import type { TelegramAdSale } from "@telegram-system/shared";
+import { AD_SALE_SAVED_WITHOUT_THIS_POST, type TelegramAdSale } from "@telegram-system/shared";
 import { telegramAdSalesApi } from "@/lib/api";
 import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { invalidateTelegramAdSaleCheckoutFailure } from "@/lib/features/growth/telegram-ad-sales-query";
@@ -75,7 +75,9 @@ export function useAdSaleCheckoutJob() {
         // The answer to an earlier press was lost and its job has ended without the posts since: this press asks to finish them.
         const unfinished = replayed && ["PARTIAL", "FAILED", "CANCELLED"].includes(job.status) && lacksPost(payload, sale);
         if (!unfinished) track(job);
-        else if (!job.canRetry || !await retry(job.id).catch(() => null)) throw new Error(t?.("adSale.savedWithoutPost") ?? "The posts are not scheduled");
+        // The code says that another press will not help: the post is added in the deal.
+        else if (!job.canRetry) throw Object.assign(new Error("The posts are not scheduled"), { code: AD_SALE_SAVED_WITHOUT_THIS_POST });
+        else if (!await retry(job.id).catch(() => null)) throw new Error(t?.("adSale.savedWithoutPost") ?? "The posts are not scheduled");
       }
       clearAdSaleCheckoutAttempt(attempt.key, attempt.workspaceId);
       return { sale, workspaceId: attempt.workspaceId };
