@@ -188,7 +188,13 @@ function setup() {
   );
   const run = jest.fn().mockResolvedValue({ status: 'SUCCEEDED' });
   registry.register({ kind: 'cross_promotion.schedule', authorize, run });
-  registry.register({ kind: 'ad_sale.checkout', authorize, run });
+  const stepResults = jest.fn();
+  registry.register({
+    kind: 'ad_sale.checkout',
+    authorize,
+    run,
+    result: stepResults,
+  });
   const runner = { wake: jest.fn(), notifyCancel: jest.fn() };
   const cache = new ResponseCacheService();
   const service = new WorkspaceJobsService(
@@ -198,7 +204,16 @@ function setup() {
     runner as unknown as WorkspaceJobRunner,
     cache,
   );
-  return { prisma, workspace, authorize, service, runner, cache, registry };
+  return {
+    prisma,
+    workspace,
+    authorize,
+    service,
+    runner,
+    cache,
+    registry,
+    stepResults,
+  };
 }
 
 const admission = (
@@ -652,6 +667,47 @@ describe('WorkspaceJobsService', () => {
       service.cancel('author', running.job.id),
     ).rejects.toMatchObject({
       response: { code: 'WORKSPACE_JOB_NOT_CANCELLABLE' },
+    });
+  });
+
+  it('keeps what is known of the steps when a job without executor is cancelled', async () => {
+    const { service, prisma, stepResults } = setup();
+    stepResults.mockResolvedValue({ p1: { post: 'DONE' } });
+    const payload = { drafts: { p1: {} } };
+    const { job } = await service.admit(
+      admission({
+        kind: 'ad_sale.checkout',
+        subject: { type: 'TELEGRAM_AD_SALE', id: 'sale-1', title: 'Ad' },
+        payload,
+      }),
+    );
+    // Only a finished job has a result.
+    prisma.rows[0].result = 'of an earlier attempt';
+    prisma.workspaceJob.findFirst.mockResolvedValueOnce(null);
+    await expect(service.result('w1', job.id)).resolves.toBeNull();
+    expect(prisma.workspaceJob.findFirst).toHaveBeenLastCalledWith({
+      where: {
+        id: job.id,
+        workspaceId: 'w1',
+        status: { notIn: ['QUEUED', 'RUNNING'] },
+      },
+      select: { result: true },
+    });
+
+    await service.cancel('author', job.id);
+
+    expect(stepResults).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: 'w1',
+        subjectId: 'sale-1',
+        payload,
+      }),
+      null,
+    );
+    expect(prisma.rows[0]).toMatchObject({
+      status: 'CANCELLED',
+      payload: Prisma.DbNull,
+      result: { p1: { post: 'DONE' } },
     });
   });
 

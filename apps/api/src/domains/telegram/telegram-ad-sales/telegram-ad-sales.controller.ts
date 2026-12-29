@@ -4,6 +4,8 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -12,7 +14,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import type { TelegramAdSaleCheckoutAttempt } from '@telegram-system/shared';
+import type {
+  TelegramAdSaleCheckoutAdmission,
+  TelegramAdSaleCheckoutAttempt,
+} from '@telegram-system/shared';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
@@ -26,15 +31,17 @@ import {
   TelegramAdSaleDisplayQueryDto,
 } from './dto';
 import { TelegramAdSalesBulkService } from './telegram-ad-sales-bulk.service';
+import { TelegramAdSalesCheckoutAdmissionService } from './telegram-ad-sales-checkout-admission.service';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import { TelegramAdSalesEditWorkflowService } from './telegram-ad-sales-edit-workflow.service';
+import { TelegramAdSaleIdleGuard } from './telegram-ad-sale-idle.guard';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdSaleBotNotificationService } from './telegram-ad-sale-bot-notification.service';
 
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracking.service';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, TelegramAdSaleIdleGuard)
 @Controller('telegram-ad-sales')
 export class TelegramAdSalesController {
   constructor(
@@ -46,6 +53,7 @@ export class TelegramAdSalesController {
     private readonly streamResponse: StreamResponseService,
     private readonly access: TelegramAdSalesHttpAuthorizationService,
     private readonly campaignTracking: TelegramAdCampaignTrackingService,
+    private readonly checkoutAdmission: TelegramAdSalesCheckoutAdmissionService,
   ) {}
 
   @Get(':saleId/bot-notification-preview')
@@ -82,6 +90,18 @@ export class TelegramAdSalesController {
   ) {
     await this.access.requireCheckout(user.sub, dto);
     return this.checkoutService.create(user.sub, dto);
+  }
+
+  /** Saves the deal and starts the job that creates and schedules its posts. */
+  @Post('checkout-jobs')
+  @HttpCode(202)
+  async admitCheckout(
+    @CurrentUser() user: JwtUser,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateTelegramAdSaleCheckoutDto,
+  ): Promise<TelegramAdSaleCheckoutAdmission> {
+    await this.access.requireCheckout(user.sub, dto);
+    return this.checkoutAdmission.admit(user.sub, dto, key);
   }
 
   @Post('checkout-workflow')

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type {
   TelegramAdSale,
@@ -205,6 +205,7 @@ describe("SalesTab", () => {
         rates={undefined}
         onOpenSale={onOpenSale}
         onDeleteSale={remove}
+        saleAccess={() => ({ edit: true, pay: true, remove: true })}
       />,
     );
 
@@ -318,6 +319,26 @@ describe("SalesTab", () => {
     expect(screen.getByText(/· 1\/24$/)).toBeTruthy();
     expect(screen.queryByLabelText("Publication pending")).toBeNull();
     expect(screen.queryByText(/Publishes in/)).toBeNull();
+  });
+
+  it("offers only the actions the member may take, and none without rights", () => {
+    const sale = { id: "sale-1", advertiserName: "Ann", placements: [], settlementCurrency: "USD" } as unknown as TelegramAdSaleListItem;
+    const list = (saleAccess?: ComponentProps<typeof SalesTab>["saleAccess"]) => (
+      <SalesTab sales={[sale]} channels={[]} loading={false} error={null} page={1} pageSize={25} search="" settings={undefined} rates={undefined}
+        onPageChange={vi.fn()} onPageSizeChange={vi.fn()} onSearchChange={vi.fn()} onOpenSale={vi.fn()} onDeleteSale={vi.fn()} saleAccess={saleAccess} />
+    );
+    const viewer = renderSales(list(() => ({ edit: false, pay: false, remove: false })));
+    expect(screen.getByText("Ann")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Actions for/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Leads paid" })).toBeNull();
+    viewer.unmount();
+    const loading = renderSales(list());
+    expect(screen.queryByRole("button", { name: /Actions for/ })).toBeNull();
+    loading.unmount();
+    renderSales(list(() => ({ edit: true, pay: false, remove: false })));
+    fireEvent.click(screen.getByRole("button", { name: /Actions for/ }));
+    expect(screen.getByRole("menuitem", { name: "Edit deal" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Delete deal" })).toBeNull();
   });
 
   it("highlights a leads deal nobody paid for as not paid, and only that one", () => {

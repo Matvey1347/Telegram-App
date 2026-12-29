@@ -23,6 +23,7 @@ import {
   WORKSPACE_JOB_MAX_ATTEMPTS,
 } from './workspace-job-retry';
 import { WORKSPACE_JOB_RETENTION_MS } from './workspace-job.mapper';
+import { finalResult } from './workspace-job-result';
 
 const MAX_RUNNING = 3;
 /**
@@ -302,9 +303,8 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
    * A cancel set through another process may not have reached the session:
    * the job must not sit out its retry pause with the flag on.
    */
-  private async cancelWaiting(
-    row: Pick<WorkspaceJobRow, 'id' | 'workspaceId'>,
-  ) {
+  private async cancelWaiting(row: WorkspaceJobRow) {
+    const result = await finalResult(this.registry, row, null);
     const now = new Date();
     const { count } = await this.prisma.workspaceJob.updateMany({
       where: {
@@ -314,6 +314,7 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
       },
       data: {
         status: 'CANCELLED',
+        ...result,
         nextAttemptAt: null,
         finishedAt: now,
         expiresAt: new Date(now.getTime() + WORKSPACE_JOB_RETENTION_MS),
@@ -348,6 +349,7 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
     // after a pause. So does an error outside a step. An error while a step
     // was in flight may hide a remote call that did happen: that job fails
     // and only a person may retry it.
+    const answered = result && (result.failures ?? []);
     const broken = !result && (!stop || stop === 'infra');
     let failure = exhausted ? WORKSPACE_JOB_ATTEMPTS_EXHAUSTED : null;
     if (broken && !stop && session.stepInFlight) {
@@ -365,9 +367,11 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
     let saved = false;
     if (status) {
       const failures = result?.failures ?? [];
+      const steps = await finalResult(this.registry, row, answered);
       const finishedAt = new Date();
       saved = await session.release({
         status,
+        ...steps,
         failedCount: Math.max(session.failedSteps, failures.length),
         failures: failures.slice(
           0,

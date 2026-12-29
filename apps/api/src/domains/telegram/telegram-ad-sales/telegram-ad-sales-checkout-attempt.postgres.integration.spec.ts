@@ -7,7 +7,12 @@ import {
   type Prisma,
 } from '@prisma/client';
 import { testPrismaClient } from '@api/test-support/test-prisma-client';
+import { WorkspaceJobRegistry } from '../../operations/workspace-jobs/workspace-job-registry.service';
+import { WorkspaceJobRunner } from '../../operations/workspace-jobs/workspace-job-runner.service';
+import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 import type { CreateTelegramAdSaleCheckoutDto } from './dto';
+import { TelegramAdSaleCheckoutJob } from './telegram-ad-sale-checkout-job';
+import { TelegramAdSalesCheckoutAdmissionService } from './telegram-ad-sales-checkout-admission.service';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
@@ -74,7 +79,7 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
         type: 'income',
       },
     });
-    const telegram = { creates: true, schedules: true };
+    const telegram = { creates: true, schedules: true, calls: 0 };
     const createManagedPost = (
       _userId: string,
       telegramChannelId: string,
@@ -106,7 +111,10 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
     const categories = {
       ensureSystemCategories: () => Promise.resolve(),
     } as never;
-    const cache = { clearByPrefix: () => undefined } as never;
+    const cache = {
+      clearByPrefix: () => undefined,
+      clearWorkspace: () => undefined,
+    } as never;
     const sales = new TelegramAdSalesService(
       db as never,
       workspace,
@@ -119,10 +127,12 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
         ensureAdvertiseSystemGroup: () => Promise.resolve({ id: 'group' }),
       } as never,
       {
-        scheduleManagedPost: () =>
-          telegram.schedules
+        scheduleManagedPost: () => {
+          telegram.calls += 1;
+          return telegram.schedules
             ? Promise.resolve()
-            : Promise.reject(new Error('The bot is not an admin')),
+            : Promise.reject(new Error('The bot is not an admin'));
+        },
       } as never,
       none,
       none,
@@ -141,6 +151,33 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
       none,
       cache,
       sales,
+    );
+    const registry = new WorkspaceJobRegistry();
+    const handler = new TelegramAdSaleCheckoutJob(db as never, registry, none);
+    registry.register({
+      kind: 'ad_sale.checkout',
+      authorize: () => Promise.resolve(true),
+      result: (job, failures) => handler.result(job, failures),
+      run: (context) =>
+        handler.run(context, { sales, channels: () => Promise.resolve([]) }),
+    });
+    const startRunner = () => {
+      const runner = new WorkspaceJobRunner(db as never, registry, cache);
+      cleanups.unshift(() => runner.drainForShutdown());
+      return runner;
+    };
+    const jobs = new WorkspaceJobsService(
+      db as never,
+      workspace,
+      registry,
+      startRunner(),
+      cache,
+    );
+    const admission = new TelegramAdSalesCheckoutAdmissionService(
+      workspace,
+      checkout,
+      sales,
+      jobs,
     );
     const key = randomUUID();
     const scheduledAt = new Date(Date.now() + 86_400_000).toISOString();
@@ -182,6 +219,22 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
       send: (request: CreateTelegramAdSaleCheckoutDto) =>
         checkout.createWorkflow(user.id, request),
       attempt: () => checkout.findAttempt(workspaceId, key),
+      admit: (request: CreateTelegramAdSaleCheckoutDto) =>
+        admission.admit(user.id, request, key),
+      retry: (id: string) => jobs.retry(user.id, id),
+      startRunner,
+      jobRows: () => db.workspaceJob.findMany({ where: { workspaceId } }),
+      /** The only job of the workspace, once it has ended. */
+      ended: async () => {
+        for (let turn = 0; turn < 200; turn += 1) {
+          const [job] = await db.workspaceJob.findMany({
+            where: { workspaceId, status: { notIn: ['QUEUED', 'RUNNING'] } },
+          });
+          if (job) return job;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        throw new Error('The job did not end');
+      },
       /** Deals, payments, money movements and posts of the workspace. */
       written: async () => {
         const where = { where: { workspaceId } };
@@ -282,4 +335,89 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
       expect(await f.written()).toEqual([1, 1, 1, 1]);
     },
   );
+
+  describe('as a job (#272)', () => {
+    it('makes one deal, payment, job and post of a sale sent from four tabs at once', async () => {
+      const f = await fixture();
+      const answers = await Promise.allSettled(
+        [1, 2, 3, 4].map(() => f.admit(f.dto())),
+      );
+      expect(answers.some((answer) => answer.status === 'fulfilled')).toBe(
+        true,
+      );
+      // Whatever a tab was told, a repeat joins the same job.
+      const joined = await f.admit(f.dto());
+      expect(joined.replayed).toBe(true);
+
+      expect(await f.ended()).toMatchObject({
+        id: joined.job?.id,
+        status: 'SUCCEEDED',
+        payload: null,
+      });
+      expect(await f.jobRows()).toHaveLength(1);
+      expect(await f.written()).toEqual([1, 1, 1, 1]);
+      expect(f.telegram.calls).toBe(1);
+    });
+
+    it('answers a repeat after the end with the kept result and starts nothing', async () => {
+      const f = await fixture();
+      const first = await f.admit(f.dto());
+      expect(first).toMatchObject({ replayed: false, result: null });
+      await f.ended();
+
+      const again = await f.admit(f.dto());
+
+      const [{ id }] = first.sale.placements;
+      expect(again).toMatchObject({
+        replayed: true,
+        sale: { id: first.sale.id },
+        job: { id: first.job?.id, status: 'SUCCEEDED' },
+        result: { [id]: { post: 'DONE', schedule: 'DONE' } },
+      });
+      expect(f.telegram.calls).toBe(1);
+      expect(await f.written()).toEqual([1, 1, 1, 1]);
+    });
+
+    it.each(['creates', 'schedules'] as const)(
+      'keeps a failed step (%s) until the job is retried, which finishes it once',
+      async (step) => {
+        const f = await fixture();
+        f.telegram[step] = false;
+        const { job, sale } = await f.admit(f.dto());
+        await f.ended();
+        const [{ id }] = sale.placements;
+        // A repeat of the request is not a retry.
+        expect(await f.admit(f.dto())).toMatchObject({
+          job: { canRetry: true },
+          result: {
+            [id]:
+              step === 'creates'
+                ? { post: 'FAILED', schedule: 'NOT_STARTED' }
+                : { post: 'DONE', schedule: 'FAILED' },
+          },
+        });
+
+        f.telegram[step] = true;
+        await f.retry(job!.id);
+
+        expect(await f.ended()).toMatchObject({
+          id: job!.id,
+          status: 'SUCCEEDED',
+          result: { [id]: { post: 'DONE', schedule: 'DONE' } },
+        });
+        expect(await f.written()).toEqual([1, 1, 1, 1]);
+      },
+    );
+
+    it('refuses other answers under the key and leaves the first deal alone', async () => {
+      const f = await fixture();
+      await f.admit(f.dto(400));
+      await f.ended();
+      expect(refusals(await Promise.allSettled([f.admit(f.dto(500))]))).toEqual(
+        [AD_SALE_CHECKOUT_KEY_USED],
+      );
+      expect(await f.paid()).toEqual([400]);
+      expect(await f.written()).toEqual([1, 1, 1, 1]);
+    });
+  });
 });

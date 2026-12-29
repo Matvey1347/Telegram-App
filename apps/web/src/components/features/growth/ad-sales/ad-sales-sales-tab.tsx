@@ -32,6 +32,7 @@ import { isUnpaidLeadsDeal } from "./pay-leads-model";
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
 import { useUiText, type UiText } from "@/i18n/ui-text";
 import { DIRECT_SALE_NAME } from "./ad-sale-client-name";
+import type { DealAccess } from "./v2/use-deal-access";
 
 const panelClass = "rounded-[18px] border border-neutral-800 bg-[#111111]";
 
@@ -97,6 +98,8 @@ export function SalesTab(props: {
   rates: Awaited<ReturnType<typeof currenciesApi.listLatestRates>> | undefined;
   onOpenSale: (saleId: string) => void;
   onDeleteSale: (sale: TelegramAdSaleListItem) => Promise<void>;
+  /** What this member may do with a listed deal; without it the list only opens deals. */
+  saleAccess?: (sale: TelegramAdSaleListItem) => DealAccess;
   onPayLeads?: () => void;
   /** The v2 list opens the new-sale flow from itself; the classic page has it in the header. */
   onCreateSale?: () => void;
@@ -182,6 +185,7 @@ export function SalesTab(props: {
               <tbody className="divide-y divide-neutral-800">
                 {props.sales.map((sale) => {
                   const receivedPayment = nativeAdSalePayment(sale);
+                  const can = props.saleAccess?.(sale);
                   const clientTelegramUsername =
                     adSaleClientTelegramUsername(sale);
                   const linkedPosts = sale.placements.filter(
@@ -320,7 +324,7 @@ export function SalesTab(props: {
                           className="relative px-2 py-3 text-right"
                           onClick={(event) => event.stopPropagation()}
                         >
-                          <button
+                          {can?.edit || can?.remove ? <button
                             type="button"
                             aria-label={tx("Actions for {name}", { name: adSaleClientLabel(sale, tx) })}
                             className="rounded-md p-2 text-neutral-400 hover:bg-neutral-800 hover:text-white"
@@ -331,37 +335,39 @@ export function SalesTab(props: {
                             }
                           >
                             <MoreVertical size={20} />
-                          </button>
-                          {menuSaleId === sale.id ? (
+                          </button> : null}
+                          {menuSaleId === sale.id && can ? (
                             <div
                               ref={menuRef}
                               role="menu"
                               className="absolute bottom-2 right-11 z-30 w-44 rounded-lg border border-neutral-700 bg-neutral-950 p-1 text-left shadow-xl"
                             >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-neutral-200 hover:bg-neutral-800"
-                                onClick={() => {
-                                  setMenuSaleId(null);
-                                  props.onOpenSale(sale.id);
-                                }}
-                              >
-                                <Pencil size={16} />{" "}{tx("Edit deal")}
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-neutral-200 hover:bg-neutral-800"
-                                disabled={botConfirmation.isPending}
-                                onClick={() => {
-                                  setMenuSaleId(null);
-                                  botConfirmation.mutate(sale.id);
-                                }}
-                              >
-                                <Bot size={16} />{" "}{tx("Send confirmation to bot")}
-                              </button>
-                              <button
+                              {can.edit ? <>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-neutral-200 hover:bg-neutral-800"
+                                  onClick={() => {
+                                    setMenuSaleId(null);
+                                    props.onOpenSale(sale.id);
+                                  }}
+                                >
+                                  <Pencil size={16} />{" "}{tx("Edit deal")}
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-neutral-200 hover:bg-neutral-800"
+                                  disabled={botConfirmation.isPending}
+                                  onClick={() => {
+                                    setMenuSaleId(null);
+                                    botConfirmation.mutate(sale.id);
+                                  }}
+                                >
+                                  <Bot size={16} />{" "}{tx("Send confirmation to bot")}
+                                </button>
+                              </> : null}
+                              {can.remove ? <button
                                 type="button"
                                 role="menuitem"
                                 className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-rose-300 hover:bg-rose-950/50"
@@ -371,7 +377,7 @@ export function SalesTab(props: {
                                 }}
                               >
                                 <Trash2 size={16} />{" "}{tx("Delete deal")}
-                              </button>
+                              </button> : null}
                             </div>
                           ) : null}
                         </td>
