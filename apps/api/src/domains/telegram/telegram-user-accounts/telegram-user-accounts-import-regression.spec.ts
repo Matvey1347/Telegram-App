@@ -1,3 +1,7 @@
+import {
+  TelegramUserAccountChannelsJob,
+  type AccountChannelsPayload,
+} from './telegram-user-account-channels-job';
 import { TelegramUserAccountsService } from './telegram-user-accounts.service';
 const containing = (value: Record<string, unknown>): unknown =>
   expect.objectContaining(value);
@@ -57,8 +61,9 @@ function setup(
     upsertAccess: jest.fn().mockResolvedValue({}),
     recordDataSource: jest.fn().mockResolvedValue({}),
   };
-  const syncNow = jest.fn().mockResolvedValue(undefined);
+  const syncNow = jest.fn().mockResolvedValue({ steps: [] });
   const avatarEmojis = { enqueueInitial: jest.fn().mockResolvedValue(undefined) };
+  const getAdminChannels = jest.fn();
   const service = new TelegramUserAccountsService(
     prisma as never,
     {
@@ -66,7 +71,7 @@ function setup(
     } as never,
     { decrypt: jest.fn().mockReturnValue('decrypted') } as never,
     {
-      getAdminChannels: jest.fn().mockResolvedValue([
+      getAdminChannels: getAdminChannels.mockResolvedValue([
         {
           id: '-100123',
           title: 'Current channel',
@@ -85,7 +90,7 @@ function setup(
     { writeStructured: jest.fn() } as never,
     undefined, undefined, undefined, avatarEmojis as never,
   );
-  return { service, prisma, importPolicy, saved, syncNow, avatarEmojis, sourceAccess };
+  return { service, getAdminChannels, prisma, importPolicy, saved, syncNow, avatarEmojis, sourceAccess };
 }
 describe('typed Telegram channel import read model', () => {
   it.each([
@@ -145,4 +150,96 @@ describe('typed Telegram channel import read model', () => {
     } else expect(f.avatarEmojis.enqueueInitial).not.toHaveBeenCalled();
   });
 
+  it('creates a channel together with the dates its history is read from', async () => {
+    const f = setup(null);
+    await f.service.importChannels('user', 'account', {
+      channels: [{ telegramChannelId: '-100123' }],
+    });
+    expect(f.prisma.telegramChannel.create).toHaveBeenCalledWith({
+      data: containing(policy),
+    });
+  });
+});
+
+/** The job over the real import: what a read answers must reach its outcome. */
+describe('channels.import_account over the real import', () => {
+  function run(f: ReturnType<typeof setup>, ids = ['-100123']) {
+    const kept: AccountChannelsPayload[] = [];
+    const access = { memberId: 'm1', isOwner: true, permissionKeys: [] };
+    const job = new TelegramUserAccountChannelsJob(
+      {} as never,
+      {
+        registerRequestByContextId: jest.fn(),
+        resolve: () =>
+          Promise.resolve({ context: () => Promise.resolve(access) }),
+      } as never,
+      {} as never,
+    );
+    const result = job.run(
+      {
+        job: {
+          id: 'job-1',
+          workspaceId: 'workspace',
+          actorUserId: 'user',
+          subjectId: 'account',
+          payload: {
+            channels: ids.map((telegramChannelId) => ({
+              item: { telegramChannelId },
+              title: 'Current channel',
+            })),
+          },
+        } as never,
+        checkpoint: () => Promise.resolve(),
+        progress: () => Promise.resolve(),
+        keep: (payload) => kept.push(payload as AccountChannelsPayload),
+      },
+      f.service,
+    );
+    return { result, kept };
+  }
+
+  it('does not call a channel done when its history was not read', async () => {
+    const f = setup(null);
+    f.syncNow.mockResolvedValue({
+      status: 'failed',
+      steps: [
+        { step: 'historical_posts', status: 'failed', message: 'FLOOD_WAIT' },
+      ],
+    });
+    const { result, kept } = run(f);
+    await expect(result).resolves.toMatchObject({
+      status: 'FAILED',
+      failures: [
+        {
+          stepKey: '-100123',
+          error: { code: 'TELEGRAM_CHANNEL_SYNC_FAILED' },
+          retryable: true,
+        },
+      ],
+    });
+    expect(kept).toEqual([]);
+  });
+
+  it('takes limited visibility of a section for an answer', async () => {
+    const f = setup(null);
+    f.syncNow.mockResolvedValue({
+      status: 'partial',
+      steps: [{ step: 'historical_posts', status: 'partial' }],
+    });
+    await expect(run(f).result).resolves.toEqual({ status: 'SUCCEEDED' });
+  });
+
+  it('reads the dialogs of the account once for all channels', async () => {
+    const f = setup(null);
+    const channel = { title: 'C', username: null, isCreator: true };
+    f.getAdminChannels.mockResolvedValue([
+      { ...channel, id: '-1' },
+      { ...channel, id: '-2' },
+    ]);
+    await expect(run(f, ['-1', '-2']).result).resolves.toEqual({
+      status: 'SUCCEEDED',
+    });
+    expect(f.syncNow).toHaveBeenCalledTimes(2);
+    expect(f.getAdminChannels).toHaveBeenCalledTimes(1);
+  });
 });
