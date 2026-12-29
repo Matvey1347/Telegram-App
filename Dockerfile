@@ -19,6 +19,7 @@ COPY . .
 # directly (NEXT_PUBLIC_* values are inlined at build time).
 ARG NEXT_PUBLIC_API_URL=/api
 ARG RAILWAY_API_PROXY=true
+ARG RAILWAY_GIT_COMMIT_SHA
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 make g++ \

@@ -73,6 +73,17 @@ describe("v2 deal window", () => {
     }
   });
 
+  it("opens a reserved leads deal with seven linked placements and no lead price yet", () => {
+    const sale = { ...deal, dealKind: "LEADS", status: "RESERVED", leadUnitPrice: null, leadCount: null,
+      financeSkipped: true, settlementCurrency: "UAH", placements: Array.from({ length: 7 }, (_, index) => ({
+        ...deal.placements[0], id: `p${index}`, telegramChannelId: `c${index}`, timezone: "Europe/Kyiv",
+        scheduledAt: "2030-12-29T16:10:00.000Z", status: "SCHEDULED", managedPostId: `m${index}`,
+        managedPost: { id: `m${index}`, title: "Ad", text: "Ad text" },
+      })) } as unknown as TelegramAdSale;
+    render(card(sale));
+    expect(screen.getByRole("region", { name: "Client" })).toHaveTextContent("Leads");
+  });
+
   it("says that the only placement did not go out, even when its post carries no error", () => {
     const missed = { ...deal, placements: [{ ...deal.placements[0], status: "MISSED", scheduledAt: "2020-03-01T10:00:00.000Z", managedPostId: "m" }] };
     render(card(missed as unknown as TelegramAdSale));
