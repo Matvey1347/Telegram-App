@@ -10,7 +10,8 @@ import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-
 /**
  * While the job of a sale is unfinished, the routes that change that sale
  * answer `WORKSPACE_JOB_SUBJECT_BUSY` (ADR 0002). Put on whole controllers, so
- * a new route is covered too: every `:saleId` and `:id` there is a sale.
+ * a new route is covered too: every `:saleId` and `:id` there is a sale. Only
+ * `pay-leads` names its sales in the body: it adds money and touches no post.
  */
 @Injectable()
 export class TelegramAdSaleIdleGuard implements CanActivate {

@@ -137,6 +137,20 @@ describe('TelegramAdSaleCheckoutJob', () => {
     expect(calls).toEqual(['schedule drafted']);
   });
 
+  // Review of #2862: a retry made a second draft for a scheduled placement.
+  it('makes no post for a scheduled placement that was untied from its own', async () => {
+    const { run, calls, progress } = setup([
+      placement('untied', { status: 'SCHEDULED' }),
+    ]);
+
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+
+    expect(calls).toEqual([]);
+    expect(progress).toHaveBeenLastCalledWith(
+      expect.objectContaining({ completed: 2, failed: 0 }),
+    );
+  });
+
   it('goes on to schedule a post another request has just made', async () => {
     const placements = [placement('p1')];
     const { run, sales, calls } = setup(placements);
@@ -331,8 +345,11 @@ describe('TelegramAdSaleCheckoutJob', () => {
       error: { code: `AD_SALE_CHECKOUT_${code}`, message: '' },
       retryable: false,
     });
-    const result = (failures: ReturnType<typeof failure>[] | null) => {
-      const findMany = jest.fn().mockResolvedValue(saved);
+    const result = (
+      failures: ReturnType<typeof failure>[] | null,
+      rows: object[] = saved,
+    ) => {
+      const findMany = jest.fn().mockResolvedValue(rows);
       const job = new TelegramAdSaleCheckoutJob(
         { telegramAdSalePlacement: { findMany } } as never,
         {} as never,
@@ -362,6 +379,22 @@ describe('TelegramAdSaleCheckoutJob', () => {
         gone: { post: 'UNKNOWN', schedule: 'UNKNOWN' },
       });
     });
+
+    // A late post is sent at once, and the answer of Telegram may be lost.
+    it.each([
+      ['DRAFT', 'FAILED'],
+      ['SCHEDULED', 'FAILED'],
+      ['PUBLISHING', 'UNKNOWN'],
+      ['FAILED', 'UNKNOWN'],
+    ])(
+      'calls the sending of a post left as %s %s after an error',
+      async (status, schedule) => {
+        const rows = [{ ...saved[2], managedPost: { status } }];
+        await expect(
+          result([failure('unsure:schedule', 'SCHEDULE_FAILED')], rows),
+        ).resolves.toMatchObject({ unsure: { post: 'DONE', schedule } });
+      },
+    );
 
     it('calls nothing failed or unstarted after a cancel or a crash', async () => {
       await expect(result(null)).resolves.toEqual({

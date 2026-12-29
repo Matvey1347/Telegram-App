@@ -31,6 +31,8 @@ const LATE_SEND_MS = 15 * 60_000;
 
 /** A placement whose post waits for its time or is out. */
 const SCHEDULED = ['SCHEDULED', 'PUBLISHED', 'COMPLETED'];
+/** Statuses of a post whose sending was never tried. */
+const UNSENT = ['DRAFT', 'SCHEDULED'];
 
 export type TelegramAdSaleCheckoutPorts = {
   sales: Pick<
@@ -134,19 +136,30 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
             telegramAdSaleId: subjectId ?? '',
             id: { in: ids },
           },
-          select: { id: true, status: true, managedPostId: true },
+          select: {
+            id: true,
+            status: true,
+            managedPostId: true,
+            managedPost: { select: { status: true } },
+          },
         })
       : [];
     return Object.fromEntries(
       ids.map((id) => {
         const saved = placements.find((item) => item.id === id);
+        const scheduled = SCHEDULED.includes(saved?.status ?? '');
+        // Past this a send was tried, and a lost answer of Telegram also ends
+        // as an error: the post may be in the channel.
+        const sent =
+          saved?.managedPost && !UNSENT.includes(saved.managedPost.status);
         const outcome = (step: 'post' | 'schedule', done: boolean) => {
           if (done) return 'DONE';
           const failure = failures?.find(
             (item) => item.stepKey === `${id}:${step}`,
           );
           if (failure) {
-            return failure.error.code === 'AD_SALE_CHECKOUT_NEEDS_CHECK'
+            return failure.error.code === 'AD_SALE_CHECKOUT_NEEDS_CHECK' ||
+              (step === 'schedule' && sent)
               ? 'UNKNOWN'
               : 'FAILED';
           }
@@ -155,11 +168,8 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
         return [
           id,
           {
-            post: outcome('post', Boolean(saved?.managedPostId)),
-            schedule: outcome(
-              'schedule',
-              SCHEDULED.includes(saved?.status ?? ''),
-            ),
+            post: outcome('post', scheduled || Boolean(saved?.managedPostId)),
+            schedule: outcome('schedule', scheduled),
           },
         ];
       }),
@@ -225,6 +235,12 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
         await report('CREATING_POSTS');
         continue;
       }
+      // Done before, and maybe untied from its post since: it needs no new one.
+      if (SCHEDULED.includes(placement.status)) {
+        completed += 2;
+        await report('SCHEDULING');
+        continue;
+      }
       if (!placement.managedPostId) {
         await checkpoint();
         try {
@@ -257,9 +273,7 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
         gone(id, 'schedule');
       } else if (SCHEDULED.includes(placement.status)) {
         completed += 1;
-      } else if (
-        !['DRAFT', 'SCHEDULED'].includes(placement.managedPost?.status ?? '')
-      ) {
+      } else if (!UNSENT.includes(placement.managedPost?.status ?? '')) {
         // Never resent blindly: the sending journal of the post decides.
         fail(
           id,
