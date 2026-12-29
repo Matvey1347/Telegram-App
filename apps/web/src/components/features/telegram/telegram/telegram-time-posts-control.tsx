@@ -66,9 +66,11 @@ function reconcileTimePosts(
 function TimePostEditor({
   item,
   onChange,
+  onIconPending,
   onRemove,
 }: {
   item: TimePostDraft;
+  onIconPending: (pending: boolean) => void;
   onChange: (patch: Partial<TimePostDraft>) => void;
   onRemove: () => void;
 }) {
@@ -84,6 +86,7 @@ function TimePostEditor({
             onChange={(iconId) =>
               onChange({ iconId: iconId || null, iconPresentation: null })
             }
+            onPendingChange={onIconPending}
             buttonLabel={t("telegram.posts.time.pickIcon")}
           />
         </div>
@@ -130,6 +133,8 @@ export function TimePostsControl({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [draftTimePosts, setDraftTimePosts] = useState<TimePostDraft[]>(timePosts);
+  // Rows save their emoji independently, so the answer for one must not end the wait of another.
+  const [pendingIcons, setPendingIcons] = useState<string[]>([]);
   const saveMutation = useMutation({
     mutationFn: (nextTimePosts: TimePostDraft[]) =>
       telegramChannelsApi.updateQuiet(channelId, {
@@ -185,7 +190,7 @@ export function TimePostsControl({
             </Button>
             <Button
               type="button"
-              disabled={invalid}
+              disabled={invalid || pendingIcons.length > 0}
               loading={saveMutation.isPending}
               onClick={() => saveMutation.mutate(draftTimePosts)}
             >
@@ -203,6 +208,12 @@ export function TimePostsControl({
               <TimePostEditor
                 key={item.id}
                 item={item}
+                onIconPending={(pending) =>
+                  setPendingIcons((current) => [
+                    ...current.filter((id) => id !== item.id),
+                    ...(pending ? [item.id] : []),
+                  ])
+                }
                 onChange={(patch) =>
                   setDraftTimePosts((current) =>
                     current.map((currentItem, currentIndex) =>
@@ -259,6 +270,7 @@ export function AddTimePostButton({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<TimePostDraft>(() => newTimePost(0));
+  const [iconPending, setIconPending] = useState(false);
   const saveMutation = useMutation({
     mutationFn: () =>
       telegramChannelsApi.updateQuiet(channelId, {
@@ -319,7 +331,7 @@ export function AddTimePostButton({
             </Button>
             <Button
               type="button"
-              disabled={invalid}
+              disabled={invalid || iconPending}
               loading={saveMutation.isPending}
               onClick={() => saveMutation.mutate()}
             >
@@ -330,6 +342,7 @@ export function AddTimePostButton({
       >
         <TimePostEditor
           item={draft}
+          onIconPending={setIconPending}
           onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
           onRemove={() => setDraft(newTimePost(0))}
         />

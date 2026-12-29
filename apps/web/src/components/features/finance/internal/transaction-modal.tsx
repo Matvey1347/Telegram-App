@@ -1,7 +1,7 @@
 "use client";
 
 import { currencyLabel } from "@/lib/features/finance/currency-label";
-import { useEffect, useId, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import type {
@@ -294,6 +294,7 @@ export function InternalTransactionModal(props: TransactionModalProps) {
     telegramChannelId, availableCategories, isInvestment, requiresMember, ownChannels,
     isChannelAdvertisingRevenue, requiresTelegramChannel, showsTelegramChannel,
   } = useTransactionForm(props);
+  const [iconPending, setIconPending] = useState(false);
   const i18n = useOptionalI18n();
   const categoryLabel = i18n ? categoryNames(availableCategories, i18n.t) : (category: TransactionCategory) => category.name;
   return (
@@ -303,12 +304,13 @@ export function InternalTransactionModal(props: TransactionModalProps) {
       title={title}
       size="xs"
       loading={saving}
-      footer={<ModalActions formId={formId} onClose={onClose} saving={saving} />}
+      footer={<ModalActions formId={formId} onClose={onClose} saving={saving} disabled={iconPending} />}
     >
       <form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
         <IconPicker
           iconId={watch("iconId") ?? null}
           icon={initial?.iconPresentation}
+          onPendingChange={setIconPending}
           onChange={(iconId) =>
             setValue("iconId", iconId, {
               shouldDirty: true,
