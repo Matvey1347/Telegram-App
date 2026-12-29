@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { IconPicker } from "./icon-picker";
 
@@ -73,6 +73,46 @@ describe("IconPicker", () => {
     await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(false));
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole("button")).not.toHaveTextContent("😀");
+  });
+
+  it("ends the wait when its form closes before the emoji is saved", async () => {
+    localStorage.clear();
+    let answer = (_: unknown) => {};
+    createEmoji.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const onChange = vi.fn();
+    const onPendingChange = vi.fn();
+    const { unmount } = render(<QueryClientProvider client={new QueryClient()}>
+      <IconPicker defaultOpen onChange={onChange} onPendingChange={onPendingChange} />
+    </QueryClientProvider>);
+    fireEvent.click(await screen.findByTitle("grinning face"));
+    await waitFor(() => expect(createEmoji).toHaveBeenLastCalledWith(expect.objectContaining({ emoji: "😀" })));
+    unmount();
+    expect(onPendingChange.mock.calls).toEqual([[true], [false]]);
+    await act(async () => answer({ id: "late", type: "emoji", name: "grinning face", emoji: "😀" }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onPendingChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the last of two quick choices and waits for it", async () => {
+    localStorage.clear();
+    const answers: ((icon: unknown) => void)[] = [];
+    createEmoji.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    const onChange = vi.fn();
+    const onPendingChange = vi.fn();
+    render(<QueryClientProvider client={new QueryClient()}>
+      <IconPicker defaultOpen onChange={onChange} onPendingChange={onPendingChange} />
+    </QueryClientProvider>);
+    fireEvent.click(await screen.findByTitle("grinning face"));
+    fireEvent.click(screen.getByRole("button"));
+    fireEvent.click(await screen.findByTitle("grinning face with big eyes"));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[0]({ id: "first", type: "emoji", name: "grinning face", emoji: "😀" }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    await act(async () => answers[1]({ id: "second", type: "emoji", name: "grinning face with big eyes", emoji: "😃" }));
+    expect(onChange.mock.calls.map(([id]) => id)).toEqual(["second"]);
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    createEmoji.mockReset();
   });
 
   it("selects a saved custom icon and closes the picker", async () => {

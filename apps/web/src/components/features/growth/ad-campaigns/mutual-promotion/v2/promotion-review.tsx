@@ -3,7 +3,7 @@ import type { TelegramAdProduct, TelegramChannelNetworkOption, TelegramSystemBot
 import type { TelegramChannel } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import type { ReviewBlock } from "@/components/ui/v2/step-window";
-import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
+import { hasCrossPromotionPostContent, isExplicitLater } from "../../cross-promotion-submit-validation";
 import { SummaryAvatar, SummaryChannels, SummaryEmoji, SummaryValue } from "../../../ad-sales/v2/new-sale/summary-value";
 import { estimateViews } from "../../cross-promotion-plan-summary";
 import { ownPromotionPost } from "../../own-promotion-publications";
@@ -38,7 +38,8 @@ export function missingParts({ copy: { say }, form, channels, sources }: Pick<In
   const title = (id: string) => channelName(channels.find((channel) => channel.id === id)?.title) || "—";
   const parts: string[] = [];
   const placements = direct ? orderedPublications(exits) : [];
-  parts.push(...placements.flatMap((item, index) => hasCrossPromotionPostContent(item.post) ? []
+  const ready = placements.some((item) => hasCrossPromotionPostContent(item.post));
+  parts.push(...placements.flatMap((item, index) => hasCrossPromotionPostContent(item.post) || ready && isExplicitLater(item) ? []
     : [placements.length > 1 ? `${say("пост", "the post of")} «${publicationName({ say }, index)}»` : say("пост партнёра", "the partner post")]));
   const needsPost = direct ? targets : targets.slice(0, 1);
   if (form.usesOwnPost) {
@@ -69,7 +70,9 @@ export function promotionReview({ copy, form, channels, networks, products, sour
     return { title: name, rows: [
       ...publicationLines(copy, item, exits.publisherIds, products).map(([line, ids]) => [line, <div key={line} className="grid gap-1.5">
         {ids.map((id) => <SummaryValue key={id} icon={face(id)}>{title(id)}</SummaryValue>)}</div>] as const),
-      [say("Пост", "Post"), withPreview(publicationPost(copy, item), name,
+      [say("Пост", "Post"), withPreview(isExplicitLater(item)
+        ? say("Добавим позже — время не забронировано", "Added later — time is not reserved")
+        : publicationPost(copy, item), name,
         hasCrossPromotionPostContent(item.post) ? item.post : undefined, channelOf(exits.publisherIds[0]))],
     ] };
   });

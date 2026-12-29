@@ -28,8 +28,9 @@ vi.mock("@/lib/api", () => ({
   telegramChannelsApi: { select: api.channels },
   telegramChannelNetworksApi: { list: api.networks },
   telegramSystemBotApi: { connection: api.connection },
-  telegramAdSalesApi: { listProductsByChannels: api.products, checkoutSaleWorkflow: api.checkout },
+  telegramAdSalesApi: { listProductsByChannels: api.products, checkoutSaleJob: api.checkout },
 }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJobs: () => ({}) }));
 vi.mock("@/hooks/use-modal-action", () => ({
   useModalAction: () => ({ pending: false, run: async (action: () => Promise<unknown>) => ({ status: "success", value: await action() }) }),
 }));
@@ -85,7 +86,7 @@ describe("«Продал рекламу» over any page", () => {
     expect(screen.getByRole("dialog", { name: "New sale" })).toBeVisible();
     expect(props().adSaleSeedSlot).toBeNull();
     const sale = { id: "sale-1", placements: [{ id: "p1", telegramChannelId: "city" }] };
-    api.checkout.mockResolvedValue({ sale, failures: [], summary: { successful: 1, failed: 0, skipped: 0 } });
+    api.checkout.mockResolvedValue({ sale, job: null });
     const payload = { placements: [{ channelId: "city", postPlan: "LATER" }], paymentCurrency: "UAH", financeSkipped: true };
     await expect(props().submitAdSale!(payload as never)).resolves.toMatchObject({ sale });
     expect(api.checkout).toHaveBeenCalledOnce();
@@ -132,7 +133,7 @@ describe("«Продал рекламу» over any page", () => {
 
   it("sends the feed and the hours on top chosen for each ad", async () => {
     render(<AdSaleCreateWindow slot={null} onClose={vi.fn()} />, { wrapper: wrapper() });
-    api.checkout.mockResolvedValue({ sale: { id: "sale-1", placements: [] }, failures: [], summary: { successful: 1, failed: 0, skipped: 0 } });
+    api.checkout.mockResolvedValue({ sale: { id: "sale-1", placements: [] }, job: null });
     const placements = [{ productId: "feed:48", topMinutes: 180 }, { productId: "format", topMinutes: 120 }, { productId: "format" }]
       .map((format) => ({ ...format, channelId: "city" }));
     await props().submitAdSale!({ placements, paymentCurrency: "UAH", financeSkipped: true } as never);

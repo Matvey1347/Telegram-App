@@ -145,6 +145,9 @@ export const telegramChannelNetworkKeys = {
 };
 
 export const telegramPostKeys = {
+  /** The lists, or the calendars, of managed posts of every channel. */
+  managedRoot: () => ["telegram-managed-posts"] as const,
+  managedCalendarRoot: () => ["telegram-managed-posts-calendar"] as const,
   managedLists: (channelId: string) =>
     ["telegram-managed-posts", channelId, "list"] as const,
   managedList: (

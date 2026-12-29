@@ -13,7 +13,7 @@ import type { TelegramChannelScopeMode } from "@/components/features/telegram/te
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
 
 /** Where a person takes the post from, and the posts of the other sources. Kept in drafts, never sent. */
-export type PostAnswer = Pick<PostValue, "source" | "kept">;
+export type PostAnswer = Pick<PostValue, "source" | "kept"> & { laterChosen?: true };
 
 export type AdditionalCrossPromotionPublisherPost = {
   id: string;

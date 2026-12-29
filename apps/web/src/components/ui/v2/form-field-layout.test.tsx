@@ -78,6 +78,11 @@ it("puts the label of every form field in the line of its border, only in the ne
           document.elementFromPoint(button.left + button.width / 2, button.bottom - 2)?.textContent];
       }), tall).toEqual([0, true, "Cancel"]);
     }
+    // On a phone the touch rule of a window must not make some of its fields lower than the others.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setContent(`<html data-design="v2"><style>*{box-sizing:border-box;margin:0}.relative{position:relative}.w-full{width:100%}.border{border:1px solid}${css}</style><body><div data-app-modal>${own.filter(([id]) => id !== "area").map(([id, html]) => `<section id="${id}">${html}</section>`).join("")}</div></body></html>`);
+    expect(await page.evaluate(() => [...document.querySelectorAll("section")].map(section =>
+      [section.id, section.querySelector("[data-field], .nx-field")!.getBoundingClientRect().height]))).toEqual(own.filter(([id]) => id !== "area").map(([id]) => [id, 46]));
     for (const [id, gap] of Object.entries(await measure(""))) expect(gap, id).toBeGreaterThan(4);
   } finally {
     await browser.close();

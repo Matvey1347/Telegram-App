@@ -2,8 +2,10 @@ import type { QueryKey } from "@tanstack/react-query";
 import type { WorkspaceJob, WorkspaceJobKind } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
 import { crossPromotionPlanKeys } from "@/lib/features/growth/cross-promotion-plans-api";
+import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import {
   telegramChannelKeys,
+  telegramPostKeys,
   telegramPublicationScheduleKeys,
 } from "@/lib/query-keys";
 
@@ -32,9 +34,28 @@ const crossPromotionPosts: WorkspaceJobKindPresentation = {
   ],
 };
 
+/** The posts of a recorded sale. The money was refreshed when it was saved. */
+const adSaleCheckout: WorkspaceJobKindPresentation = {
+  title: "workspaceJobs.kind.ad_sale.checkout",
+  refresh: ({ subject }) => [
+    telegramAdSalesKeys.listRoot(),
+    subject ? telegramAdSalesKeys.detail(subject.id) : telegramAdSalesKeys.detailRoot(),
+    telegramAdSalesKeys.availabilityRoot(),
+    telegramAdSalesKeys.analyticsRoot(),
+    telegramPostKeys.managedRoot(),
+    telegramPostKeys.managedCalendarRoot(),
+    telegramChannelKeys.lists(),
+    telegramChannelKeys.cardLists(),
+    telegramPublicationScheduleKeys.occurrencesRoot(),
+    telegramPublicationScheduleKeys.occurrencesByChannelsRoot(),
+    telegramPublicationScheduleKeys.calendarRoot(),
+  ],
+};
+
 export const workspaceJobKinds: Partial<
   Record<WorkspaceJobKind, WorkspaceJobKindPresentation>
 > = {
+  "ad_sale.checkout": adSaleCheckout,
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,

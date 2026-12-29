@@ -12,6 +12,7 @@ import { SaleDetailsModal } from "../ad-sales-sale-details-modal";
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales" }));
 const auth = vi.hoisted(() => ({ access: { isOwner: true, permissionKeys: [] as string[] } }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: auth.access } }) }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJob: () => ({ job: null }) }));
 vi.mock("./use-deal-overlaps", () => ({ useDealOverlaps: () => new Map() }));
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => <p>Seller field</p> }));
 
@@ -27,9 +28,9 @@ const paid = { ...deal, totalPaidAmount: "4", outstandingAmount: "6", payments: 
 const accounts = [{ id: "usd", name: "Card", currency: "USD", isActive: true }] as unknown as Account[];
 
 let props: Props;
-const card = (sale = deal, extra: Partial<Props> = {}) => {
+const card = (sale = deal, extra: Partial<Props> = {}, design: "v2" | "classic" = "v2") => {
   Object.assign(props, { sale }, extra);
-  return <AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}><I18nProvider initialLocale="en">
+  return <AppearanceProvider initialAppearance={{ design, theme: "light" }}><I18nProvider initialLocale="en">
     <QueryClientProvider client={new QueryClient()}><ToastProvider><SaleDetailsModal {...props} /></ToastProvider></QueryClientProvider>
   </I18nProvider></AppearanceProvider>;
 };
@@ -62,6 +63,18 @@ describe("v2 deal window", () => {
     render(card(missed as unknown as TelegramAdSale));
     expect(screen.getByText("not published")).toBeInTheDocument();
     expect(screen.queryByText("publication pending")).toBeNull();
+  });
+
+  // #272: the server refuses every change of the deal until its job ends.
+  it.each(["v2", "classic"] as const)("the %s card shows how the posts of a new deal are made, and offers no other post meanwhile", (design) => {
+    const waiting = { ...deal, status: "RESERVED", placements: [{ ...deal.placements[0], status: "RESERVED" }] } as unknown as TelegramAdSale;
+    const activeJob = { id: "job", kind: "ad_sale.checkout", status: "RUNNING", progress: { phase: "CREATING_POSTS", completed: 1, total: 4, failed: 0 } } as TelegramAdSale["activeJob"];
+    const view = render(card(waiting, {}, design));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    if (design === "v2") expect(button("Add post")).toBeVisible();
+    view.rerender(card({ ...waiting, activeJob }, {}, design));
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "1 / 4");
+    if (design === "v2") expect(screen.queryByRole("button", { name: "Add post" })).toBeNull();
   });
 
   it("keeps a payment typed halfway through Back and sends exactly that payment", async () => {

@@ -4,7 +4,7 @@ import type {
   TelegramAdProduct,
   TelegramSystemBotPostDraft,
 } from "@telegram-system/shared";
-import type { CrossPromotionModalDraft } from "./cross-promotion-plan-draft";
+import type { CrossPromotionModalDraft, PostAnswer } from "./cross-promotion-plan-draft";
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
 
 type CrossPromotionForm = Pick<
@@ -14,6 +14,7 @@ type CrossPromotionForm = Pick<
   | "targets"
   | "post"
   | "additionalPublisherPosts"
+  | "mainPublication"
   | "date"
   | "time"
   | "publisherSettings"
@@ -27,6 +28,10 @@ export function hasCrossPromotionPostContent(post: TelegramSystemBotPostDraft) {
   );
 }
 
+/** An empty post is a debt only after the person explicitly chose it. */
+export const isExplicitLater = (item: { post: TelegramSystemBotPostDraft; answer?: PostAnswer }) =>
+  item.answer?.source === "later" && item.answer.laterChosen === true && !hasCrossPromotionPostContent(item.post);
+
 type SubmitArgs = {
   form: CrossPromotionForm;
   kind: CrossPromotionPlanKind;
@@ -38,6 +43,7 @@ type SubmitArgs = {
   }>;
   publicationPost: TelegramSystemBotPostDraft | undefined | null;
   ownPosts: ReadonlyArray<TelegramSystemBotPostDraft | undefined | null>;
+  allowPending?: boolean;
 };
 
 /** Names of the fields that block submitting, so the error can say what to fix. */
@@ -48,8 +54,12 @@ export function invalidCrossPromotionFields({
   desiredPlacements,
   publicationPost,
   ownPosts,
+  allowPending = false,
 }: SubmitArgs): string[] {
   const invalid: string[] = [];
+  const pendingAllowed = allowPending && kind === "DIRECT_MUTUAL";
+  const ready = hasCrossPromotionPostContent(form.post) || Boolean(form.additionalPublisherPosts?.some(({ post }) => hasCrossPromotionPostContent(post)));
+  const later = (item: { post: TelegramSystemBotPostDraft; answer?: PostAnswer }) => pendingAllowed && ready && isExplicitLater(item);
   // "Own channels" has no format selector in the UI, so a format is never required there.
   const hasFormats = (ids: string[], settings: CrossPromotionPlacementSettingsValue) =>
     kind === "OWN_CHANNELS" ||
@@ -63,12 +73,12 @@ export function invalidCrossPromotionFields({
     invalid.push("Date and time");
   }
   if (!hasFormats(form.publisherIds, form.publisherSettings)) invalid.push("Ad format");
-  if (form.additionalPublisherPosts?.some(({ post, settings }) =>
-    !hasCrossPromotionPostContent(post) || !hasFormats(form.publisherIds, settings)
+  if (form.additionalPublisherPosts?.some((item) =>
+    (!hasCrossPromotionPostContent(item.post) && !later(item)) || !hasFormats(form.publisherIds, item.settings)
   )) invalid.push("Additional publication");
 
   if (kind === "DIRECT_MUTUAL") {
-    if (!hasCrossPromotionPostContent(form.post)) invalid.push("Post text");
+    if (!hasCrossPromotionPostContent(form.post) && !later({ post: form.post, answer: form.mainPublication?.answer })) invalid.push("Post text");
     if (form.targets.some((target) =>
       !target.telegramChannelId || !target.inviteLinkId || (form.outboundMode === "PROMO" && !target.promoId)
     )) invalid.push("Partner channel, invite link or promo");

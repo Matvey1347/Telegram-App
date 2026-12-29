@@ -231,6 +231,7 @@ const ru: Record<string, string> = {
   "Open channel": "Открыть канал",
   "Sync channel": "Синхронизировать канал",
   "Refresh public data": "Обновить публичные данные",
+  "Channel setup {percent}%": "Канал настроен на {percent}%",
   "Channel setup {percent}%. Open settings": "Канал настроен на {percent}%. Открыть настройки",
   "Economics · {title}": "Экономика · {title}",
   "This custom format will stop appearing in new ad bookings.": "Этот формат больше не будет предлагаться в новых рекламных бронях.",

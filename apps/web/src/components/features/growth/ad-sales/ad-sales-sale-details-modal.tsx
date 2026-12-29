@@ -550,6 +550,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   };
   const overview: DealOverviewProps = {
     sale,
+    activeJob: props.sale.activeJob,
     origin,
     sellerMemberId,
     buyerContact,

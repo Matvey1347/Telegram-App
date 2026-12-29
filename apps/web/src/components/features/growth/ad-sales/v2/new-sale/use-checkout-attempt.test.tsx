@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AD_SALE_CHECKOUT_KEY_USED, AD_SALE_SAVED_WITHOUT_THIS_POST } from "@telegram-system/shared";
-import { AdSalePostFailure, getAdSaleCheckoutAttempt, isAdSaleCheckoutUncertain, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { getAdSaleCheckoutAttempt, isAdSaleCheckoutUncertain, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { saveAdSaleAttempt, untoldAdSaleAttempts } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { ApiStreamError } from "@/lib/http/api-progress";
 import { TestI18nProvider } from "@/test/render-with-i18n";
@@ -92,9 +92,9 @@ it("sends nothing while the server cannot say what became of the first try", asy
   expect(new Set(keys).size).toBe(1);
 });
 
-it.each([["its reason", () => { throw new AdSalePostFailure("1 failed", "The bot is not an admin"); }, "(The bot is not an admin)"], ["a lost answer", lost, "its post is not scheduled. Press"]])(
-  "says that the post is missing with %s, and the next press sends the same sale to finish it", async (_, outcome, reason) => {
-    const send = sending(outcome), result = mount(send);
+it(
+  "says that the post is missing after a lost answer, and the next press sends the same sale to finish it", async () => {
+    const send = sending(lost), result = mount(send), reason = "its post is not scheduled. Press";
     findCheckoutAttempt.mockResolvedValueOnce(none).mockResolvedValue(found(false));
     await refused(result, reason, withPost);
     expect(result.current.recorded).toMatchObject([{ kind: "noPost", saleId: "sale-1" }]);

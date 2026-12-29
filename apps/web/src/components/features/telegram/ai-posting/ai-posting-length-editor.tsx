@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { IconPicker } from "@/components/icons/icon-picker";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import { Button, Card, FormField, Input } from "@/components/ui/primitives";
 import { IntegerInput } from "@/components/ui/integer-input";
 import type { AiPostingLength } from "./ai-posting-content-model";
@@ -116,25 +116,23 @@ export function AiPostingLengthEditor({
       </ul>
       {draft ? (
         <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-2">
-          <FormField label={tx("Emoji")}>
-            <IconPicker
-              compact
-              allowImages={false}
-              onChange={() => undefined}
-              onEmojiChange={(emoji) =>
-                setDraft({ ...draft, emoji: emoji ?? "✍️" })
-              }
-              buttonLabel={draft.emoji}
-              ariaLabel={tx("Choose an emoji for the length")}
-              className="!h-10 !w-12 !min-w-12"
-            />
-          </FormField>
-          <FormField label={tx("Name")}>
-            <Input
-              value={draft.name}
-              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-            />
-          </FormField>
+          <div className="col-span-full"><IconNameField
+            label={tx("Name")}
+            picker={{
+              compact: true, allowImages: false, icon: { type: "unicode", value: draft.emoji },
+              onChange: () => undefined,
+              onEmojiChange: (emoji) => setDraft({ ...draft, emoji: emoji ?? "✍️" }),
+              ariaLabel: tx("Choose an emoji for the length"),
+              className: "!h-10 !w-12 !min-w-12",
+            }}
+            input={{ value: draft.name, onChange: (e) => setDraft({ ...draft, name: e.target.value }) }}
+            classic={(picker, input) => (
+              <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2">
+                <FormField label={tx("Emoji")}>{picker}</FormField>
+                <FormField label={tx("Name")}>{input}</FormField>
+              </div>
+            )}
+          /></div>
           <FormField label={tx("From, characters")}>
             <IntegerInput
               min="0"

@@ -9,6 +9,7 @@ import { AppearanceProvider } from "@/providers/appearance-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
 import { telegramChannelKeys } from "@/lib/query-keys";
+import { adAnalysisPermissions } from "../telegram-channels-permissions";
 import { testChannel } from "./channel-fixture";
 import { ChannelListV2 } from "./channel-list-v2";
 import { type ChannelView, ChannelWindowsV2 } from "./channel-windows-v2";
@@ -23,7 +24,7 @@ vi.mock("recharts", () => {
 });
 
 const point = (date: string, subscribers: number) => ({ date, subscribers, averageViews: 90, averageReactions: 3, postsPublished: 1, invested: 1000, revenue: 500, paybackPercent: 50, adsLeft: 4 });
-const actions = { canEdit: true, onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn() };
+const actions = { canEdit: true, analysisCan: adAnalysisPermissions({ isOwner: true, permissionKeys: [] }), onSync: vi.fn(), onEditAnalysis: vi.fn(), onDeleteAnalysis: vi.fn() };
 const onClose = vi.fn();
 const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
 const LATIN_WORD = /[A-Za-z]{3,}/g;
@@ -89,6 +90,13 @@ describe("ChannelWindowsV2", () => {
     const sheet = await show("stats", testChannel("1", { adminLinks: [] }));
     await userEvent.click(await within(sheet).findByRole("button", { name: "Оценить" }));
     expect(actions.onEditAnalysis).toHaveBeenCalled();
+  });
+
+  it("shows a view-only member the statistics of an external channel without the analysis button", async () => {
+    render(page(<ChannelWindowsV2 channel={testChannel("1", { adminLinks: [] })} view="stats" onClose={onClose} {...actions} analysisCan={adAnalysisPermissions({ isOwner: false, permissionKeys: ["advertising.view"] })} />));
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("Ждут вступления")).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Оценить" })).toBeNull();
   });
 
   it("shows the classic traffic sources in Russian", async () => {
