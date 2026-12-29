@@ -44,30 +44,33 @@ export class TelegramPostCalendarPlannerController {
   }
 
   @Post('formats')
-  createFormat(
+  async createFormat(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: CreatePostPlannerFormatDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.planner.createFormat(user.sub, id, dto);
   }
 
   @Patch('formats/:formatId')
-  updateFormat(
+  async updateFormat(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('formatId') formatId: string,
     @Body() dto: UpdatePostPlannerFormatDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.planner.updateFormat(user.sub, id, formatId, dto);
   }
 
   @Delete('formats/:formatId')
-  deleteFormat(
+  async deleteFormat(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('formatId') formatId: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.planner.deleteFormat(user.sub, id, formatId);
   }
 
@@ -77,40 +80,44 @@ export class TelegramPostCalendarPlannerController {
   }
 
   @Post('slots')
-  createSlot(
+  async createSlot(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: CreatePostPlannerSlotDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.planner.createSlot(user.sub, id, dto);
   }
 
   @Patch('slots/:slotId')
-  updateSlot(
+  async updateSlot(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('slotId') slotId: string,
     @Body() dto: UpdatePostPlannerSlotDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.planner.updateSlot(user.sub, id, slotId, dto);
   }
 
   @Delete('slots/:slotId')
-  deleteSlot(
+  async deleteSlot(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('slotId') slotId: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.planner.deleteSlot(user.sub, id, slotId);
   }
 
   @Post('slots/batch-stream')
-  mutateSlotsBatch(
+  async mutateSlotsBatch(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: PostPlannerSlotBatchDto,
     @Res() response: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
     return this.streamResponse.stream(response, {
       eventPrefix: 'telegram_channel.post_planner_slots_batch_stream',
       action: (onProgress) =>
