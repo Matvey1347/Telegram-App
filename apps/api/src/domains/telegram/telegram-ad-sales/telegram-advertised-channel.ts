@@ -1,26 +1,6 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
-import {
-  normalizeClientLink,
-  type TelegramAdvertisedChannel,
-} from '@telegram-system/shared';
-
-const LINK =
-  /(?:https?:\/\/|tg:\/\/|(?<![\w./-])(?:t|telegram)\.me\/)[^\s"'<>()[\]*|`\\]+/gi;
-
-/** Every link written anywhere in a post: its text, its buttons, its text links. */
-function linksIn(value: unknown, found: string[] = []): string[] {
-  if (typeof value === 'string')
-    for (const [url] of value.matchAll(LINK)) {
-      // `__link__` and `~~link~~` are formatting; a single `_` belongs to an invite hash.
-      const link = normalizeClientLink(
-        url.replace(/(?:__|~~|[.,!?;:»”])+$/, ''),
-      );
-      if (link) found.push(link);
-    }
-  else if (value && typeof value === 'object')
-    for (const item of Object.values(value)) linksIn(item, found);
-  return found;
-}
+import type { TelegramAdvertisedChannel } from '@telegram-system/shared';
+import { linksIn } from './telegram-ad-post-links';
 
 type AdvertisedLink = {
   advertiserId: string;

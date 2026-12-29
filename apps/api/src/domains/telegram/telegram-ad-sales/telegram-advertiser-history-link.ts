@@ -1,4 +1,4 @@
-import { normalizeClientLink } from '@telegram-system/shared';
+import { linksIn, postLink } from './telegram-ad-post-links';
 import {
   Prisma,
   type TelegramAdPlacementStatus,
@@ -17,24 +17,12 @@ type Candidate = Omit<Placement, 'sale'> & {
   buttonRows: Prisma.JsonValue;
 };
 
-function inviteKey(value: string) {
-  const url = value.trim();
-  if (/^tg:/i.test(url) && !/^tg:\/\/join\?invite=[\w-]+$/i.test(url))
-    return null;
-  const key = normalizeClientLink(url);
-  return key && /^t\.me\/\+[\w-]+$/.test(key) ? key : null;
+function isInvite(key: string | null): key is string {
+  return !!key && /^t\.me\/\+[\w-]+$/.test(key);
 }
 
-// Invite hashes are case sensitive. Keep trailing underscores and reject URL prefixes.
 export function historyInvite(text: string | null, buttons: Prisma.JsonValue) {
-  const keys = new Set<string>();
-  const add = (url: string) => {
-    const key = inviteKey(url);
-    if (key) keys.add(key);
-  };
-  const pattern =
-    /(?:^|[\s("'<>[\]])((?:https?:\/\/)?(?:t\.me|telegram\.me|telegram\.dog)\/(?:\+|joinchat\/)[\w-]+\/?|tg:\/\/join\?invite=[\w-]+)(?=[.,!;:]?(?:$|[\s)"'<>\]]))/gi;
-  for (const match of (text ?? '').matchAll(pattern)) add(match[1]);
+  const keys = new Set(linksIn(text).filter(isInvite));
   if (Array.isArray(buttons)) {
     for (const row of buttons) {
       if (!Array.isArray(row)) continue;
@@ -44,8 +32,10 @@ export function historyInvite(text: string | null, buttons: Prisma.JsonValue) {
           typeof button === 'object' &&
           !Array.isArray(button) &&
           typeof button.url === 'string'
-        )
-          add(button.url);
+        ) {
+          const key = postLink(button.url);
+          if (isInvite(key)) keys.add(key);
+        }
       }
     }
   }
@@ -61,8 +51,8 @@ export async function addInviteHistory(
 ) {
   const targets = new Map<string, Placement[]>();
   for (const link of links) {
-    const key = inviteKey(link.url);
-    if (key) targets.set(key, link.placements);
+    const key = postLink(link.url);
+    if (isInvite(key)) targets.set(key, link.placements);
   }
   if (!targets.size) return;
   const ambiguous = await db.telegramAdvertiserLink.groupBy({

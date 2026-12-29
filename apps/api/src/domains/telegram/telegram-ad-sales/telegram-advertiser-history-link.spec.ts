@@ -1,7 +1,21 @@
 import { historyInvite } from './telegram-advertiser-history-link';
 
 describe('historic placement links', () => {
+  it.each([
+    '**https://t.me/+AbC**',
+    '__https://t.me/+AbC__',
+    '__t.me/+AbC__',
+    '||https://t.me/+AbC||',
+    '👉https://t.me/+AbC…',
+    '«t.me/+AbC»',
+    'Ссылка:https://t.me/+AbC?',
+    'tg://join?invite=AbC',
+  ])('recognizes a formatted invitation in %s', (text) => {
+    expect(historyInvite(text, null)).toBe('t.me/+AbC');
+  });
+
   it('uses the entire case-sensitive invite in text and button destinations', () => {
+    expect(historyInvite('https://t.me/+AbC__', null)).toBe('t.me/+AbC__');
     const key = 't.me/+AbC_123';
     expect(
       historyInvite('Join https://t.me/joinchat/AbC_123', [[{ url: key }]]),

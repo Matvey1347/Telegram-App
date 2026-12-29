@@ -44,7 +44,7 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
       const client = await db.telegramAdvertiser.create({
         data: { workspaceId, displayName: 'Current' },
       });
-      await channels.create(userId, client.id, {
+      const channel = await channels.create(userId, client.id, {
         title: 'Client channel',
         url: invite,
       });
@@ -101,7 +101,7 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
         };
         if (scope === other) await place(27, invite);
         else {
-          await place(25, 'Join ' + invite);
+          await place(25, '👉**' + invite + '**');
           await place(26, invite + '2');
           await place(27, invite + ' https://t.me/+Other');
           await place(29, 'Join', invite);
@@ -112,6 +112,9 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
         plannedAt: '2026-12-29T12:00:00.000Z',
       };
       expect(await list()).toMatchObject({ ...dates, links: [dates] });
+      expect(
+        await channels.rename(userId, client.id, channel.id, 'Renamed'),
+      ).toMatchObject(dates);
       const duplicate = await db.telegramAdvertiser.create({
         data: { workspaceId, displayName: 'Duplicate' },
       });
