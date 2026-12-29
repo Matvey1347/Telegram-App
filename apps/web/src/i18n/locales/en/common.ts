@@ -566,6 +566,7 @@ const common = {
   "telegramChannels.errors.accountNotConnected": "The Telegram account is not connected. Connect it again.",
   "leadDiscovery.errors.sourceRefreshFailed": "Could not refresh the source. Check the account’s access to the channel.",
   "leadDiscovery.errors.nothingToRefresh": "There are no connected sources that are turned on.",
+  "workspaceJobs.errors.subjectBusy": "The server is still working on this. Wait until it finishes.",
   "crmMailing.errors.workspaceChanged": "The workspace was changed in another tab. Reload the page.",
   "crmMailing.errors.noRecipients": "There is nobody to write to: every client has replied.",
   "crmMailing.errors.limited": "Telegram temporarily limits this account. Continue later.",

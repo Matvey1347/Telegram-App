@@ -103,10 +103,10 @@ describe("group import modal", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
-  it("keeps only unsuccessful groups for a safe retry after a partial import", async () => {
+  it("keeps only the groups not imported for a safe retry after a stopped import", async () => {
     api.importPostGroupsJob.mockResolvedValueOnce({
       job: job({
-        status: "PARTIAL",
+        status: "CANCELLED",
         progress: { phase: "SAVING", completed: 1, total: 2, failed: 1 },
         failures: [{ stepKey: "1", error: { code: "FAILED" } }],
       }),
@@ -142,6 +142,7 @@ describe("group import modal", () => {
     expect(
       (screen.getByRole("textbox") as HTMLTextAreaElement).value,
     ).toContain("Art");
+    expect(screen.getByText(/^Import stopped: 1 successful/)).toBeVisible();
     expect(onClose).not.toHaveBeenCalled();
   });
 

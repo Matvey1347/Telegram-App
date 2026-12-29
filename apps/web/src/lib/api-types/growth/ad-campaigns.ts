@@ -82,6 +82,8 @@ export type AdCampaignInviteLinkRefreshResult = {
     url: string;
     message: string;
   }>;
+  /** Links whose period metrics Telegram did not confirm. */
+  failedWindows?: string[];
 };
 export type AdCampaignInviteLinkRefreshProgress = {
   telegramChannelId: string;
