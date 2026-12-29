@@ -59,6 +59,7 @@ export function PublicationSchedulesModal({
   const [draft, setDraft] =
     useState<TelegramPublicationScheduleInput>(blankDraft);
   const [draftIcon, setDraftIcon] = useState<ResolvedEmoji | null>(null);
+  const [iconPending, setIconPending] = useState(false);
   const [deleteTarget, setDeleteTarget] =
     useState<TelegramPublicationSchedule | null>(null);
   const schedules = useQuery({
@@ -219,7 +220,7 @@ export function PublicationSchedulesModal({
               {!modalDrafts.pendingDrafts.length || editingId ? (
                 <Button
                   type="button"
-                  disabled={!valid}
+                  disabled={!valid || iconPending}
                   loading={save.isPending}
                   onClick={() => save.mutate()}
                 >
@@ -258,6 +259,7 @@ export function PublicationSchedulesModal({
               setDraft((current) => ({ ...current, iconId }));
               setDraftIcon(presentation ?? null);
             }}
+            onIconPending={setIconPending}
             onChange={setDraft}
           />
         ) : (

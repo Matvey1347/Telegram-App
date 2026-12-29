@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { AD_SALE_CHECKOUT_KEY_USED, AD_SALE_SAVED_WITHOUT_THIS_POST, type TelegramAdSale, type TelegramAdSaleCheckoutAttempt } from "@telegram-system/shared";
 import { telegramAdSalesApi } from "@/lib/api";
 import {
-  AdSalePostFailure, clearAdSaleCheckoutAttempt, clearAdSaleCheckoutUncertainty, getAdSaleCheckoutWorkspace, isAdSaleCheckoutWorkspace, setAdSaleCheckoutAttempt,
+  clearAdSaleCheckoutAttempt, clearAdSaleCheckoutUncertainty, getAdSaleCheckoutWorkspace, isAdSaleCheckoutWorkspace, setAdSaleCheckoutAttempt,
 } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import {
   adSaleAttemptOf, findAdSaleAttempt, fingerprint, postTarget, saveAdSaleAttempt, shareAdSaleAttempt, UNKNOWN, untoldAdSaleAttempts, type AdSaleAttempt,
@@ -124,7 +124,7 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
         if (!before.sent) clearAdSaleCheckoutUncertainty({ workspaceId: workspace, key: attempt.key });
       };
       // These two say that a deal is there, with whatever status they come: it is looked up like any lost answer.
-      if (error instanceof ApiStreamError && error.status < 500 && !error.afterProgress && code !== AD_SALE_CHECKOUT_KEY_USED && !withoutPost) { nothingSent(); throw error; }
+      if (error instanceof ApiStreamError && error.status < 500 && code !== AD_SALE_CHECKOUT_KEY_USED && !withoutPost) { nothingSent(); throw error; }
       const found = await ask(attempt.key, workspace).catch(silent => { throw refused ? error : silent; });
       // An older API cannot be asked: the reason stands and the next press sends the same request again.
       if (found === "absent") throw error;
@@ -137,18 +137,15 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
       if (withoutPost) {
         addRecorded({ kind: "noPost", saleId: found.saleId, attempt }); throw error;
       }
-      // A post failure comes only after the server has accepted this request as the deal's.
-      const accepted = error instanceof AdSalePostFailure;
-      if (accepted) saveAdSaleAttempt({ ...attempt, unproven: false }, workspace);
-      if (code === AD_SALE_CHECKOUT_KEY_USED || !found.placements || (mixed && !accepted && !addedPost)) throw changed(found.saleId);
+      if (code === AD_SALE_CHECKOUT_KEY_USED || !found.placements || (mixed && !addedPost)) throw changed(found.saleId);
       if (!lacksPost(posts, found)) {
         // A deal that was there before the sending, or could have been, may hold other answers than the form. Nothing
         // is concluded: the next press sends again, and the server compares.
-        if (!accepted && !refused && earlier?.recorded !== false) throw new Error(t("newSale.noAnswer"));
+        if (!refused && earlier?.recorded !== false) throw new Error(t("newSale.noAnswer"));
         return show(found.saleId);
       }
       addRecorded({ kind: "noPost", saleId: found.saleId, attempt });
-      const reason = error instanceof AdSalePostFailure ? error.reason : refused && error instanceof Error ? error.message : "";
+      const reason = refused && error instanceof Error ? error.message : "";
       throw new Error(t("newSale.recordedWithoutPost", { reason: reason && ` (${reason})` }));
     }
   };

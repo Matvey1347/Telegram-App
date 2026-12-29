@@ -13,6 +13,7 @@ import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { DailyAnalyticsSyncService } from './daily-analytics-sync.service';
 import { DailyAnalyticsSyncRunReadService } from './daily-analytics-sync-run-read.service';
 import { TelegramWorkspaceFullSyncService } from './telegram-workspace-full-sync.service';
@@ -27,6 +28,7 @@ export class TelegramSyncController {
     private dailyAnalyticsSyncService: DailyAnalyticsSyncService,
     private telegramWorkspaceFullSyncService: TelegramWorkspaceFullSyncService,
     private streamResponse: StreamResponseService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Post('workspace-channels/run')
@@ -34,6 +36,7 @@ export class TelegramSyncController {
     @CurrentUser() user: JwtUser,
     @Body() dto: TelegramWorkspaceManualSyncDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     const workspaceId = await this.workspaceService.resolveWorkspaceIdForUser(
       user.sub,
     );
@@ -50,6 +53,7 @@ export class TelegramSyncController {
     @Body() dto: TelegramWorkspaceManualSyncDto,
     @Res() response: Response,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     const workspaceId = await this.workspaceService.resolveWorkspaceIdForUser(
       user.sub,
     );
@@ -68,6 +72,7 @@ export class TelegramSyncController {
 
   @Post('daily-analytics/run')
   async runDailyAnalytics(@CurrentUser() user: JwtUser) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     const workspaceId = await this.workspaceService.resolveWorkspaceIdForUser(
       user.sub,
     );

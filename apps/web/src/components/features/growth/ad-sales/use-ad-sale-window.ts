@@ -1,27 +1,23 @@
 "use client";
 
-import { useMemo, type ComponentProps } from "react";
+import { useMemo } from "react";
+import type { TelegramAdSale } from "@telegram-system/shared";
 import { useUiText } from "@/i18n/ui-text";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { accountsApi, authApi, currenciesApi, telegramAdSalesApi, telegramChannelNetworksApi, telegramSystemBotApi, type Account, type TelegramChannelNetwork } from "@/lib/api";
-import { AdSalePostFailure, clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
-import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
-import { adSaleCheckoutPayment } from "./ad-sale-checkout-payment";
-import { adFormatRequest } from "./ad-format-choice";
-import type { AdSaleModal } from "./ad-sale-modal";
 import { accountsLoader } from "./deal-expected-account";
 import type { AdSaleSeedSlot } from "./ad-sale-seed-slot";
+import { useAdSaleCheckoutJob, type SalePayload } from "./use-ad-sale-checkout-job";
 import { useAdSalesChannels } from "./use-ad-sales-channels";
-import { useCheckoutRefusal } from "./use-checkout-refusal";
-
-type SalePayload = Parameters<NonNullable<ComponentProps<typeof AdSaleModal>["onSubmit"]>>[0];
 
 /** A sale that was just saved in the workspace still on screen, for what only its page does next. */
 export type CreatedAdSale = {
-  sale: Awaited<ReturnType<typeof telegramAdSalesApi.checkoutSaleWorkflow>>["sale"];
+  sale: TelegramAdSale;
   payload: SalePayload;
   seedSlot: AdSaleSeedSlot | null;
   /** Set when the window was started in another workspace than the selected one. */
@@ -93,99 +89,30 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
   const queryClient = useQueryClient();
   const saleAction = useModalAction();
   const isV2 = useIsV2();
-  const refusal = useCheckoutRefusal();
+  const checkout = useAdSaleCheckoutJob();
 
   async function createSale(payload: SalePayload, workspaceId?: string) {
-    const attempt = getAdSaleCheckoutAttemptContext(workspaceId);
-    const idempotencyKey = attempt.key;
-    const workflow = await telegramAdSalesApi.checkoutSaleWorkflow(
-      {
-        externalChannelOwner: payload.externalChannelOwner,
-        advertiserId: payload.advertiserId,
-        createAdvertiser: payload.createAdvertiser,
-        advertiserName: payload.advertiserName,
-        advertiserTelegram: payload.advertiserTelegram,
-        advertiserContact: payload.advertiserContact,
-        dealKind: payload.dealKind,
-        leadUnitPrice: payload.leadUnitPrice,
-        leadCount: payload.leadCount,
-        origin: payload.origin,
-        settlementCurrency: payload.paymentCurrency,
-        assignedMemberId: payload.assignedMemberId,
-        ...adSaleCheckoutPayment(payload, idempotencyKey),
-        rejectReplay: payload.rejectReplay,
-        priceAllocation: payload.priceAllocation,
-        placements: payload.placements.map((placement) => ({
-          telegramChannelId: placement.channelId,
-          ...adFormatRequest(placement.productId, placement.topMinutes),
-          inventoryOpportunityKey: placement.inventoryOpportunityKey,
-          scheduledAt: placement.scheduledAt,
-          timezone: placement.timezone,
-          agreedPrice: placement.agreedPrice,
-          recommendedPrice: placement.recommendedPrice,
-          minimumPrice: placement.minimumPrice,
-          expectedViews: placement.expectedViews,
-          pricingMode: placement.pricingMode,
-          currency: payload.paymentCurrency,
-          manualPriceReason: placement.manualPriceReason,
-          advertiserLinkId: placement.advertiserLinkId,
-          promoId: placement.promoId,
-          telegramPostId: placement.telegramPostId,
-          managedPostDraft: placement.managedPostDraft,
-          postPlan: placement.postPlan,
-        })),
-      },
-      () => undefined,
-      workspaceId,
-    );
-    const reserved = workflow.sale;
-    try {
-      if (workflow.failures.length) {
-        const firstFailure = workflow.failures[0];
-        throw new AdSalePostFailure(
-          `${workflow.summary.successful} successful · ${workflow.summary.failed} failed · ${workflow.summary.skipped} skipped. ${firstFailure.operation}: ${firstFailure.message}. Check the saved sale.`,
-          firstFailure.message,
-        );
-      }
-      clearAdSaleCheckoutAttempt(idempotencyKey, attempt.workspaceId);
-      if (!isAdSaleCheckoutWorkspace(attempt.workspaceId)) {
-        return { sale: reserved, workflowSummary: workflow.summary };
-      }
-      reconcileTelegramAdSaleCache(queryClient, { type: "create", sale: reserved });
-      void invalidateTelegramAdSalesDerivedQueries(queryClient, {
-        availability: reserved.placements.length > 0,
-        analytics: true,
-        finance: !payload.financeSkipped && !payload.paymentLater,
-        recognition: !payload.financeSkipped && !payload.paymentLater,
-        managedPosts: reserved.placements.length > 0,
-        channelSummaries: reserved.placements.length > 0,
-        crmContacts: true,
-        publicationCalendar: reserved.placements.length > 0,
-        channelIds: reserved.placements.map((placement) => placement.telegramChannelId),
-      }).catch(() => undefined);
-      onCreated?.({ sale: reserved, payload, seedSlot, workspaceId, attemptWorkspaceId: attempt.workspaceId });
-      return { sale: reserved, workflowSummary: workflow.summary };
-    } catch (error) {
-      if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) void invalidateTelegramAdSaleReads(queryClient, { saleId: reserved.id }).catch(() => undefined);
-      throw error;
-    }
+    const { sale, workspaceId: attemptWorkspaceId } = await checkout(payload, workspaceId);
+    if (!isAdSaleCheckoutWorkspace(attemptWorkspaceId)) return { sale };
+    reconcileTelegramAdSaleCache(queryClient, { type: "create", sale });
+    void invalidateTelegramAdSalesDerivedQueries(queryClient, {
+      availability: sale.placements.length > 0,
+      analytics: true,
+      finance: !payload.financeSkipped && !payload.paymentLater,
+      recognition: !payload.financeSkipped && !payload.paymentLater,
+      managedPosts: sale.placements.length > 0,
+      channelSummaries: sale.placements.length > 0,
+      crmContacts: true,
+      publicationCalendar: sale.placements.length > 0,
+      channelIds: sale.placements.map((placement) => placement.telegramChannelId),
+    }).catch(() => undefined);
+    onCreated?.({ sale, payload, seedSlot, workspaceId, attemptWorkspaceId });
+    return { sale };
   }
 
   async function submitAdSale(payload: SalePayload, workspaceId?: string) {
-    const attemptWorkspaceId = getAdSaleCheckoutAttemptContext(workspaceId).workspaceId;
-    const create = async () => {
-      try {
-        return await createSale(payload, workspaceId);
-      } catch (error) {
-        if (isAdSaleCheckoutWorkspace(attemptWorkspaceId)) void invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
-        throw refusal(error);
-      }
-    };
-    const result = await saleAction.run(create, {
-      successMessage: (created) =>
-        created.workflowSummary.failed > 0
-          ? tx("Ad sale created, {count} step(s) failed.", { count: created.workflowSummary.failed })
-          : tx("{name}: sale created.", { name: payload.advertiserName || tx("Ad sale") }),
+    const result = await saleAction.run(() => createSale(payload, workspaceId), {
+      successMessage: tx("{name}: sale created.", { name: payload.advertiserName || tx("Ad sale") }),
       // The v2 window first asks the server what became of the sale, and then says it.
       errorMessage: isV2 ? "" : undefined,
       rethrow: true,

@@ -11,6 +11,10 @@ import TelegramChannelNetworkDetailPage from "./page";
 const { financeDisplay } = vi.hoisted(() => ({ financeDisplay: { currency: undefined as string | undefined } }));
 vi.mock("@/providers/finance-display-provider", () => ({ useFinanceValuationCurrency: () => financeDisplay.currency }));
 
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }),
+}));
+
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "network-1" }),
   useRouter: () => ({ push: vi.fn() }),

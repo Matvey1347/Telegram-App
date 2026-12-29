@@ -57,6 +57,7 @@ export function ChannelActionsMenu({
   currencySettings,
   archived,
   canArchive,
+  canConfigure = true,
   onArchive,
   onRestore,
   onDelete,
@@ -66,6 +67,8 @@ export function ChannelActionsMenu({
   currencySettings?: CurrencySettings | null;
   archived: boolean;
   canArchive: boolean;
+  /** Channel settings are write-only: hidden without channels.editAny. */
+  canConfigure?: boolean;
   /** Omitted handlers hide the action (member lacks the permission). */
   onArchive?: () => void;
   onRestore?: () => void;
@@ -105,14 +108,20 @@ export function ChannelActionsMenu({
   return (
     <>
       <div className="flex items-center gap-1">
-        <ChannelSetupButton percent={setupPercent} label={setupLabel} onClick={() => setSettingsOpen(true)} />
+        <ChannelSetupButton
+          percent={setupPercent}
+          label={canConfigure ? setupLabel : tx("Channel setup {percent}%", { percent: setupPercent })}
+          onClick={canConfigure ? () => setSettingsOpen(true) : undefined}
+        />
         <TelegramCardActionsMenu label={tx("Actions for {title}", { title: channel.title })}>
           {menuChildren.slice(0, editEconomicsIndex)}
-          <ChannelMenuAction
-            label={tx("Settings")}
-            icon={<Settings size={17} />}
-            onClick={() => setSettingsOpen(true)}
-          />
+          {canConfigure ? (
+            <ChannelMenuAction
+              label={tx("Settings")}
+              icon={<Settings size={17} />}
+              onClick={() => setSettingsOpen(true)}
+            />
+          ) : null}
           {menuChildren.slice(editEconomicsIndex)}
           {lifecycleAction || onDelete ? (
             <div className="my-1 border-t border-neutral-800" />

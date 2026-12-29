@@ -9,6 +9,7 @@ vi.mock("next/dynamic", () => ({
   default: () => ({ onSubmit }: { onSubmit?: (payload: object) => void }) =>
     onSubmit ? <button onClick={() => onSubmit({ name: "ZZ-net", telegramChannelIds: [] })}>save members</button> : null,
 }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));

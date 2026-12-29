@@ -1,5 +1,6 @@
 "use client";
 
+import type { ChangeEvent } from "react";
 import { ManagedPostAiBadge } from "./managed-post-ai-badge";
 
 import {
@@ -19,6 +20,8 @@ import {
 } from "lucide-react";
 import { ManagedPostReadOnlyPanel } from "@/components/features/telegram/telegram/managed-post-read-only-panel";
 import { IconPicker } from "@/components/icons/icon-picker";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
+import { useAppearance } from "@/providers/appearance-provider";
 import { ManagedPostTelegramLink } from "@/components/features/telegram/telegram/managed-post-telegram-link";
 import {
   publishModeLabel,
@@ -212,6 +215,18 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
     setRestorePreviewRevision,
     setRestoreConfirmationValue,
   } = model;
+  const v2 = useAppearance().appearance.design === "v2";
+  const iconPicker = {
+    iconId: icon, onChange: changePostIcon, onPendingChange: setIconPending,
+    buttonLabel: t("telegram.posts.icon.addIcon"),
+  };
+  const titleInput = {
+    "aria-required": true, value: title, disabled: busy,
+    onChange: (event: ChangeEvent<HTMLInputElement>) => {
+      setTitleManuallyEdited(true);
+      setTitle(event.target.value);
+    },
+  };
   return (
     <Card className="relative min-w-0 space-y-3 overflow-visible">
       {editorIsSaving ? (
@@ -235,16 +250,7 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <IconPicker
-              key={iconPickerGeneration}
-              iconId={icon}
-              onChange={changePostIcon}
-              onPendingChange={setIconPending}
-              buttonLabel={t("telegram.posts.icon.addIcon")}
-              iconOnly
-              compact
-              className="!h-8 !w-8"
-            />
+            {!v2 && <IconPicker key={iconPickerGeneration} {...iconPicker} iconOnly compact className="!h-8 !w-8" />}
             <h2 className="text-lg font-semibold text-white">
               {isPublished
                 ? t("telegram.posts.editor.publishedPost")
@@ -300,17 +306,8 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
           ) : null}
         </div>
         <div className="grid w-full gap-3 md:grid-cols-2">
-          <FormField as="label" label={t("telegram.posts.editor.title")} required>
-            <Input
-              aria-required="true"
-              value={title}
-              disabled={busy}
-              onChange={(event) => {
-                setTitleManuallyEdited(true);
-                setTitle(event.target.value);
-              }}
-            />
-          </FormField>
+          {v2 ? <IconNameField key={iconPickerGeneration} label={t("telegram.posts.editor.title")} picker={iconPicker} input={{ ...titleInput, required: true }} />
+            : <FormField as="label" label={t("telegram.posts.editor.title")} required><Input {...titleInput} /></FormField>}
           <FormField label={t("telegram.posts.editor.member")}>
             <MemberSelect
               value={assignedMemberId}

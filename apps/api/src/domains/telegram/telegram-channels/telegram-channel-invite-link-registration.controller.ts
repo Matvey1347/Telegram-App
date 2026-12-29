@@ -22,6 +22,7 @@ import {
   type JwtUser,
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramInviteLinkRegistrationService } from './telegram-invite-link-registration.service';
 import { TelegramInviteLinkMaintenanceService } from './telegram-invite-link-maintenance.service';
 
@@ -48,6 +49,7 @@ export class TelegramChannelInviteLinkRegistrationController {
   constructor(
     private readonly registration: TelegramInviteLinkRegistrationService,
     private readonly maintenance: TelegramInviteLinkMaintenanceService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Get(':id/invite-links/accounts')
@@ -82,11 +84,12 @@ export class TelegramChannelInviteLinkRegistrationController {
   }
 
   @Post(':id/invite-links/refresh-inactive')
-  refreshInactive(
+  async refreshInactive(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: RefreshTelegramChannelInviteLinksDto,
   ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
     return this.maintenance.refreshInactive(user.sub, id, dto.mtprotoAccountId);
   }
 }
