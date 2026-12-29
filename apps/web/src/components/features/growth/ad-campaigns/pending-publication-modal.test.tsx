@@ -1,10 +1,20 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { CrossPromotionPendingPlacement, CrossPromotionPlan } from "@telegram-system/shared";
 import "@/components/ui/v2/dialog-test";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { PendingPublicationModal } from "./pending-publication-modal";
+
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
+const uploads = vi.hoisted(() => ({ send: vi.fn() }));
+vi.mock("@/lib/api", async (original) => {
+  const api = await original<typeof import("@/lib/api")>();
+  return { ...api, telegramChannelsApi: { ...api.telegramChannelsApi, uploadManagedPostMedia: uploads.send } };
+});
+vi.mock("@/components/features/telegram/telegram/telegram-text-editor", () => ({ TelegramTextEditor: ({ value, onChange, placeholder }: { value: string; onChange: (text: string) => void; placeholder: string }) =>
+  <textarea value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} /> }));
 
 const post = { title: "Ready post", text: "A real post", imageUrls: [], buttonRows: [] };
 const plan = { title: "Exchange", publicationPost: { publisherPublications: [{ id: "ready", post, placements: [] }] }, publisherResults: [], targetResults: [] } as unknown as CrossPromotionPlan;
@@ -26,6 +36,36 @@ it("schedules the selected ready post for every channel of one debt", async () =
     { telegramChannelId: "a", scheduledAt: "2035-01-01T12:30:00.000Z", deleteAt: "2035-01-02T12:30:00.000Z" },
     { telegramChannelId: "b", scheduledAt: "2035-01-01T11:00:00.000Z" },
   ] });
+});
+
+it("writes a new post for the debt and schedules it in every channel", async () => {
+  const submit = vi.fn().mockResolvedValue(undefined);
+  renderWithI18n(<QueryClientProvider client={new QueryClient()}><PendingPublicationModal plan={plan} pending={pending} timezone="UTC" onClose={vi.fn()} onSubmit={submit} /></QueryClientProvider>);
+  await userEvent.click(screen.getByRole("radio", { name: /Write here/ }));
+  await userEvent.type(screen.getByPlaceholderText("Post text"), "A distinct new post");
+  await userEvent.click(screen.getByRole("button", { name: "Schedule publication" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ post: expect.objectContaining({ text: "A distinct new post" }), placements: [
+    { telegramChannelId: "a", scheduledAt: "2035-01-01T10:00:00.000Z", deleteAt: "2035-01-02T10:00:00.000Z" },
+    { telegramChannelId: "b", scheduledAt: "2035-01-01T11:00:00.000Z" },
+  ] }));
+});
+
+it("waits for the new post's media to upload before scheduling", async () => {
+  let finish!: (item: { kind: "PHOTO"; url: string }) => void;
+  uploads.send.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const submit = vi.fn().mockResolvedValue(undefined);
+  renderWithI18n(<QueryClientProvider client={new QueryClient()}><PendingPublicationModal plan={plan} pending={pending} timezone="UTC" onClose={vi.fn()} onSubmit={submit} /></QueryClientProvider>);
+  await userEvent.click(screen.getByRole("radio", { name: /Write here/ }));
+  await userEvent.type(screen.getByPlaceholderText("Post text"), "With a photo");
+  await userEvent.click(screen.getByRole("button", { name: "Edit media" }));
+  fireEvent.change(document.querySelector("input[type=file]")!, { target: { files: [new File(["x"], "photo.png", { type: "image/png" })] } });
+  expect(screen.getByRole("button", { name: "Schedule publication" })).toBeDisabled();
+  expect(submit).not.toHaveBeenCalled();
+  await act(async () => finish({ kind: "PHOTO", url: "https://cdn.example/photo.png" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Schedule publication" })).toBeEnabled());
+  await userEvent.click(screen.getByRole("button", { name: "Schedule publication" }));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ post: expect.objectContaining({ text: "With a photo", imageUrls: ["https://cdn.example/photo.png"] }) }));
 });
 
 it("does not submit a past time or send the same publication twice", async () => {

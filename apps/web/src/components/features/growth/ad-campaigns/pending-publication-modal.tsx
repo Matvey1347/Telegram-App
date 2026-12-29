@@ -2,17 +2,20 @@
 
 import { useRef, useState } from "react";
 import type { AddCrossPromotionPendingPublicationPayload, CrossPromotionPendingPlacement, CrossPromotionPlan } from "@telegram-system/shared";
-import { hasPost } from "@/components/features/telegram/post-choice/post-value";
+import { hasPost, type PostValue } from "@/components/features/telegram/post-choice/post-value";
+import { PostChoice } from "@/components/features/telegram/post-choice/post-choice";
+import type { PostChoiceBot } from "@/components/features/telegram/post-choice/use-post-choice-bot";
 import { Button, Modal, Select } from "@/components/ui/v2/primitives";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { channelLocalDateKey, channelLocalTime, isValidZonedDateTimeInput, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { useUiText } from "@/i18n/ui-text";
-import { PromotionPostEntry } from "./promotion-post-entry";
 import { emptyCrossPromotionPost } from "./cross-promotion-plan-draft";
 
 type SlotTime = { date: string; time: string };
+const noBot: PostChoiceBot = { connected: false, username: null, waitingFor: "", take: async () => undefined,
+  cancel: () => undefined, status: () => ({ state: "idle", failed: false, notListening: false }) };
 
-/** Close a debt on our side with a post already used in this promotion. */
+/** Close a debt on our side with a new post or one already used in this promotion. */
 export function PendingPublicationModal({ plan, pending, timezone, onClose, onSubmit }: {
   plan: CrossPromotionPlan; pending: CrossPromotionPendingPlacement; timezone: string;
   onClose: () => void; onSubmit: (payload: AddCrossPromotionPendingPublicationPayload) => Promise<void>;
@@ -26,15 +29,18 @@ export function PendingPublicationModal({ plan, pending, timezone, onClose, onSu
   const [invalid, setInvalid] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const inFlight = useRef(false);
+  const [uploading, setUploading] = useState(false), uploadInFlight = useRef(false);
   const publications = plan.publicationPost.publisherPublications ?? [];
   const posts = publications
     .map((item) => ({ ...item, post: { ...emptyCrossPromotionPost(), ...item.post,
       title: item.post?.title ?? "", text: item.post?.text ?? "", imageUrls: item.post?.imageUrls ?? [], buttonRows: item.post?.buttonRows ?? [] } }))
     .filter(({ post }) => hasPost(post));
-  const chosen = posts.find(({ id }) => id === selected);
+  const firstChannelId = pending.placements[0]?.telegramChannelId;
+  const firstChannel = plan.publisherResults.find((channel) => channel.telegramChannelId === firstChannelId);
+  const [choice, setChoice] = useState<PostValue>(() => ({ source: posts.length ? "published" : "write", draft: null }));
   const channelName = (id: string) => pending.channelTitles?.[id] ?? plan.publisherResults.find((channel) => channel.telegramChannelId === id)?.title ?? tx("Channel {id}", { id });
   const build = (): AddCrossPromotionPendingPublicationPayload | null => {
-    if (!chosen || !pending.placements.length) return null;
+    if (!hasPost(choice.draft) || !choice.draft || !pending.placements.length) return null;
     const placements = pending.placements.map((slot) => {
       const value = times[slot.telegramChannelId];
       if (!value || !isValidZonedDateTimeInput(value.date, value.time)) return null;
@@ -46,25 +52,31 @@ export function PendingPublicationModal({ plan, pending, timezone, onClose, onSu
       return { ...slot, scheduledAt: date.toISOString(), ...(duration !== null ? { deleteAt: new Date(ms + duration).toISOString() } : {}) };
     });
     if (placements.some((item) => item === null)) return null;
-    return { post: chosen.post, placements: placements.filter((item) => item !== null) };
+    return { post: choice.draft, placements: placements.filter((item) => item !== null) };
   };
   const submit = async () => {
     const payload = build();
+    if (uploadInFlight.current) return;
     if (!payload) { setInvalid(true); return; }
     if (inFlight.current) return;
     inFlight.current = true; setBusy(true);
     try { await onSubmit(payload); onClose(); } catch { setUncertain(true); }
     finally { inFlight.current = false; setBusy(false); }
   };
-  return <Modal open loading={busy} title={tx("Add the pending publication")} onClose={onClose} footer={
-    <Button className="w-full" disabled={!chosen || uncertain} onClick={() => void submit()}>{tx("Schedule publication")}</Button>
+  return <Modal open loading={busy || uploading} title={tx("Add the pending publication")} onClose={onClose} footer={
+    <Button className="w-full" disabled={!hasPost(choice.draft) || uncertain || uploading} onClick={() => void submit()}>{tx("Schedule publication")}</Button>
   }>
-    <p className="mb-3 text-sm text-neutral-300">{tx("Choose a post already used in this promotion and check the time for every channel.")}</p>
-    {posts.length ? <Select aria-label={tx("Choose a post")} value={selected} onChange={(event) => { setSelected(event.target.value); setInvalid(false); }}>
+    <p className="mb-3 text-sm text-neutral-300">{tx("Choose or write a post and check the time for every channel.")}</p>
+    <PostChoice owner={pending.id} bot={noBot} sources={posts.length ? ["published", "write"] : ["write"]} value={choice} onChange={setChoice}
+      channel={{ title: pending.channelTitles?.[firstChannelId ?? ""] ?? firstChannel?.title, photoUrl: firstChannel?.photoUrl }} channelId={firstChannelId}
+      titles={{ published: tx("Post from this promotion") }} hints={{ published: tx("Choose a post already used in this promotion.") }}
+      onMediaUploading={(active) => { uploadInFlight.current = active; setUploading(active); }} published={<Select aria-label={tx("Choose a post")} value={selected} onChange={(event) => {
+        const id = event.target.value, post = posts.find((item) => item.id === id)?.post;
+        setSelected(id); setChoice((current) => ({ ...current, draft: post ?? null })); setInvalid(false);
+      }}>
       <option value="" hidden>{tx("Choose a post")}</option>
       {posts.map(({ id, post }, index) => <option key={id} value={id}>{post.title || tx("Publication {number}", { number: index + 1 })}</option>)}
-    </Select> : <p role="status">{tx("Add a post to this promotion first.")}</p>}
-    {chosen && <div className="mt-3"><PromotionPostEntry mode="preview" draft={chosen.post} channelTitle="" /></div>}
+    </Select>} />
     <p className="my-3 text-xs text-amber-200">{tx("The suggested time is not reserved.")}</p>
     <div className="space-y-3">{pending.placements.map((slot) => {
       const name = channelName(slot.telegramChannelId), value = times[slot.telegramChannelId];
