@@ -8,7 +8,10 @@ import { saveRefusal } from './cross-promotion-save-refusal';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { ScheduledPost } from './cross-promotion-placement-input';
 import { publisherPlacements } from './cross-promotion-plan-input';
-import { recordBindings } from './cross-promotion-placement-binding';
+import {
+  placementSlot,
+  recordBindings,
+} from './cross-promotion-placement-binding';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
 const LEGACY_PUBLICATION_ID = 'legacy-publisher-publication';
@@ -128,10 +131,16 @@ function uniqueSlots(slots: Slot[], publicationId?: string) {
 }
 
 /** Both empty arrays and no linked posts distinguish an empty plan from merged legacy history. */
-export const hasNoStoredPublisherPosts = (post: CrossPromotionPlacementPost, links: unknown) =>
-  Array.isArray(post.publisherPublications) && !post.publisherPublications.length &&
-  Array.isArray(post.publisherPlacements) && !post.publisherPlacements.length &&
-  Array.isArray(links) && !links.length;
+export const hasNoStoredPublisherPosts = (
+  post: CrossPromotionPlacementPost,
+  links: unknown,
+) =>
+  Array.isArray(post.publisherPublications) &&
+  !post.publisherPublications.length &&
+  Array.isArray(post.publisherPlacements) &&
+  !post.publisherPlacements.length &&
+  Array.isArray(links) &&
+  !links.length;
 
 /** A legacy plan stores one implicit publication; the editor sends it with its own id. */
 const isLegacySave = (
@@ -166,7 +175,11 @@ export function addedUnsentSlots(
     ),
   );
   const next = uniqueSlots(
-    publisherSlots(dto.publicationPost, dto.publisherChannelIds, dto.scheduledAt),
+    publisherSlots(
+      dto.publicationPost,
+      dto.publisherChannelIds,
+      dto.scheduledAt,
+    ),
   );
   return [...next]
     .filter(
@@ -239,7 +252,10 @@ export async function checkHistoricalSave(
   }
   const scheduledKeys = new Set(
     addedLinks.map((link) =>
-      slotKey(link.publicationId ?? LEGACY_PUBLICATION_ID, link.telegramChannelId),
+      slotKey(
+        link.publicationId ?? LEGACY_PUBLICATION_ID,
+        link.telegramChannelId,
+      ),
     ),
   );
   const added = [...next].some(
@@ -249,6 +265,42 @@ export async function checkHistoricalSave(
       Date.parse(placement.scheduledAt) > now,
   );
   const links = json<ScheduledPost[]>(existing.placementPostIds, []);
+  // An unbound post may belong to any slot of its channel. Check before
+  // accepting newly scheduled slots, even when the editor adds several at once.
+  const addedChannels = new Set(
+    [...next]
+      .filter(
+        ([key, { placement }]) =>
+          !stored.has(key) && Date.parse(placement.scheduledAt) > now,
+      )
+      .map(([, { placement }]) => placement.telegramChannelId),
+  );
+  const storedSlots = [...stored.values()].map((slot) => ({
+    telegramChannelId: slot.placement.telegramChannelId,
+    publicationId:
+      slot.publicationId === LEGACY_PUBLICATION_ID
+        ? undefined
+        : slot.publicationId,
+  }));
+  const unboundIds = links
+    .filter(
+      (link) =>
+        addedChannels.has(link.telegramChannelId) &&
+        !placementSlot(storedSlots, link, links),
+    )
+    .map((link) => link.managedPostId);
+  if (
+    unboundIds.length &&
+    (await prisma.telegramManagedPost.findFirst({
+      where: {
+        workspaceId,
+        id: { in: unboundIds },
+        status: { not: 'PUBLISHED' },
+      },
+      select: { id: true },
+    }))
+  )
+    throw saveRefusal('CROSS_PROMOTION_UNSENT_SLOT_CHANGE');
   const textFor = (post: CrossPromotionPlacementPost, id: string) =>
     contentSignature(
       id === LEGACY_PUBLICATION_ID

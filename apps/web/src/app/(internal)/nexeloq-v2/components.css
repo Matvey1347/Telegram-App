@@ -21,6 +21,10 @@ html[data-design="v2"] .nx-field { width: 100%; padding: 10px 12px; font-size: 1
 /* One height for every field of v2: text, date, time and select, ours and the shared classic ones. A labelled box sizes its own line. */
 html[data-design="v2"] :is(.nx-field, [data-field]):not(textarea, .nx-box *) { box-sizing: border-box; min-height: 46px; }
 html[data-design="v2"] .nx-field[aria-invalid="true"] { border-color: var(--color-rose-400); }
+/* A focused field has one ring, on its own border: without this the global outline draws a second one around it. */
+html[data-design="v2"] [data-field]:focus-visible:not(.nx-box *) { outline: none; border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+html[data-design="v2"] [data-field][aria-invalid="true"]:focus-visible:not(.nx-box *) { border-color: var(--color-rose-400); box-shadow: 0 0 0 1px var(--color-rose-400); }
+html[data-design="v2"] .nx-box [data-field]:focus { outline: none; box-shadow: none; }
 html[data-design="v2"] .nx-more svg { rotate: 90deg; }
 html[data-design="v2"] .nx-tabs { display: flex; width: max-content; max-width: 100%; overflow: auto; border-bottom: 1px solid var(--nx-line); }
 /* A tab keeps its label width: the row scrolls sideways instead of squeezing labels into each other. */
