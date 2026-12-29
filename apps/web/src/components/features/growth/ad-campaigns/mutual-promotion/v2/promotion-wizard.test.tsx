@@ -399,6 +399,7 @@ it("refuses a partner that cannot be saved and schedules a complete promotion wi
   expect(payload.publicationPost.partnerPlacements).toEqual([]);
   expect(payload.publicationPost.partnerPublications![0].placements).toEqual([]);
   expect(placement).toMatchObject({ telegramChannelId: "a", telegramAdProductId: "a-124" });
+  expect(payload.publicationPost.publisherPublications![0].id).toBe("publisher-1");
   expect(localDay(placement.scheduledAt)).toBe(localDay(Date.now() + 86_400_000));
   expect(Date.parse(placement.deleteAt!) - Date.parse(placement.scheduledAt)).toBe(86_400_000);
 });
@@ -440,6 +441,8 @@ it("schedules every publication with its own time, format and post, and names th
 });
 
 it("schedules a ready post and saves an explicitly deferred exit without scheduling it", async () => {
+  const takenAt = zonedDateTimeToUtc(localDay(Date.now() + 3 * 86_400_000), "09:15", "Europe/Warsaw").toISOString();
+  vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([{ ...last, status: "SCHEDULED", advertiser: { id: "crm", displayName: "Partner", telegramUsername: "@new_partner" }, publicationPost: { publisherPlacements: [{ telegramChannelId: "a", scheduledAt: takenAt }] } } as unknown as CrossPromotionPlan]);
   const user = userEvent.setup(), { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL");
   await user.type(await screen.findByLabelText("Partner"), "@new_partner");
   await next(user);
@@ -490,6 +493,7 @@ it("keeps the first exit as a debt when a later exit has the ready post", async 
   const payload = onSubmit.mock.calls[0][0] as typeof onSubmit.mock.calls[0][0] & { pendingPlacements: Array<{ clientId: string; side: string }> };
   expect(payload.publicationPost.text).toBe("Second post");
   expect(payload.publicationPost.publisherPublications?.map((item) => item.post.text)).toEqual(["Second post"]);
+  expect(payload.publicationPost.publisherPublications?.[0].id).toBe("publisher-1");
   expect(payload.pendingPlacements).toEqual([expect.objectContaining({ side: "MINE" })]);
 });
 

@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import { useQuery } from "@tanstack/react-query";
 import type {
-  CreateCrossPromotionPlanPayload,
+  ScheduleCrossPromotionPlanPayload,
   CrossPromotionSaveReport,
   TelegramAdProduct,
 } from "@telegram-system/shared";
@@ -409,7 +409,7 @@ export function CrossPromotionPlanModal({
         })),
       ];
       const { ready, pending } = allowPending ? splitPendingExits(candidates) : { ready: candidates, pending: [] };
-      const publisherPublications = ready.map(({ id, post: itemPost, placements }) => ({ id, post: itemPost, placements }));
+      const publisherPublications = ready.map(({ id, post: itemPost, placements }, index) => ({ id: allowPending && index === 0 ? "publisher-1" : id, post: itemPost, placements }));
       const firstPublication = publisherPublications[0];
       if (!firstPublication) return false;
       const sentPost = allowPending ? firstPublication.post : publicationPost;
@@ -486,7 +486,7 @@ export function CrossPromotionPlanModal({
             ).toISOString()
           : null,
         ...(pending.length ? { pendingPlacements: pending } : {}),
-      } satisfies CreateCrossPromotionPlanPayload;
+      } satisfies ScheduleCrossPromotionPlanPayload;
       if (publicationId && channelId && onReplacePublicationChannelSchedule) {
         await onReplacePublicationChannelSchedule(publicationId, channelId, payload);
       } else if (publicationId && channelId && onUpdatePublicationChannelSchedule) {
