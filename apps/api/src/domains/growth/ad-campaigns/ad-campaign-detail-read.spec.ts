@@ -59,7 +59,7 @@ it('measures activation against the joins the card shows, within the member limi
   const preloadAdmissionViewAnalytics = jest.fn().mockResolvedValue(new Map());
   const service = new AdCampaignDetailRead(
     {
-      adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findFirst: async () => row },
+      adCampaign: { findFirst: async () => row },
       telegramChannel: { findMany: async () => [] },
       adCampaignInviteLinkWindow: { findMany: async () => [] },
       telegramInviteLinkMember: { findMany: async () => [] },

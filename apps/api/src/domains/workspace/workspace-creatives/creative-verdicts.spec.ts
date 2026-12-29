@@ -76,7 +76,6 @@ describe('creativeVerdicts', () => {
     }];
     const prisma = {
       adCampaign: { findMany, groupBy: async () => [] },
-      adCampaignBotInviteLink: { findMany: async () => [] },
     };
     jest.spyOn(botShare, 'campaignBotRequestShares').mockResolvedValue({ shares: new Map(), botLinkIds: new Set() });
     const result = await creativeVerdicts(prisma as never, 'workspace', ['creative']);
