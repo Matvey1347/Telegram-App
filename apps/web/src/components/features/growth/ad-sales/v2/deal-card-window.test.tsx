@@ -446,6 +446,18 @@ describe("v2 deal: more actions", () => {
     await waitFor(() => expect(screens()).toEqual(["Deal"]));
   });
 
+  it("keeps the entered time and shows a save failure inside the all placements screen", async () => {
+    props.onSave = vi.fn(async () => { throw new Error("The native schedule changed or is already claimed"); });
+    render(card(many));
+    edit("When");
+    fireEvent.click(button("Date, time or format for all"));
+    fireEvent.change(screen.getByLabelText("Time for all"), { target: { value: "18:30" } });
+    fireEvent.click(button("Apply to all"));
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Could not save changes.");
+    expect(screen.getByLabelText("Time for all")).toHaveValue("18:30");
+  });
+
   it("moves placements of different zones to one moment and leaves a passed one alone", async () => {
     render(card({ ...many, placements: [later("p", { timezone: "Europe/Warsaw" }), later("q", { timezone: "Europe/Kyiv" }),
       later("past", { scheduledAt: "2020-01-01T10:00:00.000Z" })] } as TelegramAdSale, { workspaceTimezone: "Europe/Warsaw" }));

@@ -521,6 +521,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       }), { successMessage: t("dealCard.saved") });
       // What was saved and what was not stays in the window after the alert is gone.
       if (result.status === "error" && result.error instanceof SavedInPartError) { setError(result.error.message); setSavedInPart(result.error.placementId); }
+      else if (result.status === "error") setError(t("dealCard.error.save"));
       if (result.status !== "success") return false;
       finish();
       return true;
