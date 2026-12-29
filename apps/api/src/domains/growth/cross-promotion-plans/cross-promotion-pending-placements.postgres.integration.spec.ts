@@ -11,6 +11,7 @@ import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-sche
 import { combineHistoricalPlans } from './cross-promotion-plan-merge';
 import { CrossPromotionPlanLifecycleService } from './cross-promotion-plan-lifecycle.service';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
+import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 
 const connection = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connection ? describe : describe.skip;
@@ -279,6 +280,400 @@ integration('publications whose post is added later, on PostgreSQL', () => {
   const allowed = () => Promise.resolve();
   const posts = () =>
     db.telegramManagedPost.findMany({ where: { workspaceId } });
+
+  const deferredDraft = async () => {
+    const result = await seed({ owed: [channels[0]] });
+    const target = {
+      telegramChannelId: channels[2],
+      promoId: null,
+      inviteLinkId: linkId,
+    };
+    await db.crossPromotionPlan.update({
+      where: { id: result.planId },
+      data: {
+        status: 'DRAFT',
+        deferredOwnOnly: true,
+        targets: [target],
+        placementPostIds: [],
+        publicationPost: {
+          ...post(''),
+          publisherPublications: [],
+          publisherPlacements: [],
+          partnerPostSource: 'CUSTOM',
+          partnerPublications: [
+            { id: 'partner', target, post: post('Ready'), placements: [] },
+          ],
+        },
+      },
+    });
+    return result;
+  };
+
+  it('activates only an explicit deferred draft and safely resumes after its debt is closed', async () => {
+    const store = new CrossPromotionPlanPlacementStore(
+      db as never,
+      {} as never,
+      {} as never,
+    );
+    const { plans } = setup();
+    const { planId, pendingId } = await deferredDraft();
+    const scheduling = await store.schedulingState(workspaceId, planId);
+    await expect(
+      plans.validateForScheduling('user', {
+        ...scheduling.dto,
+        pendingPlacements: [
+          { clientId: 'own', side: 'MINE', placements: slots([channels[0]]) },
+        ],
+      } as never),
+    ).rejects.toThrow();
+    expect(await store.activateDebtOnly('another-workspace', planId)).toBe(
+      false,
+    );
+    expect(await store.activateDebtOnly(workspaceId, planId)).toBe(true);
+    const row = await plan(planId);
+    expect(row.status).toBe('SCHEDULED');
+    expect(row.nextDueAt?.getTime()).toBe(row.scheduledAt.getTime());
+    expect(await posts()).toHaveLength(0);
+    await db.crossPromotionPendingPlacement.update({
+      where: { id: pendingId },
+      data: { resolvedAt: new Date() },
+    });
+    expect(await store.activateDebtOnly(workspaceId, planId)).toBe(true);
+  });
+
+  it.each(['unmarked', 'dismissed', 'cancelled'])(
+    'does not activate a %s draft',
+    async (reason) => {
+      const store = new CrossPromotionPlanPlacementStore(
+        db as never,
+        {} as never,
+        {} as never,
+      );
+      const { planId, pendingId } = await deferredDraft();
+      if (reason === 'unmarked')
+        await db.crossPromotionPlan.update({
+          where: { id: planId },
+          data: { deferredOwnOnly: false },
+        });
+      if (reason === 'cancelled')
+        await db.crossPromotionPlan.update({
+          where: { id: planId },
+          data: { status: 'CANCELLED' },
+        });
+      if (reason === 'dismissed')
+        await db.crossPromotionPendingPlacement.update({
+          where: { id: pendingId },
+          data: { dismissedAt: new Date() },
+        });
+      expect(await store.activateDebtOnly(workspaceId, planId)).toBe(false);
+      expect(await posts()).toHaveLength(0);
+    },
+  );
+
+  it('starts an accepted zero-step job even when its scheduled instant has just passed', async () => {
+    const store = new CrossPromotionPlanPlacementStore(
+      db as never,
+      {} as never,
+      {} as never,
+    );
+    const { planId } = await deferredDraft();
+    const due = new Date(at(-1));
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: { scheduledAt: due },
+    });
+    expect(await store.activateDebtOnly(workspaceId, planId)).toBe(true);
+    expect((await plan(planId)).nextDueAt?.getTime()).toBe(due.getTime());
+  });
+
+  it('serializes activation and dismissal without creating a post', async () => {
+    const store = new CrossPromotionPlanPlacementStore(
+      db as never,
+      {} as never,
+      {} as never,
+    );
+    const { service } = setup();
+    for (let index = 0; index < 12; index++) {
+      const { planId, pendingId } = await deferredDraft();
+      const [activation] = await Promise.allSettled([
+        store.activateDebtOnly(workspaceId, planId),
+        service.dismiss('user', planId, pendingId),
+      ]);
+      expect(activation.status).toBe('fulfilled');
+      const row = await plan(planId);
+      expect(row.status).toBe(
+        activation.status === 'fulfilled' && activation.value
+          ? 'SCHEDULED'
+          : 'DRAFT',
+      );
+      expect(await posts()).toHaveLength(0);
+    }
+  });
+
+  it('keeps dismissal behind activation until the plan transaction commits', async () => {
+    const { planId, pendingId } = await deferredDraft();
+    const { service } = setup();
+    let updated!: () => void;
+    let release!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      updated = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const wrapped = new Proxy(db, {
+      get(client, key) {
+        if (key !== '$transaction')
+          return Reflect.get(client, key, client) as unknown;
+        return (
+          run: (tx: Prisma.TransactionClient) => Promise<unknown>,
+          options: object,
+        ) =>
+          client.$transaction(async (tx) => {
+            const proxy = new Proxy(tx, {
+              get(transaction, name) {
+                if (name !== 'crossPromotionPlan')
+                  return Reflect.get(transaction, name, transaction) as unknown;
+                return new Proxy(transaction.crossPromotionPlan, {
+                  get(delegate, method) {
+                    if (method !== 'updateMany')
+                      return Reflect.get(delegate, method, delegate) as unknown;
+                    return async (
+                      args: Prisma.CrossPromotionPlanUpdateManyArgs,
+                    ) => {
+                      const result = await delegate.updateMany(args);
+                      if (result.count) {
+                        updated();
+                        await gate;
+                      }
+                      return result;
+                    };
+                  },
+                });
+              },
+            });
+            return run(proxy);
+          }, options);
+      },
+    });
+    const store = new CrossPromotionPlanPlacementStore(
+      wrapped as never,
+      {} as never,
+      {} as never,
+    );
+    const activation = store.activateDebtOnly(workspaceId, planId);
+    await Promise.race([
+      reached,
+      activation.then(() => {
+        throw new Error('activation finished before the gate');
+      }),
+    ]);
+    const dismissal = service.dismiss('user', planId, pendingId);
+    const early = await Promise.race([
+      dismissal.then(
+        () => 'finished',
+        () => 'finished',
+      ),
+      new Promise<string>((resolve) =>
+        setTimeout(() => resolve('waiting'), 200),
+      ),
+    ]);
+    release();
+    expect(await activation).toBe(true);
+    await expect(dismissal).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_PLAN_CHANGED' },
+    });
+    expect(early).toBe('waiting');
+    expect((await plan(planId)).pendingPlacements[0].dismissedAt).toBeNull();
+  });
+
+  it('does not deadlock when a draft is deleted while its debt is dismissed', async () => {
+    const { service, plans } = setup();
+    for (let index = 0; index < 80; index++) {
+      const { planId, pendingId } = await deferredDraft();
+      const results = await Promise.allSettled([
+        service.dismiss('user', planId, pendingId),
+        plans.remove('user', planId),
+      ]);
+      expect(results.some((result) => result.status === 'fulfilled')).toBe(
+        true,
+      );
+      for (const result of results)
+        if (result.status === 'rejected') {
+          expect(String(result.reason)).not.toMatch(/deadlock|40P01/i);
+          expect(result.reason as unknown).not.toMatchObject({
+            response: { code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE' },
+          });
+        }
+    }
+  });
+
+  it('does not deadlock when historical plans are merged while a debt is dismissed', async () => {
+    const { service, plans } = setup();
+    const crm = await db.telegramAdvertiser.create({
+      data: { workspaceId, displayName: 'Partner' },
+    });
+    for (let index = 0; index < 150; index++) {
+      const target = await seed({ start: -48, status: 'COMPLETED' });
+      const source = await seed({ start: -72, status: 'COMPLETED' });
+      await db.crossPromotionPlan.updateMany({
+        where: { id: { in: [target.planId, source.planId] } },
+        data: { status: 'DRAFT', advertiserId: crm.id },
+      });
+      const results = await Promise.allSettled([
+        service.dismiss('user', source.planId, source.pendingId),
+        plans.mergeHistorical('user', target.planId, source.planId),
+      ]);
+      expect(results.some((result) => result.status === 'fulfilled')).toBe(
+        true,
+      );
+      for (const result of results)
+        if (result.status === 'rejected') {
+          expect(String(result.reason)).not.toMatch(/deadlock|40P01/i);
+          expect(result.reason as unknown).not.toMatchObject({
+            response: { code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE' },
+          });
+        }
+    }
+  }, 30_000);
+
+  it('combines the same two plans in opposite directions without deadlock or losing debts', async () => {
+    const { plans } = setup();
+    const crm = await db.telegramAdvertiser.create({
+      data: { workspaceId, displayName: 'Partner' },
+    });
+    for (let index = 0; index < 12; index++) {
+      const a = await seed({ start: -48, status: 'COMPLETED' });
+      const b = await seed({ start: -72, status: 'COMPLETED' });
+      await db.crossPromotionPlan.updateMany({
+        where: { id: { in: [a.planId, b.planId] } },
+        data: { advertiserId: crm.id },
+      });
+      const results = await Promise.allSettled([
+        plans.mergeHistorical('user', a.planId, b.planId),
+        plans.mergeHistorical('user', b.planId, a.planId),
+      ]);
+      expect(
+        results.filter((result) => result.status === 'fulfilled'),
+      ).toHaveLength(1);
+      for (const result of results)
+        if (result.status === 'rejected') {
+          expect(String(result.reason)).not.toMatch(/deadlock|40P01/i);
+          expect(result.reason as unknown).not.toMatchObject({
+            response: { code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE' },
+          });
+        }
+      const remaining = await db.crossPromotionPendingPlacement.findMany({
+        where: { id: { in: [a.pendingId, b.pendingId] } },
+      });
+      expect(remaining).toHaveLength(2);
+      expect(new Set(remaining.map((debt) => debt.planId)).size).toBe(1);
+    }
+  });
+
+  it('merges the committed source content after waiting for its plan lock', async () => {
+    const { plans } = setup();
+    const crm = await db.telegramAdvertiser.create({
+      data: { workspaceId, displayName: 'Partner' },
+    });
+    const target = await seed({ start: -48, status: 'COMPLETED' });
+    const source = await seed({ start: -72, status: 'COMPLETED' });
+    await db.crossPromotionPlan.updateMany({
+      where: { id: { in: [target.planId, source.planId] } },
+      data: { advertiserId: crm.id },
+    });
+    let updated!: () => void;
+    let release!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      updated = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "CrossPromotionPlan" WHERE "id" = ${source.planId} FOR NO KEY UPDATE`;
+        await tx.crossPromotionPlan.update({
+          where: { id: source.planId },
+          data: {
+            publicationPost: {
+              ...post('Updated'),
+              publisherPublications: [
+                {
+                  id: 'first',
+                  post: post('Updated'),
+                  placements: slots([channels[0]], -72),
+                },
+              ],
+            },
+          },
+        });
+        updated();
+        await gate;
+      },
+      { timeout: 10_000 },
+    );
+    await reached;
+    const merging = plans.mergeHistorical('user', target.planId, source.planId);
+    const early = await Promise.race([
+      merging.then(
+        () => 'finished',
+        () => 'finished',
+      ),
+      new Promise<string>((resolve) =>
+        setTimeout(() => resolve('waiting'), 200),
+      ),
+    ]);
+    release();
+    await holder;
+    await merging;
+    expect(early).toBe('waiting');
+    const merged = (await plan(target.planId)).publicationPost as {
+      publisherPublications: Array<{ post: { text: string } }>;
+    };
+    expect(
+      merged.publisherPublications.some(
+        (publication) => publication.post.text === 'Updated',
+      ),
+    ).toBe(true);
+  }, 15_000);
+
+  it('reports a busy plan when activation cannot obtain its lock', async () => {
+    const { planId } = await deferredDraft();
+    let locked!: () => void;
+    let release!: () => void;
+    const acquired = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "CrossPromotionPlan" WHERE "id" = ${planId} FOR NO KEY UPDATE`;
+        locked();
+        await gate;
+      },
+      { timeout: 10_000 },
+    );
+    await acquired;
+    const store = new CrossPromotionPlanPlacementStore(
+      db as never,
+      {} as never,
+      {} as never,
+    );
+    try {
+      await expect(
+        store.activateDebtOnly(workspaceId, planId),
+      ).rejects.toMatchObject({
+        response: { code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE' },
+      });
+    } finally {
+      release();
+      await holder;
+    }
+    expect(await store.activateDebtOnly(workspaceId, planId)).toBe(true);
+  }, 15_000);
 
   it('adds one post per channel for two simultaneous requests, before the plan started', async () => {
     const { service } = setup();

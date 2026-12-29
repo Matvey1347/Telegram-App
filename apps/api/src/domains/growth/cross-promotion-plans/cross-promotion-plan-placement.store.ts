@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import type { CrossPromotionPlacementPost } from '@telegram-system/shared';
@@ -7,6 +11,7 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import {
   CreateCrossPromotionPlanDto,
   SaveCrossPromotionPlacementsDto,
+  type ScheduleCrossPromotionPlanDto,
 } from './dto';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import { CrossPromotionPublicationPostResolverService } from './cross-promotion-publication-post-resolver.service';
@@ -15,6 +20,7 @@ import {
   publisherPlacements,
   replacementPlanFields,
   RESCHEDULING_TIMEOUT_MS,
+  validatePlanInput,
 } from './cross-promotion-plan-input';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import {
@@ -24,6 +30,9 @@ import {
 import { saveRefusal } from './cross-promotion-save-refusal';
 import type { CompletedSaveAddition } from './cross-promotion-completed-save';
 import { claimAddition } from './cross-promotion-addition-claim';
+import { planUnavailable, underPlanLock } from './cross-promotion-plan-lock';
+import { isDebtOnlySchedule } from './cross-promotion-debt-only';
+import { validatePendingPlacements } from './cross-promotion-pending-placement';
 import {
   channelReplacement,
   publicationReplacement,
@@ -51,6 +60,100 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
     publicationPostResolver: CrossPromotionPublicationPostResolverService,
   ) {
     super(prisma, publicationPostResolver);
+  }
+
+  /** Start a deliberately deferred plan without reserving or creating a post. */
+  async activateDebtOnly(workspaceId: string, id: string) {
+    const changed = await underPlanLock(
+      this.prisma,
+      workspaceId,
+      id,
+      async (tx) => {
+        const row = await tx.crossPromotionPlan.findFirst({
+          where: {
+            id,
+            workspaceId,
+            status: { in: ['DRAFT', 'SCHEDULED', 'ACTIVE'] },
+            deferredOwnOnly: true,
+          },
+          select: {
+            status: true,
+            kind: true,
+            advertiserId: true,
+            partnerTelegramUsername: true,
+            title: true,
+            publisherChannelIds: true,
+            targets: true,
+            publicationPost: true,
+            scheduledAt: true,
+            trackingEndsAt: true,
+            placementPostIds: true,
+            revision: true,
+            pendingPlacements: {
+              where: { workspaceId, resolvedAt: null, dismissedAt: null },
+              select: {
+                clientId: true,
+                side: true,
+                placements: true,
+                targetChannelId: true,
+              },
+            },
+          },
+        });
+        if (!row) return false;
+        // An interrupted zero-step job may resume after a user has added a post.
+        if (row.status === 'SCHEDULED' || row.status === 'ACTIVE') return true;
+        if (!Array.isArray(row.placementPostIds) || row.placementPostIds.length)
+          return false;
+        const dto = {
+          ...row,
+          scheduledAt: row.scheduledAt.toISOString(),
+          trackingEndsAt: row.trackingEndsAt?.toISOString() ?? null,
+        } as unknown as ScheduleCrossPromotionPlanDto;
+        if (!isDebtOnlySchedule(dto)) return false;
+        await validatePendingPlacements(
+          tx as unknown as PrismaService,
+          workspaceId,
+          dto,
+          { allowDeferredOwnOnly: true },
+        );
+        await validatePlanInput(
+          tx as unknown as PrismaService,
+          workspaceId,
+          dto,
+          { allowDeferredOwnOnly: true },
+        );
+        const { count } = await tx.crossPromotionPlan.updateMany({
+          where: {
+            id,
+            workspaceId,
+            status: 'DRAFT',
+            revision: row.revision,
+            deferredOwnOnly: true,
+            pendingPlacements: {
+              some: {
+                workspaceId,
+                side: 'MINE',
+                resolvedAt: null,
+                dismissedAt: null,
+              },
+            },
+          },
+          data: {
+            status: 'SCHEDULED',
+            nextDueAt: firstLifecycleAt(dto) ?? row.scheduledAt,
+            lastError: null,
+          },
+        });
+        return count === 1;
+      },
+    ).catch((error: unknown) => {
+      if (error instanceof HttpException) throw error;
+      throw planUnavailable(id, error);
+    });
+    if (changed)
+      notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
+    return changed ?? false;
   }
 
   /** The placement fields to write and the status they imply; null if gone. */
@@ -228,8 +331,19 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
    * Takes a started plan for one new partner post; only one caller wins, so a
    * repeated request cannot schedule a second Telegram post for the same slot.
    */
-  async claimAddition(workspaceId: string, id: string, pendingId?: string, preserveError = false) {
-    return claimAddition(this.prisma, workspaceId, id, pendingId, preserveError);
+  async claimAddition(
+    workspaceId: string,
+    id: string,
+    pendingId?: string,
+    preserveError = false,
+  ) {
+    return claimAddition(
+      this.prisma,
+      workspaceId,
+      id,
+      pendingId,
+      preserveError,
+    );
   }
 
   /** Gives the plan back after a failed addition, unless it changed since. */

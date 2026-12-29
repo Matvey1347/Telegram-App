@@ -21,17 +21,17 @@ const planRow = (id: string) => ({
 function setup() {
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(0),
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'plan' }]),
     crossPromotionPlan: {
+      findFirst: jest.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve(planRow(where.id)),
+      ),
       update: jest.fn().mockResolvedValue({ id: 'plan-1' }),
       delete: jest.fn().mockResolvedValue(undefined),
     },
   };
   const prisma = {
-    crossPromotionPlan: {
-      findFirst: jest.fn(({ where }: { where: { id: string } }) =>
-        Promise.resolve(planRow(where.id)),
-      ),
-    },
+    crossPromotionPlan: tx.crossPromotionPlan,
     $transaction: jest.fn((run: (client: typeof tx) => unknown) => run(tx)),
   };
   const shape = jest.fn().mockResolvedValue({ id: 'shaped' });
@@ -55,6 +55,18 @@ describe('CrossPromotionPlanHistoryService', () => {
       [{ where: { id: 'plan-2', workspaceId: 'workspace-1' } }],
     ]);
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(tx.$queryRaw).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      'plan-1',
+      'workspace-1',
+    );
+    expect(tx.$queryRaw).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      'plan-2',
+      'workspace-1',
+    );
     expect(tx.crossPromotionPlan.delete).toHaveBeenCalledWith({
       where: { id: 'plan-2' },
     });
@@ -68,6 +80,6 @@ describe('CrossPromotionPlanHistoryService', () => {
     await expect(
       service.mergeHistorical('workspace-2', 'plan-1', 'plan-2'),
     ).rejects.toThrow(NotFoundException);
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 });

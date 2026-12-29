@@ -16,6 +16,7 @@ import {
   type ScheduledPost,
 } from './cross-promotion-placement-input';
 import { normalizePlanIds } from './cross-promotion-plan-input';
+import { isDebtOnlySchedule } from './cross-promotion-debt-only';
 import { contentSignature } from './cross-promotion-unsent-slot-guard';
 import type {
   AddCrossPromotionPendingPublicationDto,
@@ -34,6 +35,7 @@ export async function validatePendingPlacements(
   prisma: PrismaService,
   workspaceId: string,
   dto: ScheduleCrossPromotionPlanDto,
+  options: { allowDeferredOwnOnly?: boolean } = {},
 ) {
   const pending = dto.pendingPlacements ?? [];
   if (!pending.length) return;
@@ -42,7 +44,10 @@ export async function validatePendingPlacements(
       'Only a mutual promotion can have posts added later',
     );
   // The post is added to the list of publications, so there must be one.
-  if (!dto.publicationPost.publisherPublications?.length)
+  if (
+    !dto.publicationPost.publisherPublications?.length &&
+    !(options.allowDeferredOwnOnly && isDebtOnlySchedule(dto))
+  )
     throw new BadRequestException('Add at least one publishing slot');
   if (new Set(pending.map((item) => item.clientId)).size !== pending.length)
     throw new BadRequestException('Pending publications must be different');
