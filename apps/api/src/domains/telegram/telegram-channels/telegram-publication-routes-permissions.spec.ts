@@ -1,6 +1,9 @@
 import { ForbiddenException } from '@nestjs/common';
 import { WorkspaceRole } from '@prisma/client';
-import { effectiveWorkspacePermissionKeys } from '@telegram-system/shared';
+import {
+  effectiveWorkspacePermissionKeys,
+  WORKSPACE_ROLE_PRESETS,
+} from '@telegram-system/shared';
 import { TelegramManagedPostRecoveryController } from './telegram-managed-post-recovery.controller';
 import { TelegramPostBatchesController } from './telegram-post-batches.controller';
 import { TelegramProductionRecoveryTransportController } from './telegram-production-recovery-transport.controller';
@@ -101,8 +104,14 @@ describe('telegram publication routes: reset-scheduled-to-drafts', () => {
     return { controller, scheduledReset };
   }
 
-  it('denies a member without posts.schedule', async () => {
-    const { controller, scheduledReset } = recovery(['posts.create']);
+  it.each([
+    ['a member without posts.schedule', ['posts.create']],
+    [
+      'a seller, who schedules only promotions',
+      WORKSPACE_ROLE_PRESETS.find(({ id }) => id === 'seller')!.permissionKeys,
+    ],
+  ])('denies %s', async (_, granted) => {
+    const { controller, scheduledReset } = recovery([...granted]);
     await expect(
       controller.resetScheduledToDrafts(user, 'channel-1', {
         postIds: ['p1'],
