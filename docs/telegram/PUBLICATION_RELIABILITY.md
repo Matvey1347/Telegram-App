@@ -350,8 +350,10 @@ organic post with custom emoji, without inline buttons and rich formatting, is
 first sent by the connected Premium account and is never edited afterwards. Ads,
 VP and posts a bot already started stay on the bot path. Nothing is scheduled
 inside Telegram. The account gets one attempt, on the first claim with an empty
-journal and only if a bot can take over. It has 10 seconds to connect and
-prepare; the limit ends before the send request. Any definite non-send, 429 and
+journal and only if a bot can take over. It has 15 seconds to connect, download
+and upload media; the limit ends right before the publishing request. For this
+attempt only that request counts as the start of the send, and a flood wait of
+any length is a refusal instead of a hidden sleep. Any definite non-send, 429 and
 content refusals included, is recorded as `SENDER_REFUSED`, and the bot sends
 the post in the same claim. An unclear outcome stays UNKNOWN as before.
 Regression: `managed-post-premium-emoji-sender.spec.ts`.

@@ -13,10 +13,10 @@ import {
 } from './telegram-channels.internal';
 
 /**
- * Connecting and downloading media may take this long. After it the bot gets
- * the rest of the same claim, so a stuck account cannot make the post late.
+ * Connecting, downloading and uploading media may take this long. After it the
+ * bot gets the rest of the same claim, so a stuck account cannot hold the post.
  */
-const PREPARATION_MS = 10_000;
+const PREPARATION_MS = 15_000;
 
 type Source = Parameters<typeof orderedMtprotoPublishingSources>[0][number] & {
   sourceId: string;
@@ -96,9 +96,6 @@ export function publicationSendGuard(rescheduleSignal?: AbortSignal) {
   timer.unref?.();
   return {
     signal: AbortSignal.any([signal, preparation.signal]),
-    beforeSend: () => {
-      clearTimeout(timer);
-      return Promise.resolve();
-    },
+    handOver: { beforePublish: () => clearTimeout(timer) },
   };
 }

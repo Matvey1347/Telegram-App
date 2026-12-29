@@ -307,7 +307,8 @@ export class TelegramManagedPostDeliveryDispatcherService {
           refusedSenders,
           rateLimited,
           acceptedVia,
-          premiumFirst: attempt === 1 && outcome.state === 'READY',
+          premiumFirst:
+            attempt === 1 && outcome.state === 'READY' && !outcome.acceptedVia,
           premiumSender,
         };
         try {

@@ -6,6 +6,7 @@ import type { TelegramPostMediaItem } from '@telegram-system/shared';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { telegramHtmlToGramJsAlbumHtml } from '../markup/telegram-markup';
 import { downloadTelegramPublishMotion } from './telegram-mtproto-publish-image';
+import { handOverClient } from './telegram-hand-over-client';
 import { withTelegramPublicationDeadline } from './telegram-publication-deadline';
 import { assertScheduledCancellationAck } from './telegram-scheduled-cancellation-ack';
 import {
@@ -34,6 +35,11 @@ export type TelegramPublishPostParams = {
   onUploadProgress?: (progressPercent: number) => void;
   /** Admits the network side effect only after all local/media preparation. */
   beforeSend?: () => Promise<void>;
+  /**
+   * Another sender can take this post: anything before the publishing request
+   * is a definite non-send. Called right before that request.
+   */
+  handOver?: { beforePublish: () => void };
   replacement?: {
     messageIds: string[];
     requireCancellationAcknowledgement?: boolean;
@@ -101,8 +107,15 @@ export function publishTelegramPost(
     scheduleAt: params.scheduleAt,
     create: (signal) => deps.create(params, signal),
     close: deps.close,
-    run: async (client, checkpoint) => {
-      const settleAttempts = watchTelegramSendAttempts(client);
+    run: async (connected, checkpoint) => {
+      const settleAttempts = watchTelegramSendAttempts(connected);
+      const { handOver } = params;
+      const client = handOver
+        ? handOverClient(connected, progress, () => {
+            checkpoint();
+            handOver.beforePublish();
+          })
+        : connected;
       const resolved = params.channel
         ? await deps.resolve(client, params.channel)
         : null;
@@ -247,7 +260,7 @@ export function publishTelegramPost(
       }
       try {
         if (files.length) {
-          progress.started = true;
+          progress.started = !handOver;
           const peer = entity as Parameters<TelegramClient['sendFile']>[0];
           const result =
             files.length > 1
@@ -286,7 +299,7 @@ export function publishTelegramPost(
         } else {
           for (const part of params.textHtmlParts ?? [params.html]) {
             checkpoint();
-            progress.started = true;
+            progress.started ||= !handOver;
             const message = await deps.sendText(client, entity, part, schedule);
             // null: an empty part, nothing was requested. An unmapped ID is still sent.
             progress.accepted ||= message !== null;

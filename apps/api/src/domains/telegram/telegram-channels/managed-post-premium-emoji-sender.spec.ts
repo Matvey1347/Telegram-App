@@ -181,13 +181,13 @@ describe('preparation limit', () => {
 
   it('stops a stuck account before the send', () => {
     const { signal } = prepare();
-    jest.advanceTimersByTime(10_000);
+    jest.advanceTimersByTime(15_000);
     expect(signal!.aborted).toBe(true);
   });
 
-  it('never cuts a send that has begun', async () => {
-    const { signal, beforeSend } = prepare();
-    await beforeSend!();
+  it('never cuts a send that has begun', () => {
+    const { signal, handOver } = prepare();
+    handOver!.beforePublish();
     jest.advanceTimersByTime(60_000);
     expect(signal!.aborted).toBe(false);
   });

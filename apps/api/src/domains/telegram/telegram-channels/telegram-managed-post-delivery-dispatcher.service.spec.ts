@@ -767,13 +767,12 @@ describe('durable publication dispatch', () => {
     expect(test.alerts.notify).not.toHaveBeenCalled();
   });
 
-  it('does not offer a post with an earlier refusal to the Premium account again', async () => {
+  it.each([
+    ['with an earlier refusal', { state: 'BLOCKED', senderRefused: true }],
+    ['a bot already started', { state: 'READY', acceptedVia: 'BOT' }],
+  ])('does not offer a post %s to the Premium account', async (_name, seen) => {
     const test = setup();
-    test.journal.summarise.mockResolvedValue({
-      state: 'BLOCKED',
-      senderRefused: true,
-      retryAt: null,
-    });
+    test.journal.summarise.mockResolvedValue({ ...seen, retryAt: null });
     let premiumFirst: boolean | undefined;
     test.publication.publishManagedPost.mockImplementation(async () => {
       premiumFirst = managedPostDeliveryContext.getStore()!.premiumFirst;
