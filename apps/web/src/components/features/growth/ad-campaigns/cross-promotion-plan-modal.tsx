@@ -39,7 +39,7 @@ import { splitPendingExits } from "./mutual-promotion/v2/pending-exits";
 import { promotionForm } from "./mutual-promotion/v2/promotion-form";
 import { PromotionWizard } from "./mutual-promotion/v2/promotion-wizard";
 import { editSourceMessage, editSourceProblem, type EditSource } from "./mutual-promotion/v2/edit-source-validation";
-import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
+import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invalidCrossPromotionFields, isExplicitPartnerLater } from "./cross-promotion-submit-validation";
 import { useUiText } from "@/i18n/ui-text";
 import type { CrossPromotionPlanModalProps } from "./cross-promotion-plan-modal-props";
 
@@ -432,7 +432,7 @@ export function CrossPromotionPlanModal({
         return item.deleteAt ? [new Date(item.deleteAt)] : [];
       });
       const partnerPending = allowPending && outboundMode === "PROMO"
-        ? targets.filter((target) => target.partnerPostLater && !target.promoId).map((target) => ({
+        ? targets.filter(isExplicitPartnerLater).map((target) => ({
           clientId: `partner-${target.telegramChannelId}`, side: "PARTNER" as const,
           targetChannelId: target.telegramChannelId, placements: [],
         })) : [];
@@ -458,7 +458,6 @@ export function CrossPromotionPlanModal({
           partnerPlacements,
           publisherPublications,
           partnerPublications: (kind === "DIRECT_MUTUAL" ? configuredTargets : []).flatMap((target, index) => {
-            if (partnerPending.some((item) => item.targetChannelId === target.telegramChannelId)) return [];
             const resolved = resolvedTarget(target, targets.findIndex((item) => item.telegramChannelId === target.telegramChannelId));
             const generated =
               outboundMode === "PROMO" && resolved?.promo && resolved.inviteLink
@@ -476,7 +475,7 @@ export function CrossPromotionPlanModal({
           }),
           partnerPublicationPost: (() => {
             if (outboundMode === "CUSTOM") return outboundPost;
-            const index = configuredTargets.findIndex((target) => !partnerPending.some((item) => item.targetChannelId === target.telegramChannelId));
+            const index = configuredTargets.length ? 0 : -1;
             const first = configuredTargets[index];
             const resolved = first ? resolvedTarget(first, targets.findIndex((item) => item.telegramChannelId === first.telegramChannelId)) : undefined;
             return resolved?.promo && resolved.inviteLink

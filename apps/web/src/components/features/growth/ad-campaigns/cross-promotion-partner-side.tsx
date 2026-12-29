@@ -55,6 +55,7 @@ export function CrossPromotionPartnerSide({
   onSendPost,
   promoReady,
   showValidationErrors = false,
+  hasPendingPartnerDebt = false,
 }: {
   inviteLinkTitle?: string;
   expanded: boolean;
@@ -92,6 +93,7 @@ export function CrossPromotionPartnerSide({
   onSendPost: (targetIndex: number) => void;
   promoReady: boolean;
   showValidationErrors?: boolean;
+  hasPendingPartnerDebt?: boolean;
 }) {
   const tx = useUiText();
   const channelOptions = (items: TelegramChannel[]) =>
@@ -115,10 +117,10 @@ export function CrossPromotionPartnerSide({
       autoAddedTarget.current = true;
       return;
     }
-    if (!ownChannels.length || autoAddedTarget.current) return;
+    if (!ownChannels.length || autoAddedTarget.current || hasPendingPartnerDebt) return;
     autoAddedTarget.current = true;
     onAddTarget?.(true);
-  }, [expanded, onAddTarget, ownChannels.length, targets.length]);
+  }, [expanded, hasPendingPartnerDebt, onAddTarget, ownChannels.length, targets.length]);
 
   return (
     <section className="space-y-4 border-y border-emerald-900/70 py-4 sm:rounded-xl sm:border sm:bg-emerald-950/10 sm:p-4">

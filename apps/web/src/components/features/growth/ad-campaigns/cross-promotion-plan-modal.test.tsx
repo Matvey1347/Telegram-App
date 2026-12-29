@@ -107,6 +107,32 @@ const savedPlan = {
   publicationPost: CrossPromotionPlan["publicationPost"] & { formDraft: unknown };
 };
 
+it("keeps a partner debt when the classic editor loads channels after the plan", async () => {
+  const at = "2031-01-11T11:00:00.000Z";
+  const slot = { telegramChannelId: "own", telegramAdProductId: "format", scheduledAt: at };
+  const initial = { ...savedPlan, status: "SCHEDULED", scheduledAt: at, publisherChannelIds: ["own"], targets: [],
+    pendingPlacements: [{ id: "debt", side: "PARTNER", placements: [], targetChannelId: "partner", createdAt: at }],
+    placementPostIds: [{ telegramChannelId: "own", managedPostId: "post", publicationId: "publisher-1" }],
+    publicationPost: { ...post, publisherPlacements: [slot], publisherPublications: [{ id: "publisher-1", post, placements: [slot] }] },
+  } as unknown as CrossPromotionPlan;
+  const client = createQueryClient(), onSubmit = vi.fn().mockResolvedValue(undefined);
+  const view = (channels: Array<{ id: string; title: string; adminLinks: object[] }>) => <QueryClientProvider client={client}>
+    <CrossPromotionPlanModal open kind="DIRECT_MUTUAL" initial={initial} mode="edit" channels={channels as never} networks={[]} loading={false} saving={false}
+      onClose={vi.fn()} onSubmit={onSubmit} onSaveDraft={vi.fn()} />
+  </QueryClientProvider>;
+  const rendered = render(view([]));
+  await act(async () => {});
+  rendered.rerender(view([{ id: "own", title: "My channel", adminLinks: [{}] }]));
+  await act(async () => {});
+  expect(screen.queryByText("My channel being promoted")).not.toBeInTheDocument();
+  const time = screen.getAllByLabelText(/time/i).find((element) => element instanceof HTMLInputElement);
+  expect(time).toBeDefined();
+  fireEvent.change(time!, { target: { value: "15:00" } });
+  fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(onSubmit.mock.calls[0][0].targets).toEqual([]);
+});
+
 async function renderSavedPlan(initial: CrossPromotionPlan, onUpdateDetails?: () => Promise<void>) {
   const client = createQueryClient();
   const onSaveDraft = vi.fn().mockResolvedValue(undefined);

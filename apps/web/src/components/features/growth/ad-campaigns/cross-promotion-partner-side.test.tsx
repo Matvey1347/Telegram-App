@@ -26,7 +26,7 @@ vi.mock("./cross-promotion-target-editor", () => ({
 }));
 
 describe("CrossPromotionPartnerSide", () => {
-  it("hides partner formats until partner channels are selected", async () => {
+  it.each([false, true])("does not invent a partner promo when an open debt exists: %s", async (hasPendingPartnerDebt) => {
     const onAddTarget = vi.fn();
 
     render(
@@ -46,6 +46,7 @@ describe("CrossPromotionPartnerSide", () => {
         onPartnerAdvertiserChange={vi.fn()}
         onSearchAdvertisers={vi.fn().mockResolvedValue([])}
         targets={[]}
+        hasPendingPartnerDebt={hasPendingPartnerDebt}
         onTargetsChange={vi.fn()}
         onAddTarget={onAddTarget}
         onResolved={vi.fn()}
@@ -68,7 +69,7 @@ describe("CrossPromotionPartnerSide", () => {
     expect(
       screen.getByRole("button", { name: "Add promo placement" }),
     ).toBeVisible();
-    await waitFor(() => expect(onAddTarget).toHaveBeenCalledOnce());
+    await waitFor(() => expect(onAddTarget).toHaveBeenCalledTimes(hasPendingPartnerDebt ? 0 : 1));
   });
 
   it("keeps formats hidden while retaining the required first promo placement", () => {

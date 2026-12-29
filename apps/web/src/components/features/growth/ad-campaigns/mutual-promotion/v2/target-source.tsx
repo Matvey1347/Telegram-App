@@ -6,6 +6,7 @@ import type { CrossPromotionTargetInput } from "@telegram-system/shared";
 import { promosApi, type Promo, type TelegramInviteLinkOption } from "@/lib/api";
 import { useTelegramInviteLinkOptions } from "@/lib/features/telegram/use-telegram-invite-link-options";
 import { isOwnPromo, usePromoChoices } from "../../promo-picker";
+import { isExplicitPartnerLater } from "../../cross-promotion-submit-validation";
 
 export type TargetSource = {
   promos: Promo[] | undefined;
@@ -46,8 +47,8 @@ export function TargetSourceLoader({ target, onDefault, onSource }: {
   }, [channelId, firstPromoId, onDefault, promoId]);
   const defaultLinkId = options.initialLink?.id;
   useEffect(() => {
-    if (!inviteLinkId && defaultLinkId) onDefault(channelId, { inviteLinkId: defaultLinkId });
-  }, [channelId, defaultLinkId, inviteLinkId, onDefault]);
+    if (!isExplicitPartnerLater(target) && !inviteLinkId && defaultLinkId) onDefault(channelId, { inviteLinkId: defaultLinkId });
+  }, [channelId, defaultLinkId, inviteLinkId, onDefault, target]);
   const loading = choices.isLoading || options.initialLoading || Boolean(promoId && detail.isLoading);
   const failed = choices.isError || detail.isError || Boolean(options.error);
   const promoLoading = Boolean(promoId && detail.isLoading), promoFailed = detail.isError;
