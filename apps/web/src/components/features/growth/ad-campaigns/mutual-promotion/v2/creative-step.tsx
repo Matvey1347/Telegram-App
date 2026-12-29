@@ -1,22 +1,24 @@
 "use client";
 
+import { channelName } from "@/lib/channel-name";
 import { Check, ChevronDown, ChevronRight, Clock, Eye, Link2, Pencil, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { CrossPromotionTargetInput, TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { Promo, TelegramChannel } from "@/lib/api";
+import { hasPost, type PostValue } from "@/components/features/telegram/post-choice/post-value";
 import { telegramPreviewPlainText } from "@/components/features/telegram/telegram/telegram-post-preview-markup";
 import { Button } from "@/components/ui/v2/primitives";
-import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
 import { PROMO_INVITE_LINK_TOKEN, renderSelectedPromoDraft } from "../../promo-invite-template";
 import { LinkCreateDialog, LinkPickerDialog } from "./link-dialogs";
-import { BotButton, PostEditorDialog, PostPreviewDialog, type WizardBot } from "./post-dialogs";
+import type { PostChoiceBot } from "@/components/features/telegram/post-choice/use-post-choice-bot";
+import { OWN_POST } from "./post-answer";
+import { OwnPostDialog, PostPreviewDialog, type OwnPost } from "./post-dialogs";
 import type { TargetSource } from "./target-source";
 import { Avatar, Fold, PickRow, RowIcon, useCopy } from "./wizard-parts";
 import styles from "./creative-step.module.css";
 import shared from "./promotion-wizard.module.css";
 
 type Target = CrossPromotionTargetInput;
-export type OwnPost = { on: boolean; post: TelegramSystemBotPostDraft; botTarget: string };
 
 function PostCard({ name, text, image, on, onClick }: { name: string; text: string; image?: string | null; on: boolean; onClick: () => void }) {
   return <button type="button" role="radio" aria-checked={on} aria-label={name} className={styles.card} onClick={onClick}>
@@ -34,7 +36,7 @@ export function CreativeStep({ targets, channels, publishers, sources, own, bot,
   publishers: readonly TelegramChannel[];
   sources: Readonly<Record<string, TargetSource>>;
   own: OwnPost;
-  bot: WizardBot;
+  bot: PostChoiceBot;
   /** Own channels: one post advertises all targets, so only the first one picks it. */
   onePost: boolean;
   linkTitle: (publisherId?: string) => string;
@@ -42,7 +44,7 @@ export function CreativeStep({ targets, channels, publishers, sources, own, bot,
   onPromo: (channelId: string, promoId: string) => void;
   onLater: (channelId: string) => void;
   onOwn: () => void;
-  onOwnPost: (post: TelegramSystemBotPostDraft) => void;
+  onOwnPost: (update: (current: PostValue) => PostValue) => void;
 }) {
   const { say } = useCopy();
   const [open, setOpen] = useState(targets[0]?.telegramChannelId ?? "");
@@ -52,7 +54,7 @@ export function CreativeStep({ targets, channels, publishers, sources, own, bot,
   const [creating, setCreating] = useState<{ channel: TelegramChannel; key: string }[]>([]);
   const folded = targets.length > 2;
   const channelOf = (id: string) => channels.find((channel) => channel.id === id);
-  const ownReady = own.on && hasCrossPromotionPostContent(own.post);
+  const ownPost = own.on && hasPost(own.value.draft) ? own.value.draft : null, ownReady = ownPost !== null;
   const promoText = (promo: Promo, url = "") => (promo.text ?? promo.previewText ?? "").replaceAll(PROMO_INVITE_LINK_TOKEN, url);
   const postName = (target: Target) => own.on ? ownReady ? say("Свой пост", "Own post") : ""
     : sources[target.telegramChannelId]?.promos?.find((promo) => promo.id === target.promoId)?.title ?? "";
@@ -63,17 +65,16 @@ export function CreativeStep({ targets, channels, publishers, sources, own, bot,
 
   const cards = (target: Target, channel: TelegramChannel) => {
     const source = sources[channel.id], url = sharedUnused(target) ? separate(target)[0].url : source?.link?.url;
-    const full = own.on ? ownReady ? own.post : undefined : source?.promo && renderSelectedPromoDraft(source.promo, url ?? "");
+    const full = own.on ? ownPost ?? undefined : source?.promo && renderSelectedPromoDraft(source.promo, url ?? "");
     return <>
       <div role="radiogroup" aria-label={`${say("Пост для", "Post for")} «${channel.title}»`} className={styles.cards}>
         {source?.promos?.map((promo) => <PostCard key={promo.id} name={promo.title} text={promoText(promo, url)}
           image={promo.previewImageUrl ?? promo.imageUrls?.[0]} on={!own.on && target.promoId === promo.id} onClick={() => onPromo(channel.id, promo.id)} />)}
-        {ownReady && <PostCard name={say("Свой пост", "Own post")} text={own.post.text} image={own.post.imageUrls[0]} on onClick={() => setWriting(true)} />}
+        {ownPost && <PostCard name={say("Свой пост", "Own post")} text={ownPost.text} image={ownPost.imageUrls[0]} on onClick={() => setWriting(true)} />}
         <div className={styles.add}>
           <b>{source?.loading ? say("Загружаю посты…", "Loading posts…") : source?.promos?.length ? say("Другой пост", "Another post") : say("Готового поста ещё нет", "No ready post yet")}</b>
-          <BotButton bot={bot} target={own.botTarget} />
-          <Button variant="secondary" onClick={() => { onOwn(); setWriting(true); }}><Pencil size={18} aria-hidden />
-            {ownReady ? say("Изменить свой", "Edit own") : say("Написать", "Write")}</Button>
+          <Button variant="secondary" onClick={() => setWriting(true)}><Pencil size={18} aria-hidden />
+            {bot.waitingFor === OWN_POST ? say("Ждём пост из бота", "Waiting for the bot") : ownReady ? say("Изменить свой", "Edit own") : say("Создать пост", "Create a post")}</Button>
           <Button variant="secondary" aria-pressed={!own.on && target.promoId === null} onClick={() => onLater(channel.id)}>
             <Clock size={18} aria-hidden />{say("Решу позже", "Decide later")}</Button>
         </div>
@@ -97,7 +98,7 @@ export function CreativeStep({ targets, channels, publishers, sources, own, bot,
       {(publishers.length > 1 || separate(target).length > 0) && <Fold open={separate(target).length > 0} title={say("Своя ссылка для каждого канала", "A separate link per channel")}>
         {publishers.map((publisher) => {
           const unique = target.publisherInviteLinks?.[publisher.id];
-          return <PickRow key={publisher.id} title={publisher.title} caption={unique?.url ?? say("общая ссылка", "shared link")}
+          return <PickRow key={publisher.id} title={channelName(publisher.title)} caption={unique?.url ?? say("общая ссылка", "shared link")}
             right={<span className="text-sm text-blue-300">{unique ? say("Убрать", "Remove") : say("Создать", "Create")}</span>}
             onClick={() => {
               if (!unique) return setCreating([{ channel, key: `${channel.id}|${publisher.id}` }]);
@@ -113,11 +114,11 @@ export function CreativeStep({ targets, channels, publishers, sources, own, bot,
     if (!channel) return null;
     const chosen = sources[channel.id]?.link, name = postName(target), picksPost = !onePost || index === 0;
     if (folded && open !== channel.id) return <PickRow key={channel.id} aria-expanded={false} left={<Avatar channel name={channel.title} photoUrl={channel.photoUrl} />}
-      title={channel.title} caption={<>{picksPost && <>{name || (target.promoId === null ? say("пост позже", "post later") : <em className={styles.miss}>{say("выбери пост", "choose a post")}</em>)}<br /></>}
+      title={channelName(channel.title)} caption={<>{picksPost && <>{name || (target.promoId === null ? say("пост позже", "post later") : <em className={styles.miss}>{say("выбери пост", "choose a post")}</em>)}<br /></>}
         {sharedUnused(target) ? say("свои ссылки каналов", "separate links") : chosen?.name ?? <em className={styles.miss}>{say("нет ссылки", "no link")}</em>}</>}
       right={<ChevronDown size={18} />} onClick={() => setOpen(channel.id)} />;
     return <section key={channel.id} className={folded ? styles.fold : styles.section}>
-      <header><Avatar channel small name={channel.title} photoUrl={channel.photoUrl} /><b>{channel.title}</b>
+      <header><Avatar channel small name={channel.title} photoUrl={channel.photoUrl} /><b>{channelName(channel.title)}</b>
         {folded && <button type="button" className={shared.link} aria-expanded onClick={() => setOpen("")}>{say("Свернуть", "Collapse")}</button>}</header>
       {picksPost && cards(target, channel)}
       {link(target, channel)}
@@ -130,11 +131,9 @@ export function CreativeStep({ targets, channels, publishers, sources, own, bot,
       <Plus size={18} aria-hidden />{say("Новая ссылка каждому каналу", "A new link for every channel")}: {targets.length}</button>}
     {onePost && targets.length > 1 && <p className={shared.hint}>
       {say("Пост один: его выбираешь у первого канала, ссылки остальных добавятся в конец.", "There is one post: choose it at the first channel, links of the others are added at its end.")}</p>}
-    {bot.error && <p role="alert" className={shared.warn}>{bot.error}</p>}
     {targets.map(section)}
-    {writing && <PostEditorDialog title={say("Свой пост", "Own post")} post={own.post} channel={channelOf(targets[0]?.telegramChannelId ?? "")}
-      bot={bot} target={own.botTarget} onChange={onOwnPost} onClose={() => setWriting(false)} />}
-    {preview && <PostPreviewDialog {...preview} bot={bot} onClose={() => setPreview(null)} />}
+    {writing && <OwnPostDialog own={own} channel={channelOf(targets[0]?.telegramChannelId ?? "")} bot={bot} onChange={onOwnPost} onUse={onOwn} onClose={() => setWriting(false)} />}
+    {preview && <PostPreviewDialog {...preview} connected={bot.connected === true} onClose={() => setPreview(null)} />}
     {picked && !creating.length && <LinkPickerDialog channel={picked} value={targets.find((target) => target.telegramChannelId === picking)?.inviteLinkId ?? ""}
       onPick={(chosen) => { onTarget(picking, { inviteLinkId: chosen.id }); setPicking(""); }}
       onCreate={() => setCreating([{ channel: picked, key: `${picking}|` }])} onClose={() => setPicking("")} />}

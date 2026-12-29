@@ -163,6 +163,22 @@ describe('TelegramAiPostingService', () => {
     },
   );
 
+  it('creates the first settings without Bot API delivery when the field is omitted', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    await service.save('user-a', 'channel-a', {
+      configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid' },
+      expectedConfigurationVersion: 1,
+    });
+    expect(prisma.telegramAiPostingSettings.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          configuration: expect.objectContaining({ autopilotScheduleViaBot: false }),
+        }),
+      }),
+    );
+  });
+
   it.each([[true, undefined, true], [undefined, true, true], [false, true, false], [undefined, undefined, undefined]])(
     'round-trips the stock-only option %p with existing setting %p',
     async (autopilotStockOnly, stored, expected) => {

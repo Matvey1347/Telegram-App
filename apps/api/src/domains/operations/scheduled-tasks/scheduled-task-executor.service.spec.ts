@@ -8,6 +8,7 @@ import { ApplicationLogsService } from '../application-logs/application-logs.ser
 import { CurrenciesService } from '../../finance/currencies/currencies.service';
 import { TelegramAdSalesService } from '../../telegram/telegram-ad-sales/telegram-ad-sales.service';
 import { OperationalHistoryRetentionService } from '../../telegram/telegram-bots/core/operational-history-retention.service';
+import { TelegramEndingLinkCheckService } from '../../telegram/telegram-channels/telegram-ending-link-check.service';
 import { TelegramWorkspaceFullSyncService } from '../../telegram/telegram-sync/telegram-workspace-full-sync.service';
 import { TelegramInviteLinksAutoSyncService } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { ScheduledTaskExecutorService } from './scheduled-task-executor.service';
@@ -27,6 +28,7 @@ describe('scheduled task registry executors', () => {
     const fullSync = {
       syncWorkspace: jest.fn().mockResolvedValue({
         summary: 'Synced 3 channels: 2 successful, 1 failed.',
+        successful: 2, channelsWithErrors: 1, failures: [],
       }),
     };
     const retention = {
@@ -109,7 +111,11 @@ describe('scheduled task registry executors', () => {
         .fn()
         .mockResolvedValue({ processed: 3, sent: 4, rejected: 1 }),
     };
+    const endingLinks = {
+      checkWorkspace: jest.fn().mockResolvedValue({ checked: 1, dead: 0 }),
+    };
     const services = new Map<unknown, unknown>([
+      [TelegramEndingLinkCheckService, endingLinks],
       [TelegramWorkspaceFullSyncService, fullSync],
       [TelegramInviteLinksAutoSyncService, inviteLinks],
       [OperationalHistoryRetentionService, retention],
@@ -158,6 +164,7 @@ describe('scheduled task registry executors', () => {
       directPromotion,
       coverage,
       publicationCheck,
+      endingLinks,
     };
   }
 
@@ -179,23 +186,68 @@ describe('scheduled task registry executors', () => {
     expect(coverage.processDueActions).toHaveBeenCalledTimes(3);
   });
 
-  it('runs canonical workspace full sync with a scheduled actor', async () => {
-    const { executor, fullSync } = setup();
+  it.each([
+    ['SCHEDULE', true],
+    ['MANUAL', false],
+  ] as const)('runs canonical workspace full sync with a scheduled actor (%s)', async (trigger, nightly) => {
+    const { executor, fullSync, endingLinks } = setup();
     const wakeKeys: string[] = [];
     const onWake = (key: string) => wakeKeys.push(key);
     scheduledTaskWakeNotifier.on('changed', onWake);
     const result = await executor.executors['telegram.channels.full_sync']({
       taskKey: 'telegram.channels.full_sync',
       workspaceId: 'workspace-1',
-      trigger: 'SCHEDULE',
+      trigger,
     }).finally(() => scheduledTaskWakeNotifier.off('changed', onWake));
     // Refreshed channel access re-evaluates tasks armed by it once a day.
     expect(wakeKeys).toEqual(['workspace-auto-sync:workspace-1']);
     expect(fullSync.syncWorkspace).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
-      actor: { type: 'SCHEDULED_TASK' },
+      actor: { type: 'SCHEDULED_TASK', nightly },
     });
+    expect(endingLinks.checkWorkspace).toHaveBeenCalledWith('workspace-1');
     expect(result).toMatchObject({
+      summary: expect.stringContaining('2 successful') as unknown,
+    });
+  });
+
+  it.each([
+    { successful: 0, channelsWithErrors: 9, fails: true },
+    { successful: 1, channelsWithErrors: 8, fails: false },
+    // Every channel shows only what its administrator may see.
+    { successful: 0, channelsWithErrors: 0, fails: false },
+  ])(
+    'fails the nightly sync only when no channel completed ($successful ok, $channelsWithErrors with errors)',
+    async ({ successful, channelsWithErrors, fails }) => {
+      const { executor, fullSync } = setup();
+      fullSync.syncWorkspace.mockResolvedValue({
+        summary: `Synced ${successful}/9 channels.`,
+        successful,
+        channelsWithErrors,
+        failures: [{ channelId: 'channel-1', reason: 'invite_links: No connected Telegram account' }],
+      });
+      const run = executor.executors['telegram.channels.full_sync']({
+        taskKey: 'telegram.channels.full_sync',
+        workspaceId: 'workspace-1',
+        trigger: 'SCHEDULE',
+      });
+      const result = await run;
+      if (!result) throw new Error('Expected full sync result');
+      expect(Boolean(result.failureReason)).toBe(fails);
+      expect(result.summary).toContain('channel-1: invite_links: No connected Telegram account');
+    },
+  );
+
+  it('keeps a finished full sync when the ending link check breaks', async () => {
+    const { executor, endingLinks } = setup();
+    endingLinks.checkWorkspace.mockRejectedValue(new Error('boom'));
+    await expect(
+      executor.executors['telegram.channels.full_sync']({
+        taskKey: 'telegram.channels.full_sync',
+        workspaceId: 'workspace-1',
+        trigger: 'SCHEDULE',
+      }),
+    ).resolves.toMatchObject({
       summary: expect.stringContaining('2 successful') as unknown,
     });
   });

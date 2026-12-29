@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/primitives";
 import { useTelegramInviteLinkOptions } from "@/lib/features/telegram/use-telegram-invite-link-options";
 import { useRegisterTelegramInviteLink } from "@/lib/features/telegram/use-register-telegram-invite-link";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrossPromotionTargetEditor({
   channel,
@@ -46,6 +47,7 @@ export function CrossPromotionTargetEditor({
   trailing?: ReactNode;
   inviteLinkTitle?: string;
 }) {
+  const tx = useUiText();
   const [registeredLinks, setRegisteredLinks] = useState<TelegramInviteLink[]>(
     [],
   );
@@ -128,7 +130,7 @@ export function CrossPromotionTargetEditor({
             <p className="truncate text-sm font-semibold text-white">
               {channel.title}
             </p>
-            <p className="text-xs text-neutral-500">Channel being promoted</p>
+            <p className="text-xs text-neutral-500">{tx("Channel being promoted")}</p>
           </div>
         </div>
       ) : null}
@@ -143,7 +145,7 @@ export function CrossPromotionTargetEditor({
       >
         {showPromo ? (
           <div className="min-w-0">
-            <FormField label="Promo" required>
+            <FormField label={tx("Promo")} required>
               <PromoPicker
                 value={value.promoId ?? ""}
                 onChange={(promoId) => {
@@ -163,7 +165,7 @@ export function CrossPromotionTargetEditor({
                   );
                 }}
                 placeholder={
-                  promosQuery.isLoading ? "Loading promos…" : "Select promo"
+                  promosQuery.isLoading ? tx("Loading promos…") : tx("Select promo")
                 }
                 promos={promoDetailQuery.data ? [...promos, promoDetailQuery.data] : promos}
               />
@@ -171,7 +173,7 @@ export function CrossPromotionTargetEditor({
           </div>
         ) : null}
         <div className="min-w-0">
-          <FormField label="Tracking invite link" required>
+          <FormField label={tx("Tracking invite link")} required>
             <TelegramInviteLinkSelect
               value={value.inviteLinkId}
               onChange={(inviteLinkId) => {
@@ -187,7 +189,7 @@ export function CrossPromotionTargetEditor({
               onSearchChange={setInviteLinkSearch}
               onOpen={linkOptions.requestAll}
               loading={linkOptions.loading}
-              placeholder="Select invite link"
+              placeholder={tx("Select invite link")}
               links={links}
               onCreate={async (url) => {
                 await registerLink.mutateAsync(url);
@@ -199,13 +201,13 @@ export function CrossPromotionTargetEditor({
             className="mt-2 w-full whitespace-normal px-2"
             onClick={() => setCreatingInviteLink(true)}
           >
-            Create a new invite link
+            {tx("Create a new invite link")}
           </Button>
           <Modal
             open={creatingInviteLink}
             onClose={() => setCreatingInviteLink(false)}
             loading={inviteLinkPending}
-            title="Create tracking invite link"
+            title={tx("Create tracking invite link")}
             size="sm"
           >
             <div className="min-w-0">
@@ -240,12 +242,12 @@ export function CrossPromotionTargetEditor({
       </div>
       {registerLink.isError ? (
         <p className="mt-2 text-xs text-rose-300">
-          The invite link could not be verified with Telegram.
+          {tx("The invite link could not be verified with Telegram.")}
         </p>
       ) : null}
       {showPromo && !promosQuery.isLoading && !promos.length ? (
         <p className="mt-2 text-xs text-amber-300">
-          Create a promo for this channel in the Promo tab first.
+          {tx("Create a promo for this channel in the Promo tab first.")}
         </p>
       ) : null}
     </section>

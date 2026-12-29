@@ -82,6 +82,9 @@ const messages = {
   "telegram.posts.editor.selectAllAction": "Выбрать все",
   "telegram.posts.editor.clearAll": "Снять выбор",
   "telegram.posts.editor.clearTab": "Снять выбор во вкладке",
+  "telegram.posts.editor.removeAfter": "Удалить после публикации",
+  "telegram.posts.editor.removeAfterHint": "Публикация будет удалена из Telegram после выхода.",
+  "telegram.posts.editor.noAutoDelete": "Не удалять автоматически",
   "telegram.posts.editor.all": "Все",
   "telegram.posts.editor.allInThisTab": "Все во вкладке",
   "telegram.posts.editor.syncedCannotDelete":

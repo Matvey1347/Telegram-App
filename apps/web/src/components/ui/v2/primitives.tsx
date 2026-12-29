@@ -1,12 +1,13 @@
 "use client";
 
-import { LoaderCircle, X } from "lucide-react";
+import { LoaderCircle, Plus, X } from "lucide-react";
 import { useEffect, useEffectEvent, type ComponentProps, type ReactNode } from "react";
 import { CardActionsMenu } from "../card-actions-menu";
 import { Input as TextInput } from "../text-fields";
 
 export { Modal } from "./modal";
 export { Select } from "./select";
+export { FormField } from "../text-fields";
 
 export function Button({ loading, variant = "primary", className = "", children, ...props }:
   ComponentProps<"button"> & { loading?: boolean; variant?: "primary" | "secondary" | "danger" | "danger-soft" }) {
@@ -16,18 +17,19 @@ export function Button({ loading, variant = "primary", className = "", children,
   </button>;
 }
 
+/** The one "add" action of a page: small, at the end of the title or tabs row, never as wide as the page. */
+export function AddButton({ label, className = "", ...props }: Omit<ComponentProps<typeof Button>, "children" | "variant"> & { label: string }) {
+  return <Button {...props} className={`nx-add ${className}`} aria-label={label} title={label}>
+    <Plus size={18} aria-hidden /><span>{label}</span>
+  </Button>;
+}
+
 export function Input({ className = "", ...props }: ComponentProps<typeof TextInput>) {
   return <TextInput {...props} className={`nx-field ${className}`} />;
 }
 
 export function Textarea({ className = "", ...props }: ComponentProps<"textarea">) {
   return <textarea {...props} className={`nx-field ${className}`} />;
-}
-
-export function FormField({ label, required, error, children }: ComponentProps<typeof import("../text-fields").FormField>) {
-  return <label className="block text-sm text-neutral-300">{label}{required && " *"}
-    {children}{error && <span role="alert" className="block text-rose-300">{error}</span>}
-  </label>;
 }
 
 export function SegmentedControl<T extends string>({ options, value, onChange, disabled, ariaLabel, tabs }:

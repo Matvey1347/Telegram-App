@@ -11,6 +11,7 @@ import { TelegramAdQuotePreviewBatchRequestDto } from './telegram-ad-sales-quote
 import { TelegramAdSalesQuotePreviewService } from './telegram-ad-sales-quote-preview.service';
 import { TelegramAdSalesSaleReadService } from './telegram-ad-sales-sale-read.service';
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
+import { TelegramAdvertiserPhotoService } from '../telegram-crm/telegram-advertiser-photo.service';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 @UseGuards(JwtAuthGuard)
@@ -21,6 +22,7 @@ export class TelegramAdSalesReadController {
     private readonly quotePreviewService: TelegramAdSalesQuotePreviewService,
     private readonly saleReadService: TelegramAdSalesSaleReadService,
     private readonly access: TelegramAdSalesHttpAuthorizationService,
+    private readonly photos?: TelegramAdvertiserPhotoService,
   ) {}
 
   @Post('quotes')
@@ -49,10 +51,19 @@ export class TelegramAdSalesReadController {
   }
 
   @Get()
-  listSales(
+  async listSales(
     @CurrentUser() user: JwtUser,
     @Query() query: TelegramAdSalesQueryDto,
   ) {
-    return this.saleReadService.listSales(user.sub, query);
+    const page = await this.saleReadService.listSales(user.sub, query);
+    // Shown clients without a photo get one in the background (task 9889).
+    this.photos?.request(
+      page.items[0]?.workspaceId,
+      page.items.map((sale) => ({
+        ...sale.advertiserSummary,
+        id: sale.advertiserId,
+      })),
+    );
+    return page;
   }
 }

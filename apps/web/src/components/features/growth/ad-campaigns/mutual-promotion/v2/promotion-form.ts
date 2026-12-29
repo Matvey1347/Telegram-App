@@ -1,9 +1,11 @@
-import type { CrossPromotionPlan, CrossPromotionPlanKind, CrossPromotionTargetInput, TelegramSystemBotPostDraft } from "@telegram-system/shared";
+import type { CrossPromotionPlan, CrossPromotionPlanKind, CrossPromotionTargetInput } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { canonicalTelegramUsername } from "../../../crm/crm-client-field";
 import type { useCrossPromotionDraftState } from "../../use-cross-promotion-draft-state";
-import { changeExit, withPost, withPublishers, type Exits } from "./exits";
+import type { PostValue } from "@/components/features/telegram/post-choice/post-value";
+import { withPublishers, type Exits } from "./exits";
+import { answeredPost, postValue } from "./post-answer";
 import { promotionPartner, type Partner } from "./partners";
 
 type State = ReturnType<typeof useCrossPromotionDraftState>;
@@ -13,7 +15,7 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
   const direct = kind === "DIRECT_MUTUAL";
   const exits: Exits = {
     publisherIds: state.publisherIds, date: state.date, time: state.time, post: state.post,
-    publisherSettings: state.publisherSettings, additionalPublisherPosts: state.additionalPublisherPosts,
+    publisherSettings: state.publisherSettings, additionalPublisherPosts: state.additionalPublisherPosts, main: state.mainPublication,
   };
   const setExits = (next: Exits) => {
     state.setPublisherIds(next.publisherIds);
@@ -23,6 +25,7 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
     state.setPublisherSettings(next.publisherSettings);
     state.setPost(next.post);
     state.setAdditionalPublisherPosts(next.additionalPublisherPosts);
+    state.setMainPublication(next.main);
   };
   const eachTarget = (change: (target: CrossPromotionTargetInput) => CrossPromotionTargetInput) => state.setTargets((current) => current.map(change));
   /** One own post for all advertised channels: promos no longer matter. */
@@ -30,7 +33,12 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
     state.setOutboundMode("CUSTOM");
     eachTarget((target) => ({ ...target, promoId: null }));
   };
-  const setOwnPost = direct ? state.setOutboundPost : state.setPost;
+  const ownPost = direct ? state.outboundPost : state.post;
+  const setOwn = (value: PostValue) => {
+    const { post, answer } = answeredPost(value);
+    (direct ? state.setOutboundPost : state.setPost)(post);
+    state.setOwnPostAnswer(answer);
+  };
   const setPartner = (contact: string, username: string, advertiserId: string | null) => {
     state.setPartnerContact(contact);
     state.setPartnerTelegram(username);
@@ -47,42 +55,46 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
       state.applyDefault("publisherSettings", exits.publisherSettings, next.publisherSettings);
       state.applyDefault("additionalPublisherPosts", exits.additionalPublisherPosts, next.additionalPublisherPosts);
     },
+    /** Nobody chose the time yet, so the wizard may suggest one. */
+    timeOpen: state.timeOpen,
+    closeTime: state.closeTime,
+    dayOpen: state.dayOpen,
+    closeDay: state.closeDay,
     contact: state.partnerContact,
     advertiserId: state.partnerAdvertiserId,
     username: state.partnerTelegram,
     targets: state.targets,
     setTargets: state.setTargets,
     usesOwnPost: state.outboundMode === "CUSTOM",
-    ownPost: direct ? state.outboundPost : state.post,
-    /** Where the system bot puts the own post, see `takeImported`. */
-    ownBotTarget: direct ? "outbound" : "post",
+    ownPost,
+    /** The own post with where it comes from. */
+    own: postValue({ post: ownPost, answer: state.ownPostAnswer }),
     chooseOwnPost,
-    setOwnPost,
+    setOwn,
     typePartner: (contact: string) => setPartner(contact, canonicalTelegramUsername(contact), null),
     pickPartner,
     setTargetIds: (ids: readonly string[]) => state.setTargets((current) => ids.map((telegramChannelId) =>
       current.find((target) => target.telegramChannelId === telegramChannelId)
         ?? { telegramChannelId, promoId: state.outboundMode === "CUSTOM" ? null : "", inviteLinkId: "" })),
+    /** One more promo the partner publishes. Its post stays open until the person picks one: nothing is chosen for them. */
+    addTarget: (telegramChannelId: string) => state.setTargets((current) => current.some((target) => target.telegramChannelId === telegramChannelId)
+      ? current : [...current, { telegramChannelId, promoId: null, inviteLinkId: "" }]),
+    removeTarget: (telegramChannelId: string) => state.setTargets((current) => current.filter((target) => target.telegramChannelId !== telegramChannelId)),
     /** Leaving the own post gives the other channels their default promo back ("" means not chosen yet). */
     choosePromo: (channelId: string, promoId: string | null) => {
       const wasOwn = state.outboundMode === "CUSTOM";
       state.setOutboundMode("PROMO");
       eachTarget((target) => target.telegramChannelId === channelId ? { ...target, promoId } : wasOwn ? { ...target, promoId: "" } : target);
     },
-    takeImported: (target: string, post: TelegramSystemBotPostDraft) => {
-      if (target.startsWith("publisher:")) return setExits(changeExit(exits, target.slice("publisher:".length), { post }));
-      if (direct && target === "post") return setExits(withPost(exits, post));
-      chooseOwnPost();
-      setOwnPost(post);
-    },
     /** Copies who, where, format and time; the day, the post and fresh links are chosen again. */
     repeat: (plan: CrossPromotionPlan, channels: readonly TelegramChannel[]) => {
       const partner = promotionPartner(plan);
       if (partner) pickPartner(partner);
+      state.closeTime();
       const known = (id: string) => channels.some((channel) => channel.id === id);
       const placements = plan.publicationPost.publisherPublications?.[0]?.placements ?? plan.publicationPost.publisherPlacements ?? [];
       setExits(withPublishers({
-        ...exits, additionalPublisherPosts: [], time: channelLocalTime(plan.scheduledAt, state.timezone),
+        ...exits, additionalPublisherPosts: [], main: undefined, time: channelLocalTime(plan.scheduledAt, state.timezone),
         publisherSettings: { times: {}, formatIds: Object.fromEntries(placements.map((item) => [item.telegramChannelId, item.telegramAdProductId ?? ""])) },
       }, plan.publisherChannelIds.filter(known)));
       const custom = plan.publicationPost.partnerPostSource === "CUSTOM";

@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { AdCampaignQueryDto } from './dto';
 import { adsChannelWhere, parseAdsChannelIds } from '../ads-channel-scope';
+import { effectiveWindowSql } from './ad-campaign-effective-windows';
 
 export type AdCampaignPageId = { id: string };
 
@@ -152,6 +153,7 @@ function orderSql(sort: AdCampaignQueryDto['sort']) {
       ELSE SUM(CASE WHEN w."id" IS NULL THEN link."joinedCount" ELSE w."joinedCount" END) END
       FROM "TelegramInviteLink" link LEFT JOIN "AdCampaignInviteLinkWindow" w
         ON w."adCampaignId" = campaign."id" AND w."inviteLinkId" = link."id"
+        AND EXISTS (SELECT 1 FROM "AdCampaign" c WHERE c.id = w."adCampaignId" AND ${effectiveWindowSql})
       WHERE link."adCampaignId" = campaign."id" AND link."workspaceId" = campaign."workspaceId") ${direction} NULLS LAST, campaign."id" ${direction}`;
   }
   return Prisma.sql`COALESCE(campaign."placementDate", campaign."startedAt", campaign."createdAt") DESC, campaign."id" DESC`;

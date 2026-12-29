@@ -8,11 +8,8 @@ describe("adsSectionHeader", () => {
     const promo = adsSectionHeader("promo");
 
     expect(campaigns.title).toBe("Ad campaigns");
-    expect(hypotheses.subtitle).toContain("creative ideas");
-    expect(promo.actionLabel).toBe("Create promo");
-    expect(
-      new Set([campaigns.subtitle, hypotheses.subtitle, promo.subtitle]).size,
-    ).toBe(3);
+    expect(hypotheses.subtitle).toBeUndefined();
+    expect(promo.subtitle).toBeUndefined();
   });
 
   it("uses a combined mutual-promotion title", () => {
@@ -22,5 +19,11 @@ describe("adsSectionHeader", () => {
     expect(adsSectionHeader("own-promotion").title).toBe(
       "Own-channel promotion",
     );
+  });
+
+  it("is Russian in the new design and stays as it was in the classic one", () => {
+    expect(adsSectionHeader("mutual-promotion", true)).toMatchObject({ title: "ВП", actionLabel: "Новое ВП" });
+    expect(adsSectionHeader("mutual-promotion").actionLabel).toBe("New placement");
+    expect(adsSectionHeader("campaigns", true)).toEqual(adsSectionHeader("campaigns"));
   });
 });

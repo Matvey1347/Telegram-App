@@ -6,6 +6,7 @@ import { IconPicker } from "./icon-picker";
 const listIcons = vi.fn().mockResolvedValue([]);
 const createEmoji = vi.fn();
 const uploadIcon = vi.fn();
+const createTemporaryImage = vi.fn();
 const getIcon = vi.fn().mockResolvedValue({
   id: "saved-icon",
   type: "emoji",
@@ -19,6 +20,7 @@ vi.mock("@/lib/api", () => ({
     list: (...args: unknown[]) => listIcons(...args),
     createEmoji: (...args: unknown[]) => createEmoji(...args),
     upload: (...args: unknown[]) => uploadIcon(...args),
+    createTemporaryImage: (...args: unknown[]) => createTemporaryImage(...args),
   },
 }));
 
@@ -100,6 +102,27 @@ describe("IconPicker", () => {
     await waitFor(() => expect(uploadIcon).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(input.parentElement?.querySelector("button[disabled]")).toBeNull());
     expect(container.ownerDocument.querySelector("img[src]")).toBeNull();
+  });
+
+  it("uploads a new image and selects its saved avatar", async () => {
+    const file = new File(["image"], "avatar.png", { type: "image/png" });
+    uploadIcon.mockResolvedValueOnce({ imageUrl: "https://test.invalid/avatar.png" });
+    createTemporaryImage.mockResolvedValueOnce({
+      id: "avatar-icon", type: "image", name: "avatar", imageUrl: "https://test.invalid/avatar.png",
+    });
+    const onChange = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const { container } = render(<QueryClientProvider client={client}>
+      <IconPicker defaultOpen onChange={onChange} />
+    </QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: /upload/i }));
+    const input = container.ownerDocument.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(await screen.findByRole("button", { name: "Use once" })).toBeVisible();
+    expect(uploadIcon.mock.calls.at(-1)?.[0]).toBe(file);
+    fireEvent.click(screen.getByRole("button", { name: "Use once" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("avatar-icon", expect.objectContaining({ type: "image", url: "https://test.invalid/avatar.png" })));
+    expect(createTemporaryImage.mock.calls.at(-1)?.[0]).toEqual({ imageUrl: "https://test.invalid/avatar.png", fileName: "avatar" });
   });
 
   it("closes on Escape and returns to the closed trigger", async () => {

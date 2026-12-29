@@ -1,21 +1,9 @@
+import { splitGraphemes } from "@/lib/graphemes";
+
 export type AutoPrefilledPostTitle = {
   emoji: string | null;
   title: string;
 };
-
-const titleSegmenter =
-  typeof Intl !== "undefined" && "Segmenter" in Intl
-    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
-    : null;
-
-function splitGraphemes(value: string) {
-  if (!value) return [];
-  if (!titleSegmenter) return Array.from(value);
-  return Array.from(
-    titleSegmenter.segment(value),
-    (segment) => segment.segment,
-  );
-}
 
 function isEmojiGrapheme(value: string) {
   return /\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3/u.test(

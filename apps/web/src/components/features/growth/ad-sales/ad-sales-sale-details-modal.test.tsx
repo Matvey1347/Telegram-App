@@ -149,8 +149,8 @@ describe("SaleDetailsModal", () => {
     expect(
       screen.getByRole("button", { name: "Edit transaction" }),
     ).toBeTruthy();
-    expect(screen.getByText("102 UAH linked")).toBeTruthy();
-    expect(screen.queryByLabelText("Price (UAH)")).toBeNull();
+    expect(screen.getByText("102грн linked")).toBeTruthy();
+    expect(screen.queryByLabelText("Price (грн)")).toBeNull();
     expect(
       screen.getByRole("link", { name: /Open in system/ }),
     ).toHaveAttribute("href", "/telegram-posts/channel-1/editor?postId=post-1");
@@ -423,7 +423,7 @@ describe("SaleDetailsModal", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
-    const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    const amount = screen.getByRole("textbox", { name: "Amount (грн)" });
     await user.clear(amount);
     await user.type(amount, "125");
     expect(screen.queryByLabelText("Notes")).toBeNull();
@@ -450,7 +450,7 @@ describe("SaleDetailsModal", () => {
     const props = { open: true, onClose: vi.fn(), accounts: [], channels: [], productsByChannelId: {}, settings: undefined, rates: undefined, onSave, onAction: vi.fn() };
     const { rerender } = render(<SaleDetailsModal {...props} sale={initial} />);
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
-    const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    const amount = screen.getByRole("textbox", { name: "Amount (грн)" });
     await user.clear(amount);
     await user.type(amount, "125");
     rerender(<SaleDetailsModal {...props} sale={refreshed} />);
@@ -460,7 +460,7 @@ describe("SaleDetailsModal", () => {
     expect(onSave).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: /Reload latest deal/ }));
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
-    const reloadedAmount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    const reloadedAmount = screen.getByRole("textbox", { name: "Amount (грн)" });
     expect(reloadedAmount).toHaveValue("140");
     await user.clear(reloadedAmount);
     await user.type(reloadedAmount, "135");
@@ -491,7 +491,7 @@ describe("SaleDetailsModal", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
-    const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    const amount = screen.getByRole("textbox", { name: "Amount (грн)" });
     await user.clear(amount);
     await user.type(amount, "135");
     await user.click(screen.getByRole("button", { name: "Select Date for all" }));
@@ -678,7 +678,7 @@ describe("SaleDetailsModal", () => {
     );
 
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.getByText("Main account (UAH)")).toBeTruthy();
+    expect(screen.getByText("Main account (грн)")).toBeTruthy();
     expect(screen.getByText("💳")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: /Main account/ }));
     expect(screen.queryByRole("button", { name: /Foreign account/ })).not.toBeInTheDocument();
@@ -693,11 +693,11 @@ describe("SaleDetailsModal", () => {
     expect(screen.getByText("Paid date")).toBeVisible();
     expect(screen.getByText("Paid time")).toBeVisible();
 
-    const amountInput = screen.getByLabelText("Amount (UAH)");
+    const amountInput = screen.getByLabelText("Amount (грн)");
     await user.clear(amountInput);
     await user.type(amountInput, "310");
     expect(
-      screen.getByText(/208 UAH will be recorded as an unallocated/),
+      screen.getByText(/208грн will be recorded as an unallocated/),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Create transaction" }),
@@ -779,7 +779,7 @@ describe("SaleDetailsModal", () => {
       />,
     );
 
-    expect(screen.getAllByText("325 UAH")).toHaveLength(2);
+    expect(screen.getAllByText("325грн")).toHaveLength(2);
   });
 
   it("saves an edited buyer with the rest of the deal", async () => {
@@ -1125,7 +1125,7 @@ describe("SaleDetailsModal", () => {
         productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
     );
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
-    const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    const amount = screen.getByRole("textbox", { name: "Amount (грн)" });
     await user.clear(amount);
     await user.type(amount, "240");
     // The proposed split is visible before saving, without opening the allocation panel.
@@ -1159,7 +1159,7 @@ describe("SaleDetailsModal", () => {
     for (const [fixture, input] of [[sale, ""], [allocated, ""], [allocated, "80,50"]] as const) {
       const { unmount } = render(<SaleDetailsModal open onClose={vi.fn()} sale={fixture} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
       await user.click(screen.getByRole("button", { name: "Edit transaction" }));
-      const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+      const amount = screen.getByRole("textbox", { name: "Amount (грн)" });
       await user.clear(amount);
       if (input) await user.type(amount, input);
       await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -1190,13 +1190,13 @@ describe("SaleDetailsModal", () => {
         productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
     );
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
-    const amounts = screen.getAllByRole("textbox", { name: "Amount (UAH)" });
+    const amounts = screen.getAllByRole("textbox", { name: "Amount (грн)" });
     await user.clear(amounts[0]);
     await user.type(amounts[0], "60");
     await user.clear(amounts[1]);
     await user.type(amounts[1], "30");
     await user.click(screen.getByRole("button", { name: "Edit placement Psychology" }));
-    const price = within(screen.getByText("Price (UAH)").closest("div")!).getByRole("textbox");
+    const price = within(screen.getByText("Price (грн)").closest("div")!).getByRole("textbox");
     await user.clear(price);
     await user.type(price, "70");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -1225,11 +1225,11 @@ describe("SaleDetailsModal", () => {
         productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
     );
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
-    const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    const amount = screen.getByRole("textbox", { name: "Amount (грн)" });
     await user.clear(amount);
     await user.type(amount, "80");
     await user.click(screen.getByRole("button", { name: "Edit placement Psychology" }));
-    const price = within(screen.getByText("Price (UAH)").closest("div")!).getByRole("textbox");
+    const price = within(screen.getByText("Price (грн)").closest("div")!).getByRole("textbox");
     await user.clear(price);
     await user.type(price, "70");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -1260,7 +1260,7 @@ describe("SaleDetailsModal", () => {
         productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
     );
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
-    const amounts = screen.getAllByRole("textbox", { name: "Amount (UAH)" });
+    const amounts = screen.getAllByRole("textbox", { name: "Amount (грн)" });
     await user.clear(amounts[0]);
     await user.type(amounts[0], "90");
     for (const summary of screen.getAllByText(/Revenue allocations/)) await user.click(summary);
@@ -1293,7 +1293,7 @@ describe("SaleDetailsModal", () => {
   );
   const setPrice = async (user: ReturnType<typeof userEvent.setup>, channel: string, value: string) => {
     await user.click(screen.getByRole("button", { name: `Edit placement ${channel}` }));
-    const price = within(screen.getByText("Price (UAH)").closest("div")!).getByRole("textbox");
+    const price = within(screen.getByText("Price (грн)").closest("div")!).getByRole("textbox");
     await user.clear(price);
     await user.type(price, value);
   };
@@ -1336,7 +1336,7 @@ describe("SaleDetailsModal", () => {
       const { unmount } = renderTwoChannels(fixture, onSave);
       const raiseAmount = async () => {
         await user.click(screen.getByRole("button", { name: "Edit transaction" }));
-        const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+        const amount = screen.getByRole("textbox", { name: "Amount (грн)" });
         await user.clear(amount);
         await user.type(amount, "250");
       };
@@ -1387,7 +1387,7 @@ describe("SaleDetailsModal", () => {
   };
   const typeAmount = async (user: ReturnType<typeof userEvent.setup>, value: string) => {
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
-    const input = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    const input = screen.getByRole("textbox", { name: "Amount (грн)" });
     await user.clear(input);
     await user.type(input, value);
   };
@@ -1415,7 +1415,7 @@ describe("SaleDetailsModal", () => {
     renderUah(uahDeal(["200000"], "100000.12350427649", ["100000.12350427"]), vi.fn());
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
     await user.click(screen.getByText(/Revenue allocations/));
-    expect(screen.getByText("Unallocated cash: 0.00000000649 UAH.")).toBeVisible();
+    expect(screen.getByText("Unallocated cash: 0.00000000649грн.")).toBeVisible();
   });
 
   it("keeps stored float noise and still passes the server when the amount and a price change together", async () => {
@@ -1530,7 +1530,7 @@ describe("SaleDetailsModal", () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(<SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
-    const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    const amount = screen.getByRole("textbox", { name: "Amount (грн)" });
     await user.clear(amount);
     await user.type(amount, "0");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -1571,13 +1571,13 @@ describe("SaleDetailsModal", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
     await pickDollarAccount();
-    expect(screen.getByText("Change the deal currency from UAH to USD? Amounts stay the same; there is no conversion.")).toBeTruthy();
+    expect(screen.getByText("Change the deal currency from грн to USD? Amounts stay the same; there is no conversion.")).toBeTruthy();
     expect(onChangeCurrency).not.toHaveBeenCalled();
 
     // Declining keeps the payment on its account, in the deal currency.
-    await user.click(screen.getByRole("button", { name: "Keep UAH" }));
+    await user.click(screen.getByRole("button", { name: "Keep грн" }));
     expect(screen.queryByText(/Change the deal currency/)).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Amount (UAH)" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Amount (грн)" })).toBeTruthy();
 
     // A refusal from the server is shown and the deal stays open.
     await pickDollarAccount();

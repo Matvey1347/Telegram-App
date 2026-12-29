@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { CreateAccountDto } from './dto';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { AccountsService } from './accounts.service';
 
 describe('AccountsService', () => {
@@ -203,6 +204,30 @@ describe('AccountsService', () => {
     await expect(service.balances('user-1', { scope: 'mine' })).resolves.toEqual([]);
     expect(prisma.transaction.groupBy).not.toHaveBeenCalled();
     expect(prisma.transfer.groupBy).not.toHaveBeenCalled();
+  });
+
+  it('refreshes stale zloty and missing dollar quotes together for a single hryvnia total', async () => {
+    prisma.account.findMany.mockResolvedValue([
+      { id: 'card', currency: 'PLN', initialBalance: 531.11 },
+      { id: 'cash', currency: 'UAH', initialBalance: 17282.88 },
+      { id: 'wallet', currency: 'USD', initialBalance: 2 },
+    ]);
+    const quote = (targetCurrency: string, rate: number, date = new Date()) =>
+      ({ baseCurrency: 'EUR', targetCurrency, rate, date });
+    const stale = [quote('PLN', 5, new Date(0)), quote('UAH', 48)];
+    const fresh = [quote('PLN', 4), quote('UAH', 48), quote('USD', 1.2)];
+    const db = { $queryRaw: jest.fn().mockResolvedValueOnce(stale).mockResolvedValue(fresh) };
+    const provider = { ensureCurrentRates: jest.fn().mockResolvedValue(2) };
+    const rates = new CurrencyConversionService(db as never, provider as never);
+    const accounts = new AccountsService(prisma as never, workspaceService as never, rates,
+      categories as never, authorization as never);
+    const query = { displayCurrency: 'UAH', ratePolicy: 'refresh' } as const;
+
+    await expect(accounts.balances('user-1', query)).resolves.toEqual([{ currency: 'UAH', balance: 23736.2 }]);
+    const cards = await accounts.findAll('user-1', query);
+    expect(cards.items[0].displayBalance).toEqual({ currency: 'UAH', amount: '6373.32' });
+    expect(provider.ensureCurrentRates).toHaveBeenCalledTimes(1);
+    expect(provider.ensureCurrentRates).toHaveBeenCalledWith(expect.objectContaining({ currencies: ['PLN', 'UAH', 'USD'] }));
   });
 
   it('uses the stored rates for cards and totals and preserves a marked original subtotal', async () => {

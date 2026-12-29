@@ -17,6 +17,7 @@ import {
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { promotionDraftNamespace } from "../promotion-draft-namespace";
+import { useUiText } from "@/i18n/ui-text";
 
 /** Draft, invite links and defaults of the folder form, shared by the classic window and the v2 steps. */
 export function useMutualPromotionFolderForm({ open, folder, timezone, initialDraftId }: {
@@ -25,6 +26,7 @@ export function useMutualPromotionFolderForm({ open, folder, timezone, initialDr
   timezone: string;
   initialDraftId?: string | null;
 }) {
+  const tx = useUiText();
   const [draft, setDraft] = useState<FolderDraft>(() =>
     folder ? folderDetailToDraft(folder, timezone) : emptyFolderDraft(timezone),
   );
@@ -60,7 +62,7 @@ export function useMutualPromotionFolderForm({ open, folder, timezone, initialDr
     onRestore: restoreDraft,
     isMeaningful: isMeaningfulDraft,
     previewFor: (value) => ({
-      title: value.title.trim() || "Unfinished mutual-promotion draft",
+      title: value.title.trim() || tx("Unfinished mutual-promotion draft"),
     }),
   });
 
@@ -139,7 +141,7 @@ export function useMutualPromotionFolderForm({ open, folder, timezone, initialDr
     },
     onError: () =>
       setError(
-        "This invite link could not be verified for the selected channel.",
+        tx("This invite link could not be verified for the selected channel."),
       ),
   });
 

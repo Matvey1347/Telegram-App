@@ -2,7 +2,7 @@ const { ORIGIN, assert, eventually } = require('../lib/harness.cjs');
 
 module.exports = {
   slug: 'v2-shell',
-  name: 'New design shell at 390 and 1440 px: theme in the popover, notifications, account, AI tabs, analytics, collapsed menu',
+  name: 'New design shell at 390 and 1440 px: theme, notifications, account, AI tabs, removed analytics, collapsed menu',
   async run({ page }) {
     const menu = page.locator('[data-v2-sidebar]');
     const header = page.locator('header').first();
@@ -22,20 +22,25 @@ module.exports = {
 
     // Desktop.
     await page.goto(ORIGIN + '/new/settings');
-    await menu.getByRole('link', { name: 'Analytics' }).click({ timeout: 60000 });
-    await at('/new/analytics');
+    await menu.waitFor();
+    assert.equal(await menu.getByRole('link', { name: 'Analytics' }).count(), 0);
+    await page.goto(ORIGIN + '/new/analytics');
+    await at('/new');
     const operations = menu.getByRole('region', { name: 'Operations' });
     await operations.getByRole('link', { name: 'AI', exact: true }).click();
     await at('/new/ai');
     const tabs = page.getByRole('navigation', { name: 'AI sections' });
     await tabs.locator('a[aria-current="page"][href="/new/ai?tab=usage"]').waitFor();
     assert.equal(await menu.locator('a[href^="/new/ai?"], a[href^="/new/ai/"]').count(), 0);
-    for (const [name, tab] of [['Limits', 'limits'], ['Agents', 'agents'], ['Settings', 'settings'], ['Spending', 'usage']]) {
+    assert.equal(await tabs.getByRole('link', { name: 'Limits' }).count(), 0);
+    for (const [name, tab] of [['Agents', 'agents'], ['Settings', 'settings'], ['Spending', 'usage']]) {
       const link = tabs.getByRole('link', { name, exact: true });
       await link.click();
       await page.waitForURL(ORIGIN + '/new/ai?tab=' + tab, { timeout: 60000 });
       await link.and(tabs.locator('[aria-current="page"]')).waitFor();
     }
+    await page.getByRole('button', { name: /Monthly limit/ }).click();
+    await page.getByRole('dialog', { name: 'Monthly limit' }).getByRole('button', { name: 'Close' }).click();
     await chooseTheme(header, 'Dark', 'dark');
     await page.reload();
     await eventually(theme, (value) => value === 'dark', 'the theme after reload');

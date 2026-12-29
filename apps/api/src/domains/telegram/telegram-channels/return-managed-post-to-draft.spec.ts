@@ -62,6 +62,7 @@ describe('TelegramChannelsService returnManagedPostToDraft', () => {
     });
     const prisma = {
       telegramManagedPost: {
+        findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValueOnce(scheduledPost).mockResolvedValue(null),
         findUnique: jest.fn().mockResolvedValue({
           ...scheduledPost,

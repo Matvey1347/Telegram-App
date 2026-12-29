@@ -25,7 +25,7 @@ describe('TelegramAdvertiserCheckoutResolverService', () => {
     return { service, tx };
   };
 
-  it.each(['same_client', '@same_client'])(
+  it.each(['same_client', '@same_client', 'Same_Client', '@SAME_client'])(
     'reuses the same client for normalized handle %s',
     async (contact) => {
       const { service, tx } = setup();
@@ -118,7 +118,7 @@ describe('TelegramAdvertiserCheckoutResolverService', () => {
     expect(tx.telegramAdvertiser.create).not.toHaveBeenCalled();
   });
 
-  it('reuses the largest existing card when only the display-name casing differs', async () => {
+  it('creates a separate card when only the display name matches', async () => {
     const { service, tx } = setup();
     const established = { ...advertiser, id: 'advertiser-established' };
     tx.telegramAdvertiser.findFirst.mockResolvedValue(established);
@@ -138,28 +138,8 @@ describe('TelegramAdvertiserCheckoutResolverService', () => {
           selected: null,
         },
       ),
-    ).resolves.toEqual(established);
-
-    expect(tx.telegramAdvertiser.findFirst).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          OR: expect.arrayContaining([
-            {
-              displayName: {
-                equals: 'OnTheWay | Agency Owner',
-                mode: 'insensitive',
-              },
-            },
-          ]),
-        }),
-        orderBy: [
-          { totalSalesCount: 'desc' },
-          { createdAt: 'asc' },
-          { id: 'asc' },
-        ],
-      }),
-    );
-    expect(tx.telegramAdvertiser.create).not.toHaveBeenCalled();
+    ).resolves.toEqual(advertiser);
+    expect(tx.telegramAdvertiser.create).toHaveBeenCalled();
   });
 
   it('rejects an invalid explicit Telegram username', async () => {

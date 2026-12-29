@@ -75,6 +75,7 @@ export async function campaignBotRequestShares(
   campaignIds: string[],
   options: { now?: Date; readPeriod?: PeriodReader } = {},
 ): Promise<BotRequestShares> {
+
   const shares = new Map<string, number>();
   const botLinkIds = new Set<string>();
   if (!campaignIds.length) return { shares, botLinkIds };
@@ -85,6 +86,7 @@ export async function campaignBotRequestShares(
       readInviteLinkPeriodActivity(prisma, ws, ids, from, to));
   const channels = await prisma.telegramChannel.findMany({
     where: { workspaceId, adCampaigns: { some: { id: { in: campaignIds } } } },
+
     select: {
       id: true,
       botInviteLinkId: true,

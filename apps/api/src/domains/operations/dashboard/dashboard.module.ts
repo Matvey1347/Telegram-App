@@ -7,6 +7,7 @@ import { DashboardController } from './dashboard.controller';
 import { DashboardReadService } from './dashboard-read.service';
 import { DashboardComparisonService } from './dashboard-comparison.service';
 import { DashboardService } from './dashboard.service';
+import { DashboardTodosService } from './dashboard-todos.service';
 import { MemberFinanceModule } from '../../finance/member-finance/member-finance.module';
 
 @Module({
@@ -16,6 +17,7 @@ import { MemberFinanceModule } from '../../finance/member-finance/member-finance
     DashboardTheoryService,
     DashboardService,
     DashboardComparisonService,
+    DashboardTodosService,
     DashboardReadService,
     DashboardInsightsReadService,
   ],

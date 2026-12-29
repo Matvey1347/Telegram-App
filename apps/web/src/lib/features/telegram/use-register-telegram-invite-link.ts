@@ -2,6 +2,7 @@
 
 import axios from "axios";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useUiText } from "@/i18n/ui-text";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
@@ -30,6 +31,7 @@ export function useRegisterTelegramInviteLink({
 }) {
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
+  const tx = useUiText();
 
   return useMutation({
     onMutate: () => onPendingChange?.(true),
@@ -39,12 +41,12 @@ export function useRegisterTelegramInviteLink({
           channelId,
           url.trim(),
         );
-        pushToast("Invite link added successfully.", "success");
+        pushToast(tx("Invite link added successfully."), "success");
         return result;
       } catch (error) {
         pushToast(
           clientErrorMessage(error) ??
-            "The invite link could not be verified with Telegram.",
+            tx("The invite link could not be verified with Telegram."),
           "error",
         );
         throw error;

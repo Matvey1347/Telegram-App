@@ -3,6 +3,7 @@ import type { CurrencyConversionService } from '../../../common/currency-convers
 import { valueDatedMoney } from '../../../common/value-dated-money';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { withTransactionIconPresentation } from '../../finance/transactions/transaction-presentation';
+import { isSystemDescription } from '../../finance/transactions/system-description';
 
 const iconSelect = {
   id: true,
@@ -36,15 +37,24 @@ export async function findWorkspaceMemberInvestmentTransactions(
     },
     orderBy: { date: 'desc' },
   });
-  if (!display) return rows.map(withTransactionIconPresentation);
+  // Only investment rows are read here, so the promotion and settlement links never apply.
+  const presented = rows.map((row) => ({
+    ...withTransactionIconPresentation(row),
+    systemDescription: isSystemDescription({
+      ...row,
+      mutualPromotionParticipant: null,
+      memberCompensationSettlement: null,
+    }),
+  }));
+  if (!display) return presented;
   const amounts = await valueDatedMoney(
     display.conversion,
     workspaceId,
     display.currency,
     rows.map(({ id, amount, currency, date }) => ({ id, amount: amount.toString(), currency, date })),
   );
-  return rows.map((row) => ({
-    ...withTransactionIconPresentation(row),
+  return presented.map((row) => ({
+    ...row,
     displayAmount: amounts.get(row.id),
   }));
 }

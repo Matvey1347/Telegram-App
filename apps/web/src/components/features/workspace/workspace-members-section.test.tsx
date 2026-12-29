@@ -94,15 +94,13 @@ describe("WorkspaceMembersSection", () => {
     });
   });
 
-  it("opens on the investors tab and shows the other member group separately", async () => {
+  it("opens on the other members when nobody has invested", async () => {
     const user = userEvent.setup();
     renderSection();
-    expect(
-      await screen.findByRole("tab", { name: /Investors/ }),
-    ).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByText("No investors yet")).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /Other members/ }));
     expect(await screen.findByText("Alice")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Other members/ })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("tab", { name: /Investors/ }));
+    expect(screen.getByText("No investors yet")).toBeInTheDocument();
   });
 
   it("keeps four investors in a deterministic three-column responsive grid", async () => {
@@ -136,6 +134,7 @@ describe("WorkspaceMembersSection", () => {
     );
 
     const { container } = renderSection();
+    expect(await screen.findByRole("tab", { name: /Investors 4/ })).toHaveAttribute("aria-selected", "true");
     const memberName = await screen.findByText("Investor 1");
     const card = memberName.closest(".relative.w-full");
     const grid = screen.getByRole("tabpanel");

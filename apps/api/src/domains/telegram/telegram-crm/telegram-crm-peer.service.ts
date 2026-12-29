@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CrmPeer } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -42,23 +42,22 @@ export class TelegramCrmPeerService {
     private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
-  async upsert(userId: string, dto: UpsertCrmPeerDto): Promise<CrmPeer> {
+  async upsert(userId: string, dto: UpsertCrmPeerDto, options?: { manualAttach?: boolean; expectedContactId?: string | null }): Promise<CrmPeer> {
     const access = await this.authorization.require(
       userId,
       'adSales.crm.editAny',
     );
     const telegramUserId = dto.telegramUserId.trim();
-    try {
-      const row = await this.prisma.$transaction((tx) =>
-        this.upsertInTransaction(tx, access.workspaceId, telegramUserId, dto),
-      );
-      return mapCrmPeer(row);
-    } catch (error) {
-      if (!isPrismaUniqueConflict(error)) throw error;
-      const row = await this.prisma.$transaction((tx) =>
-        this.upsertInTransaction(tx, access.workspaceId, telegramUserId, dto),
-      );
-      return mapCrmPeer(row);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const row = await this.prisma.$transaction((tx) =>
+          this.upsertInTransaction(tx, access.workspaceId, telegramUserId, dto, options?.manualAttach ? userId : undefined, options?.expectedContactId),
+        );
+        return mapCrmPeer(row);
+      } catch (error) {
+        const conflict = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
+        if (attempt >= 2 || (!conflict && !isPrismaUniqueConflict(error))) throw error;
+      }
     }
   }
 
@@ -67,14 +66,36 @@ export class TelegramCrmPeerService {
     workspaceId: string,
     telegramUserId: string,
     dto: UpsertCrmPeerDto,
+    manualActorId?: string,
+    expectedContactId?: string | null,
   ) {
+    if (manualActorId && dto.contactId) {
+      await tx.$queryRaw`SELECT "id" FROM "TelegramCrmConversation" WHERE "workspaceId" = ${workspaceId} AND "telegramCrmPeerId" IN (SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${workspaceId} AND "telegramUserId" = ${telegramUserId}) ORDER BY "id" FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${workspaceId} AND "telegramUserId" = ${telegramUserId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "TelegramAdvertiser" WHERE "id" = ${dto.contactId} AND "workspaceId" = ${workspaceId} FOR UPDATE`;
+    }
     await this.requireContact(tx, workspaceId, dto.contactId);
+    const recordManualAttach = async () => {
+      if (!manualActorId || !dto.contactId) return;
+      const metadata = { origin: 'MANUAL_TELEGRAM_ATTACH', telegramUserId };
+      const existing = await tx.telegramAdvertiserActivity.findFirst({
+        where: { workspaceId, advertiserId: dto.contactId, type: 'CONTACT_ADDED', metadata: { equals: metadata } },
+        select: { id: true },
+      });
+      if (!existing) await tx.telegramAdvertiserActivity.create({ data: {
+        workspaceId, advertiserId: dto.contactId, actorUserId: manualActorId,
+        type: 'CONTACT_ADDED', title: 'Telegram contact attached', occurredAt: new Date(), metadata,
+      } });
+    };
     const existing = await tx.telegramCrmPeer.findUnique({
       where: { workspaceId_telegramUserId: { workspaceId, telegramUserId } },
       select: crmPeerSelect,
     });
+    if (expectedContactId !== undefined && (existing?.contactId ?? null) !== expectedContactId) {
+      throw new ConflictException('CRM peer changed; retry attachment');
+    }
     if (!existing) {
-      return tx.telegramCrmPeer.create({
+      const created = await tx.telegramCrmPeer.create({
         data: {
           workspaceId,
           telegramUserId,
@@ -86,10 +107,15 @@ export class TelegramCrmPeerService {
         },
         select: crmPeerSelect,
       });
+      await recordManualAttach();
+      return created;
     }
 
     const data = this.changedFields(existing, dto);
-    if (!Object.keys(data).length) return existing;
+    if (!Object.keys(data).length) {
+      await recordManualAttach();
+      return existing;
+    }
     const updated = await tx.telegramCrmPeer.update({
       where: { id: existing.id },
       data,
@@ -105,6 +131,7 @@ export class TelegramCrmPeerService {
         data: { contactId: data.contactId },
       });
     }
+    await recordManualAttach();
     return updated;
   }
 

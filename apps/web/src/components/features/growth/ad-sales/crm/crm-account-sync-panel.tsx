@@ -15,6 +15,7 @@ import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/te
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 import { CrmHistoryRepairButton } from "./crm-history-repair-button";
+import { useUiText } from "@/i18n/ui-text";
 
 function nexeloqToastIcon(key: Parameters<typeof nexeloqIconPresentation>[0]) {
   const icon = nexeloqIconPresentation(key);
@@ -24,6 +25,7 @@ function nexeloqToastIcon(key: Parameters<typeof nexeloqIconPresentation>[0]) {
 }
 
 export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const i18n = useOptionalI18n();
   const { startOperation } = useAppToast();
@@ -99,8 +101,8 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
       const schedules = { checked: 0, found: 0, updated: 0, failed: 0 };
       const operation = startOperation({
         id: "telegram-crm-manual-sync",
-        title: "Telegram CRM sync",
-        message: "Preparing the selected Telegram accounts…",
+        title: tx("Telegram CRM sync"),
+        message: tx("Preparing the selected Telegram accounts…"),
         icon: { emoji: "🔄" },
         current: 0,
         total: selected.length,
@@ -108,7 +110,7 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
       try {
         for (const [index, accountId] of selected.entries()) {
           operation.update({
-            message: `Синхронизация аккаунта ${index + 1} из ${selected.length}`,
+            message: tx("Syncing account {n} of {total}", { n: index + 1, total: selected.length }),
             current: index,
             total: selected.length,
           });
@@ -119,7 +121,7 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
               results.push(result);
               exhausted = result.exhausted;
               if (!exhausted && !result.nextCursor) {
-                throw new Error("Telegram остановил импорт до конца списка диалогов.");
+                throw new Error(tx("Telegram stopped the import before the end of the dialog list."));
               }
             } while (!exhausted);
           }
@@ -131,15 +133,15 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
             schedules.found += page.scheduledDialogs ?? 0;
             schedules.updated += page.updatedDialogs ?? 0;
             operation.update({
-              message: `Проверено чатов ${schedules.checked}. С запланированными сообщениями ${schedules.found}.`,
+              message: tx("Chats checked: {checked}. With scheduled messages: {found}.", { checked: schedules.checked, found: schedules.found }),
               current: index,
               total: selected.length,
             });
             cursor = page.nextCursor ?? undefined;
           } while (cursor);
         }
-        if (schedules.failed) throw new Error(`Не удалось проверить ${schedules.failed} из ${schedules.checked} чатов.`);
-        const scheduleSummary = `Проверено ${schedules.checked} чатов. С очередью ${schedules.found}. Обновлено ${schedules.updated}.`;
+        if (schedules.failed) throw new Error(tx("Could not check {failed} of {checked} chats.", { failed: schedules.failed, checked: schedules.checked }));
+        const scheduleSummary = tx("Checked {checked} chats. With a queue: {found}. Updated: {updated}.", { checked: schedules.checked, found: schedules.found, updated: schedules.updated });
         const importedConversations = results.reduce(
           (total, result) => total + result.importedConversations,
           0,
@@ -149,9 +151,9 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
           0,
         );
         const summary = mode === "schedules" ? scheduleSummary
-          : `Импортировано ${importedConversations} чатов и ${importedMessages} сообщений. ${scheduleSummary}`;
+          : tx("Imported {chats} chats and {messages} messages. {schedules}", { chats: importedConversations, messages: importedMessages, schedules: scheduleSummary });
         operation.succeed({
-          title: mode === "schedules" ? "Очередь Telegram обновлена" : "Telegram CRM sync complete",
+          title: mode === "schedules" ? tx("Telegram queue updated") : tx("Telegram CRM sync complete"),
           message: summary,
           progressSummary: { successful: selected.length, failed: 0 },
           icon: nexeloqToastIcon("successful"),
@@ -159,8 +161,8 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
         return summary;
       } catch (error) {
         operation.fail({
-          title: "Telegram CRM sync failed",
-          message: "Conversation sync failed. You can safely retry it.",
+          title: tx("Telegram CRM sync failed"),
+          message: tx("Conversation sync failed. You can safely retry it."),
           details: error instanceof Error ? error.message : undefined,
           icon: nexeloqToastIcon("error"),
         });
@@ -191,11 +193,11 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-white">
-            {i18n?.t("crm.settings.title") ?? "CRM source settings"}
+            {i18n?.t("crm.settings.title") ?? tx("CRM source settings")}
           </h2>
           <p className="mt-1 max-w-3xl text-sm text-neutral-400">
             {i18n?.t("crm.settings.sync_help") ??
-              "Selected MTProto accounts keep live updates enabled and sync automatically once a day. Manual imports run sequentially."}
+              tx("Selected MTProto accounts keep live updates enabled and sync automatically once a day. Manual imports run sequentially.")}
           </p>
         </div>
         <Button
@@ -208,13 +210,13 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
             size={16}
             className={accounts.isFetching ? "animate-spin" : ""}
           />
-          {i18n?.t("crm.settings.refresh_accounts") ?? "Refresh accounts"}
+          {i18n?.t("crm.settings.refresh_accounts") ?? tx("Refresh accounts")}
         </Button>
       </div>
       <div className="grid gap-5 xl:grid-cols-3">
         <div className="min-w-0">
           <label className="mb-2 block text-sm font-medium text-white">
-            {i18n?.t("crm.settings.accounts") ?? "MTProto accounts"}
+            {i18n?.t("crm.settings.accounts") ?? tx("MTProto accounts")}
           </label>
           <MultiSelect
             value={selected}
@@ -239,12 +241,12 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
             placeholder={
               accounts.isLoading
                 ? (i18n?.t("crm.settings.loading_accounts") ??
-                  "Loading accounts…")
+                  tx("Loading accounts…"))
                 : (i18n?.t("crm.settings.select_accounts") ??
-                  "Select MTProto accounts")
+                  tx("Select MTProto accounts"))
             }
             allSelectedLabel={
-              i18n?.t("crm.settings.all_accounts") ?? "All connected accounts"
+              i18n?.t("crm.settings.all_accounts") ?? tx("All connected accounts")
             }
           />
         </div>
@@ -252,18 +254,18 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
       {!accounts.isLoading && !connected.length ? (
         <p className="mt-4 text-sm text-amber-300">
           {i18n?.t("crm.settings.no_account") ??
-            "Connect an MTProto account in Telegram resources first."}
+            tx("Connect an MTProto account in Telegram resources first.")}
         </p>
       ) : null}
       {accounts.isError ? (
         <p role="alert" className="mt-4 text-sm text-rose-300">
           {i18n?.t("crm.settings.load_error") ??
-            "CRM source settings could not be loaded. Refresh and try again."}
+            tx("CRM source settings could not be loaded. Refresh and try again.")}
         </p>
       ) : null}
       <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-neutral-800 pt-4">
         <Button type="button" variant="secondary" disabled={!canEdit || save.isPending || sync.isPending || accounts.isLoading || !selected.length}
-          onClick={() => sync.mutate("schedules")}>Обновить запланированные</Button>
+          onClick={() => sync.mutate("schedules")}>{tx("Refresh scheduled")}</Button>
         <CrmHistoryRepairButton accountIds={savedSelected} disabled={!canEdit || save.isPending || sync.isPending || accounts.isLoading} />
         <Button
           type="button"
@@ -279,8 +281,8 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
         >
           <Save size={16} aria-hidden="true" />
           {save.isPending
-            ? (i18n?.t("crm.settings.saving") ?? "Saving…")
-            : (i18n?.t("crm.settings.save") ?? "Save settings")}
+            ? (i18n?.t("crm.settings.saving") ?? tx("Saving…"))
+            : (i18n?.t("crm.settings.save") ?? tx("Save settings"))}
         </Button>
         <Button
           type="button"
@@ -298,23 +300,23 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
             className={sync.isPending ? "animate-spin" : ""}
           />
           {sync.isPending
-            ? (i18n?.t("crm.settings.syncing") ?? "Syncing…")
+            ? (i18n?.t("crm.settings.syncing") ?? tx("Syncing…"))
             : hasUnsavedChanges
-              ? (i18n?.t("crm.settings.save_sync") ?? "Save and sync")
-              : (i18n?.t("crm.settings.sync") ?? "Sync now")}
+              ? (i18n?.t("crm.settings.save_sync") ?? tx("Save and sync"))
+              : (i18n?.t("crm.settings.sync") ?? tx("Sync now"))}
         </Button>
       </div>
       {save.error ? (
         <p className="mt-3 text-sm text-rose-300">
           {i18n?.t("crm.settings.save_error") ??
-            "CRM sources could not be saved."}
+            tx("CRM sources could not be saved.")}
         </p>
       ) : null}
       {sync.data ? <p role="status" className="mt-3 text-sm text-neutral-300">{sync.data}</p> : null}
       {sync.error ? (
         <p role="alert" className="mt-3 text-sm text-rose-300">
           {(sync.error instanceof Error && sync.error.message) || i18n?.t("crm.settings.sync_error") ||
-            "Conversation sync failed. You can safely retry it."}
+            tx("Conversation sync failed. You can safely retry it.")}
         </p>
       ) : null}
     </section>

@@ -156,6 +156,7 @@ export class WorkspaceJobsService {
       const busy = await this.busySubject(input.workspaceId, input.subject);
       // The blocking job finished between the insert and this read.
       if (!busy && !retried) return this.admit(input, true);
+      this.runner.wake();
       throw conflict(
         'WORKSPACE_JOB_SUBJECT_BUSY',
         'Another job is already running for this item',

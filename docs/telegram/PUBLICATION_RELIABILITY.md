@@ -69,6 +69,15 @@ the write), so `deleteAt` and VP delivery confirmation survive a losing parallel
 call. A manual publish against another owner's live claim gets 409 before any
 write. The per-post claim stays atomic; nothing waits or queues.
 
+## Replacing a VP post
+
+`assertReplaceable` runs before the old post is removed and before the plan is
+claimed. It refuses an old post whose send is `STARTED`/`UNKNOWN` (409
+`TELEGRAM_POST_SEND_UNCONFIRMED`, the post and its journal stay) and a new post
+without content, with unusable media or a dead link, or identical to one already scheduled at that
+time. The row delete repeats the send condition (`onlySettled`), so a send that
+became uncertain meanwhile also keeps the post.
+
 ## Durable recovery and remote uncertainty
 
 Each immediate send now has an immutable post/ordinal/payload/source identity.
@@ -87,6 +96,50 @@ for another slot request still in flight, never for a busy lock, an admission
 without a slot or a post elsewhere within the second. All claims of one
 instant share one lock. Advertising priority stays: a content post already
 stored in a content slot does not refuse a later advertising or VP post.
+A `FAILED` post with a next attempt holds its time like a scheduled one, both in
+these claims and in the list of free slots; without a next attempt it holds
+nothing. A waiting content post in a content slot does not refuse an ad or VP.
+Only scheduling asks this: delivery and retries never check the slot, so
+a post already scheduled at that time still goes out. Regression:
+`telegram-managed-post-retry-slot.postgres.integration.spec.ts` (task 9997).
+
+A person can put a ready draft in the place of a scheduled post
+(`telegram-managed-post-replacement.ts`, task 9931). One transaction returns the
+old post to drafts and schedules the draft through the bot at the same instant
+and slot, so both can never go out. A native post is cancelled in Telegram first,
+with the ordinary acknowledged cancellation, after every check of the draft and at
+least 5 minutes ahead. If the draft is then refused, the old post keeps its time
+through the bot.
+
+The intent (`botApiConversionIntent.replacement`) and a 90-second lease
+(`deliveryNextAttemptAt`) are saved with the claim, before Telegram is asked to
+delete anything. If the API dies or loses Telegram's answer, `publish_due` wakes
+at the end of the lease and settles the old post without a person
+(`telegram-managed-post-replacement-recovery.ts`): an acknowledged cancellation,
+or, before the time, a message absent from the original sender's complete queue
+and from the channel history, makes it a bot post at the same time. The message
+itself in the queue, or the same content published or queued for the same second
+under another ID, stays Telegram's, and the claim is released. The draft stays a
+draft.
+
+Anything else proves nothing: a merely similar message, the same text already
+recorded for a placement or for a send of another post, a part of an album, an
+unreadable account or history, or absence read from 15 seconds before the time on
+(a message may have left the queue and not be in the history yet; nothing we know
+excludes it). The claim then stays, nothing is sent and the post shows
+`REPLACEMENT_UNCONFIRMED`. Telegram is read again every 30 seconds for the first
+5 minutes, then every 15 minutes, and every 30 seconds again from 10 minutes
+before the time: about 140 reads for a post a day ahead. After a flood wait the
+account reads nothing for these posts until the wait ends. Ten minutes after the
+time the post becomes an ordinary `NATIVE_SCHEDULE_MISSING` failure: the overdue
+report goes out, and a person restores it (the restore checks Telegram first) or
+deletes it. A message with the same text that is recorded nowhere is taken for
+this post.
+The recovery reads run beside the
+publication pass and never hold it. The same crash in a plain return to drafts
+or a bot conversion is still finished by a person.
+Ads, VP, batch, imported and already started posts are refused. Regression:
+`telegram-managed-post-replacement.postgres.integration.spec.ts`.
 
 Checks of an UNKNOWN outcome age out (`managed-post-unknown-check.ts`), counted
 from the start of the unresolved send: every 5 minutes for 30 minutes, hourly up
@@ -376,6 +429,21 @@ adds an admission insert, a version read, a bounded channel/time lookup and a
 release. At 100 new schedules that is about 400 database statements with the existing Telegram
 request count. Idle compute and the due publication lane do no additional work.
 Only unresolved admissions remain stored until reconciliation.
+
+## Channel ending and watermark (task 240)
+
+Scheduling a draft and "publish now" first give an ordinary post the ending and
+the avatar watermark of its channel (`telegram-managed-post-branding.service.ts`).
+Ads, VP, batch and bot-ad posts are excluded by the query, and a due delivery
+(`managedPostDeliveryContext`) never enters this step. The step is fail-open:
+the watermark has 10 seconds, and any error is logged and the post goes out as
+it is. A photo counts as watermarked only when it is stored under
+`telegram/post-images/`; photos a person uploads or
+sends to the System Bot go to `telegram/post-uploads/`. Older uploads, and AI
+images made while the watermark was off, are already under `post-images/` and
+are left as they are.
+A closing line that only carries another link of the same channel is replaced by
+the current ending, so an outdated link does not survive scheduling.
 
 ## Moving a scheduled post by intent
 
@@ -731,6 +799,36 @@ Plan 5.5 in code (`telegram-rate-limit-failover.ts`, dispatcher and send journal
 
 The publisher records `FAILED` for every refused sender, while `assertManagedPostDeliveryActive` accepts only `PUBLISHING`. Before the next sender the dispatcher therefore puts the post back to `PUBLISHING`, only while its own claim is live and the post was not withdrawn (#1825).
 
+## Rollback after an interrupted replacement
+
+An API without `telegram-managed-post-replacement-recovery.ts` never finishes a
+replacement interrupted between Telegram and the database, and such a post does
+not go out. Before the rollback, and once more right after it, read:
+
+```sql
+SELECT "id", "workspaceId", "telegramChannelId", "scheduledAt",
+       "deliveryClaimOwner" LIKE 'native-cancel-acked:%' AS "cancelled",
+       "deliveryNextAttemptAt", "lastError"
+FROM "TelegramManagedPost"
+WHERE "status" = 'SCHEDULED'
+  AND "deliveryClaimOwner" LIKE 'native-cancel%'
+  AND "botApiConversionIntent" ->> 'replacement' = 'true'
+ORDER BY "scheduledAt";
+```
+
+- No rows: roll back.
+- Rows before the rollback: wait. The running API settles them within about two
+  minutes; ask people not to replace posts meanwhile, and read again.
+- A row that stays has `lastError`: check the queue of its sender account and the
+  channel in Telegram. Roll back only after it is settled or its time is far
+  enough to do the next step by hand.
+- Rows after the rollback, `cancelled` true: return the post to drafts in the
+  app (the old code finishes an acknowledged cancellation) and schedule it again
+  for the same time.
+- Rows after the rollback, `cancelled` false: the old code cannot settle them.
+  Deploy the newer API again; if the time is closer than that, check Telegram
+  and publish a copy by hand only if the post is in neither place.
+
 ## Rollback after Rich photo scheduling
 
 Rich photo scheduling is forward-fix once any of these schedules exist. Keep
@@ -760,3 +858,15 @@ uses the same reservation through the save transaction. Rich edits
 validate the caption and prepare a replacement photo before saving.
 Queued and failed retryable Rich posts refuse payload edits once a send
 operation has been recorded.
+
+## Cancelling an advertising placement
+
+`cancelPlacement` marks the cancellation (`TelegramAdPlacementCancellation`) in the Serializable
+transaction that proves the placement is unpaid and unpublished, takes the post off, and only then
+sets `CANCELLED`. The mark refuses payments and new links to that post; publication never reads it.
+After an error `settleNativeCancellation` decides: an untouched or still queued post keeps the
+placement ready; a message absent from the original sender's queue and from the complete channel
+history finishes the cancellation, but only when the queue was read at least 15 seconds before the
+planned time (later it may be going out); anything else leaves the mark, tells the user, and the next
+attempt settles it. Regressions: `telegram-ad-placement-cancellation.postgres.integration.spec.ts`
+and `telegram-managed-post-cancellation-outcome.spec.ts`.

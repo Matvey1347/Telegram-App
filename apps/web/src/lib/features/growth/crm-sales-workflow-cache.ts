@@ -46,9 +46,11 @@ export function reconcileCrmSalesWorkflow(client: QueryClient, workflow: CrmSale
   if (known && !workflow.contactId) patchInboxDialogStatus(client, known, workflow.manualStatus);
   if (known) patchInboxConversation(client, workflow.conversationId, { attentionStatus: workflow.attentionStatus });
   if (workflow.contactId) {
-    // Compact contact UI shares the authoritative reminder date; purchase data is untouched.
+    // Compact contact UI shares the authoritative reminder date and status; purchase data is untouched.
     client.setQueryData(telegramCrmKeys.contactDetail(workflow.contactId), (current: Record<string, unknown> | undefined) =>
-      current ? { ...current, nextContactAt: workflow.nextContactAt } : current);
+      current ? { ...current, nextContactAt: workflow.nextContactAt,
+        ...((current.manualSalesStatus ?? null) === workflow.manualStatus ? {}
+          : { manualSalesStatus: workflow.manualStatus, salesStatusChangedAt: new Date().toISOString() }) } : current);
     void client.invalidateQueries({ queryKey: telegramCrmKeys.contactTasks(workflow.contactId), refetchType: "active" });
   }
 }

@@ -8,6 +8,7 @@ import type { TelegramChannel, TelegramChannelSyncSelection } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
 import { ChannelPostSyncLimitField } from "./channel-post-sync-limit-field";
+import { useUiText } from "@/i18n/ui-text";
 
 export const DEFAULT_CHANNEL_SYNC_SELECTION: TelegramChannelSyncSelection = {
   syncIncludePublicInfo: true,
@@ -164,6 +165,7 @@ export function ChannelSyncScopeModal({
   onSubmit: (payload: TelegramChannelSyncSelection & { postLimit?: number }) => void;
   onSyncAll?: () => void;
 }) {
+  const tx = useUiText();
   const selectedCount = SYNC_OPTIONS.filter(
     (option) => selection[option.key],
   ).length;
@@ -171,11 +173,11 @@ export function ChannelSyncScopeModal({
   const footer = (
     <div className="flex flex-wrap justify-end gap-2">
       <Button variant="secondary" onClick={onClose} disabled={isSyncing}>
-        Close
+        {tx("Close")}
       </Button>
       {onSyncAll ? (
         <Button variant="secondary" onClick={onSyncAll} disabled={isSyncing}>
-          Sync all
+          {tx("Sync all")}
         </Button>
       ) : null}
       <Button
@@ -216,10 +218,10 @@ export function ChannelSyncScopeModal({
                 />
                 <span>
                   <span className="block text-sm font-medium text-white">
-                    {option.title}
+                    {tx(option.title)}
                   </span>
                   <span className="mt-1 block text-xs text-neutral-400">
-                    {option.description}
+                    {tx(option.description)}
                   </span>
                 </span>
               </label>
@@ -238,10 +240,10 @@ export function ChannelSyncScopeModal({
         {statusContent}
         <div className="flex items-center justify-between gap-3 text-xs text-neutral-400">
           <span>
-            Selected: {selectedCount}/{SYNC_OPTIONS.length}
+            {tx("Selected: {count}/{total}", { count: selectedCount, total: SYNC_OPTIONS.length })}
           </span>
           <span>
-            {isSyncing ? "Synchronization in progress…" : "Ready to sync"}
+            {isSyncing ? tx("Synchronization in progress…") : tx("Ready to sync")}
           </span>
         </div>
       </div>
@@ -261,6 +263,7 @@ export function WorkspaceChannelSyncModal({
   open: boolean;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const [selection, setSelection] = useState<TelegramChannelSyncSelection>(
@@ -288,14 +291,14 @@ export function WorkspaceChannelSyncModal({
       });
       pushToast(
         result.summary ||
-          `Synced ${result.successful}/${result.total} channels.`,
+          tx("Synced {successful}/{total} channels.", { successful: result.successful, total: result.total }),
         result.failed > 0 ? "info" : "success",
         8000,
       );
     },
     onError: (error: unknown) => {
       pushToast(
-        requestErrorMessage(error, "Workspace channel sync failed."),
+        requestErrorMessage(error, tx("Workspace channel sync failed.")),
         "error",
       );
     },
@@ -304,12 +307,12 @@ export function WorkspaceChannelSyncModal({
   return (
     <ChannelSyncScopeModal
       open={open}
-      title="Sync all channels"
-      description="Choose what to synchronize across active channels your workspace can administer."
-      helperText="This runs as one workspace operation. Channel-specific saved scopes are not changed."
+      title={tx("Sync all channels")}
+      description={tx("Choose what to synchronize across active channels your workspace can administer.")}
+      helperText={tx("This runs as one workspace operation. Channel-specific saved scopes are not changed.")}
       selection={selection}
       isSyncing={mutation.isPending}
-      submitLabel="Sync all channels"
+      submitLabel={tx("Sync all channels")}
       onClose={onClose}
       onSelectionChange={updateSelection}
       onSubmit={() => mutation.mutate()}

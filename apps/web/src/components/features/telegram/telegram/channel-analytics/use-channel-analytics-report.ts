@@ -21,6 +21,7 @@ import {
   channelMetricTips,
 } from "./channel-analytics-format";
 import type { useChannelAnalyticsQueries } from "./use-channel-analytics-queries";
+import { useUiText } from "@/i18n/ui-text";
 
 type ReportQueries = Pick<
   ReturnType<typeof useChannelAnalyticsQueries>,
@@ -39,6 +40,7 @@ type ReportQueries = Pick<
   | "settings"
 >;
 export function useChannelAnalyticsReport(id: string, queries: ReportQueries) {
+  const tx = useUiText();
   const {
     postsData,
     inviteLinksData,
@@ -93,11 +95,12 @@ export function useChannelAnalyticsReport(id: string, queries: ReportQueries) {
             ) || normalizeTelegramGraph(mtprotoStats?.graphs?.[config.key]);
           return {
             ...config,
+            title: tx(config.title),
             chart,
           };
         })
         .filter(hasRenderableTelegramGraphItem),
-    [data?.channelStatsPoints, mtprotoStats],
+    [data?.channelStatsPoints, mtprotoStats, tx],
   );
   const activeChannel = (channel || data?.channel) as
     | TelegramChannel
@@ -270,65 +273,65 @@ export function useChannelAnalyticsReport(id: string, queries: ReportQueries) {
     {
       key: "subscribers",
       show: hasPositiveValue(computed.subscribers),
-      title: "Subscribers",
+      title: tx("Subscribers"),
       value: formatNumber(computed.subscribers),
-      hint: "Latest channel value",
+      hint: tx("Latest channel value"),
     },
     {
       key: "posts",
       show: true,
-      title: "Telegram posts",
+      title: tx("Telegram posts"),
       value: formatNumber(computed.postsCount),
-      hint: "Stored from Telegram",
+      hint: tx("Stored from Telegram"),
     },
     {
       key: "views",
       show: hasPositiveValue(computed.viewsTotal),
-      title: "Total Views",
+      title: tx("Total Views"),
       value: formatNumber(computed.viewsTotal),
-      hint: "Sum from post metrics",
+      hint: tx("Sum from post metrics"),
     },
     {
       key: "avgViews",
       show: hasNumericValue(computed.averagePostViews),
-      title: "Average Views",
+      title: tx("Average Views"),
       value: formatNullableNumber(computed.averagePostViews),
-      hint: "Posts with views > 0",
+      hint: tx("Posts with views > 0"),
     },
     {
       key: "err",
       show: hasNumericValue(computed.err),
       title: "ERR",
       value: formatPercent(computed.err, 2),
-      hint: `Eligible posts: ${computed.eligiblePostsCount}`,
-      tip: channelMetricTips.err,
+      hint: tx("Eligible posts: {count}", { count: computed.eligiblePostsCount }),
+      tip: tx(channelMetricTips.err),
     },
     {
       key: "reactions",
       show: hasPositiveValue(computed.adjustedReactionsTotal),
-      title: "Reactions",
+      title: tx("Reactions"),
       value: formatNumber(computed.adjustedReactionsTotal),
-      hint: `Rate: ${formatPercent(computed.reactionRate, 2)}`,
-      tip: channelMetricTips.reactions,
+      hint: tx("Rate: {value}", { value: formatPercent(computed.reactionRate, 2) }),
+      tip: tx(channelMetricTips.reactions),
     },
     {
       key: "forwards",
       show: hasPositiveValue(computed.forwardsTotal),
-      title: "Forwards",
+      title: tx("Forwards"),
       value: formatNumber(computed.forwardsTotal),
-      hint: `Rate: ${formatPercent(computed.forwardRate, 2)}`,
+      hint: tx("Rate: {value}", { value: formatPercent(computed.forwardRate, 2) }),
     },
     {
       key: "joined",
       show: hasPositiveValue(computed.joinedFromLinks),
-      title: "Joined From Links",
+      title: tx("Joined From Links"),
       value: formatNumber(computed.joinedFromLinks),
-      hint: "Invite-link usage",
+      hint: tx("Invite-link usage"),
     },
     {
       key: "cpa",
       show: hasNumericValue(financialSummary?.avgCpa),
-      title: "Campaign CPA",
+      title: tx("Campaign CPA"),
       value: createElement(DisplayMoneyAmount, {
         compact: false,
         money: financialSummary?.displayMoney?.avgCpa ?? {
@@ -336,29 +339,29 @@ export function useChannelAnalyticsReport(id: string, queries: ReportQueries) {
           currency: financialSummary?.currency || activeChannel?.kpiCurrency || "USD",
         },
       }),
-      hint: "Spend / joined from links",
-      tip: channelMetricTips.cpa,
+      hint: tx("Spend / joined from links"),
+      tip: tx(channelMetricTips.cpa),
     },
     {
       key: "comments",
       show: hasPositiveValue(computed.commentsTotal),
-      title: "Comments",
+      title: tx("Comments"),
       value: formatNumber(computed.commentsTotal),
-      hint: "Post comments",
+      hint: tx("Post comments"),
     },
     {
       key: "inviteLinks",
       show: computed.inviteLinksCount > 0,
-      title: "Invite Links",
+      title: tx("Invite Links"),
       value: formatNumber(computed.inviteLinksCount),
-      hint: "Imported invite links",
+      hint: tx("Imported invite links"),
     },
     {
       key: "campaigns",
       show: computed.campaignsCount > 0,
-      title: "Campaigns",
+      title: tx("Campaigns"),
       value: formatNumber(computed.campaignsCount),
-      hint: "Attributed campaign rows",
+      hint: tx("Attributed campaign rows"),
     },
   ].filter((card) => card.show);
 

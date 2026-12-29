@@ -33,7 +33,7 @@ test('protects all content and keeps only the newest validated snapshot', async 
     assert.equal((await post(JSON.stringify(snap('bad')))).status, 400);
     assert.equal((await post('x'.repeat(4 * 1024 * 1024 + 1))).status, 413);
     const first = JSON.stringify(snap('2026-12-10T10:00:00.000Z'));
-    const second = JSON.stringify(snap('2026-12-11T10:00:00.000Z'));
+    const second = JSON.stringify({ ...snap('2026-12-11T10:00:00.000Z'), queue: { completedCount: 7 } });
     assert.equal((await post(first)).status, 204);
     assert.equal((await post(first)).status, 204);
     assert.equal((await post(JSON.stringify({ ...JSON.parse(first), tasks: [] }))).status, 409);
@@ -45,7 +45,7 @@ test('protects all content and keeps only the newest validated snapshot', async 
     assert.deepEqual((await readdir(dir)).sort(), ['2026-12-11T10-00-00.000Z.json', 'index.json']);
     await new Promise(resolve => host.server.close(resolve)); host = await start(dir);
     const index = await (await request('/data/index.json', { headers: { authorization: auth } })).json();
-    assert.equal(index.length, 1); assert.equal(index[0].usd, 5);
+    assert.equal(index.length, 1); assert.equal(index[0].usd, 5); assert.equal(index[0].done, 7);
     assert.equal(await (await request(`/data/${index[0].file}`, { headers: { authorization: auth } })).text(), second);
     assert.equal(JSON.parse(await readFile(join(dir, 'index.json'), 'utf8')).length, 1);
   } finally { await new Promise(resolve => host.server.close(resolve)); await rm(dir, { recursive: true, force: true }); }

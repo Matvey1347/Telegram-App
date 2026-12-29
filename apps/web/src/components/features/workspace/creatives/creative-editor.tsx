@@ -9,7 +9,7 @@ import {
   type CreativeSection,
   type CreativeTarget,
 } from "@telegram-system/shared";
-import { Button, Input, Textarea } from "@/components/ui/primitives";
+import { Button, Input, Textarea, FormField } from "@/components/ui/primitives";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -180,8 +180,7 @@ export function CreativeEditor({
           className="space-y-3 rounded-lg border border-neutral-700 bg-neutral-950/40 p-3 sm:p-4"
         >
           <fieldset disabled={pending} className="min-w-0 space-y-3">
-            <label className="block space-y-1 text-sm text-neutral-300">
-              <span>{labels.entryTitle}</span>
+            <FormField as="label" label={labels.entryTitle}>
               <Input
                 name="title"
                 required
@@ -191,13 +190,12 @@ export function CreativeEditor({
                   setDraft({ ...draft, title: event.target.value })
                 }
               />
-            </label>
+            </FormField>
             {advice ? (
-              <label className="block space-y-1 text-sm text-neutral-300">
-                <span>{labels.adviceText}</span>
+              <FormField as="label" label={labels.adviceText}>
                 <Textarea required rows={5} maxLength={12000} value={draft.text}
                   onChange={(event) => setDraft({ ...draft, text: event.target.value })} />
-              </label>
+              </FormField>
             ) : <>
             <div className="flex flex-wrap items-center gap-2 text-sm text-neutral-300">
               <span aria-hidden="true">{labels.target}</span>
@@ -257,8 +255,7 @@ export function CreativeEditor({
               textPlaceholder={labels.entryText}
               onChange={setDraft}
             />
-            <label className="block space-y-1 text-sm text-neutral-300">
-              <span>{labels.comment}</span>
+            <FormField as="label" label={labels.comment}>
               <Textarea
                 name="mentorComment"
                 rows={2}
@@ -271,7 +268,7 @@ export function CreativeEditor({
                   }))
                 }
               />
-            </label>
+            </FormField>
             </>}
           </fieldset>
           {error ? (

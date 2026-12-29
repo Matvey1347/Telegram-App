@@ -19,6 +19,7 @@ const en = {
   end: "End of recent activity",
   unread: "Unread",
   reconnect: "Reconnect required",
+  reconnectQr: "Reconnect via QR code",
   high: "High priority",
   low: "Low priority",
   messages: (count: number) => `${count} messages`,
@@ -49,6 +50,7 @@ const ru: typeof en = {
   end: "Это все последние уведомления",
   unread: "Новое",
   reconnect: "Нужно переподключить",
+  reconnectQr: "Подключите заново по QR-коду",
   high: "Важное",
   low: "Неважное",
   messages: (count) => `Сообщений: ${count}`,
@@ -60,5 +62,5 @@ const ru: typeof en = {
   },
 };
 
-/** The bell window is shared by both designs; the classic one stays in English and never passes `russian`. */
+/** The bell window is shared by both designs and follows the interface language. */
 export const notificationCopy = (russian = false) => russian ? ru : en;

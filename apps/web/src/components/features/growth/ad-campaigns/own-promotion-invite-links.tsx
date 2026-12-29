@@ -7,6 +7,7 @@ import { TelegramInviteLinkCreateInline } from "@/components/features/telegram/t
 import type { CrossPromotionTargetInput } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { placementLinkName } from "./placement-link-name";
+import { useUiText } from "@/i18n/ui-text";
 
 export function promotionChannelViews(channel: TelegramChannel) {
   return channel.preview?.audience.avgViewsAdjusted ?? channel.preview?.adAnalysis?.metrics?.avgViews ?? null;
@@ -25,23 +26,24 @@ export function OwnPromotionInviteLinks({
   exits?: number;
   onChange: (value: CrossPromotionTargetInput) => void;
 }) {
+  const tx = useUiText();
   const [publisher, setPublisher] = useState<TelegramChannel | null>(null);
   const [creating, setCreating] = useState(false);
   const links = value.publisherInviteLinks ?? {};
   return (
     <div className="space-y-2">
-      <p className="text-sm font-medium text-neutral-200">Unique links by publishing channel</p>
+      <p className="text-sm font-medium text-neutral-200">{tx("Unique links by publishing channel")}</p>
       <div className="flex flex-wrap items-center gap-2">
         {publishers.map((channel) => (
           <div key={channel.id} className="flex items-center gap-1">
             {links[channel.id] ? (
               <>
                 <a className="break-all text-sm text-blue-300" href={links[channel.id].url} target="_blank" rel="noreferrer">{channel.title}</a>
-                <Button type="button" variant="secondary" aria-label={`Use shared link for ${channel.title}`} onClick={() => {
+                <Button type="button" variant="secondary" aria-label={tx("Use shared link for {title}", { title: channel.title })} onClick={() => {
                   const next = { ...links };
                   delete next[channel.id];
                   onChange({ ...value, publisherInviteLinks: next });
-                }}>Use shared link</Button>
+                }}>{tx("Use shared link")}</Button>
               </>
             ) : (
               <Button type="button" variant="secondary" onClick={() => setPublisher(channel)}>
@@ -51,7 +53,7 @@ export function OwnPromotionInviteLinks({
           </div>
         ))}
       </div>
-      <Modal open={Boolean(publisher)} size="sm" title="Create channel tracking link" loading={creating} onClose={() => setPublisher(null)}>
+      <Modal open={Boolean(publisher)} size="sm" title={tx("Create channel tracking link")} loading={creating} onClose={() => setPublisher(null)}>
         {publisher && (
           <TelegramInviteLinkCreateInline
             key={publisher.id}

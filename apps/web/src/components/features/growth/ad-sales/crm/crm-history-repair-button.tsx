@@ -7,8 +7,10 @@ import { Button } from "@/components/ui/primitives";
 import { repairCrmHistory } from "@/lib/features/growth/crm-history-repair";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { useAppToast } from "@/providers/toast-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmHistoryRepairButton({ accountIds, disabled }: { accountIds: string[]; disabled: boolean }) {
+  const tx = useUiText();
   const client = useQueryClient();
   const { startOperation } = useAppToast();
   const controller = useRef<AbortController | null>(null);
@@ -19,19 +21,19 @@ export function CrmHistoryRepairButton({ accountIds, disabled }: { accountIds: s
       controller.current = abort;
       const operation = startOperation({
         id: "telegram-crm-history-repair",
-        title: "Telegram history repair",
-        message: "Finding conversations…",
+        title: tx("Telegram history repair"),
+        message: tx("Finding conversations…"),
         icon: { emoji: "🔄" },
         current: 0,
       });
       try {
         const result = await repairCrmHistory(accountIds, abort.signal, (current, total) =>
-          operation.update({ current, total, message: `${current} of ${total} conversations checked` }));
-        const message = `${result.conversations} conversations, ${result.scanned} messages scanned, ${result.updated} updated, ${result.imported} added.`;
+          operation.update({ current, total, message: tx("{current} of {total} conversations checked", { current, total }) }));
+        const message = tx("{conversations} conversations, {scanned} messages scanned, {updated} updated, {imported} added.", { conversations: result.conversations, scanned: result.scanned, updated: result.updated, imported: result.imported });
         if (result.failed) {
-          operation.fail({ title: "Telegram history repair incomplete", message: `${message} ${result.failed} conversations failed.` });
+          operation.fail({ title: tx("Telegram history repair incomplete"), message: tx("{message} {failed} conversations failed.", { message, failed: result.failed }) });
         } else {
-          operation.succeed({ title: "Telegram history repair complete", message });
+          operation.succeed({ title: tx("Telegram history repair complete"), message });
         }
         await Promise.all([
           client.invalidateQueries({ queryKey: telegramCrmKeys.messages() }),
@@ -41,8 +43,8 @@ export function CrmHistoryRepairButton({ accountIds, disabled }: { accountIds: s
         ]);
       } catch (error) {
         operation.fail({
-          title: "Telegram history repair stopped",
-          message: abort.signal.aborted ? "The repair was cancelled." : "Could not scan the selected Telegram accounts.",
+          title: tx("Telegram history repair stopped"),
+          message: abort.signal.aborted ? tx("The repair was cancelled.") : tx("Could not scan the selected Telegram accounts."),
         });
         if (!abort.signal.aborted) throw error;
       } finally {
@@ -51,8 +53,8 @@ export function CrmHistoryRepairButton({ accountIds, disabled }: { accountIds: s
     },
   });
 
-  return repair.isPending ? <Button variant="secondary" onClick={() => controller.current?.abort()}>Stop history repair</Button>
+  return repair.isPending ? <Button variant="secondary" onClick={() => controller.current?.abort()}>{tx("Stop history repair")}</Button>
     : <Button variant="secondary" disabled={disabled || !accountIds.length} onClick={() => repair.mutate()}>
-        <History size={16} aria-hidden="true" /> Repair message history
+        <History size={16} aria-hidden="true" />{" "}{tx("Repair message history")}
       </Button>;
 }

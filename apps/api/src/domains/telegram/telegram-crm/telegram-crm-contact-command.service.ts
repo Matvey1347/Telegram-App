@@ -1,3 +1,5 @@
+import { assignLeadsInternalTag } from './telegram-crm-leads-internal-tag';
+import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
 import {
   BadRequestException,
   ForbiddenException,
@@ -27,6 +29,7 @@ import {
 } from './telegram-crm-contact-write-access';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { findCanonicalAdvertiser } from './telegram-advertiser-identity-resolver';
+import { requireSharedStatusChoice, retryCrmDeadlock } from './telegram-crm-shared-status';
 
 @Injectable()
 export class TelegramCrmContactCommandService {
@@ -183,18 +186,27 @@ export class TelegramCrmContactCommandService {
           }),
     };
     if (!Object.keys(data).length) throw new BadRequestException('No changes');
-    const update = (tx: Prisma.TransactionClient) =>
-      tx.telegramAdvertiser.update({
+    let tagsChanged = false;
+    const update = async (tx: Prisma.TransactionClient) => {
+      if (dto.manualSalesStatus !== undefined) {
+        const leads = dto.manualSalesStatus === 'LEADS';
+        // The tag lock goes before row locks, the tag itself after them.
+        if (leads) await lockCrmTagSettings(tx, existing.workspaceId);
+        await requireSharedStatusChoice(tx, existing.workspaceId, existing.id);
+        if (leads) tagsChanged = await assignLeadsInternalTag(tx, existing.workspaceId, { contactId: existing.id });
+      }
+      return tx.telegramAdvertiser.update({
         where: { id: existing.id },
         data,
         select: crmContactSelect,
       });
+    };
     const ownerChanged =
       dto.ownerMemberId !== undefined &&
       dto.ownerMemberId !== existing.ownerMemberId;
     let invalidatedMemberIds: string[] = [];
     const row = ownerChanged
-      ? await this.prisma.$transaction(async (tx) => {
+      ? await retryCrmDeadlock(() => this.prisma.$transaction(async (tx) => {
           const updated = await update(tx);
           invalidatedMemberIds =
             await this.notifications.contactVisibilityChanged(
@@ -203,8 +215,10 @@ export class TelegramCrmContactCommandService {
               existing.id,
             );
           return updated;
-        })
-      : await update(this.prisma);
+        }))
+      : dto.manualSalesStatus !== undefined
+        ? await retryCrmDeadlock(() => this.prisma.$transaction(update))
+        : await update(this.prisma);
     if (invalidatedMemberIds.length) {
       this.notifications.invalidateVisibility(
         existing.workspaceId,
@@ -219,6 +233,7 @@ export class TelegramCrmContactCommandService {
         ownerMemberId: row.ownerMemberId,
         occurredAt: row.updatedAt.toISOString(),
         manualSalesStatus: row.manualSalesStatus,
+        tagsChanged,
         salesStatusChangedAt: row.salesStatusChangedAt?.toISOString(),
       });
     }

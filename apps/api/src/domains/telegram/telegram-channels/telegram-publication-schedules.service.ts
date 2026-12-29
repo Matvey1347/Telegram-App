@@ -1,4 +1,5 @@
 import { readDashboardCalendar } from './telegram-dashboard-calendar';
+import { readAdTopAt, readPostsUnderTops } from './telegram-ad-tops';
 import {
   BadRequestException,
   Injectable,
@@ -28,7 +29,9 @@ import {
   publicationScheduleTimeForStorage,
 } from './telegram-publication-schedule-times';
 
+import { publicationSlotHolderWhere } from './telegram-managed-post-publication-slot';
 import { readTelegramPublicationCalendar } from './telegram-publication-calendar-read';
+import { ACTIVE_TELEGRAM_AD_PLACEMENT_STATUSES } from '../telegram-ad-sales/telegram-ad-sales-reservation';
 
 const scheduleInclude = {
   icon: true,
@@ -37,6 +40,7 @@ const scheduleInclude = {
   channelAssignments: { select: { channelId: true } },
   _count: { select: { channelAssignments: true } },
 };
+
 @Injectable()
 export class TelegramPublicationSchedulesService {
   constructor(
@@ -75,6 +79,7 @@ export class TelegramPublicationSchedulesService {
           position: slot.position,
           isActive: slot.isActive,
           isOptional: slot.kind === 'CONTENT' && Boolean(slot.isOptional),
+          isForVp: slot.kind === 'AD' && Boolean(slot.isForVp),
           iconPresentation: iconToResolvedEmoji(slot.icon),
         })),
       createdAt: row.createdAt.toISOString(),
@@ -118,6 +123,7 @@ export class TelegramPublicationSchedulesService {
       position: slot.position ?? index,
       isActive: slot.isActive ?? true,
       isOptional: slot.kind === 'CONTENT' && (slot.isOptional ?? false),
+      isForVp: slot.kind === 'AD' ? slot.isForVp : false,
       iconId: slot.iconId ?? null,
     }));
   }
@@ -158,6 +164,7 @@ export class TelegramPublicationSchedulesService {
               position: s.position,
               isActive: s.isActive,
               isOptional: s.isOptional,
+              isForVp: s.isForVp,
               iconId: s.iconId,
             })),
           },
@@ -213,6 +220,7 @@ export class TelegramPublicationSchedulesService {
           position: slot.position,
           isActive: slot.isActive,
           isOptional: slot.isOptional,
+          isForVp: slot.isForVp,
           iconId: slot.iconId,
         };
         if (slot.id)
@@ -248,6 +256,29 @@ export class TelegramPublicationSchedulesService {
     });
     if (!channel) throw new NotFoundException('Telegram channel not found');
   }
+  async adTop(userId: string, channelId: string, at: string) {
+    const workspaceId = await this.workspaceId(userId);
+    await this.channel(workspaceId, channelId);
+    return readAdTopAt(
+      this.prisma,
+      { workspaceId, telegramChannelId: channelId },
+      new Date(at),
+    );
+  }
+
+  async postsUnderTops(
+    userId: string,
+    ads: { channelId: string; at: string; minutes: number }[],
+    seesAll: boolean,
+  ) {
+    return readPostsUnderTops(
+      this.prisma,
+      await this.workspaceId(userId),
+      ads,
+      seesAll,
+    );
+  }
+
   async assignment(userId: string, channelId: string) {
     const workspaceId = await this.workspaceId(userId);
     await this.channel(workspaceId, channelId);
@@ -353,7 +384,7 @@ export class TelegramPublicationSchedulesService {
           where: {
             workspaceId,
             telegramChannelId: channelId,
-            status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+            AND: [publicationSlotHolderWhere],
             OR: [
               { scheduledAt: { gte: from, lt: to } },
               { publishedAt: { gte: from, lt: to } },
@@ -423,15 +454,19 @@ export class TelegramPublicationSchedulesService {
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
     includeReservations = true,
+    /** Marks the slots sold without a post yet; only for those who may see the sales. */
+    includeSales = false,
   ) {
     const mode = includeReservations ? 'reservations' : 'slots';
-    return (await this.readOccurrences(userId, query, mode)).result;
+    return (await this.readOccurrences(userId, query, mode, includeSales))
+      .result;
   }
 
   private async readOccurrences(
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
     mode: 'reservations' | 'slots' | 'dashboard',
+    includeSales = false,
   ) {
     const adsOnly = mode === 'dashboard';
     const channelIds = [
@@ -478,6 +513,7 @@ export class TelegramPublicationSchedulesService {
                   time: true,
                   isActive: true,
                   isOptional: true,
+                  isForVp: true,
                 },
               },
             },
@@ -531,7 +567,7 @@ export class TelegramPublicationSchedulesService {
             where: {
               workspaceId,
               telegramChannelId: { in: channelIds },
-              status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+              AND: [publicationSlotHolderWhere],
               OR: [
                 { scheduledAt: { gte: from, lt: to } },
                 { publishedAt: { gte: from, lt: to } },
@@ -560,26 +596,24 @@ export class TelegramPublicationSchedulesService {
     const hasAdSlots = [...slotsByChannel.values()].some((slots) =>
       slots.some((slot) => slot.kind === 'AD'),
     );
-    const sold = new Set<string>(
-      mode === 'reservations' && hasAdSlots
-        ? (
-            await this.prisma.telegramAdSalePlacement.findMany({
-              where: {
-                workspaceId,
-                telegramChannelId: { in: channelIds },
-                status: {
-                  in: ['RESERVED', 'SCHEDULED', 'PUBLISHED', 'COMPLETED'],
-                },
-                deletedAt: null,
-                scheduledAt: { gte: from, lt: to },
-              },
-              select: { telegramChannelId: true, scheduledAt: true },
-            })
-          ).map(
-            (placement) =>
-              `${placement.telegramChannelId}:${placement.scheduledAt.toISOString()}`,
-          )
-        : [],
+    const placements =
+      (mode === 'reservations' && hasAdSlots) ||
+      (includeSales && slotIds.length)
+        ? await this.prisma.telegramAdSalePlacement.findMany({
+            where: {
+              workspaceId,
+              telegramChannelId: { in: channelIds },
+              status: { in: ACTIVE_TELEGRAM_AD_PLACEMENT_STATUSES },
+              deletedAt: null,
+              scheduledAt: { gte: from, lt: to },
+            },
+            select: { telegramChannelId: true, scheduledAt: true },
+          })
+        : [];
+    const sold = new Set(
+      placements.map(
+        (item) => `${item.telegramChannelId}:${item.scheduledAt.toISOString()}`,
+      ),
     );
     const result: TelegramPublicationSlotOccurrencesByChannel = {};
     const now = Date.now();
@@ -625,16 +659,19 @@ export class TelegramPublicationSchedulesService {
             title: slot.title,
             kind: slot.kind,
             isOptional: slot.kind === 'CONTENT' && Boolean(slot.isOptional),
+            ...(slot.kind === 'AD' && slot.isForVp ? { forVp: true } : {}),
             time: publicationScheduleTimeForDisplay(slot.time),
             timezone,
             state:
-              reservation || (slot.kind === 'AD' && sold.has(place))
+              reservation ||
+              (mode === 'reservations' && slot.kind === 'AD' && sold.has(place))
                 ? 'OCCUPIED'
                 : Date.parse(scheduledAt) <= now
                   ? 'PAST'
                   : 'AVAILABLE',
             postId: reservation?.id ?? null,
             postTitle: reservation?.title ?? null,
+            ...(includeSales && sold.has(place) ? { adSold: true } : {}),
           });
         }
       }
@@ -648,7 +685,7 @@ export class TelegramPublicationSchedulesService {
   async dashboardCalendar(
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
-    canReadSales: boolean,
+    access: { sales: boolean; promotions: boolean },
   ) {
     const { workspaceId, result } = await this.readOccurrences(
       userId,
@@ -660,7 +697,7 @@ export class TelegramPublicationSchedulesService {
       workspaceId,
       result,
       query,
-      canReadSales,
+      access,
     );
   }
 

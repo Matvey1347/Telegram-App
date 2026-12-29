@@ -1,14 +1,14 @@
-import type { DashboardAdPlacement, DashboardPublication, TelegramDashboardCalendar } from "@telegram-system/shared";
+import type { DashboardAdPlacement, DashboardPublication, TelegramAdvertisedChannel, TelegramDashboardCalendar } from "@telegram-system/shared";
 import { channelLocalDateKey, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 
 /** Days shown on the board, today first. */
 export const BOARD_DAYS = 5;
 
-export type DayItem = Pick<DashboardPublication, "id" | "channelId" | "title" | "kind" | "at"> & {
-  managedPostId: string | null;
-  /** Present for a sold placement, also when its post does not exist yet. */
-  ad?: DashboardAdPlacement;
-};
+/** A placement can exist before its post does. Only publication rows carry a post status. */
+export type DayItem = (
+  | (DashboardPublication & { ad?: never })
+  | (Omit<DashboardPublication, "status"> & { ad: DashboardAdPlacement })
+) & { advertisedChannels?: Pick<TelegramAdvertisedChannel, "title" | "photoUrl" | "channelId">[] };
 
 export function boardDays(timezone: string, now: Date) {
   const [year, month, day] = channelLocalDateKey(now, timezone).split("-").map(Number);
@@ -24,20 +24,31 @@ export function boardRange(days: string[], timezone: string) {
   return { from: midnight(days[0]), to: midnight(end.toISOString().slice(0, 10)) };
 }
 
+/** "сегодня", "завтра" or "25 дек". `days` starts with today. */
+export function dayLabel(at: string, days: string[], timezone: string, ru: boolean) {
+  const key = channelLocalDateKey(at, timezone);
+  if (key === days[0]) return ru ? "сегодня" : "today";
+  if (key === days[1]) return ru ? "завтра" : "tomorrow";
+  return new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${key}T12:00:00Z`)).replace(".", "");
+}
+
 /** Every publication once: a placement replaces its own publication row and stays when it has none. */
-export function calendarItems({ placements, publications }: Pick<TelegramDashboardCalendar, "placements" | "publications">): DayItem[] {
+export function calendarItems({ placements, publications, advertisedChannels = [] }: Pick<TelegramDashboardCalendar, "placements" | "publications" | "advertisedChannels">): DayItem[] {
   const sold = new Set(placements.map((ad) => ad.id));
   const managed = new Map(publications.map((row) => [row.id, row.managedPostId]));
+  const advertised = new Map<string, Pick<TelegramAdvertisedChannel, "title" | "photoUrl" | "channelId">[]>();
+  for (const { title, photoUrl, placementIds, channelId } of advertisedChannels)
+    for (const id of placementIds) advertised.set(id, [...(advertised.get(id) ?? []), { title, photoUrl, ...(channelId ? { channelId } : {}) }]);
   return [
     ...placements.map((ad): DayItem => ({
       id: ad.id, channelId: ad.channelId, title: ad.title, kind: "AD", at: ad.publishedAt ?? ad.scheduledAt,
-      managedPostId: managed.get(ad.id) ?? null, ad,
+      managedPostId: managed.get(ad.id) ?? null, ad, advertisedChannels: advertised.get(ad.id) ?? [],
     })),
     ...publications.filter((row) => !sold.has(row.id)),
   ].sort((a, b) => a.at.localeCompare(b.at));
 }
 
-function duration(minutes: number, ru: boolean) {
+export function duration(minutes: number, ru: boolean) {
   const total = Math.max(0, Math.round(minutes));
   const hours = Math.floor(total / 60);
   const rest = total % 60;
@@ -61,7 +72,7 @@ export function shortFormat(ad: DashboardAdPlacement, ru: boolean) {
   };
   const top = ad.topMinutes == null ? "?" : ad.topMinutes % 60 ? short(ad.topMinutes) : String(ad.topMinutes / 60);
   const actual = ad.actualTopMinutes ?? ad.projectedTopMinutes;
-  const verified = ad.violation !== null && actual != null;
+  const verified = (ad.violation !== null || ad.reason === "UNSYNCED") && actual != null;
   return [
     chosenFormat(ad, ru) && `${top}/${ad.permanent ? "∞" : ad.feedHours ?? "?"}`,
     `→${verified ? short(actual) : "?"}`,
@@ -86,6 +97,8 @@ export function formatCheck(ad: DashboardAdPlacement, ru: boolean): FormatCheck 
     return { state: "bad", text: `${top ?? t("топ короче", "short top")} ${t("вместо", "instead of")} ${duration(ad.topMinutes ?? 0, ru)}` };
   }
   if (ad.violation === false && top) return { state: "ok", text: top };
+  // Counted from our post to the next one in the channel (#227): said as is, not marked as confirmed.
+  if (ad.reason === "UNSYNCED" && top) return { state: "unknown", text: top };
   const reasons = {
     UNPUBLISHED: t("не вышла вовремя", "not published on time"),
     UNSYNCED: t("время в топе неизвестно: нет свежих данных", "time on top unknown: no fresh data"),

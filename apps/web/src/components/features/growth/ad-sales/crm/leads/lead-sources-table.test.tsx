@@ -44,6 +44,11 @@ describe("source table", () => {
     fireEvent.click(screen.getByRole("button", {name:/Все статусы/}));
     fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
     expect(await screen.findByRole("heading", { name: "Канал" })).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Статус источника"));
+    fireEvent.click(screen.getByRole("button", {name:/Активные/}));
+    expect(screen.getByRole("heading", { name: "Канал" })).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Статус источника"));
+    fireEvent.click(screen.getByRole("button", {name:/Все статусы/}));
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(await screen.findByRole("heading", { name: "Evidence source 2" })).toBeTruthy();
     expect(query).toHaveBeenCalledTimes(2);

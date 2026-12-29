@@ -49,3 +49,10 @@ export function findSamePromotion(
     return placements.some((item) => slots.some((slot) => slot.channelId === item.telegramChannelId && slot.at === Date.parse(item.scheduledAt)));
   }) ?? null;
 }
+
+/** The known partner a form names, for their photo and full name. */
+export const findPartner = (plans: readonly CrossPromotionPlan[], found: readonly TelegramAdvertiser[], form: { username: string; advertiserId: string | null }) => {
+  const handle = username(form.username);
+  return [...newestFirst(plans).flatMap((plan) => planPartner(plan) ?? []), ...found.map(crmPartner)]
+    .find((partner) => form.advertiserId ? partner.advertiserId === form.advertiserId : handle && partner.username === handle);
+};

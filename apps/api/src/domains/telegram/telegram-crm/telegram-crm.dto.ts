@@ -133,7 +133,7 @@ export class CreateCrmContactDto {
 }
 
 export class UpdateCrmContactDto {
-  @IsOptional() @IsIn(CRM_BOARD_MANUAL_STATUSES) manualSalesStatus?: CrmBoardManualStatus | null;
+  @IsOptional() @IsIn(CRM_BOARD_MANUAL_STATUSES.filter((status) => status !== 'VIP')) manualSalesStatus?: CrmBoardManualStatus | null;
   @IsOptional() @IsString() avatarIconId?: string | null;
   @IsOptional() @IsString() @MaxLength(160) displayName?: string;
   @IsOptional()

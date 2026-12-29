@@ -35,6 +35,7 @@ function setup(queueMessages: unknown[] = []) {
   const store: Array<typeof post> = [post];
   const prisma = {
     telegramManagedPost: {
+      findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest.fn(
         async ({ where }: { where: { id: string } }) =>
           store.find((row) => row.id === where.id) ?? null,

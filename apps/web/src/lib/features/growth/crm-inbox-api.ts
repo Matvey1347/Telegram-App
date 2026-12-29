@@ -57,4 +57,8 @@ export async function setCrmConversationTags(id: string, tagIds: string[]) {
   return (await api.post<CrmTagSummary[]>(`/telegram-crm/inbox/conversations/${encodeURIComponent(id)}/tags`, { tagIds }, silentMutation)).data;
 }
 
+export async function addCrmConversationTags(id: string, tagIds: string[]) {
+  return (await api.post<CrmTagSummary[]>(`/telegram-crm/inbox/conversations/${encodeURIComponent(id)}/tags/add`, { tagIds }, silentMutation)).data;
+}
+
 const silentMutation = { feedback: { mode: "managed" } } as Parameters<typeof api.post>[2];

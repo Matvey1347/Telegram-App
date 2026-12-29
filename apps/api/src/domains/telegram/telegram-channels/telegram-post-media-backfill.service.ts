@@ -180,6 +180,7 @@ export class TelegramPostMediaBackfillService {
           );
           const downloaded = await this.mtproto.downloadChannelMessagesMedia({
             ...credentials,
+            allowPartial: true,
             channel: first.telegramChannel,
             messageIds: channelRows.map((row) => row.telegramMessageId),
           });

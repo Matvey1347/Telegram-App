@@ -92,6 +92,7 @@ function setup() {
     );
   return {
     post,
+    service,
     recover,
     queue,
     history,
@@ -104,6 +105,20 @@ function setup() {
     },
   };
 }
+
+describe('return to drafts a post chosen by its time', () => {
+  it('cancels nothing when a person moved the post meanwhile', async () => {
+    const { service, post, cancel, persist } = setup();
+    const withdraw = (expected: Date) =>
+      service.returnManagedPostToDraft('actor', 'channel', 'post', false, expected);
+    await expect(withdraw(new Date(+post.scheduledAt - 60_000))).rejects.toThrow(
+      'The post was moved to another time',
+    );
+    expect(cancel).not.toHaveBeenCalled();
+    await expect(withdraw(post.scheduledAt)).rejects.toThrow('Cancellation attempted');
+    expect(persist).not.toHaveBeenCalled();
+  });
+});
 
 describe('return a confirmed missing native schedule to drafts', () => {
   it('retains the content and audits the old slot without cancellation, including on retry', async () => {

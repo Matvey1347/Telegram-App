@@ -109,6 +109,7 @@ export type TelegramAdCrmAdvertiserListItem = {
   displayName: string;
   companyName: string | null;
   telegramUsername: string | null;
+  photoUrl?: string | null;
   description: string | null;
   phone: string | null;
   email: string | null;

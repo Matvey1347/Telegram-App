@@ -16,6 +16,7 @@ import {
 import { scheduledTaskKeys } from "@/lib/query-keys";
 import { TaskGroup } from "./scheduled-task-group";
 import { ScheduledTasksHeaderV2, ScheduledTasksV2 } from "./v2/scheduled-tasks-v2";
+import { useUiText } from "@/i18n/ui-text";
 
 const EditTaskModal = dynamic(
   () =>
@@ -29,6 +30,7 @@ const HistoryModal = dynamic(
 );
 
 export function ScheduledTasksPage() {
+  const tx = useUiText();
   const v2 = useIsV2();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<ScheduledTaskView | null>(null);
@@ -84,8 +86,8 @@ export function ScheduledTasksPage() {
   return (
     <AppShell>
       {v2 ? <ScheduledTasksHeaderV2 onRefresh={refresh} /> : <PageHeader
-        title="Scheduled Tasks"
-        subtitle="Workspace automations and protected platform maintenance jobs."
+        title={tx("Scheduled Tasks")}
+        subtitle={tx("Workspace automations and protected platform maintenance jobs.")}
         action={
           <Button
             variant="secondary"
@@ -93,7 +95,7 @@ export function ScheduledTasksPage() {
           >
             <span className="inline-flex items-center gap-2">
               <RefreshCw size={16} />
-              Refresh
+              {tx("Refresh")}
             </span>
           </Button>
         }
@@ -102,9 +104,9 @@ export function ScheduledTasksPage() {
         isLoading={tasksQuery.isLoading}
         isError={tasksQuery.isError}
         isEmpty={!tasks.length}
-        loadingText="Loading scheduled tasks"
-        errorText="Failed to load scheduled tasks."
-        emptyText="No scheduled tasks are available for this workspace."
+        loadingText={tx("Loading scheduled tasks")}
+        errorText={tx("Failed to load scheduled tasks.")}
+        emptyText={tx("No scheduled tasks are available for this workspace.")}
       >
         {v2 ? (
           <ScheduledTasksV2
@@ -117,7 +119,7 @@ export function ScheduledTasksPage() {
         ) : <>
           {workspaceTasks.length ? (
             <TaskSection
-              title="Workspace Operations"
+              title={tx("Workspace Operations")}
               tasks={workspaceTasks}
               runningTaskKey={runMutation.variables}
               onRun={(task) => runMutation.mutate(task.key)}
@@ -127,7 +129,7 @@ export function ScheduledTasksPage() {
           ) : null}
           {systemTasks.length ? (
             <TaskSection
-              title="System Maintenance"
+              title={tx("System Maintenance")}
               tasks={systemTasks}
               runningTaskKey={runMutation.variables}
               onRun={(task) => runMutation.mutate(task.key)}

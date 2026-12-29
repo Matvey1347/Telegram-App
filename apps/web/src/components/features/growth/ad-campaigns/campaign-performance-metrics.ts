@@ -1,5 +1,6 @@
 import { classifyCampaignCpa } from "@telegram-system/shared";
 import { convertMoney } from "@/lib/features/finance/money";
+import type { UiText } from "@/i18n/ui-text";
 import type { AdCampaign, AdCampaignKpiStatus, ExchangeRate } from "@/lib/api";
 
 export function formatMetric(value: unknown, decimals = 0) {
@@ -89,4 +90,15 @@ export function performanceCardClass(status?: AdCampaignKpiStatus | null) {
   if (status === "acceptable") return "border-yellow-700/70 bg-yellow-950/20";
   if (status === "bad") return "border-rose-700/70 bg-rose-950/20";
   return "border-slate-800 bg-slate-950/40";
+}
+
+const admissionQualityReasons: Record<string, string> = {
+  bootstrapped_from_first_snapshot: "Result is reconstructed from the first available invite-link measurement.",
+  using_earliest_observed_metrics: "Uses the earliest available post measurements.",
+  missing_pre_admission_post_metrics: "Not enough historical post measurements.",
+};
+
+export function admissionDataQualityMessage(reason: string | null | undefined, tx: UiText) {
+  const known = (reason ?? "").split("; ").map((item) => admissionQualityReasons[item]).filter(Boolean);
+  return known.map((text) => tx(text)).join(" ") || null;
 }

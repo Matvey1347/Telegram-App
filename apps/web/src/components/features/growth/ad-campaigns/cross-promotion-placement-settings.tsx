@@ -20,6 +20,7 @@ import {
   TimeInput,
 } from "@/components/ui/primitives";
 import { CommonAdSlotOptions } from "../common-ad-slot-options";
+import { useUiText } from "@/i18n/ui-text";
 
 export type CrossPromotionPlacementSettingsValue = {
   formatIds: Record<string, string>;
@@ -70,6 +71,7 @@ export function CrossPromotionPlacementSettings({
   >;
   formatErrorChannelIds?: string[];
 }) {
+  const tx = useUiText();
   const selected = channelIds
     .map((id) => channels.find((channel) => channel.id === id))
     .filter((channel): channel is TelegramChannel => Boolean(channel));
@@ -215,7 +217,7 @@ export function CrossPromotionPlacementSettings({
             }`}
           >
             {onDefaultDateChange ? (
-              <FormField label="Publication date" required>
+              <FormField label={tx("Publication date")} required>
                 <DateInput
                   value={defaultDate}
                   onChange={(event) => setAllDates(event.target.value)}
@@ -223,14 +225,13 @@ export function CrossPromotionPlacementSettings({
               </FormField>
             ) : null}
             <div className="min-w-0 space-y-2">
-              <label className="block min-w-0 text-sm">
-                <span className="mb-1 block text-neutral-300">Time for all</span>
+              <FormField as="label" className="min-w-0" label={tx("Time for all")}>
                 <TimeInput
                   value={commonTime}
                   onChange={(event) => setAllTimes(event.target.value)}
                   className={onDefaultDateChange ? "h-9 w-full" : "h-9 w-28"}
                 />
-              </label>
+              </FormField>
               {showAdSlots ? (
                 <CommonAdSlotOptions
                   channelIds={channelIds}
@@ -243,8 +244,7 @@ export function CrossPromotionPlacementSettings({
                 />
               ) : null}
             </div>
-            <label className="block min-w-0 text-sm">
-              <span className="mb-1 block text-neutral-300">Format for all</span>
+            <FormField as="label" className="min-w-0" label={tx("Format for all")}>
               <span className="block [&>div>button]:h-9 [&>div>button]:min-h-0">
                 <CustomSelect
                   value={commonFormatName}
@@ -252,8 +252,8 @@ export function CrossPromotionPlacementSettings({
                   searchable={false}
                   placeholder={
                     commonFormats.length
-                      ? "Mixed / select format"
-                      : "No common formats"
+                      ? tx("Mixed / select format")
+                      : tx("No common formats")
                   }
                   disabled={!commonFormats.length}
                   options={commonFormats.map((product) => ({
@@ -262,7 +262,7 @@ export function CrossPromotionPlacementSettings({
                   }))}
                 />
               </span>
-            </label>
+            </FormField>
           </div>
         </>
       ) : null}
@@ -307,8 +307,8 @@ export function CrossPromotionPlacementSettings({
                       <span className="inline-flex items-center gap-1 text-sky-300">
                         <Eye size={12} />
                         {selectedProduct?.estimatedViews != null
-                          ? `≈ ${selectedProduct.estimatedViews.toLocaleString()} views`
-                          : "No estimate"}
+                          ? tx("≈ {estimatedViews} views", { estimatedViews: selectedProduct.estimatedViews.toLocaleString() })
+                          : tx("No estimate")}
                       </span>
                     </p>
                     {managedPostUrl ? (
@@ -316,17 +316,17 @@ export function CrossPromotionPlacementSettings({
                         href={managedPostUrl}
                         className="mt-1 inline-flex items-center gap-1 text-xs text-sky-300 hover:text-sky-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
-                        <ExternalLink size={12} /> Open publication
+                        <ExternalLink size={12} /> {tx("Open publication")}
                       </a>
                     ) : null}
                   </div>
                 </div>
                 <FormField
-                  label="Format"
+                  label={tx("Format")}
                   required
                   error={
                     hasFormatError
-                      ? "Choose a format for this channel."
+                      ? tx("Choose a format for this channel.")
                       : undefined
                   }
                 >
@@ -343,7 +343,7 @@ export function CrossPromotionPlacementSettings({
                       })
                     }
                     placeholder={
-                      products.length ? "Select format" : "No formats"
+                      products.length ? tx("Select format") : tx("No formats")
                     }
                     disabled={!products.length}
                     className={
@@ -361,7 +361,7 @@ export function CrossPromotionPlacementSettings({
                     }))}
                   />
                 </FormField>
-                <FormField label="Publication date" required>
+                <FormField label={tx("Publication date")} required>
                   <DateInput
                     value={value.dates?.[channel.id] ?? defaultDate}
                     onChange={(event) =>
@@ -376,7 +376,7 @@ export function CrossPromotionPlacementSettings({
                     }
                   />
                 </FormField>
-                <FormField label="Publication time" required>
+                <FormField label={tx("Publication time")} required>
                   <TimeInput
                     value={value.times[channel.id] ?? defaultTime}
                     onChange={(event) =>
@@ -414,7 +414,7 @@ export function CrossPromotionPlacementSettings({
                             onClick={placementAction.onClick}
                             className="h-8 px-2 text-xs"
                           >
-                            {placementAction.label}
+                            {tx(placementAction.label)}
                           </Button>
                         ) : null
                       }

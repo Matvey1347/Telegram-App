@@ -10,6 +10,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 export function useDisplayMoneyFormat() {
   const rates = useFinanceDisplay().rates;
   const i18n = useOptionalI18n();
+  const locale = i18n?.locale;
   const rateNote = i18n?.t("ads.exchangeRateUnavailable") ?? "Exchange rate unavailable";
   return useCallback(
     (
@@ -17,7 +18,7 @@ export function useDisplayMoneyFormat() {
       currency: string | null | undefined,
       mode: CurrencyDisplayMode = "code",
       options: { compact?: boolean } = {},
-    ) => formatDisplayMoney(amount, currency, rates, mode, { ...options, rateNote }),
-    [rates, rateNote],
+    ) => formatDisplayMoney(amount, currency, rates, mode, { ...options, rateNote, locale }),
+    [rates, rateNote, locale],
   );
 }

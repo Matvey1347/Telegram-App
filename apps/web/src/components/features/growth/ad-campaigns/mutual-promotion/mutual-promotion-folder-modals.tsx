@@ -32,6 +32,7 @@ import {
   invalidateMutualPromotionFinance,
   reconcileMutualPromotionFolder,
 } from "./mutual-promotion-finance-cache";
+import { useUiText } from "@/i18n/ui-text";
 
 // Модалка тянет recharts: грузим только при открытии.
 const MutualPromotionFolderDetailModal = dynamic(
@@ -58,6 +59,7 @@ export function MutualPromotionFolderModals({
   onKind?: (kind: PromotionKind) => void;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const v2 = useIsV2();
   const { setProgress } = useAppToast();
@@ -151,12 +153,12 @@ export function MutualPromotionFolderModals({
       let total = expectedTotal;
       setProgress({
         id: progressId,
-        title: "Activating mutual-promotion folder",
+        title: tx("Activating mutual-promotion folder"),
         current: 0,
         total,
         successCount,
         failedCount,
-        message: `Preparing ${total} channel publications…`,
+        message: tx("Preparing channel publications: {total}…", { total }),
         iconEmoji: "🤝",
       });
       try {
@@ -166,7 +168,7 @@ export function MutualPromotionFolderModals({
           if (item.status === "FAILED") failedCount += 1;
           setProgress({
             id: progressId,
-            title: "Activating mutual-promotion folder",
+            title: tx("Activating mutual-promotion folder"),
             current,
             total,
             successCount,
@@ -177,28 +179,28 @@ export function MutualPromotionFolderModals({
         });
         setProgress({
           id: progressId,
-          title: "Mutual-promotion folder activated",
+          title: tx("Mutual-promotion folder activated"),
           current: total,
           total,
           completed: true,
           successCount: result.successCount,
           failedCount: result.failedCount,
           skippedCount: 0,
-          message: `${result.successCount}/${total} channel publications scheduled successfully.`,
+          message: tx("{done}/{total} channel publications scheduled successfully.", { done: result.successCount, total }),
           iconEmoji: "🤝",
         });
         return result;
       } catch (error) {
         setProgress({
           id: progressId,
-          title: "Folder activation finished with errors",
+          title: tx("Folder activation finished with errors"),
           current: successCount + failedCount,
           total,
           completed: true,
           successCount,
           failedCount: Math.max(1, failedCount),
           skippedCount: Math.max(0, total - successCount - Math.max(1, failedCount)),
-          message: `${successCount} successful · ${Math.max(1, failedCount)} failed`,
+          message: tx("{done} successful · {failed} failed", { done: successCount, failed: Math.max(1, failedCount) }),
           iconEmoji: "🤝",
         });
         throw error;
@@ -284,7 +286,7 @@ export function MutualPromotionFolderModals({
     updatePostMutation.isError ||
     removePostMutation.isError ||
     expenseMutation.isError
-      ? "The folder action could not be completed. Check its current status and try again."
+      ? tx("The folder action could not be completed. Check its current status and try again.")
       : null;
   return (
     <>
@@ -334,13 +336,13 @@ export function MutualPromotionFolderModals({
       <Modal
         open={Boolean(selectedFolderId && detailQuery.isError)}
         onClose={onClose}
-        title="Folder unavailable"
+        title={tx("Folder unavailable")}
         size="sm"
       >
-        <ErrorState text="Could not load this mutual-promotion folder." />
+        <ErrorState text={tx("Could not load this mutual-promotion folder.")} />
         <div className="mt-4 flex justify-end">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Close
+            {tx("Close")}
           </Button>
         </div>
       </Modal>
@@ -400,14 +402,14 @@ export function MutualPromotionFolderModals({
       <Modal
         open={Boolean(renameFolder)}
         onClose={closeRename}
-        title="Rename folder"
+        title={tx("Rename folder")}
         size="sm"
         loading={renameMutation.isPending}
       >
-        <FormField label="Folder title" required>
+        <FormField label={tx("Folder title")} required>
           <Input
             autoFocus
-            aria-label="Folder title"
+            aria-label={tx("Folder title")}
             value={renameFolder?.title ?? ""}
             onChange={(event) =>
               setRenameFolder((current) => (current ? { ...current, title: event.target.value } : current))
@@ -415,13 +417,12 @@ export function MutualPromotionFolderModals({
           />
         </FormField>
         <p className="mt-2 text-xs text-neutral-500">
-          This only changes the name. Publications, participants, expenses and invitation statistics stay
-          unchanged.
+          {tx("This only changes the name. Publications, participants, expenses and invitation statistics stay unchanged.")}
         </p>
-        {renameMutation.isError ? <FormError message="Could not rename the folder." /> : null}
+        {renameMutation.isError ? <FormError message={tx("Could not rename the folder.")} /> : null}
         <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" onClick={closeRename} disabled={renameMutation.isPending}>
-            Cancel
+            {tx("Cancel")}
           </Button>
           <Button
             type="button"
@@ -432,7 +433,7 @@ export function MutualPromotionFolderModals({
               renameMutation.mutate(renameFolder);
             }}
           >
-            Save name
+            {tx("Save name")}
           </Button>
         </div>
       </Modal>
@@ -447,28 +448,28 @@ export function MutualPromotionFolderModals({
       {flow.kind === "delete" ? (
         <Modal
           open
-          title="Delete folder"
+          title={tx("Delete folder")}
           onClose={() => {
             if (!deleteMutation.isPending) onClose();
           }}
           size="sm"
           loading={deleteMutation.isPending}
         >
-          <p className="text-sm text-neutral-300">Delete {flow.title}?</p>
+          <p className="text-sm text-neutral-300">{tx("Delete {title}?", { title: flow.title })}</p>
           <p className="mt-2 text-sm text-amber-300">
-            Published and scheduled Telegram copies will be removed first.
+            {tx("Published and scheduled Telegram copies will be removed first.")}
           </p>
-          {deleteMutation.isError ? <FormError message="Could not delete the folder." /> : null}
+          {deleteMutation.isError ? <FormError message={tx("Could not delete the folder.")} /> : null}
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" disabled={deleteMutation.isPending} onClick={onClose}>
-              Cancel
+              {tx("Cancel")}
             </Button>
             <Button
               variant="danger"
               loading={deleteMutation.isPending}
               onClick={() => deleteMutation.mutate(flow.folderId, { onSuccess: onClose })}
             >
-              Delete folder
+              {tx("Delete folder")}
             </Button>
           </div>
         </Modal>

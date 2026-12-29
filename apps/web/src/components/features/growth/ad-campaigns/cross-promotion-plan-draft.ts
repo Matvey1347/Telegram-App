@@ -8,14 +8,25 @@ import {
   channelLocalDateKey,
   channelLocalTime,
 } from "@/lib/features/growth/telegram-ad-sales";
+import type { PostValue } from "@/components/features/telegram/post-choice/post-value";
 import type { TelegramChannelScopeMode } from "@/components/features/telegram/telegram/telegram-channel-scope-selector";
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
+
+/** Where a person takes the post from, and the posts of the other sources. Kept in drafts, never sent. */
+export type PostAnswer = Pick<PostValue, "source" | "kept">;
 
 export type AdditionalCrossPromotionPublisherPost = {
   id: string;
   post: TelegramSystemBotPostDraft;
   settings: CrossPromotionPlacementSettingsValue;
+  /** A person set this time: it no longer follows the main one. Kept in drafts, never sent. */
+  timeChosen?: boolean;
+  /** The same for the format. */
+  formatChosen?: boolean;
+  answer?: PostAnswer;
 };
+/** What the first publication would keep in the list above: the form has separate fields for its post, day and time. */
+export type MainPublication = Pick<AdditionalCrossPromotionPublisherPost, "id" | "timeChosen" | "formatChosen" | "answer">;
 
 export const emptyCrossPromotionPost = (): TelegramSystemBotPostDraft => ({
   title: "",
@@ -67,6 +78,7 @@ export type CrossPromotionModalDraft = {
   targets: CrossPromotionTargetInput[];
   post: TelegramSystemBotPostDraft;
   additionalPublisherPosts?: AdditionalCrossPromotionPublisherPost[];
+  mainPublication?: MainPublication;
   date: string;
   partnerDate?: string;
   time: string;
@@ -74,6 +86,8 @@ export type CrossPromotionModalDraft = {
   partnerSettings: CrossPromotionPlacementSettingsValue;
   outboundMode: "PROMO" | "CUSTOM";
   outboundPost: TelegramSystemBotPostDraft;
+  /** The same for the own post that replaces the promos. */
+  ownPostAnswer?: PostAnswer;
   importedChannels: TelegramChannel[];
   /** What a window opened from a calendar slot started with, its own defaults included: none of it is the person's work. */
   openedWith?: Omit<CrossPromotionModalDraft, "openedWith">;

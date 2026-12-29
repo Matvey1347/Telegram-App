@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import { renderInRussian as render } from "@/test/render-with-i18n";
 import { describe, expect, it, vi } from "vitest";
 import { AiPostingWatermarkPreview } from "./ai-posting-watermark-preview";
 

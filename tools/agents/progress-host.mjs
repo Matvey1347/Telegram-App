@@ -43,7 +43,7 @@ function summary(s, file) {
   const rows = Object.values(s.spend.perTask ?? {});
   if (rows.length > 10000 || rows.some(r => !r || typeof r !== 'object' || (r.usd !== undefined && (typeof r.usd !== 'number' || !Number.isFinite(r.usd))))) throw new Error('invalid spend');
   const count = status => s.tasks.filter(t => t.status === status).length;
-  return { file, at: s.at, done: count('done'), accepting: count('accepting'), in_progress: count('in_progress'), queued: count('queued'), total: s.tasks.length, usd: Math.round(rows.reduce((n, r) => n + (r.usd ?? 0), 0)) };
+  return { file, at: s.at, done: s.queue?.completedCount ?? count('done'), accepting: count('accepting'), in_progress: count('in_progress'), queued: count('queued'), total: s.tasks.length, usd: Math.round(rows.reduce((n, r) => n + (r.usd ?? 0), 0)) };
 }
 async function readIndex(dir) {
   try {

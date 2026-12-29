@@ -341,48 +341,61 @@ export class TelegramPostMetricsService {
             await this.mtprotoClient.downloadChannelMessagesMedia({
               ...mediaContext.credentials,
               channel: mediaContext.channel,
+              allowPartial: true,
               messageIds: batch.map((post) => String(post.telegramMessageId)),
             });
           const supportedMedia = downloaded.filter((item) =>
             isSupportedImmutableMediaMimeType(item.mimeType),
           );
           let persisted = 0;
+          const storageController = new AbortController();
+          const storageSignal = storageController.signal;
+          const storageTimer = setTimeout(
+            () => storageController.abort(),
+            30_000,
+          );
+          storageTimer.unref?.();
           try {
             const stored = await this.objectStorage.persistImmutableMedia(
               supportedMedia.map((item) => ({
                 bytes: item.buffer,
                 mimeType: item.mimeType,
               })),
+              storageSignal,
             );
             supportedMedia.forEach((item, index) => {
               imageUrlsByMessageId.set(item.messageId, [stored.urls[index]]);
               persisted += 1;
             });
-          } catch (error) {
+          } catch {
             this.logger.warn(
-              `Telegram post media batch persistence is retrying individually for channel=${channelId}: ${error instanceof Error ? error.message : 'unknown error'}`,
+              `Telegram post media batch persistence failed for channel=${channelId}${storageSignal.aborted ? ' (deadline reached)' : '; retrying individually'}`,
             );
             for (const item of supportedMedia) {
+              if (storageSignal.aborted) break;
               try {
-                const stored = await this.objectStorage.persistImmutableMedia([
-                  { bytes: item.buffer, mimeType: item.mimeType },
-                ]);
+                const stored = await this.objectStorage.persistImmutableMedia(
+                  [{ bytes: item.buffer, mimeType: item.mimeType }],
+                  storageSignal,
+                );
                 if (stored.urls[0]) {
                   imageUrlsByMessageId.set(item.messageId, [stored.urls[0]]);
                   persisted += 1;
                 }
-              } catch (itemError) {
+              } catch {
                 this.logger.warn(
-                  `Telegram post media persistence failed for channel=${channelId} message=${item.messageId}: ${itemError instanceof Error ? itemError.message : 'unknown error'}`,
+                  `Telegram post media persistence failed for channel=${channelId} message=${item.messageId}`,
                 );
               }
             }
+          } finally {
+            clearTimeout(storageTimer);
           }
           imageUrlsFailed += batch.length - persisted;
-        } catch (error) {
+        } catch {
           imageUrlsFailed += batch.length;
           this.logger.warn(
-            `Telegram post media persistence failed for channel=${channelId}: ${error instanceof Error ? error.message : 'unknown error'}`,
+            `Telegram post media persistence failed for channel=${channelId}`,
           );
         }
       }

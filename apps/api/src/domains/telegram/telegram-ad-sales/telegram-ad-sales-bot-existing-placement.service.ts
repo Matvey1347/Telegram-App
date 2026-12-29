@@ -118,4 +118,17 @@ export class TelegramAdSalesBotExistingPlacementService {
       isPermanent: resumed.isPermanentSnapshot,
     };
   }
+
+  /** The command lost its post: another one may take the ad. */
+  async release(workspaceId: string, placementId: string, commandId: string) {
+    await this.prisma.telegramAdSalePlacement.updateMany({
+      where: {
+        id: placementId,
+        workspaceId,
+        managedPostId: null,
+        attachmentIdempotencyKey: `system-bot:${commandId}`,
+      },
+      data: { attachmentIdempotencyKey: null },
+    });
+  }
 }

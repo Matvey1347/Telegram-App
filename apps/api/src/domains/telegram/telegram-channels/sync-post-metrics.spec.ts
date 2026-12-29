@@ -1,4 +1,6 @@
 import { TelegramChannelsService } from './telegram-channels.service';
+import type { TelegramPostMetricsService } from './telegram-post-metrics.service';
+import { B2ObjectStorageService } from '../../../common/object-storage/b2-object-storage.service';
 import {
   createTelegramChannelsTestHarness,
   type TelegramChannelsTestHarness,
@@ -235,6 +237,80 @@ describe('TelegramChannelsService syncPostsMetricsForWorkspace', () => {
         }),
       }),
     );
+  });
+
+  it('saves post metrics when the media storage deadline expires', async () => {
+    jest.useFakeTimers();
+    let lateResponse!: (response: Response) => void;
+    const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(
+      (_input, init) =>
+        new Promise((resolve, reject) => {
+          lateResponse = resolve;
+          init?.signal?.addEventListener('abort', () =>
+            reject(new Error('aborted')),
+          );
+        }),
+    );
+    try {
+      prisma.telegramPost.findMany.mockResolvedValueOnce([]);
+      prisma.telegramPost.create.mockResolvedValueOnce({ id: 'post-timeout' });
+      mtprotoClient.downloadChannelMessagesMedia.mockResolvedValueOnce([
+        {
+          messageId: '102',
+          buffer: Buffer.from('photo'),
+          mimeType: 'image/jpeg',
+        },
+      ]);
+      service['objectStorage'] = new B2ObjectStorageService({
+        get: (name: string) =>
+          ({
+            B2_KEY_ID: 'key',
+            B2_APP_KEY: 'secret',
+            B2_BUCKET_NAME: 'bucket',
+          })[name],
+      } as never);
+      service['recalculateDailyStatsFromPosts'] = jest.fn();
+      const save =
+        service.persistPostMetrics as TelegramPostMetricsService['persistPostMetrics'];
+      const saving = save.call(
+        service,
+        'workspace-1',
+        'channel-1',
+        [
+          {
+            telegramMessageId: '102',
+            postDate: new Date('2026-08-12T10:00:00Z'),
+            hasMedia: true,
+            viewsCount: 10,
+            reactions: [],
+            rawMessage: {},
+          },
+        ],
+        undefined,
+        undefined,
+        {
+          credentials: { apiId: '1', apiHash: 'hash', session: 'session' },
+          channel: { username: 'channel', telegramChatId: null },
+        },
+      ) as Promise<unknown>;
+      await jest.advanceTimersByTimeAsync(30_000);
+      await saving;
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const calls = prisma.telegramPost.create.mock.calls as unknown[][];
+      const created = calls[0]?.[0];
+      const data = (
+        created as { data: { viewsCount: number; imageUrls: string[] } }
+      ).data;
+      expect(data.viewsCount).toBe(10);
+      expect(data.imageUrls).toEqual([]);
+      lateResponse({ ok: true } as Response);
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(prisma.telegramPost.create).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchMock.mockRestore();
+      jest.useRealTimers();
+    }
   });
 
   it('updates only imageUrls without creating a metric snapshot', async () => {

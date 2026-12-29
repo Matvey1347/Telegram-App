@@ -86,7 +86,7 @@ async function shownRefusal(locale: "en" | "ru", error: AxiosError, expected: st
     </I18nProvider>,
   );
   await act(async () => {});
-  fireEvent.click(await screen.findByRole("button", { name: "Save draft" }));
+  fireEvent.click(await screen.findByRole("button", { name: locale === "ru" ? "Сохранить черновик" : "Save draft" }));
   // The refusal is shown once the rejected save settles; wait for the expected text itself.
   await waitFor(() => expect(document.body.textContent).toContain(expected));
   return document.body.textContent ?? "";

@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { FinanceBotService } from '@consumer-finance/bot/finance-bot.service';
 import {
   parseFinanceBrowserLoginToken,
@@ -414,6 +415,41 @@ describe('FinanceBotService chat UX', () => {
       'USD',
     );
     expect(test.proposals.createQuick).not.toHaveBeenCalled();
+  });
+
+  it('asks to retry a save made during an import, and saves on the retry', async () => {
+    const test = service();
+    test.proposals.confirm
+      .mockRejectedValueOnce(
+        new ConflictException({ code: 'FINANCE_IMPORT_IN_PROGRESS' }),
+      )
+      .mockResolvedValue({ transactionIds: ['transaction-1'] });
+    const press = () =>
+      test.instance.handle({
+        bot,
+        runtime,
+        token: 'bot-token',
+        updateLogId: 'update-1',
+        update: {
+          callback_query: {
+            id: 'callback-1',
+            data: 'fin:save:proposal-1',
+            from: { id: 'telegram-id' },
+            message: { chat: { id: 'chat-1' } },
+          },
+        },
+      } as any);
+
+    await press();
+    expect(test.delivery.send).toHaveBeenLastCalledWith(
+      'bot-token',
+      'chat-1',
+      expect.objectContaining({
+        text: 'A Finance import is in progress. Tap Save again in a minute.',
+      }),
+    );
+    await press();
+    expect(test.proposals.confirm).toHaveBeenCalledTimes(2);
   });
 
   it('acknowledges proposal callbacks and keeps failure details out of chat', async () => {

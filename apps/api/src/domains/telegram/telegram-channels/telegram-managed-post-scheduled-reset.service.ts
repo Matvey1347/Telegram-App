@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type {
   RescheduleChannelScheduledPostsResult,
@@ -13,6 +13,14 @@ import { telegramChannelNotFound } from './telegram-posts.errors';
 import { ordinaryScheduledPostWhere } from './telegram-managed-post-rescheduler-repair';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostReschedulerService } from './telegram-managed-post-rescheduler.service';
+import {
+  loadBatchDependants,
+  orderByDependants,
+} from './telegram-managed-post-batch-links';
+import {
+  assertNoScheduledLinkDependants,
+  linkWarningAfterCancellation,
+} from './telegram-managed-post-link-guard';
 
 @Injectable()
 export class TelegramManagedPostScheduledResetService {
@@ -91,7 +99,10 @@ export class TelegramManagedPostScheduledResetService {
       postIds: [],
       results: [],
     };
-    for (const postId of selected) {
+    const dependants = selected.length
+      ? await loadBatchDependants(this.prisma, workspaceId, selected)
+      : new Map();
+    for (const postId of orderByDependants(selected, dependants)) {
       const post = byId.get(postId);
       const localOnly =
         post?.scheduleMode === 'LOCAL' &&
@@ -114,7 +125,10 @@ export class TelegramManagedPostScheduledResetService {
         continue;
       }
       let remoteDeletedCount = 0;
+      let cancellationAttempted = false;
       try {
+        await assertNoScheduledLinkDependants(this.prisma, workspaceId, postId);
+        cancellationAttempted = Boolean(native);
         const owner = native
           ? await this.publication.cancelScheduledManagedPost(workspaceId, post)
           : null;
@@ -125,6 +139,9 @@ export class TelegramManagedPostScheduledResetService {
             ? post.telegramScheduledMessageIds.length
             : 0;
         result.remoteScheduledDeletedCount += remoteDeletedCount;
+        const warning = native
+          ? await linkWarningAfterCancellation(this.prisma, workspaceId, postId)
+          : null;
         await this.prisma.$transaction(async (tx) => {
           const updated = await tx.telegramManagedPost.updateMany({
             where: {
@@ -174,11 +191,19 @@ export class TelegramManagedPostScheduledResetService {
         });
         result.postIds.push(postId);
         result.postsReturnedToDraftCount += 1;
-        result.results.push({ postId, status: 'DRAFTED', remoteDeletedCount });
+        result.results.push({
+          postId,
+          status: 'DRAFTED',
+          remoteDeletedCount,
+          ...(warning && { reason: warning }),
+        });
       } catch (error) {
         result.results.push({
           postId,
-          status: 'FAILED',
+          status:
+            error instanceof ConflictException && !cancellationAttempted
+              ? 'SKIPPED'
+              : 'FAILED',
           reason:
             error instanceof Error
               ? error.message

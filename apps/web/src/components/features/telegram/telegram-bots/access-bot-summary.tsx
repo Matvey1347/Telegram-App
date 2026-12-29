@@ -1,28 +1,30 @@
 import { BarChart3, KeyRound, RadioTower, Send } from "lucide-react";
 import type { TelegramBotChannelAccessSummary } from "@telegram-system/shared";
+import { useUiText } from "@/i18n/ui-text";
 
 export function AccessBotSummary({
   summary,
 }: {
   summary: TelegramBotChannelAccessSummary;
 }) {
+  const tx = useUiText();
   return (
     <div
       className="flex flex-wrap gap-1.5"
-      aria-label="Channel access capabilities"
+      aria-label={tx("Channel access capabilities")}
     >
       <Capability
         icon={RadioTower}
-        label="Channels"
+        label={tx("Channels")}
         value={summary.totalChannels}
       />
-      <Capability icon={Send} label="Can post" value={summary.canPost} />
+      <Capability icon={Send} label={tx("Can post")} value={summary.canPost} />
       <Capability
         icon={KeyRound}
-        label="Invite links"
+        label={tx("Invite links")}
         value={summary.canManageInviteLinks}
       />
-      <Capability icon={BarChart3} label="Stats" value={summary.canViewStats} />
+      <Capability icon={BarChart3} label={tx("Stats")} value={summary.canViewStats} />
     </div>
   );
 }

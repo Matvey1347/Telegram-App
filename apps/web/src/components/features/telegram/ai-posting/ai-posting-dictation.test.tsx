@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { renderInRussian as render } from "@/test/render-with-i18n";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AiPostingDictation } from "./ai-posting-dictation";

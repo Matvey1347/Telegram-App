@@ -5,6 +5,7 @@ import type {
   MutualPromotionParticipantRole,
 } from "@telegram-system/shared";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
+import { useUiText } from "@/i18n/ui-text";
 
 function Count({
   value,
@@ -29,6 +30,7 @@ export function MutualPromotionParticipantAttribution({
   role: MutualPromotionParticipantRole;
   stats: MutualPromotionFolderParticipantStats;
 }) {
+  const tx = useUiText();
   return (
     <dl
       className={`mt-2 grid grid-cols-2 gap-2 text-sm ${
@@ -37,7 +39,7 @@ export function MutualPromotionParticipantAttribution({
     >
       <AttributionMetric
         icon={<TrendingUp size={14} className="text-emerald-300" />}
-        label="Folder (joined + requests)"
+        label={tx("Folder (joined + requests)")}
         value={<Count value={stats.acquiredCount} prefix="+" />}
         detail={
           role === "PAID"
@@ -51,14 +53,14 @@ export function MutualPromotionParticipantAttribution({
                       rateUnavailable: stats.rateUnavailable,
                     }}
                   />
-                ) : "—"}{" / attributed arrival"}
+                ) : "—"}{tx(" / attributed arrival")}
               </>
             : undefined
         }
       />
       <AttributionMetric
         icon={<UserRound size={14} className="text-sky-300" />}
-        label="Requests"
+        label={tx("Requests")}
         value={<Count value={stats.funnel?.requests ?? null} />}
         detail={
           stats.requestPrice != null && stats.currency ? (
@@ -71,18 +73,18 @@ export function MutualPromotionParticipantAttribution({
                   rateUnavailable: stats.rateUnavailable,
                 }}
               />
-              {" / request"}
+              {tx(" / request")}
             </>
           ) : undefined
         }
       />
       <AttributionMetric
         icon={<TrendingUp size={14} className="text-emerald-300" />}
-        label="Subscribers retained"
+        label={tx("Subscribers retained")}
         value={<Count value={stats.retainedCount} />}
         detail={
           stats.funnel?.requestsToSubscribers != null
-            ? `${Math.round(stats.funnel.requestsToSubscribers * 100)}% of requests`
+            ? tx("{value}% of requests", { value: Math.round(stats.funnel.requestsToSubscribers * 100) })
             : undefined
         }
       />
@@ -90,12 +92,12 @@ export function MutualPromotionParticipantAttribution({
         <>
           <AttributionMetric
             icon={<UserMinus size={14} className="text-rose-300" />}
-            label="Estimated unsubscribes ≈"
+            label={tx("Estimated unsubscribes ≈")}
             value={<Count value={stats.unsubscribedCount} />}
           />
           <AttributionMetric
             icon={<UserRound size={14} className="text-violet-300" />}
-            label="Net audience"
+            label={tx("Net audience")}
             value={<Count value={stats.audienceDelta} />}
           />
         </>

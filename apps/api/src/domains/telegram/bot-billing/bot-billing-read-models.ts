@@ -444,6 +444,10 @@ export class BotBillingReadModels {
           },
         },
         billingSubscriptions: {
+          where: { OR: [
+            { source: { not: 'GIFT' } },
+            { source: 'GIFT', grants: { some: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] } } },
+          ] },
           orderBy: { createdAt: 'desc' },
           take: 1,
           select: {
@@ -457,6 +461,17 @@ export class BotBillingReadModels {
       },
     });
     const page = rows.slice(0, limit);
+    const lifetimeGifts = page.length ? await this.prisma.botSubscription.findMany({
+      where: {
+        workspaceId: bot.workspaceId, botIntegrationId,
+        telegramBotUserId: { in: page.map((user) => user.id) },
+        source: 'GIFT', status: { in: ['ACTIVE', 'CANCELED'] },
+        grants: { some: { revokedAt: null, expiresAt: null } },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { telegramBotUserId: true, id: true, status: true, source: true, plan: { select: { id: true, name: true, code: true } } },
+    }) : [];
+    const giftByUser = new Map(lifetimeGifts.map(({ telegramBotUserId, ...gift }) => [telegramBotUserId, { ...gift, currentPeriodEnd: null }]));
     const usage = await this.analytics.aiUsageForUsers(
       bot.workspaceId, botIntegrationId, page[0]?.runtimeInstance?.id, page.map((user) => user.id),
     );
@@ -487,6 +502,7 @@ export class BotBillingReadModels {
                 ),
               }
             : null,
+          lifetimeGift: giftByUser.get(row.id) ?? null,
           subscription: billingSubscriptions[0]
             ? {
                 ...billingSubscriptions[0],

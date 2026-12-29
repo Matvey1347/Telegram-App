@@ -12,8 +12,8 @@ const page = { items: [{ conversationId: "c1", waterline: "w1" }], nextCursor: n
 async function open() {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   render(<QueryClientProvider client={client}><ToastProvider><CrmUnansweredFollowUp workspaceId="w" /></ToastProvider></QueryClientProvider>);
-  await userEvent.click(screen.getByRole("button", { name: /Отправить сообщение/ }));
-  await userEvent.type(screen.getByLabelText("Сообщение Telegram"), "Привет");
+  await userEvent.click(screen.getByRole("button", { name: /Send message/ }));
+  await userEvent.type(screen.getByLabelText("Telegram message"), "Привет");
 }
 beforeEach(() => {
   vi.clearAllMocks();
@@ -25,20 +25,20 @@ describe("CRM unanswered follow-up modal", () => {
     let finish!: () => void;
     vi.mocked(telegramCrmApi.sendManualMessage).mockReturnValue(new Promise((resolve) => { finish = () => resolve({} as never); }));
     await open();
-    await userEvent.click(screen.getByRole("button", { name: /Подтвердить отправку/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Confirm sending/ }));
     expect(await screen.findByRole("dialog")).toHaveAttribute("aria-busy", "true");
     expect(screen.queryByText(/Отправка…|Processing/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Подтвердить отправку/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Confirm sending/ })).toBeDisabled();
     finish();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
   it("keeps the window open with the typed text and no loader after a failure", async () => {
     vi.mocked(telegramCrmApi.sendManualMessage).mockRejectedValue({ response: { data: { errorCode: "FLOOD_WAIT" } } });
     await open();
-    await userEvent.click(screen.getByRole("button", { name: /Подтвердить отправку/ }));
-    expect(await screen.findByText(/Рассылка остановлена/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Подтвердить отправку/ })).toBeEnabled();
-    expect(screen.getByLabelText("Сообщение Telegram")).toHaveValue("Привет");
+    await userEvent.click(screen.getByRole("button", { name: /Confirm sending/ }));
+    expect(await screen.findByText(/Mailing stopped/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Confirm sending/ })).toBeEnabled();
+    expect(screen.getByLabelText("Telegram message")).toHaveValue("Привет");
     expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-busy");
   });
 });

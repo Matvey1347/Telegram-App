@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFollowChat } from "./use-follow-chat";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { ArrowRight, Sparkles, X } from "lucide-react";
 import type {
   ConsumerFinanceAssistantMessage,
   ConsumerFinanceAssistantChatMode,
@@ -547,7 +547,18 @@ export function FinanceAssistantDrawer({
 
           {quotaExhausted ? (
             <div className={isGroshly ? "groshly-assistant-paywall" : "border-t border-neutral-800 p-3"}>
-              <FinancePlanPromotion
+              {isGroshly && entitlements.data?.tier !== "FREE" ? <section className="groshly-ai-upgrade" role="status">
+                <span className="groshly-ai-upgrade-icon"><Sparkles size={20} aria-hidden="true" /></span>
+                <div><h3>{t.paidLimitTitle}</h3><p>{t.paidLimitDescription}</p></div>
+              </section> : isGroshly ? <section className="groshly-ai-upgrade" aria-label={t.limitUpgradeTitle}>
+                <span className="groshly-ai-upgrade-icon"><Sparkles size={20} aria-hidden="true" /></span>
+                <div>
+                  <span className="groshly-ai-upgrade-badge">PLUS</span>
+                  <h3>{t.limitUpgradeTitle}</h3>
+                  <p>{t.limitUpgradeDescription}</p>
+                  <button type="button" onClick={() => onNavigate("billing")}>{t.limitUpgradeCta}<ArrowRight size={17} aria-hidden="true" /></button>
+                </div>
+              </section> : <FinancePlanPromotion
                 compact
                 eyebrow={t.planEyebrow}
                 title={t.limitUpgradeTitle}
@@ -555,7 +566,7 @@ export function FinanceAssistantDrawer({
                 cta={t.limitUpgradeCta}
                 tier="PRO"
                 onUpgrade={() => onNavigate("billing")}
-              />
+              />}
             </div>
           ) : !isGroshly && !entitlements.isLoading &&
             !voiceAllowed &&

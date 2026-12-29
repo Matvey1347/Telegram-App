@@ -127,7 +127,7 @@ export function FinanceBillingPanel({
     <div className="finance-billing">
       <div className="title-area">
         <h1 className="billing-brand">
-          <Crown size={28} aria-hidden /> Groshly Plus
+          <Crown size={28} aria-hidden /> Groshly {catalog?.displayTier === "Ultimate" ? "Ultimate" : "Plus"}
         </h1>
       </div>
       {billing.isPending && (

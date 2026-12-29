@@ -253,6 +253,11 @@ export function isPersistedQuery(queryKey: readonly unknown[]) {
         params.all !== true)
     );
   }
+  if (root === "telegram-channels" && queryKey[1] === "publication-summary") {
+    // Carries AI prices: they are shown only from an answer of the current
+    // visit, so a right taken away cannot leave them in the browser.
+    return false;
+  }
   return (
     typeof root === "string" &&
     (PERSISTED_QUERY_KEYS as readonly string[]).includes(root)

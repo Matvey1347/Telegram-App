@@ -137,6 +137,7 @@ export class OperationalHistoryRetentionService {
           : { count: 0 },
       ]);
     const linkTokens = await this.deleteExpiredLinkTokens(now);
+    await this.deleteExpiredBotInviteEvents(now);
     return {
       updateLogs: deletedUpdates.count,
       deliveries: deletedDeliveries.count,
@@ -144,6 +145,18 @@ export class OperationalHistoryRetentionService {
       systemBotUpdateLogs: deletedSystem.count,
       systemBotLinkTokens: linkTokens,
     };
+  }
+
+  private async deleteExpiredBotInviteEvents(now: Date) {
+    const cutoff = new Date(now.getTime() - 7 * DAY_MS);
+    for (;;) {
+      const rows = await this.prisma.telegramBotInviteEvent.findMany({
+        where: { occurredAt: { lt: cutoff } }, orderBy: { occurredAt: 'asc' }, select: { id: true }, take: 1000,
+      });
+      if (!rows.length) break;
+      await this.prisma.telegramBotInviteEvent.deleteMany({ where: { id: { in: rows.map(({ id }) => id) }, occurredAt: { lt: cutoff } } });
+      if (rows.length < 1000) break;
+    }
   }
 
   /** Deletes one bounded batch per run via the expiresAt index; active/unexpired links are never matched. */

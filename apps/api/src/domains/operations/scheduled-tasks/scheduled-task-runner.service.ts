@@ -194,7 +194,7 @@ export class ScheduledTaskRunnerService {
       });
       executionDetails = result?.details;
       continueAfterMs = result?.continueAfterMs;
-      const status = result?.skipped ? 'SKIPPED' : 'SUCCESS';
+      const status = result?.failureReason ? 'FAILED' : result?.skipped ? 'SKIPPED' : 'SUCCESS';
       const finished = {
         where: attemptOf(run),
         data: {
@@ -202,7 +202,7 @@ export class ScheduledTaskRunnerService {
           finishedAt: new Date(),
           durationMs: Date.now() - startedAt,
           resultSummary: result?.summary ?? null,
-          error: null,
+          error: result?.failureReason ? sanitizeOperationalError(result.failureReason) : null,
         },
       } as const;
       if (

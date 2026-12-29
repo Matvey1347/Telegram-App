@@ -1,8 +1,10 @@
 "use client";
 
+import { useUiText } from "@/i18n/ui-text";
 import type { ResolvedEmoji } from "@/lib/api";
 import { CustomSelect, MultiSelect } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { StepField } from "@/components/ui/v2/step-parts";
 
 export type TelegramChannelScopeMode = "network" | "channels";
 
@@ -57,15 +59,16 @@ export function TelegramChannelScopeModeToggle({
   channelsLabel?: string;
   disabled?: boolean;
 }) {
+  const tx = useUiText();
   return (
     <SegmentedControl
       value={mode}
       onChange={onChange}
-      ariaLabel={ariaLabel}
+      ariaLabel={tx(ariaLabel)}
       disabled={disabled}
       options={[
-        { value: "network", label: networkLabel },
-        { value: "channels", label: channelsLabel },
+        { value: "network", label: tx(networkLabel) },
+        { value: "channels", label: tx(channelsLabel) },
       ]}
     />
   );
@@ -86,6 +89,8 @@ export function TelegramChannelScopeSelector({
   networkLabel = "Network",
   channelsLabel = "Channels",
   networkPlaceholder = "Choose network",
+  modeAriaLabel,
+  floatingLabel = false,
   disabled = false,
 }: {
   mode: TelegramChannelScopeMode;
@@ -102,27 +107,23 @@ export function TelegramChannelScopeSelector({
   networkLabel?: string;
   channelsLabel?: string;
   networkPlaceholder?: string;
+  modeAriaLabel?: string;
+  floatingLabel?: boolean;
   disabled?: boolean;
 }) {
-  return (
-    <div className="min-w-0 space-y-1 text-sm">
-      <div className="flex min-h-7 flex-wrap items-center gap-2">
-        <span className="text-sm text-neutral-300">{label}</span>
-        <TelegramChannelScopeModeToggle
-          mode={mode}
-          onChange={onModeChange}
-          networkLabel={networkLabel}
-          channelsLabel={channelsLabel}
-          disabled={disabled}
-        />
-      </div>
-      <div className="[&>div>button]:h-[42px] [&>div>button]:min-h-0">
+  const tx = useUiText();
+  const selectedNames = mode === "network"
+    ? networks.filter((network) => network.id === selectedNetworkId).map((network) => network.name)
+    : channels.filter((channel) => selectedChannelIds.includes(channel.id)).map((channel) => channel.title);
+  const fieldAriaLabel = floatingLabel ? [tx(label), selectedNames.join(", ")].filter(Boolean).join(": ") : undefined;
+  const field = <div className={floatingLabel ? "min-w-0" : "[&>div>button]:h-[42px] [&>div>button]:min-h-0"}>
         {mode === "network" ? (
           <CustomSelect
             disabled={disabled}
+            ariaLabel={fieldAriaLabel}
             value={selectedNetworkId}
             onChange={onNetworkChange}
-            placeholder={networkPlaceholder}
+            placeholder={tx(networkPlaceholder)}
             options={networks.map((network) => ({
               value: network.id,
               label: network.name,
@@ -140,10 +141,11 @@ export function TelegramChannelScopeSelector({
         ) : (
           <MultiSelect
             disabled={disabled}
+            ariaLabel={fieldAriaLabel}
             compactSelectedAfter={1}
             value={selectedChannelIds}
             onChange={onChannelsChange}
-            placeholder={channelsPlaceholder}
+            placeholder={tx(channelsPlaceholder)}
             placeholderClassName={channelsPlaceholderClassName}
             options={channels.map((channel) => ({
               value: channel.id,
@@ -156,7 +158,21 @@ export function TelegramChannelScopeSelector({
             }))}
           />
         )}
+      </div>;
+  return (
+    <div className="min-w-0 space-y-1 text-sm">
+      <div className="flex min-h-7 flex-wrap items-center gap-2">
+        {!floatingLabel && <span className="text-sm text-neutral-300">{tx(label)}</span>}
+        <TelegramChannelScopeModeToggle
+          mode={mode}
+          onChange={onModeChange}
+          ariaLabel={modeAriaLabel}
+          networkLabel={networkLabel}
+          channelsLabel={channelsLabel}
+          disabled={disabled}
+        />
       </div>
+      {floatingLabel ? <StepField label={tx(label)} plain>{field}</StepField> : field}
     </div>
   );
 }

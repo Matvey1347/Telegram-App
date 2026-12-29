@@ -4,13 +4,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, ErrorState } from "@/components/ui/primitives";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { leadKeys } from "@/lib/features/growth/lead-discovery-query";
+import { useUiText } from "@/i18n/ui-text";
 
 const labels = {
-  RUNNING: "Собираем историю",
-  PAUSING: "Останавливаем после текущей страницы",
-  PAUSED: "Сбор на паузе",
-  COMPLETED: "Сбор завершён",
-  FAILED: "Сбор остановлен из-за ошибки",
+  RUNNING: "Collecting history",
+  PAUSING: "Stopping after the current page",
+  PAUSED: "Collection paused",
+  COMPLETED: "Collection finished",
+  FAILED: "Collection stopped because of an error",
 } as const;
 
 /** Open only on request; no background polling or per-source reads on page load. */
@@ -25,6 +26,7 @@ export function LeadHistoryPanel({
   enabled: boolean;
   canManage: boolean;
 }) {
+  const tx = useUiText();
   const client = useQueryClient();
   const key = leadKeys.history(workspace, sourceId);
   const query = useQuery({
@@ -81,59 +83,55 @@ export function LeadHistoryPanel({
   return (
     <div
       className="mt-3 space-y-2 rounded-lg border border-neutral-700 p-3 text-xs"
-      aria-label="Сбор истории канала"
+      aria-label={tx("Channel history collection")}
     >
       <p className="text-neutral-300">
-        Запуск собирает историю за 90 дней и автоматически анализирует доступные
-        публикации. AI-анализ может расходовать бюджет в рамках разрешений и
-        установленных лимитов.
+        {tx("The run collects 90 days of history and automatically analyzes available publications. AI analysis may spend budget within permissions and set limits.")}
       </p>
-      {query.isLoading ? <p role="status">Загружаем состояние…</p> : null}
+      {query.isLoading ? <p role="status">{tx("Loading state…")}</p> : null}
       {query.isError ? (
-        <ErrorState text="Не удалось загрузить состояние сбора." onRetry={() => void refresh()} retryLabel="Повторить" />
+        <ErrorState text={tx("Could not load the collection state.")} onRetry={() => void refresh()} retryLabel={tx("Retry")} />
       ) : null}
       {query.isSuccess ? (
         <>
           <p role="status" className="text-neutral-200">
             {job?.lastErrorCode === "ACCOUNT_NOT_CONNECTED"
-              ? "Ожидаем подключения Telegram"
+              ? tx("Waiting for Telegram connection")
               : job
-                ? labels[job.status]
-                : "Сбор ещё не запускался"}
+                ? tx(labels[job.status])
+                : tx("Collection has not been started yet")}
           </p>
           {job ? (
             <p className="text-neutral-400">
-              Получено из Telegram: {job.received} · Страниц: {job.pages}
+              {tx("Received from Telegram:")}{" "}{job.received}{" "}{tx("· Pages:")}{" "}{job.pages}
             </p>
           ) : null}
           {job && counts ? (
             <>
               <p className="text-neutral-200">
-                Анализ: ожидают {counts.waiting} · выполняются {counts.running}{" "}
-                · завершены {counts.completed}
+                {tx("Analysis: waiting")}{" "}{counts.waiting}{" "}{tx("· running")}{" "}{counts.running}{" "}
+                {tx("· finished")}{" "}{counts.completed}
               </p>
               <p className="text-neutral-400">
-                Допущенные AI-операции: {progress.admittedAiOperations}
+                {tx("Admitted AI operations:")}{" "}{progress.admittedAiOperations}
               </p>
               <p className="text-neutral-400">
-                Нужны метаданные: {counts.needsMetadata} · нужен анализ медиа:{" "}
-                {counts.needsMediaAnalysis} · ошибки: {counts.failed} ·
-                неизвестный результат: {counts.unknown}
-                {counts.other ? ` · другие состояния: ${counts.other}` : ""}
+                {tx("Need metadata:")}{" "}{counts.needsMetadata}{" "}{tx("· need media analysis:")}{" "}
+                {counts.needsMediaAnalysis}{" "}{tx("· errors:")}{" "}{counts.failed}{" "}{tx("· unknown result:")}{" "}{counts.unknown}
+                {counts.other ? tx(" · other states: {count}", { count: counts.other }) : ""}
               </p>
               <p role="status" className="text-neutral-200">
                 {!progress.analysisEnabled
-                  ? "Анализ на паузе"
+                  ? tx("Analysis paused")
                   : complete
-                    ? "Анализ завершён, кандидаты готовы"
+                    ? tx("Analysis finished, candidates are ready")
                     : attention && !active && job.status === "COMPLETED"
-                      ? "Есть публикации, требующие внимания"
-                      : "Анализ продолжается"}
+                      ? tx("Some publications need attention")
+                      : tx("Analysis continues")}
               </p>
               {!progress.analysisEnabled ? (
                 <p className="text-neutral-400">
-                  Уже допущенный AI-запрос может быть отправлен или завершиться
-                  и быть тарифицирован.
+                  {tx("An already admitted AI request may still be sent or finish and be billed.")}
                 </p>
               ) : null}
             </>
@@ -141,20 +139,18 @@ export function LeadHistoryPanel({
           {job ? (
             <p className="text-neutral-400">
               {job.coverage === "GAPPED"
-                ? "В истории есть пропуски."
-                : "Полнота истории ещё не подтверждена."}
+                ? tx("There are gaps in the history.")
+                : tx("History completeness is not confirmed yet.")}
             </p>
           ) : null}
           {job?.status === "FAILED" ? (
             <p className="text-amber-200">
-              Проверьте доступ к каналу и подключение Telegram, затем продолжите
-              сбор.
+              {tx("Check channel access and the Telegram connection, then resume collection.")}
             </p>
           ) : null}
           {job?.lastErrorCode === "ACCOUNT_NOT_CONNECTED" ? (
             <p className="text-amber-200">
-              Подключите Telegram-аккаунт: сбор продолжится после восстановления
-              соединения.
+              {tx("Connect a Telegram account: collection resumes once the connection is restored.")}
             </p>
           ) : null}
           {job?.lastErrorCode &&
@@ -162,14 +158,14 @@ export function LeadHistoryPanel({
           job.status !== "FAILED" ? (
             <p className="text-amber-200">
               {job.lastErrorCode === "LEAD_DAILY_POST_QUOTA"
-                ? "Достигнут суточный лимит публикаций. Продолжите сбор позднее."
-                : "Сбор остановлен из-за ограничения или ошибки. Проверьте доступ к источнику и повторите."}
+                ? tx("Daily publication limit reached. Resume collection later.")
+                : tx("Collection stopped because of a limit or error. Check source access and retry.")}
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">
             {canManage && !job ? (
               <Button disabled={!canAct} onClick={() => action.mutate("start")}>
-                Проанализировать 90 дней
+                {tx("Analyze 90 days")}
               </Button>
             ) : null}
             {canManage &&
@@ -181,7 +177,7 @@ export function LeadHistoryPanel({
                 disabled={!canAct}
                 onClick={() => action.mutate("start")}
               >
-                Повторить сбор
+                {tx("Collect again")}
               </Button>
             ) : null}
             {canManage &&
@@ -193,7 +189,7 @@ export function LeadHistoryPanel({
                 disabled={!canAct}
                 onClick={() => action.mutate("pause")}
               >
-                Пауза
+                {tx("Pause")}
               </Button>
             ) : null}
             {canManage &&
@@ -205,7 +201,7 @@ export function LeadHistoryPanel({
                 disabled={!canAct}
                 onClick={() => action.mutate("resume")}
               >
-                Продолжить обработку
+                {tx("Resume processing")}
               </Button>
             ) : null}
             {job ? (
@@ -214,7 +210,7 @@ export function LeadHistoryPanel({
                 disabled={query.isFetching || action.isPending}
                 onClick={() => void refresh()}
               >
-                Обновить состояние
+                {tx("Refresh state")}
               </Button>
             ) : null}
           </div>
@@ -222,7 +218,7 @@ export function LeadHistoryPanel({
       ) : null}
       {action.isError ? (
         <p role="alert" className="text-amber-200">
-          Не удалось изменить состояние сбора. Проверьте доступ и повторите.
+          {tx("Could not change the collection state. Check access and retry.")}
         </p>
       ) : null}
     </div>

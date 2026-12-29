@@ -59,7 +59,6 @@ export class FinanceCategoriesService {
         key: true,
         name: true,
         isSystem: true,
-        icon: { select: { name: true, emoji: true, imageUrl: true } },
       },
     });
     if (financeSystemCategoriesReady(existingCategories)) return;
@@ -144,7 +143,6 @@ export class FinanceCategoriesService {
       update: {
         isSystem: true,
         name: 'Salary',
-        iconId: salaryIconId,
       },
       create: {
         workspaceId,
@@ -167,7 +165,6 @@ export class FinanceCategoriesService {
       update: {
         isSystem: true,
         name: 'Investment',
-        iconId: investmentIconId,
       },
       create: {
         workspaceId,
@@ -192,7 +189,6 @@ export class FinanceCategoriesService {
       update: {
         isSystem: true,
         name: 'Ad Sales',
-        iconId: channelAdvertisingRevenueIconId,
       },
       create: {
         workspaceId,
@@ -249,7 +245,6 @@ export class FinanceCategoriesService {
       update: {
         isSystem: true,
         name: 'Telegram Ad Sales Reversal',
-        iconId: telegramAdSalesReversalIconId,
       },
       create: {
         workspaceId,
@@ -272,7 +267,6 @@ export class FinanceCategoriesService {
       update: {
         isSystem: true,
         name: 'Advertising',
-        iconId: advertisingIconId,
       },
       create: {
         workspaceId,
@@ -291,7 +285,6 @@ export class FinanceCategoriesService {
           key: 'buy_channels',
           isSystem: true,
           name: 'Buy Channels',
-          iconId: buyChannelsIconId,
         },
       });
     } else {

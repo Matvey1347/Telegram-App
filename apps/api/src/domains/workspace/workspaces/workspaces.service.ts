@@ -358,7 +358,10 @@ export class WorkspacesService {
     if (membership.role !== WorkspaceRole.owner) {
       throw new ForbiddenException('Only owner can delete workspace');
     }
-    await this.prisma.workspace.delete({ where: { id } });
+    await this.prisma.$transaction([
+      this.prisma.telegramInviteLinkMember.deleteMany({ where: { workspaceId: id } }),
+      this.prisma.workspace.delete({ where: { id } }),
+    ]);
     return { success: true };
   }
 

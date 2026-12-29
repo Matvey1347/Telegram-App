@@ -91,6 +91,7 @@ function setup() {
     markRescheduling: jest.fn().mockResolvedValue(undefined),
     claimRescheduling: jest.fn().mockResolvedValue(1),
     claimChannelRescheduling: jest.fn().mockResolvedValue('token-1'),
+    assertReplaceable: jest.fn().mockResolvedValue(undefined),
     linksPost: jest.fn().mockResolvedValue(false),
     linkChannelReplacement: jest.fn().mockResolvedValue(undefined),
     saveReschedulingPlacements: jest
@@ -482,6 +483,101 @@ describe('CrossPromotionPlanSchedulingService', () => {
       'user-1',
       'old-channel',
       'old-post',
+      { onlySettled: true },
+    );
+  });
+
+  describe('a replacement that must not start', () => {
+    const publicationId = 'legacy-publisher-publication';
+    const refusals = [
+      ['the send of the old post is not confirmed', 'TELEGRAM_POST_SEND_UNCONFIRMED'],
+      ['the new post has no content', 'TELEGRAM_POST_CONTENT_REQUIRED'],
+      ['the time already holds the same post', 'TELEGRAM_POST_SCHEDULE_DUPLICATE'],
+    ] as const;
+    const start = (code: string) => {
+      const context = setup();
+      const refusal = new BadRequestException({ code, message: code });
+      context.plans.placementsForReschedule.mockResolvedValue([
+        {
+          telegramChannelId: 'channel-1',
+          managedPostId: 'old-post',
+          postGroupId: 'old-group',
+          publicationId,
+        },
+      ]);
+      context.plans.removalContext.mockResolvedValue({
+        workspaceId: 'workspace-1',
+        remotePostIds: ['old-post'],
+      });
+      context.remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({
+        failed: 0,
+        results: [],
+      });
+      context.plans.assertReplaceable.mockRejectedValue(refusal);
+      return { ...context, refusal };
+    };
+    const expectUntouched = ({
+      plans,
+      telegram,
+      remoteDeletion,
+    }: ReturnType<typeof start>) => {
+      expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
+      expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+      expect(telegram.createManagedPost).not.toHaveBeenCalled();
+      // The plan keeps its status: a refused request is not a failed change.
+      expect(plans.claimChannelRescheduling).not.toHaveBeenCalled();
+      expect(plans.markRescheduling).not.toHaveBeenCalled();
+    };
+
+    it.each(refusals)('keeps one channel as it is when %s', async (_name, code) => {
+      const context = start(code);
+      await expect(
+        context.service.replacePublicationChannelSchedule(
+          'user-1',
+          'plan-1',
+          publicationId,
+          'channel-1',
+          payload,
+        ),
+      ).rejects.toBe(context.refusal);
+      expect(context.plans.assertReplaceable).toHaveBeenCalledWith(
+        'user-1',
+        ['old-post'],
+        [
+          {
+            telegramChannelId: 'channel-1',
+            scheduledAt: new Date('2026-09-15T08:00:00.000Z'),
+            post: expect.objectContaining({ title: 'Partner post', text: 'Text' }),
+          },
+        ],
+      );
+      expectUntouched(context);
+    });
+
+    it.each(refusals.slice(0, 2))(
+      'publishes nothing now when %s',
+      async (_name, code) => {
+        const context = start(code);
+        await expect(
+          context.service.replacePublicationAndPublishNow(
+            'user-1',
+            'plan-1',
+            publicationId,
+            payload,
+            jest.fn(),
+            new AbortController().signal,
+          ),
+        ).rejects.toBe(context.refusal);
+        expect(context.plans.assertReplaceable).toHaveBeenCalledWith(
+          'user-1',
+          ['old-post'],
+          ['channel-1', 'channel-2'].map((telegramChannelId) => ({
+            telegramChannelId,
+            post: expect.objectContaining({ text: 'Text' }),
+          })),
+        );
+        expectUntouched(context);
+      },
     );
   });
 

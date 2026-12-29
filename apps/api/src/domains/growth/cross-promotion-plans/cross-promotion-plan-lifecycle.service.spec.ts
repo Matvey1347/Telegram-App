@@ -139,6 +139,7 @@ describe('CrossPromotionPlanLifecycleService', () => {
     expect(remoteDeletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
       managedPostIds: ['post-1'],
+      stillDue: expect.any(Function) as unknown,
     });
     expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
       where: whereUnchanged,
@@ -669,6 +670,7 @@ describe('CrossPromotionPlanLifecycleService', () => {
       expect(remoteDeletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
         workspaceId: 'workspace-1',
         managedPostIds: ['post-1'],
+        stillDue: expect.any(Function) as unknown,
       });
       expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
         where: whereUnchanged,

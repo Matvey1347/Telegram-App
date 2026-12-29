@@ -11,6 +11,7 @@ import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmClientViews } from "./crm-client-views";
 import { leadAccess } from "@/lib/features/growth/lead-discovery-query";
 import { CrmAccountSyncPanel } from "./crm-account-sync-panel";
+import { CrmBlockedChatsPanel } from "./crm-blocked-chats-panel";
 import { CrmTagCreationProvider } from "./crm-tag-creation";
 import { CrmInbox } from "./crm-inbox";
 import { CrmNavigation } from "./crm-navigation";
@@ -24,12 +25,14 @@ import { CrmAdSaleLauncher } from "./crm-ad-sale-launcher";
 import { useCrmInboxRealtime } from "@/lib/features/growth/use-crm-inbox-realtime";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmWorkspace({
   surface,
 }: {
   surface: Exclude<AdSalesSurface, { kind: "legacy" }>;
 }) {
+  const tx = useUiText();
   const router = useRouter();
   const i18n = useOptionalI18n();
   const t = useCrmSalesCopy();
@@ -74,7 +77,7 @@ export function CrmWorkspace({
         ? t("crmClients.subtitle.analytics")
         : surface.kind === "settings"
           ? (i18n?.t("crm.settings.description") ??
-            "Manage Telegram accounts and CRM import settings.")
+            tx("Manage Telegram accounts and CRM import settings."))
           : undefined;
   if (!me.data)
     return (
@@ -92,7 +95,7 @@ export function CrmWorkspace({
     );
   const content = (regionalControls?: React.ReactNode) => (
       <CrmTagCreationProvider>
-        <PageTabHead title="CRM" emoji="💬" color="#0f766e" />
+        <PageTabHead title={tx("CRM")} emoji="💬" color="#0f766e" />
         {surface.kind !== "inbox" && <div>
           <PageHeader
             title={title}
@@ -112,7 +115,10 @@ export function CrmWorkspace({
           />
         </div>}
         {surface.kind === "settings" ? (
-          <CrmAccountSyncPanel canEdit={permissions.canEditAll} />
+          <>
+            <CrmAccountSyncPanel canEdit={permissions.canEditAll} />
+            {permissions.canSendManual && <CrmBlockedChatsPanel />}
+          </>
         ) : null}
         {surface.kind === "contacts" ? (
           <CrmClientViews

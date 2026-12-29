@@ -8,6 +8,8 @@ import { WorkspaceService } from '../../../common/workspace.service';
 import { OperationsNotificationPublisherService } from '../../operations/notifications/operations-notification-publisher.service';
 import { OperationsNotificationStoreService } from '../../operations/notifications/operations-notification-store.service';
 
+import { localStandCrmReading } from './telegram-user-account-local-stand';
+
 type LoginAccountSnapshot = {
   id: string;
   workspaceId: string;
@@ -108,6 +110,7 @@ export class TelegramUserAccountLoginFinalizer {
           loginTempSessionAuthTag: null,
           loginStartedAt: null,
           ...telegramAccountCapabilityUpdate(authorized.profile),
+          ...localStandCrmReading(authorized.profile.id),
         },
       },
     );

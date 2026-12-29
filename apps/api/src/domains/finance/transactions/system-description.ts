@@ -7,9 +7,11 @@ type Described = {
     folderId: string;
     folder: { title: string } | null;
   } | null;
-  investment: { notes: string | null } | null;
+  investment: { notes: string | null; descriptionGenerated?: boolean } | null;
   memberCompensationSettlement: { notes: string | null } | null;
 };
+
+export const GENERATED_INVESTMENT_TEXT = /^(Investment from|Reinvestment withdrawn by) .+$/;
 
 /** An account's opening investment is dated by its own creation; a member's form sends a day without a time. */
 const DATED_BY_CREATION_MS = 60_000;
@@ -33,11 +35,15 @@ export function isSystemDescription(row: Described): boolean {
     return !settlement.notes && text === `Sales commission paid to ${member}`;
   if (!row.investment) return false;
   // A generated text leaves the note empty, while a manual contribution copies its text there.
-  if (!row.investment.notes)
+  if (!row.investment.notes) {
+    // A row the server wrote with the flag is recognized whatever the member is called now.
+    if (row.investment.descriptionGenerated)
+      return GENERATED_INVESTMENT_TEXT.test(text);
     return (
       text === `Investment from ${member}` ||
       text === `Reinvestment withdrawn by ${member}`
     );
+  }
   return (
     text === 'Opening investment' &&
     row.investment.notes === text &&

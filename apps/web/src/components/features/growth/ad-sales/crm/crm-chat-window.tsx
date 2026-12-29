@@ -15,6 +15,7 @@ import {
   CrmConversationsSkeleton,
 } from "./crm-conversations";
 import type { CrmContactChatPreview } from "./crm-contact-chat-preview";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmChatWindow({
   contactId,
@@ -33,6 +34,7 @@ export function CrmChatWindow({
   onClose: () => void;
   initialConversationId?: string;
 }) {
+  const tx = useUiText();
   const chatContext = useQuery({
     queryKey: telegramCrmKeys.chatContext(contactId),
     queryFn: ({ signal }) => telegramCrmApi.getChatContext(contactId, signal),
@@ -70,20 +72,20 @@ export function CrmChatWindow({
       <button
         type="button"
         tabIndex={-1}
-        aria-label="Minimize chat"
+        aria-label={tx("Minimize chat")}
         className="fixed inset-0 z-40 cursor-default bg-transparent"
         onClick={onMinimize}
       />
       <aside
         role="dialog"
         aria-modal="false"
-        aria-label="Contact conversations"
+        aria-label={tx("Contact conversations")}
         className="fixed bottom-4 right-4 z-50 flex h-[min(720px,calc(100dvh-2rem))] w-[min(640px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-neutral-700 bg-neutral-950 shadow-2xl"
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-neutral-800 px-3 py-2">
           <nav
             className="flex min-w-0 flex-1 gap-2 overflow-x-auto"
-            aria-label="Open chats"
+            aria-label={tx("Open chats")}
           >
             {visibleIds.map((id) => (
               <CrmChatTab
@@ -98,8 +100,8 @@ export function CrmChatWindow({
           <button
             type="button"
             onClick={onMinimize}
-            aria-label="Minimize chat"
-            title="Minimize chat"
+            aria-label={tx("Minimize chat")}
+            title={tx("Minimize chat")}
             className="rounded-lg p-2 text-neutral-400 hover:bg-neutral-800 hover:text-white"
           >
             <Minus size={18} />
@@ -107,8 +109,8 @@ export function CrmChatWindow({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close current chat"
-            title="Close current chat"
+            aria-label={tx("Close current chat")}
+            title={tx("Close current chat")}
             className="rounded-lg p-2 text-neutral-400 hover:bg-neutral-800 hover:text-white"
           >
             <X size={18} />
@@ -118,13 +120,13 @@ export function CrmChatWindow({
           {chatContext.isLoading ? <CrmConversationsSkeleton /> : null}
           {chatContext.error || (!chatContext.isLoading && !contact) ? (
             <div>
-              <EmptyState text="Contact could not be loaded." />
+              <EmptyState text={tx("Contact could not be loaded.")} />
               <div className="mt-3 text-center">
                 <Button
                   variant="secondary"
                   onClick={() => chatContext.refetch()}
                 >
-                  Retry
+                  {tx("Retry")}
                 </Button>
               </div>
             </div>
@@ -157,6 +159,7 @@ function CrmChatTab({
   active: boolean;
   onSelect: () => void;
 }) {
+  const tx = useUiText();
   const contact = useQuery({
     queryKey: telegramCrmKeys.chatContext(contactId),
     queryFn: ({ signal }) => telegramCrmApi.getChatContext(contactId, signal),
@@ -171,7 +174,7 @@ function CrmChatTab({
     ? account.username
       ? `@${account.username.replace(/^@+/, "")}`
       : account.label
-    : "Telegram account";
+    : tx("Telegram account");
   const avatar =
     hydrated?.peers[0]?.photoUrl ??
     preview?.photoUrl ??
@@ -182,7 +185,7 @@ function CrmChatTab({
     <button
       type="button"
       onClick={onSelect}
-      aria-label={`Open chat ${contactLabel} via ${accountLabel}`}
+      aria-label={tx("Open chat {contact} via {account}", { contact: contactLabel, account: accountLabel })}
       aria-current={active ? "true" : undefined}
       title={`${contactLabel} · ${accountLabel}`}
       className={`flex shrink-0 items-center gap-1 rounded-xl border p-1.5 transition ${active ? "border-blue-500 bg-blue-950/30" : "border-neutral-800 bg-neutral-900 hover:border-neutral-700"}`}
@@ -202,7 +205,7 @@ function CrmChatTab({
         />
       ) : (
         <span className="flex h-8 w-8 items-center justify-center rounded-full border border-neutral-700 text-[9px] text-neutral-500">
-          MTP
+          {tx("MTP")}
         </span>
       )}
     </button>

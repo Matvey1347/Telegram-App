@@ -3,7 +3,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { TelegramAiPostingAnalyticsService } from './telegram-ai-posting-analytics.service';
 import { TelegramPublicationSummaryService } from './telegram-publication-summary.service';
 import {
-  scheduledByBotSql,
+  scheduledTransportSql,
   scheduledPostTransport,
 } from './telegram-scheduled-post-transport';
 
@@ -110,7 +110,7 @@ integration('publication summary in PostgreSQL', () => {
     return { channel, post, generation, read, analytics };
   }
 
-  it('counts drafts and the future queue of the bot, nothing else', async () => {
+  it('counts drafts and future posts, each sender apart', async () => {
     const qa = await workspace();
     const { id } = await qa.channel();
     const { id: empty } = await qa.channel();
@@ -132,6 +132,7 @@ integration('publication summary in PostgreSQL', () => {
       sourceType: 'MTPROTO',
       scheduledAt: inHours(90),
     });
+    await qa.post(id, { status: 'SCHEDULED', scheduledAt: inHours(92) });
     await qa.post(id, {
       status: 'PUBLISHED',
       sourceType: 'BOT',
@@ -142,11 +143,15 @@ integration('publication summary in PostgreSQL', () => {
       drafts: 2,
       scheduledByBot: 2,
       scheduledByBotUntil: last.toISOString(),
+      scheduledInTelegram: 1,
+      scheduledUnknown: 1,
     });
     expect(none).toMatchObject({
       drafts: 0,
       scheduledByBot: 0,
       scheduledByBotUntil: null,
+      scheduledInTelegram: 0,
+      scheduledUnknown: 0,
     });
   });
 
@@ -204,15 +209,12 @@ integration('publication summary in PostgreSQL', () => {
     const posts = await db.telegramManagedPost.findMany({
       where: { telegramChannelId: channelId },
     });
-    const inSql = await db.$queryRaw<Array<{ id: string }>>(
-      Prisma.sql`SELECT p.id FROM "TelegramManagedPost" p WHERE p."telegramChannelId" = ${channelId} AND ${scheduledByBotSql}`,
+    const inSql = await db.$queryRaw<Array<{ id: string; sender: string }>>(
+      Prisma.sql`SELECT p.id, ${scheduledTransportSql} AS sender FROM "TelegramManagedPost" p WHERE p."telegramChannelId" = ${channelId}`,
     );
     expect(posts).toHaveLength(72);
-    expect(inSql.map(({ id }) => id).sort()).toEqual(
-      posts
-        .filter((post) => scheduledPostTransport(post) === 'BOT')
-        .map(({ id }) => id)
-        .sort(),
+    expect(new Map(inSql.map(({ id, sender }) => [id, sender]))).toEqual(
+      new Map(posts.map((post) => [post.id, scheduledPostTransport(post)])),
     );
   });
 });

@@ -11,7 +11,7 @@ running pnpm so Corepack selects the repository's pinned version.
 | [db](db/) | Local snapshot workflow and CRM migration audit. Snapshot refresh requires its existing confirmation and AI synchronization guards. |
 | [production](production/) | Explicit, scoped production operator commands and the publication smoke entry point. Follow the [production workflows](../docs/production-codex-workflow.md). |
 | [quality](quality/) | Architecture, i18n, environment and change checks and the local graph command. |
-| [ai](ai/) | Local AI expense sync and the pre-push hook regression. The release workflow performs a dry run, an execution run, and the release check. |
+| [ai](ai/) | Legacy local AI expense synchronization and release hook regression tests. |
 | [qa](qa/) | CRM benchmarks and lead-review tooling. Lead review checks use synthetic fixtures. Research CLIs that need the existing local corpus run from the repository root. |
 | [build](build/) | Finance asset preparation and the [source ZIP](../docs/setup/SOURCE_ARCHIVE.md). |
 

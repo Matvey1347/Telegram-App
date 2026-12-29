@@ -6,6 +6,7 @@ import type {
   TelegramChannelNetworkChannelSummary,
   TelegramChannelNetworkKpiStatus,
 } from "@/lib/api";
+import { useUiText } from "@/i18n/ui-text";
 
 export function formatNumber(value: unknown, decimals = 0) {
   if (value == null || !Number.isFinite(Number(value))) return "-";
@@ -55,21 +56,22 @@ export function TelegramNetworkChannelsTable({
 }: {
   channels: TelegramChannelNetworkChannelSummary[];
 }) {
+  const tx = useUiText();
   return (
     <div className="table-scroll w-full rounded-lg border border-slate-700">
       <table className="w-max min-w-[1120px] text-sm">
         <thead className="bg-slate-900/60 text-slate-300">
           <tr>
-            <th className="w-56 px-3 py-2 text-left">Channel</th>
-            <th className="w-40 px-3 py-2 text-left">Username</th>
-            <th className="w-28 px-3 py-2 text-right">Subscribers</th>
-            <th className="w-32 px-3 py-2 text-right">Active estimate</th>
-            <th className="w-36 px-3 py-2 text-right">Paid active estimate</th>
-            <th className="w-28 px-3 py-2 text-right">View rate</th>
-            <th className="w-28 px-3 py-2 text-right">Spend</th>
-            <th className="w-28 px-3 py-2 text-right">Avg CPA</th>
-            <th className="w-28 px-3 py-2 text-right">Active CPA</th>
-            <th className="w-28 px-3 py-2 text-left">KPI status</th>
+            <th className="w-56 px-3 py-2 text-left">{tx("Channel")}</th>
+            <th className="w-40 px-3 py-2 text-left">{tx("Username")}</th>
+            <th className="w-28 px-3 py-2 text-right">{tx("Subscribers")}</th>
+            <th className="w-32 px-3 py-2 text-right">{tx("Active estimate")}</th>
+            <th className="w-36 px-3 py-2 text-right">{tx("Paid active estimate")}</th>
+            <th className="w-28 px-3 py-2 text-right">{tx("View rate")}</th>
+            <th className="w-28 px-3 py-2 text-right">{tx("Spend")}</th>
+            <th className="w-28 px-3 py-2 text-right">{tx("Avg CPA")}</th>
+            <th className="w-28 px-3 py-2 text-right">{tx("Active CPA")}</th>
+            <th className="w-28 px-3 py-2 text-left">{tx("KPI status")}</th>
           </tr>
         </thead>
         <tbody>

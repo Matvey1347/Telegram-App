@@ -12,6 +12,7 @@ import {
   CustomSelect,
   CurrencySelect,
   EditDeleteActions,
+  FormField,
   IconButton,
   DateInput,
   DateRangeInput,
@@ -102,6 +103,13 @@ describe("MasonryGrid", () => {
     expect(shortItem).toHaveStyle({ gridRowEnd: "span 120" });
     expect(tallItem).not.toHaveClass("md:col-start-1", "xl:col-start-1");
     expect(shortItem).not.toHaveClass("md:col-start-2", "xl:col-start-2");
+  });
+
+  it("measures a card that came in the place of another one", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ height: 90 } as DOMRect);
+    const { rerender } = render(<MasonryGrid><article key="a">First</article></MasonryGrid>);
+    rerender(<MasonryGrid><article key="b">Second</article></MasonryGrid>);
+    expect(screen.getByText("Second").parentElement?.parentElement).toHaveStyle({ gridRowEnd: "span 90" });
   });
 });
 
@@ -703,6 +711,27 @@ describe("CurrencySelect", () => {
     expect(screen.getByRole("button", { name: /🇬🇮.*GIP.*£/u })).toBeTruthy();
     expect(screen.getByRole("button", { name: /🇬🇲.*GMD.*D/u })).toBeTruthy();
   });
+
+  it.each([
+    ["грн", "UAH"], ["гривна", "UAH"], ["гривня", "UAH"], ["Украинская", "UAH"], ["українська", "UAH"], ["UAH", "UAH"], ["₴", "UAH"],
+    ["долл", "USD"], ["доллар", "USD"], ["$", "USD"], ["евро", "EUR"], ["євро", "EUR"], ["€", "EUR"],
+    ["злотый", "PLN"], ["злотий", "PLN"], ["zł", "PLN"], ["руб", "RUB"], ["рубль", "RUB"], ["тенге", "KZT"],
+  ])("finds a currency by the word people use, the usual one first: %s", async (word, code) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<CurrencySelect value="" currencies={Intl.supportedValuesOf("currency")} onChange={onChange} ariaLabel="Currency" />);
+    await user.click(screen.getByRole("button", { name: "Currency" }));
+    await user.type(screen.getByRole("textbox"), `${word}{Enter}`);
+    expect(onChange).toHaveBeenCalledWith(code);
+  });
+});
+
+describe("FormField", () => {
+  it("names a text field and moves the focus into it as a label", async () => {
+    render(<FormField as="label" label="Name"><Input /></FormField>);
+    await userEvent.click(screen.getByText("Name"));
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+  });
 });
 
 describe("Tooltip", () => {
@@ -862,5 +891,15 @@ describe("EditDeleteActions", () => {
   it("keeps IconButton edit blue by default", () => {
     render(<IconButton aria-label="edit" />);
     expect(screen.getByRole("button", { name: "edit" })).toHaveClass("bg-blue-600");
+  });
+});
+
+describe("IconButton kinds", () => {
+  it.each(["edit", "delete", "archive", "restore"] as const)("draws %s as a named square button", (kind) => {
+    render(<IconButton kind={kind} size="sm" aria-label={kind} />);
+    const button = screen.getByRole("button", { name: kind });
+    expect(button).toHaveAttribute("type", "button");
+    expect(button).toHaveClass("h-8", "w-8", "rounded-lg");
+    expect(button.querySelector("svg")).not.toBeNull();
   });
 });

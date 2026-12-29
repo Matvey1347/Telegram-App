@@ -38,7 +38,7 @@ export class TelegramAdvertiserCheckoutResolverService {
     if (!input.createAdvertiser) return null;
 
     const username = this.usernameFromInput(input);
-    const contact = this.contactFromInput(input, username);
+    const contact = this.contactFromInput(input);
     if (username || contact) {
       const where = username
         ? {
@@ -190,8 +190,7 @@ export class TelegramAdvertiserCheckoutResolverService {
     return value.trim().replace(/^@+/, '').toLowerCase();
   }
 
-  private contactFromInput(input: AdvertiserInput, username: string | null) {
-    if (username) return null;
+  private contactFromInput(input: AdvertiserInput) {
     const phone = this.normalizePhone(input.advertiserContact);
     if (phone) {
       return {
@@ -206,7 +205,7 @@ export class TelegramAdvertiserCheckoutResolverService {
   }
 
   private normalizePhone(value?: string | null) {
-    if (!value || value.includes('@') || /[a-z_]/i.test(value)) return null;
+    if (!value || value.includes('@') || /[\p{L}_]/u.test(value)) return null;
     return value.trim().replace(/[^\d+]/g, '') || null;
   }
 

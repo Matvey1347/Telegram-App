@@ -60,9 +60,9 @@ describe("crmMessageOriginLabel", () => {
 describe("CRM chat presentation", () => {
   it("labels calendar days in the local time zone", () => {
     const now = new Date(2026, 10, 28, 10);
-    expect(crmChatDayLabel(new Date(2026, 10, 28, 1), now)).toBe("Сегодня");
-    expect(crmChatDayLabel(new Date(2026, 10, 27, 23), now)).toBe("Вчера");
-    expect(crmChatDayLabel(new Date(2026, 10, 25), now)).toBe("25 ноября");
+    expect(crmChatDayLabel(new Date(2026, 10, 28, 1), now)).toBe("Today");
+    expect(crmChatDayLabel(new Date(2026, 10, 27, 23), now)).toBe("Yesterday");
+    expect(crmChatDayLabel(new Date(2026, 10, 25), now)).toBe("November 25");
     expect(crmChatDayLabel(new Date(2025, 10, 25), now)).toContain("2025");
   });
 
@@ -85,7 +85,7 @@ describe("CRM chat presentation", () => {
     });
     expect(presentation.inlineLinks).toEqual([[
       { text: "Open", url: "https://example.com", style: "success" },
-      { text: "Callback", unavailableReason: "Доступно в Telegram" },
+      { text: "Callback", unavailableReason: "Available in Telegram" },
     ]]);
   });
 
@@ -96,7 +96,7 @@ describe("CRM chat presentation", () => {
 
     expect(presentation.forwardSource).toEqual({
       author: "Private sender",
-      label: "Переслано от",
+      label: "Forwarded from",
     });
   });
 });

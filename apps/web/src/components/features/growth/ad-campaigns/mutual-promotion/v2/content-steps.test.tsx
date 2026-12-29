@@ -3,20 +3,20 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import "@/components/ui/v2/dialog-test";
 import type { CrossPromotionPlan } from "@telegram-system/shared";
-import { telegramAdSalesApi, type Promo, type TelegramChannel, type TelegramInviteLinkOption } from "@/lib/api";
-import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
+import { telegramAdSalesApi, telegramPublicationSchedulesApi, type Promo, type TelegramChannel, type TelegramInviteLinkOption } from "@/lib/api";
+import { I18nProvider } from "@/providers/i18n-provider";
+import { ToastProvider } from "@/providers/toast-provider";
 import { CreativeStep } from "./creative-step";
-import type { Exits } from "./exits";
-import type { WizardBot } from "./post-dialogs";
-import { PostStep } from "./post-step";
+import type { PostChoiceBot } from "@/components/features/telegram/post-choice/use-post-choice-bot";
 import type { TargetSource } from "./target-source";
 import { WhoStep } from "./who-step";
 
-const show = (node: ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
+const show = (node: ReactElement) => render(<I18nProvider initialLocale="en"><ToastProvider><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider></ToastProvider></I18nProvider>);
 const channel = (id: string) => ({ id, title: `Channel ${id}` }) as TelegramChannel;
 const channels = ["a", "b", "c"].map(channel);
-const bot: WizardBot = { connected: true, importStatus: () => "idle", sendStatus: "idle", error: "", take: vi.fn(), cancel: vi.fn(), send: vi.fn() };
+const bot: PostChoiceBot = { connected: true, username: "sys_bot", waitingFor: "", take: vi.fn(), cancel: vi.fn(), status: () => ({ state: "idle", failed: false, notListening: false }) };
 const source = (id: string): TargetSource => ({
   promos: [{ id: `p-${id}`, title: `Promo ${id}`, text: `Text ${id}` } as Promo, { id: `q-${id}`, title: `Second ${id}`, text: "More" } as Promo],
   promo: { id: `p-${id}`, title: `Promo ${id}`, text: `Text ${id}`, buttonRows: [] } as unknown as Promo,
@@ -27,7 +27,10 @@ const plan = {
   advertiser: { id: "crm", displayName: "Partner One", telegramUsername: "@partner_one", photoUrl: null }, publicationPost: {},
 } as unknown as CrossPromotionPlan;
 
-beforeEach(() => { vi.spyOn(telegramAdSalesApi, "searchAdvertisers").mockResolvedValue([]); });
+beforeEach(() => {
+  vi.spyOn(telegramAdSalesApi, "searchAdvertisers").mockResolvedValue([]);
+  vi.spyOn(telegramPublicationSchedulesApi, "occurrencesByChannels").mockResolvedValue({});
+});
 afterEach(() => { vi.restoreAllMocks(); });
 
 const who = (props: Partial<ComponentProps<typeof WhoStep>> = {}) => {
@@ -54,21 +57,27 @@ it("searches the CRM and explains what an unknown name needs", async () => {
 const creative = (ids: string[], props: Partial<ComponentProps<typeof CreativeStep>> = {}) => {
   const spies = { onTarget: vi.fn(), onPromo: vi.fn(), onLater: vi.fn(), onOwn: vi.fn(), onOwnPost: vi.fn() };
   show(<CreativeStep targets={ids.map((id) => ({ telegramChannelId: id, promoId: `p-${id}`, inviteLinkId: `l-${id}` }))} channels={channels} publishers={[]}
-    sources={Object.fromEntries(ids.map((id) => [id, source(id)]))} own={{ on: false, post: emptyCrossPromotionPost(), botTarget: "outbound" }}
+    sources={Object.fromEntries(ids.map((id) => [id, source(id)]))} own={{ on: false, value: { source: "bot", draft: null } }}
     bot={bot} onePost={false} linkTitle={() => "Link"} {...spies} {...props} />);
   return spies;
 };
 
-it("chooses a ready post, the bot or later for one channel", async () => {
+it("chooses a ready post, a post of its own or later for one channel", async () => {
   const user = userEvent.setup(), spies = creative(["a"]);
   expect(screen.getByRole("radio", { name: "Promo a" })).toBeChecked();
   await user.click(screen.getByRole("radio", { name: "Second a" }));
   expect(spies.onPromo).toHaveBeenCalledWith("a", "q-a");
   await user.click(screen.getByRole("button", { name: "Decide later" }));
   expect(spies.onLater).toHaveBeenCalledWith("a");
-  await user.click(screen.getByRole("button", { name: "From the bot" }));
-  expect(bot.take).toHaveBeenCalledWith("outbound");
   expect(screen.getByText("https://t.me/+a")).toBeVisible();
+  // The post of its own is asked for with the same choice as everywhere; nothing given yet leaves the promo.
+  await user.click(screen.getByRole("button", { name: "Create a post" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Own post" }));
+  expect(dialog.getAllByRole("radio").map((option) => option.textContent)).toEqual([expect.stringContaining("From the bot"), expect.stringContaining("Write here")]);
+  await user.click(dialog.getByRole("button", { name: "Get the post from the bot" }));
+  expect(bot.take).toHaveBeenCalledWith("own");
+  await user.click(dialog.getByRole("button", { name: "Done" }));
+  expect(spies.onOwn).not.toHaveBeenCalled();
 });
 
 it("folds three channels and names what is missing in a closed one", async () => {
@@ -99,17 +108,3 @@ it("shows and removes a separate link that is still sent after only its channel 
   expect(spies.onTarget).toHaveBeenCalledWith("a", { publisherInviteLinks: { gone: { id: "g", url: "https://t.me/+gone" } } });
 });
 
-it("adds and removes one more publication on the next day", async () => {
-  const user = userEvent.setup(), onExits = vi.fn(), onMode = vi.fn();
-  const settings = { formatIds: {}, times: { a: "10:00" }, dates: { a: "2026-12-22" } };
-  const exits: Exits = { publisherIds: ["a"], date: "2026-12-22", time: "10:00", post: emptyCrossPromotionPost(), publisherSettings: settings,
-    additionalPublisherPosts: [{ id: "second", post: emptyCrossPromotionPost(), settings: { ...settings, dates: { a: "2026-12-24" } } }] };
-  show(<PostStep exits={exits} mode="later" channel={channels[0]} bot={bot} onMode={onMode} onPost={vi.fn()} onExits={onExits} />);
-  expect(screen.getByRole("radio", { name: /Add later/ })).toBeChecked();
-  await user.click(screen.getByRole("radio", { name: /Write here/ }));
-  expect(onMode).toHaveBeenCalledWith("write");
-  await user.click(screen.getByRole("button", { name: /Add one more post/ }));
-  expect(onExits.mock.calls[0][0].additionalPublisherPosts[1].settings.dates).toEqual({ a: "2026-12-25" });
-  await user.click(screen.getByRole("button", { name: "Remove: One more post 1" }));
-  expect(onExits.mock.calls[1][0].additionalPublisherPosts).toEqual([]);
-});

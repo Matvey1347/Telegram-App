@@ -73,6 +73,8 @@ import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.
 import { TelegramChannelGptContextExporter } from './telegram-channel-gpt-context-exporter.service';
 import { TelegramChannelAiPlanningContextService } from './telegram-channel-ai-planning-context.service';
 import { TelegramSystemBotConfigService } from '../telegram-system-bot/telegram-system-bot-config.service';
+import { TelegramBotInviteCountersService } from './telegram-bot-invite-counters.service';
+import { TelegramBotInviteCreatorService } from './telegram-bot-invite-creator.service';
 import { TelegramBroadcastStatsService } from './telegram-broadcast-stats.service';
 import { TelegramChannelAdmissionSyncService } from './telegram-channel-admission-sync.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -124,6 +126,8 @@ import { TelegramManagedPostGroupPresentationService } from './telegram-managed-
 import { TelegramManagedPostHistoryService } from './telegram-managed-post-history.service';
 import { TelegramManagedPostMoveService } from './telegram-managed-post-move.service';
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
+import { TelegramEndingLinkCheckService } from './telegram-ending-link-check.service';
+import { TelegramManagedPostBrandingService } from './telegram-managed-post-branding.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 import { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed-post-premium-emoji-repair.service';
@@ -258,6 +262,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelGptContextExporter,
     TelegramChannelAiPlanningContextService,
     TelegramSystemBotConfigService,
+    TelegramBotInviteCountersService,
+    TelegramBotInviteCreatorService,
     TelegramChannelsSupportService,
     TelegramChannelAdmissionSyncService,
     TelegramChannelAccessService,
@@ -315,6 +321,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
       provide: TELEGRAM_LEGACY_WITHDRAWAL_APPROVALS,
       useFactory: () => telegramLegacyWithdrawalApprovals(),
     },
+    TelegramManagedPostBrandingService,
+    TelegramEndingLinkCheckService,
     TelegramManagedPostPublicationService,
     TelegramManagedPostPublisherService,
     TelegramManagedPostDeliveryDispatcherService,
@@ -363,8 +371,10 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPostBatchPublicationRunnerService,
   ],
   exports: [
+    TelegramBotInviteCreatorService,
     TelegramAiPostingContentModelService,
     TelegramInviteMembershipService,
+    TelegramChannelsSupportService,
     ChannelAvatarEmojiProcessorService,
     TelegramChannelRemindersDueService,
     TelegramOverduePostAlertService,

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { ErrorState, Button, Card, Textarea } from "@/components/ui/primitives";
 import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 
 type Publication = {
   topic?: string;
@@ -31,6 +32,8 @@ export function AiPostingReviewQueue({
   channelTitle: string;
   active: boolean;
 }) {
+  const tx = useUiText();
+  const locale = useUiLocale();
   const client = useQueryClient();
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -76,7 +79,7 @@ export function AiPostingReviewQueue({
   const reject = useMutation({
     mutationFn: async ({ run, index }: { run: TestRun; index: number }) => {
       const reason = reasons[`${run.id}:${index}`]?.trim();
-      if (!reason) throw new Error("Укажите причину отклонения.");
+      if (!reason) throw new Error(tx("Enter the reason for the rejection."));
       await act(run, index, "reject", reason);
     },
     onSuccess: refresh,
@@ -102,9 +105,9 @@ export function AiPostingReviewQueue({
     <Card className="space-y-4 border border-amber-800/60 bg-amber-950/10 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold">На одобрении</h2>
+          <h2 className="text-lg font-semibold">{tx("Waiting for approval")}</h2>
           <p className="text-sm text-neutral-400">
-            Публикации сохраняются только после вашего решения.
+            {tx("Posts are saved only after your decision.")}
           </p>
         </div>
         {pending.length > 1 && (
@@ -115,21 +118,21 @@ export function AiPostingReviewQueue({
               bulkApprove.mutate(pending.map(({ run, index }) => ({ run, index })))
             }
           >
-            Одобрить все ({pending.length})
+            {tx("Approve all ({count})", { count: pending.length })}
           </Button>
         )}
       </div>
       {query.isLoading ? (
-        <p role="status" className="text-sm text-neutral-400">Загружаем очередь…</p>
+        <p role="status" className="text-sm text-neutral-400">{tx("Loading the queue…")}</p>
       ) : query.isError ? (
-        <ErrorState text="Не удалось загрузить очередь." />
+        <ErrorState text={tx("Could not load the queue.")} />
       ) : pending.length ? (
         pending.map(({ run, post, index }) => {
           const itemKey = `${run.id}:${index}`;
           return (
             <div key={itemKey} className="space-y-3 rounded-lg border border-neutral-800 p-3">
               <p className="text-xs text-neutral-500">
-                {new Date(run.createdAt).toLocaleString("ru-RU")} · {post.topic || post.title}
+                {new Date(run.createdAt).toLocaleString(locale)} · {post.topic || post.title}
               </p>
               <TelegramPostPreview
                 channelTitle={channelTitle}
@@ -137,7 +140,7 @@ export function AiPostingReviewQueue({
                 imageUrls={post.imageUrls ?? (post.imageUrl ? [post.imageUrl] : [])}
               />
               <Textarea
-                aria-label="Редактировать перед одобрением"
+                aria-label={tx("Edit before approval")}
                 rows={5}
                 value={edits[itemKey] ?? post.text}
                 onChange={(event) =>
@@ -145,30 +148,30 @@ export function AiPostingReviewQueue({
                 }
               />
               <Textarea
-                aria-label="Причина отклонения"
+                aria-label={tx("Reason for rejection")}
                 rows={2}
                 value={reasons[itemKey] ?? ""}
                 onChange={(event) =>
                   setReasons((current) => ({ ...current, [itemKey]: event.target.value }))
                 }
-                placeholder="Причина отклонения"
+                placeholder={tx("Reason for rejection")}
               />
               <div className="flex flex-wrap gap-2">
                 <Button disabled={approve.isPending} onClick={() => approve.mutate({ run, index })}>
-                  {edits[itemKey] !== undefined ? "Сохранить правку и одобрить" : "Одобрить"}
+                  {edits[itemKey] !== undefined ? tx("Save the edit and approve") : tx("Approve")}
                 </Button>
                 <Button variant="secondary" disabled={reject.isPending} onClick={() => reject.mutate({ run, index })}>
-                  Отклонить
+                  {tx("Reject")}
                 </Button>
               </div>
             </div>
           );
         })
       ) : (
-        <p className="text-sm text-neutral-400">Новых публикаций на одобрении нет.</p>
+        <p className="text-sm text-neutral-400">{tx("No new posts are waiting for approval.")}</p>
       )}
       {(approve.isError || reject.isError || bulkApprove.isError) && (
-        <p role="alert" className="text-sm text-rose-300">Не удалось обработать публикацию. Обновите очередь и повторите действие.</p>
+        <p role="alert" className="text-sm text-rose-300">{tx("Could not process the post. Refresh the queue and try again.")}</p>
       )}
     </Card>
   );

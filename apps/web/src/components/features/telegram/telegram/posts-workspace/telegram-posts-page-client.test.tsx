@@ -16,6 +16,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => navigation.router,
 }));
 vi.mock("@/hooks/use-workspace-timezone", () => ({ useWorkspaceTimezone: () => "UTC" }));
+vi.mock("@/components/layout/v2/section-tabs", async (original) => ({
+  ...await original<typeof import("@/components/layout/v2/section-tabs")>(), useIsV2: () => true,
+}));
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -78,6 +81,12 @@ it("opens the regular AI Posting workspace without a report ID", async () => {
   await screen.findByText("Manual AI Posting");
   screen.getByText("Import and replan");
   expect(telegramChannelsApi.managedPostsPage).not.toHaveBeenCalled();
+});
+
+it("offers the summary when no channel can be selected for publishing", async () => {
+  vi.mocked(telegramChannelsApi.select).mockResolvedValue([]);
+  openPosts("", "");
+  expect(await screen.findByRole("link", { name: "Summary" })).toHaveAttribute("href", "/telegram-posts/summary");
 });
 
 it("pages through all saved posts including the twelve scheduled ones", async () => {

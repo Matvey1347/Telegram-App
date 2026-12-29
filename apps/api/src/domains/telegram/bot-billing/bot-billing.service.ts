@@ -119,7 +119,7 @@ export class BotBillingService {
     const membership = await this.admin(userId);
     const bot = await this.prisma.telegramBotIntegration.findFirst({
       where: { id: botIntegrationId, workspaceId: membership.workspaceId },
-      select: { id: true, workspaceId: true },
+      select: { id: true, workspaceId: true, applicationType: true },
     });
     if (!bot) throw new NotFoundException('Telegram bot not found');
     return bot;
@@ -314,6 +314,9 @@ export class BotBillingService {
     if (expiresAt && expiresAt <= new Date())
       throw new BadRequestException('Grant expiry must be in the future');
     return this.prisma.$transaction(async (tx) => {
+      // Serialize grants for this subscriber so concurrent requests cannot both
+      // pass the lifetime-gift check.
+      await tx.$queryRaw`SELECT id FROM "TelegramBotUser" WHERE id = ${subscriber.id} AND "workspaceId" = ${bot.workspaceId} FOR UPDATE`;
       const existing = await tx.botSubscriptionGrant.findUnique({
         where: { idempotencyKey: dto.idempotencyKey },
         include: { subscription: true },
@@ -329,6 +332,20 @@ export class BotBillingService {
           );
         }
         return existing.subscription;
+      }
+      if (bot.applicationType === 'FINANCE' && dto.source === 'GIFT') {
+        const lifetimeGift = await tx.botSubscription.findFirst({
+          where: {
+            workspaceId: bot.workspaceId,
+            botIntegrationId,
+            telegramBotUserId: subscriber.id,
+            source: 'GIFT',
+            status: { in: [BotSubscriptionStatus.ACTIVE, BotSubscriptionStatus.CANCELED] },
+            grants: { some: { revokedAt: null, expiresAt: null } },
+          },
+          select: { id: true },
+        });
+        if (lifetimeGift) throw new BadRequestException({ message: 'An active lifetime gift already exists', code: 'LIFETIME_GIFT_EXISTS' });
       }
       const subscription = await tx.botSubscription.create({
         data: {

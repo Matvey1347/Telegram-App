@@ -33,6 +33,8 @@ import { BotRuntimeAvatar } from "./bot-runtime-avatar";
 import { BotRuntimeEnvironmentTabs } from "./bot-runtime-environment-tabs";
 import { BotSupportPanel } from "./telegram-support-inbox";
 import { SupportBotIdentity } from "./support-bot-identity";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export function BotCardShell({
   bot,
@@ -55,6 +57,8 @@ export function BotCardShell({
   support?: SupportBotView;
   children: ReactNode;
 }) {
+  const tx = useUiText();
+  const ru = useOptionalI18n()?.locale === "ru";
   const hasSingleRuntime = bot.runtimes.length === 1;
   const [environment, setEnvironment] = useState<TelegramBotRuntimeEnvironment>(
     () => bot.runtimes[0]?.environment ?? "PRODUCTION",
@@ -94,24 +98,24 @@ export function BotCardShell({
                 {runtime?.username
                   ? `@${runtime.username.replace(/^@/, "")}`
                   : runtime
-                    ? "No public username"
-                    : "Local test bot is not configured"}
+                    ? tx("No public username")
+                    : tx("Local test bot is not configured")}
               </p>
             </div>
           </div>
         )}
         <div className="flex shrink-0 items-center gap-2">
-          {appType === "FINANCE" && <span className="rounded-full border border-sky-800 bg-sky-950 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">ENV</span>}
+          {appType === "FINANCE" && <span className="rounded-full border border-sky-800 bg-sky-950 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">{tx("ENV")}</span>}
           <TelegramCardActionsMenu
-            label={`Actions for ${runtime?.firstName || bot.label}`}
+            label={tx("Actions for {firstName}", { firstName: runtime?.firstName || bot.label })}
           >
             {configureHref ? (
               <TelegramCardMenuLink
                 href={configureHref}
                 label={
                   appType === "FINANCE"
-                    ? "Dashboard"
-                    : `View ${currentApp?.label || applicationLabel(appType)}`
+                    ? tx("Dashboard")
+                    : tx("View {label}", { label: currentApp?.label || applicationLabel(appType, ru) })
                 }
                 icon={
                   appType === "FINANCE" ? (
@@ -129,7 +133,7 @@ export function BotCardShell({
               <>
                 <TelegramCardMenuAction
                   label={
-                    checkingEnvironment === environment ? "Refreshing" : "Refresh"
+                    checkingEnvironment === environment ? tx("Refreshing") : tx("Refresh")
                   }
                   icon={
                     checkingEnvironment === environment ? (
@@ -142,25 +146,25 @@ export function BotCardShell({
                   onClick={() => onCheck(environment)}
                 />
                 <TelegramCardMenuAction
-                  label={runtime ? "Edit token" : "Add token"}
+                  label={runtime ? tx("Edit token") : tx("Add token")}
                   icon={<Pencil size={17} />}
                   onClick={() => onConfigureRuntime(environment)}
                 />
                 {hasSingleRuntime ? (
                   <TelegramCardMenuAction
-                    label={`Add ${additionalEnvironment === "LOCAL" ? "local" : "production"} version`}
+                    label={additionalEnvironment === "LOCAL" ? tx("Add local version") : tx("Add production version")}
                     icon={<Server size={17} />}
                     onClick={() => onConfigureRuntime(additionalEnvironment)}
                   />
                 ) : null}
                 <TelegramCardMenuAction
-                  label="Edit bot"
+                  label={tx("Edit bot")}
                   icon={<UserRoundPen size={17} />}
                   disabled={!runtime}
                   onClick={() => onEditProfile?.(environment)}
                 />
                 <TelegramCardMenuAction
-                  label="Change app"
+                  label={tx("Change app")}
                   icon={
                     <ArrowLeftRight data-testid="change-bot-app-icon" size={17} />
                   }
@@ -168,7 +172,7 @@ export function BotCardShell({
                 />
                 <div className="my-1 border-t border-neutral-800" />
                 <TelegramCardMenuAction
-                  label="Delete bot"
+                  label={tx("Delete bot")}
                   icon={<Trash2 size={17} />}
                   danger
                   onClick={() => onRequestDelete(environment)}
@@ -202,6 +206,7 @@ export function BotCardShell({
         <>
           {runtime ? (
             <RuntimeDetails
+              ru={ru}
               runtime={runtime}
               appType={appType}
               botId={bot.id}
@@ -231,21 +236,18 @@ export function RuntimeSetupState({
   environment: TelegramBotRuntimeEnvironment;
   onConfigure: () => void;
 }) {
-  const local = environment === "LOCAL";
+  const tx = useUiText();
+  const copy = SETUP[environment];
   return (
     <div className="mt-2 rounded-lg border border-dashed border-neutral-700 bg-neutral-900/60 p-2.5">
       <p className="text-sm font-medium text-neutral-100">
-        {local
-          ? "Local bot is not configured"
-          : "Production bot is not configured"}
+        {tx(copy.title)}
       </p>
       <p className="mt-1 text-xs text-neutral-400">
-        {local
-          ? "Connect a separate BotFather test token for this machine. It is kept separate from production."
-          : "Connect the production BotFather token to make this runtime available."}
+        {tx(copy.hint)}
       </p>
       <Button className="mt-2" onClick={onConfigure}>
-        {local ? "Connect local test bot" : "Connect production bot"}
+        {tx(copy.action)}
       </Button>
     </div>
   );
@@ -255,17 +257,19 @@ export function RuntimeDetails({
   appType,
   botId,
   hideEnvironmentLabel,
+  ru = false,
 }: {
   runtime: TelegramBotRuntimeSummary;
   appType: TelegramBotApplicationType;
   botId: string;
   hideEnvironmentLabel: boolean;
+  ru?: boolean;
 }) {
   const statusLabel = runtimeStatusLabel(runtime);
   return (
     <>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <Tooltip content={runtimeStatusTooltip(runtime)}>
+        <Tooltip content={runtimeStatusTooltip(runtime, ru)}>
           <StatusBadge tone={runtimeStatusTone(runtime)}>
             {statusLabel === "RUNNING" ? (
               <CheckCircle2 size={13} />
@@ -274,48 +278,55 @@ export function RuntimeDetails({
             ) : (
               <CircleX size={13} />
             )}
-            {statusLabel}
+            {ru ? RU_STATUS[statusLabel] : statusLabel}
           </StatusBadge>
         </Tooltip>
         <StatusBadge tone={appType === "NONE" ? "muted" : "info"}>
-          {runtimeAppPresentation(appType).emoji} {applicationLabel(appType)}
+          {runtimeAppPresentation(appType).emoji} {applicationLabel(appType, ru)}
         </StatusBadge>
         {appType === "FINANCE" ? (
           <span className="ml-auto text-xs text-neutral-500">
-            Finance App:{" "}
+            {ru ? "Приложение Finance:" : "Finance App:"}{" "}
             <RuntimeAppLink
               runtime={runtime}
               url={financeAppUrl(runtime, appType, botId)}
+              ru={ru}
             />
           </span>
         ) : null}
       </div>
       {!runtime.isProcessOwner ? (
         <p className="mt-2 rounded-lg border border-neutral-700 bg-neutral-900/60 p-2 text-xs text-neutral-300">
-          {hideEnvironmentLabel
-            ? "This bot is"
-            : `${runtime.environment === "LOCAL" ? "Local" : "Production"} runtime is`}{" "}
-          not running in this API process. Its saved webhook is not treated as
-          live.
+          {ru
+            ? `${hideEnvironmentLabel ? "Бот" : runtime.environment === "LOCAL" ? "Локальная версия" : "Рабочая версия"} не запущена в этом процессе API. Сохранённый webhook не считается активным.`
+            : `${hideEnvironmentLabel ? "This bot is" : `${runtime.environment === "LOCAL" ? "Local" : "Production"} runtime is`} not running in this API process. Its saved webhook is not treated as live.`}
         </p>
       ) : null}
       {runtime.isProcessOwner &&
       runtime.environment === "PRODUCTION" &&
       runtime.runtimeStatus !== "ACTIVE" ? (
         <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-100">
-          {hideEnvironmentLabel ? "Token" : "Production token"} is saved. Deploy
-          the production API with its public webhook URL to activate this
-          runtime.
+          {ru
+            ? "Токен сохранён. Разверните рабочий API с публичным webhook URL, чтобы активировать этот runtime."
+            : `${hideEnvironmentLabel ? "Token" : "Production token"} is saved. Deploy the production API with its public webhook URL to activate this runtime.`}
         </p>
       ) : null}
       {runtime.isProcessOwner &&
       runtime.environment === "LOCAL" &&
       runtime.runtimeStatus !== "ACTIVE" ? (
         <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-100">
-          {hideEnvironmentLabel ? "Token" : "Local token"} is saved. Run{" "}
-          <code className="rounded bg-amber-950/40 px-1">pnpm dev:bots</code> on
-          this computer to start the local API, web app and ngrok; the reachable
-          webhook is then registered automatically.
+          {ru ? (
+            <>
+              Токен сохранён. Запустите <code className="rounded bg-amber-950/40 px-1">pnpm dev:bots</code> на этом компьютере, чтобы поднять локальный API, веб-приложение и ngrok; доступный webhook тогда зарегистрируется автоматически.
+            </>
+          ) : (
+            <>
+              {hideEnvironmentLabel ? "Token" : "Local token"} is saved. Run{" "}
+              <code className="rounded bg-amber-950/40 px-1">pnpm dev:bots</code> on
+              this computer to start the local API, web app and ngrok; the reachable
+              webhook is then registered automatically.
+            </>
+          )}
         </p>
       ) : null}
       {runtime.lastRuntimeError || runtime.lastErrorMessage ? (
@@ -332,12 +343,14 @@ export function RuntimeDetails({
 function RuntimeAppLink({
   runtime,
   url,
+  ru,
 }: {
   runtime: TelegramBotRuntimeSummary;
   url: string | null;
+  ru: boolean;
 }) {
   const running = runtime.isProcessOwner && runtime.runtimeStatus === "ACTIVE";
-  if (!running || !url) return <>NOT RUNNING</>;
+  if (!running || !url) return <>{ru ? "не запущено" : "NOT RUNNING"}</>;
   return (
     <a
       href={url}
@@ -345,7 +358,7 @@ function RuntimeAppLink({
       rel="noreferrer"
       className="break-all text-sky-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
     >
-      RUNNING
+      {ru ? "запущено" : "RUNNING"}
     </a>
   );
 }
@@ -418,8 +431,20 @@ function webhookIsRunning(runtime: TelegramBotRuntimeSummary) {
     runtime.webhookConnectionStatus === "CONNECTED"
   );
 }
-function runtimeStatusTooltip(runtime: TelegramBotRuntimeSummary) {
+const RU_STATUS: Record<ReturnType<typeof runtimeStatusLabel>, string> = {
+  RUNNING: "работает",
+  STARTING: "запускается",
+  ERROR: "ошибка",
+  STOPPED: "выключен",
+};
+function runtimeStatusTooltip(runtime: TelegramBotRuntimeSummary, ru: boolean) {
   const label = runtimeStatusLabel(runtime);
+  if (ru) {
+    if (label === "RUNNING") return "Runtime активен, webhook подключён.";
+    if (label === "STARTING") return "Runtime запускается.";
+    if (label === "ERROR") return "Runtime остановлен из-за ошибки.";
+    return "Runtime или его webhook остановлен.";
+  }
   if (label === "RUNNING") {
     return "Runtime is active and its webhook is connected.";
   }
@@ -427,6 +452,19 @@ function runtimeStatusTooltip(runtime: TelegramBotRuntimeSummary) {
   if (label === "ERROR") return "Runtime stopped because of an error.";
   return "Runtime or its webhook is stopped.";
 }
-function applicationLabel(type: TelegramBotApplicationType) {
-  return type === "FINANCE" ? "Finance" : "Access";
+const SETUP: Record<TelegramBotRuntimeEnvironment, { title: string; hint: string; action: string }> = {
+  LOCAL: {
+    title: "Local bot is not configured",
+    hint: "Connect a separate BotFather test token for this machine. It is kept separate from production.",
+    action: "Connect local test bot",
+  },
+  PRODUCTION: {
+    title: "Production bot is not configured",
+    hint: "Connect the production BotFather token to make this runtime available.",
+    action: "Connect production bot",
+  },
+};
+function applicationLabel(type: TelegramBotApplicationType, ru: boolean) {
+  if (type === "FINANCE") return "Finance";
+  return ru ? "Доступ" : "Access";
 }

@@ -54,6 +54,12 @@ export type AdHypothesisSummary = {
   totalSpendDisplay?: number | null;
   displaySpendByCurrency?: DisplayMoney[];
   totalJoinedSubscribers: number;
+  totalLeftSubscribers?: number | null;
+  observedMembershipJoined?: number | null;
+  observedMembershipLeft?: number | null;
+  membershipIncomplete?: boolean;
+  /** Links without recorded events are counted by the drop from their synced peak. */
+  membershipEstimated?: boolean;
   totalPendingSubscribers: number;
   totalAttributedSubscribers: number;
   avgCpa?: number | null;

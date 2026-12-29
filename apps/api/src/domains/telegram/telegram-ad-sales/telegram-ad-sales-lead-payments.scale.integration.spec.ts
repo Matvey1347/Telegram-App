@@ -3,11 +3,12 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { payLeads } from './telegram-ad-sales-lead-payments';
+import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
 
 /** Task 381 (rest of 378): batch lead payment on 1/10/100 deals, local scratch
  * database only. The single Serializable transaction has a 30 s budget; the
  * measured timings are recorded in tasks/356-audit-hypotheses-check.md. */
-const connectionString = process.env.AD_SALES_TEST_DATABASE_URL;
+const connectionString = resolveAdSalesTestDatabaseUrl(process.env);
 const integration = connectionString ? describe : describe.skip;
 const TRANSACTION_BUDGET_MS = 30_000;
 

@@ -57,7 +57,12 @@ function useFixedPopoverPosition(
   return { style, portalHost };
 }
 
-export function DateInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
+export function DateInput({ triggerLabel, todayDate, ...props }: React.InputHTMLAttributes<HTMLInputElement> & {
+  /** Name of the button that opens the calendar; without it "Select <aria-label>". */
+  triggerLabel?: string;
+  /** Current date in the caller's timezone, when it differs from the browser's. */
+  todayDate?: string;
+}) {
   const i18n = useOptionalI18n();
   const locale =
     props.lang === "ru" || i18n?.locale === "ru" ? "ru-RU" : "en-GB";
@@ -136,13 +141,14 @@ export function DateInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
 
   return (
     <div ref={rootRef} className="relative">
-      <input {...(props as any)} type="hidden" value={value} />
       <button
         type="button"
         aria-label={
-          props["aria-label"] ? `Select ${props["aria-label"]}` : undefined
+          triggerLabel ?? (props["aria-label"] ? `${ui.select} ${props["aria-label"]}` : undefined)
         }
+        aria-describedby={props["aria-describedby"]}
         onClick={() => setOpen((v) => !v)}
+        data-field
         className={`flex min-h-9 w-full items-center justify-between rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left text-sm outline-none ring-blue-500 focus:ring ${props.className ?? ""}`}
       >
         <span className={selectedIso ? "text-white" : "text-neutral-400"}>
@@ -150,6 +156,7 @@ export function DateInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
         </span>
         <CalendarDays size={16} className="text-neutral-400" />
       </button>
+      <input {...(props as any)} type="hidden" value={value} />
       {open && popoverStyle
         ? createPortal(
             <div
@@ -202,7 +209,7 @@ export function DateInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
               <div className="grid grid-cols-7 gap-1">
                 {cells.map((cell) => {
                   const selected = cell.iso === selectedIso;
-                  const today = cell.iso === formatLocalDate(new Date());
+                  const today = cell.iso === (todayDate ?? formatLocalDate(new Date()));
                   return (
                     <button
                       key={`${cell.iso}-${cell.day}`}
@@ -220,19 +227,19 @@ export function DateInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
                 })}
               </div>
               <div className="mt-2 flex justify-between text-xs">
-                <button
+                {!props.required && <button
                   type="button"
                   className="text-neutral-400 hover:text-white"
                   onClick={() => commit("")}
                 >
                   {ui.clear}
-                </button>
+                </button>}
                 <button
                   type="button"
                   className="text-blue-300 hover:text-blue-200"
                   onClick={() => {
                     const now = new Date();
-                    const iso = formatLocalDate(now);
+                    const iso = todayDate ?? formatLocalDate(now);
                     commit(iso);
                     setOpen(false);
                   }}
@@ -358,6 +365,7 @@ export function DateRangeInput({
         type="button"
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
+        data-field
         className="flex w-full items-center justify-between rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left text-sm outline-none ring-blue-500 focus:ring disabled:opacity-50"
       >
         <span className={start || end ? "text-white" : "text-neutral-400"}>

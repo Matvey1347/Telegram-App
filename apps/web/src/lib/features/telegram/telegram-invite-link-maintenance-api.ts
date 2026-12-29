@@ -2,20 +2,25 @@ import type { AxiosInstance, AxiosRequestConfig } from "axios";
 
 import type { TelegramInviteLinkAccount } from "@telegram-system/shared";
 import type { TelegramInviteLink } from "@/lib/api-types";
+import { currentUiCopy } from "@/lib/ui-i18n";
 
 // Keep the slow MTProto invite creation mutation visible to the user.
-const createInviteLinkFeedbackConfig = {
-  feedback: {
-    title: "Creating invite link",
-    loadingMessage: "Creating the invite link in Telegram…",
-    successMessage: "Invite link created.",
-    errorMessage: "Telegram could not create the invite link.",
-  },
-} as never;
+function createInviteLinkFeedbackConfig() {
+  const ui = currentUiCopy();
+  return {
+    retryWorkspace: false,
+    feedback: {
+      title: ui.inviteLinkCreating,
+      loadingMessage: ui.inviteLinkCreatingInTelegram,
+      successMessage: ui.inviteLinkCreated,
+      errorMessage: ui.inviteLinkFailed,
+    },
+  } as never;
+}
 export function createTelegramInviteLinkMaintenanceApi(api: AxiosInstance, quietMutationConfig: AxiosRequestConfig) {
   return {
     inviteLinkAccounts: async (id: string, signal?: AbortSignal) =>
-      (await api.get<TelegramInviteLinkAccount[]>(`/telegram-channels/${id}/invite-links/accounts`, { signal })).data,
+      (await api.get<TelegramInviteLinkAccount[]>(`/telegram-channels/${id}/invite-links/accounts`, { signal, params: { includeUnavailable: true } })).data,
     registerInviteLink: async (id: string, url: string) =>
       (
         await api.post<{ id: string; name: string; url: string }>(
@@ -39,7 +44,7 @@ export function createTelegramInviteLinkMaintenanceApi(api: AxiosInstance, quiet
         await api.post<TelegramInviteLink>(
           `/telegram-channels/${id}/invite-links/create`,
           payload,
-          createInviteLinkFeedbackConfig,
+          createInviteLinkFeedbackConfig(),
         )
       ).data,
     refreshInactiveInviteLinks: async (id: string, mtprotoAccountId: string) =>

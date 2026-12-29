@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MtprotoAccountsPanel } from "./telegram-account-panels";
+import { BotAccountsPanel, MtprotoAccountsPanel } from "./telegram-account-panels";
 
 const {
   listAccounts,
@@ -584,4 +584,17 @@ describe("MtprotoAccountsPanel QR recovery", () => {
     finish({ isCodeViaApp: true });
     expect(await screen.findByText(/Enter code/)).toBeTruthy();
   });
+});
+
+it("hides the bot token in the connect dialog", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <BotAccountsPanel createOpen onCreateClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const token = await screen.findByPlaceholderText("123456:ABC...");
+  expect(token).toHaveAttribute("type", "password");
+  fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+  expect(token).toHaveAttribute("type", "text");
 });

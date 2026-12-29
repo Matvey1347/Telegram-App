@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { Logger } from '@nestjs/common';
 import { validateFinanceImportDocument } from '@consumer-finance/api/portability/finance-import-validator';
 import { exportFinanceData } from '@consumer-finance/api/catalog/finance-portability';
 
@@ -186,6 +187,31 @@ describe('exportFinanceData', () => {
     expect(models.financeDebtSettlementReceipt.findMany).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])('exports a payment history after its account changes (growth=%s)', async (withGrowth) => {
+    const { models, prisma } = fixture();
+    const account = { id: 'old-account', name: 'Old', emoji: null, type: 'CASH', currency: 'UAH', openingBalance: new Prisma.Decimal(0), archivedAt: null };
+    models.financeAccount.findMany.mockResolvedValueOnce([account, { ...account, id: 'new-account' }, { ...account, id: 'account-1' }]);
+    const existing = await models.financeTransaction.findMany();
+    models.financeTransaction.findMany.mockResolvedValueOnce([...existing, {
+      id: 'old-payment', accountId: 'old-account', categoryId: null, type: 'EXPENSE', purpose: 'ORDINARY',
+      amount: new Prisma.Decimal(5), economicAmount: new Prisma.Decimal(5), occurredAt: new Date('2026-09-01T00:00:00Z'),
+      description: null, merchantDisplay: null, items: [], recurringPaymentOccurrence: { recurringPaymentId: 'payment' },
+    }] as never);
+    models.financeRecurringPayment.findMany.mockResolvedValueOnce([{
+      id: 'payment', accountId: 'new-account', categoryId: null, name: 'Payment', amount: new Prisma.Decimal(5),
+      recurrence: 'MONTHLY', intervalCount: 1, nextOccurrenceAt: new Date('2026-10-01T00:00:00Z'),
+      scheduleTimezone: 'UTC', note: null, status: 'ACTIVE', necessity: 'UNSPECIFIED',
+    }] as never);
+    if (withGrowth) models.financeDebtGrowth.findMany.mockResolvedValueOnce([{
+      id: 'growth', debtId: 'debt-1', transactionId: 'transaction-origin', amount: new Prisma.Decimal(1), createdAt: new Date('2026-09-07T10:00:00Z'),
+    }] as never);
+    const document = await exportFinanceData(prisma as never, 'profile-1');
+    expect(validateFinanceImportDocument(document)).toBe(document);
+    expect(document.data.transactions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ref: 'old-payment', accountRef: 'old-account', recurringPaymentRef: 'payment' }),
+    ]));
+  });
+
   it('exports profile-scoped growth references and exact amounts', async () => {
     const { models, prisma } = fixture();
     models.financeDebtGrowth.findMany.mockResolvedValueOnce([
@@ -214,6 +240,7 @@ describe('exportFinanceData', () => {
   });
 
   it('refuses to export growth linked to a transaction missing from the snapshot', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const { models, prisma } = fixture();
     models.financeDebtGrowth.findMany.mockResolvedValueOnce([
       {
@@ -228,6 +255,8 @@ describe('exportFinanceData', () => {
       exportFinanceData(prisma as never, 'profile-1'),
     ).rejects.toMatchObject({ status: 409 });
     expect(models.financeDataExportReceipt.create).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith({ code: 'FINANCE_IMPORT_INVALID', path: 'data.debtGrowths[0].transactionRef' });
+    warn.mockRestore();
   });
 
   it('exports debts with v2 links and accepts legacy settled debts without receipts', async () => {

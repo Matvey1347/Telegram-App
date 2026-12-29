@@ -2,6 +2,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { TelegramMessageTemplateChannelSource } from "@telegram-system/shared";
 import { TelegramChannelMessageTemplateOrder } from "./telegram-channel-message-template-order";
+import { I18nProvider } from "@/providers/i18n-provider";
+
+const appearance = vi.hoisted(() => ({ design: "classic" }));
+vi.mock("@/providers/appearance-provider", () => ({
+  useAppearance: () => ({ appearance: { design: appearance.design, theme: "light" } }),
+}));
 
 const channel = (
   id: string,
@@ -132,5 +138,92 @@ describe("TelegramChannelMessageTemplateOrder", () => {
       screen.getByRole("button", { name: "Move Business group down" }),
     );
     expect(onOrderChange).toHaveBeenCalledWith(["growth", "business"]);
+  });
+
+  it("keeps the saved group name independent of the interface language", () => {
+    appearance.design = "v2";
+    const onGroupLabelsChange = vi.fn();
+    render(
+      <I18nProvider initialLocale="ru">
+        <TelegramChannelMessageTemplateOrder
+          channels={[channel("first", "First")]}
+          groupChannels={true}
+          groupMode="CUSTOM"
+          groupLabels={{}}
+          groupHeaderTemplate=""
+          onOrderChange={vi.fn()}
+          onGroupChannelsChange={vi.fn()}
+          onGroupModeChange={vi.fn()}
+          onGroupLabelsChange={onGroupLabelsChange}
+          onGroupHeaderTemplateChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByPlaceholderText("{{group}} — каналов: {{count}}"),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Группировать каналы по" }));
+    fireEvent.click(screen.getByRole("option", { name: /Сеть/ }));
+    expect(onGroupLabelsChange).toHaveBeenCalledWith({ first: "No network" });
+    appearance.design = "classic";
+  });
+
+  it("keeps the classic hint right under its heading, outside the section spacing", () => {
+    render(
+      <TelegramChannelMessageTemplateOrder
+        channels={[channel("first", "First")]}
+        groupChannels={false}
+        groupMode="CUSTOM"
+        groupLabels={{}}
+        groupHeaderTemplate=""
+        onOrderChange={vi.fn()}
+        onGroupChannelsChange={vi.fn()}
+        onGroupModeChange={vi.fn()}
+        onGroupLabelsChange={vi.fn()}
+        onGroupHeaderTemplateChange={vi.fn()}
+      />,
+    );
+
+    // As siblings in the section, "space-y-3" pushes them 12px apart.
+    const heading = screen.getByRole("heading", { name: "Channel order" });
+    expect(heading.parentElement).not.toHaveClass("space-y-3");
+    expect(heading.nextElementSibling).toHaveTextContent(/Move channels into the order/);
+  });
+
+  it("keeps picture icons of channels and networks square", () => {
+    const picture = {
+      type: "image" as const,
+      id: "icon",
+      url: "https://example.test/icon.png",
+      name: "icon",
+    };
+    render(
+      <TelegramChannelMessageTemplateOrder
+        channels={[
+          {
+            ...channel("first", "First"),
+            iconPresentation: picture,
+            networkGroups: [
+              { name: "Business", emojiSource: "💼", iconPresentation: picture },
+            ],
+          },
+        ]}
+        groupChannels={true}
+        groupMode="NETWORK"
+        groupLabels={{}}
+        groupHeaderTemplate=""
+        onOrderChange={vi.fn()}
+        onGroupChannelsChange={vi.fn()}
+        onGroupModeChange={vi.fn()}
+        onGroupLabelsChange={vi.fn()}
+        onGroupHeaderTemplateChange={vi.fn()}
+      />,
+    );
+
+    const images = [...document.querySelectorAll("img")];
+    expect(images).toHaveLength(2);
+    for (const image of images)
+      expect(image.closest("[class*='!h-5']")).toHaveClass("!rounded-none", "!bg-transparent");
   });
 });

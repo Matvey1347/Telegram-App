@@ -1,5 +1,6 @@
 "use client";
 import { useLeadText } from "./lead-copy";
+import { useQualificationText } from "./qualification-copy";
 import Link from "@/components/navigation/link";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -17,12 +18,15 @@ import {
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { LeadCandidatePicker } from "./lead-candidate-picker";
 import { LeadContactPicker } from "./lead-contact-picker";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadCandidateActions({
   candidate,
 }: {
   candidate: LeadCandidateView;
 }) {
+  const tx = useUiText();
   const t = useLeadText();
+  const riskText = useQualificationText();
   const client = useQueryClient();
   const [confirmed, setConfirmed] = useState<number[]>(
     candidate.contacts.flatMap((v, i) => (v.confirmed ? [i] : [])),
@@ -84,7 +88,7 @@ export function LeadCandidateActions({
       <h3 className="font-semibold">{t("Human review & CRM")}</h3>
       <p className="text-xs text-neutral-400">
         {t(
-          "Confirm each public business contact and its role from evidence. A destination link does not prove ownership. Risk signals are not a fraud verdict.",
+          tx("Confirm each public business contact and its role from evidence. A destination link does not prove ownership. Risk signals are not a fraud verdict."),
         )}
       </p>
       <div className="space-y-2">
@@ -110,14 +114,14 @@ export function LeadCandidateActions({
           </label>
         ))}
       </div>
-      <FormField label={t("Reviewed risk status")}>
+      <FormField label={t(tx("Reviewed risk status"))}>
         <Select
-          aria-label={t("Reviewed risk status")}
+          aria-label={t(tx("Reviewed risk status"))}
           value={risk}
           onChange={(e) => setRisk(e.target.value as LeadRiskStatus)}
         >
           {["NEEDS_REVIEW", "ACCEPTABLE", "SUSPICIOUS", "REJECTED"].map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>{riskText(v)}</option>
           ))}
         </Select>
       </FormField>
@@ -127,7 +131,7 @@ export function LeadCandidateActions({
           disabled={mutation.isPending}
           onClick={() => mutation.mutate("APPROVE")}
         >
-          {t("Approve candidate")}
+          {t(tx("Approve candidate"))}
         </Button>
         <Button
           className="max-w-full !whitespace-normal"
@@ -135,7 +139,7 @@ export function LeadCandidateActions({
           disabled={mutation.isPending}
           onClick={() => mutation.mutate("REJECT")}
         >
-          {t("Reject candidate")}
+          {t(tx("Reject candidate"))}
         </Button>
       </div>
       {candidate.contactId ? (
@@ -172,7 +176,7 @@ export function LeadCandidateActions({
               }
               onClick={() => mutation.mutate("CREATE_CLIENT")}
             >
-              {t("Create CRM client")}
+              {t(tx("Create CRM client"))}
             </Button>
             <Button
               className="max-w-full !whitespace-normal"
@@ -180,7 +184,7 @@ export function LeadCandidateActions({
               disabled={!approved || !businessConfirmed}
               onClick={() => setLink(!link)}
             >
-              {t("Link existing CRM client")}
+              {t(tx("Link existing CRM client"))}
             </Button>
           </div>
           {link ? (
@@ -195,7 +199,7 @@ export function LeadCandidateActions({
                 disabled={!contact || mutation.isPending}
                 onClick={() => mutation.mutate("LINK")}
               >
-                {t("Confirm client link")}
+                {t(tx("Confirm client link"))}
               </Button>
             </div>
           ) : null}
@@ -207,12 +211,12 @@ export function LeadCandidateActions({
         onClick={() => setMerge(!merge)}
         aria-expanded={merge}
       >
-        Review duplicate merge
+        {tx("Review duplicate merge")}
       </Button>
       {merge ? (
         <div className="space-y-3">
           <h4 className="text-sm font-semibold">
-            Possible aliases — manual decision only
+            {tx("Possible aliases — manual decision only")}
           </h4>
           {candidate.aliases.map((v) => (
             <p className="text-xs text-neutral-400" key={v.id}>
@@ -234,7 +238,7 @@ export function LeadCandidateActions({
               checked={same}
               onChange={(e) => setSame(e.target.checked)}
             />
-            I verified these records represent the same advertiser
+            {tx("I verified these records represent the same advertiser")}
           </label>
           <Button
             className="max-w-full !whitespace-normal"
@@ -242,7 +246,7 @@ export function LeadCandidateActions({
             disabled={!alias || !same || mutation.isPending}
             onClick={() => mutation.mutate("MERGE")}
           >
-            Merge reviewed duplicate
+            {tx("Merge reviewed duplicate")}
           </Button>
         </div>
       ) : null}
@@ -250,7 +254,7 @@ export function LeadCandidateActions({
       {mutation.isError ? (
         <p role="alert" className="text-sm text-amber-200">
           {t(
-            "Review failed. Permissions, revision, evidence or CRM linkage may have changed. Reload details before retrying.",
+            tx("Review failed. Permissions, revision, evidence or CRM linkage may have changed. Reload details before retrying."),
           )}
         </p>
       ) : null}

@@ -1,6 +1,7 @@
 "use client";
 
 import { SYSTEM_BRAND } from "@/lib/app-brand";
+import { tabName } from "@/lib/tab-names";
 
 const APP_NAME = "Telegram System";
 
@@ -70,12 +71,6 @@ export function buildRouteTabIdentityCacheKey({
   return `${pathname}?${normalized.toString()}`;
 }
 
-function pageTitle(section: string, entityTitle?: string | null) {
-  return entityTitle?.trim()
-    ? `${section} · ${entityTitle.trim()} · ${APP_NAME}`
-    : `${section} · ${APP_NAME}`;
-}
-
 function parseTelegramTab(value: string | null) {
   return value === "networks" || value === "accounts" || value === "bot"
     ? value
@@ -120,7 +115,10 @@ function telegramPostsRouteView(
 export function resolveRouteTabIdentity({
   pathname,
   searchParams,
-}: RouteResolverInput): TabIdentity {
+  locale,
+}: RouteResolverInput & { locale?: string | null }): TabIdentity {
+  const pageTitle = (section: string, key?: string) =>
+    `${tabName(section, locale, key)} · ${APP_NAME}`;
   const get = (key: string) => searchParams?.get(key) ?? null;
 
   if (pathname === "/") {
@@ -138,14 +136,14 @@ export function resolveRouteTabIdentity({
   }
   if (pathname.startsWith("/finance/")) {
     return {
-      title: "Finance",
+      title: tabName("Finance", locale),
       emoji: "💰",
       color: "#166534",
       iconUrl: SYSTEM_BRAND.financeFavicon,
     };
   }
   if (pathname === "/accounts") {
-    return { title: pageTitle("Accounts"), emoji: "💳", color: "#1d4ed8" };
+    return { title: pageTitle("Accounts", "Money accounts"), emoji: "💳", color: "#1d4ed8" };
   }
   if (pathname === "/transactions") {
     return { title: pageTitle("Transactions"), emoji: "🧾", color: "#92400e" };

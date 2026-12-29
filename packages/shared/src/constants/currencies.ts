@@ -79,6 +79,45 @@ export function currencyPresentation(currency: string): CurrencyPresentation {
   };
 }
 
+/** How people call the currencies they use most; their full names are known in three languages anyway. */
+const CURRENCY_NICKNAMES: Record<string, string> = {
+  UAH: 'грн гривна гривны гривен гривня гривні гривень hryvnia',
+  USD: 'доллары долары бакс баксы dollar bucks',
+  EUR: 'евро євро euro',
+  PLN: 'злотый злотые злотых злотий злоті зл zloty',
+  RUB: 'руб рубль рубли рублей rouble ruble',
+  GBP: 'фунт фунты pound',
+  KZT: 'тенге тг tenge',
+};
+const searchTexts = new Map<string, string>();
+
+/** What a currency is found by, apart from its code and symbol: names in Russian, Ukrainian and English. */
+export function currencySearchText(currency: string): string {
+  const code = currency.trim().toUpperCase();
+  const known = searchTexts.get(code);
+  if (known !== undefined) return known;
+  const names = ['ru', 'uk', 'en'].map((locale) => {
+    try {
+      return new Intl.DisplayNames(locale, { type: 'currency' }).of(code);
+    } catch {
+      return '';
+    }
+  });
+  const text = [...names, CURRENCY_NICKNAMES[code]].filter(Boolean).join(' ');
+  searchTexts.set(code, text);
+  return text;
+}
+
+/** The currencies used most stand first, so "руб" or "долл" finds the expected one at the top. */
+export function byCurrencyUse(first: string, second: string): number {
+  const place = (code: string) => {
+    const index = Object.keys(CURRENCY_NICKNAMES).indexOf(code);
+    return index < 0 ? Infinity : index;
+  };
+  const [a, b] = [place(first), place(second)];
+  return a === b ? first.localeCompare(second) : a < b ? -1 : 1;
+}
+
 export function currencySelectLabel(currency: string): string {
   const { code, symbol, flag } = currencyPresentation(currency);
   return `${flag} ${symbol} ${code}`;

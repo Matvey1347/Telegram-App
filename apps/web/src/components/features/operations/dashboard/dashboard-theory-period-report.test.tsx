@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { DashboardPostcardEvidence } from "@telegram-system/shared";
 import { TheoryPeriodReport } from "./dashboard-theory-period-report";
@@ -22,6 +22,33 @@ const report: Report = {
 };
 
 describe("theory period report", () => {
+  it("shows the postcard network, requests and missing VPs without prices", () => {
+    const postcard: Report = {
+      ...report,
+      postcardResult: {
+        startedOn: "2026-12-12", waiting: 91, beforeStart: 33, missingPromotions: 0,
+        channels: [
+          { id: "a", title: "Канал A", startCount: 2726, startDate: "2026-12-12", currentCount: 2681 },
+          { id: "b", title: "Канал B", startCount: 8602, startDate: "2026-12-11", currentCount: 8517 },
+        ],
+      },
+    };
+    const { rerender } = render(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={postcard} ru />);
+    expect(screen.getByText("Листівки")).toBeInTheDocument();
+    expect(screen.getByText("Канал A")).toBeInTheDocument();
+    expect(screen.getByText(/2\s?726 → 2\s?681/)).toBeInTheDocument();
+    expect(screen.getByText("11 дек → сейчас")).toBeInTheDocument();
+    expect(screen.getByText("Сейчас ждут заявок по ссылкам ВП")).toBeInTheDocument();
+    expect(screen.getByText("91")).toBeInTheDocument();
+    expect(screen.getByText("до 12 дек уже ждали 33")).toBeInTheDocument();
+    expect(screen.getByText("ВП, по которым пока нет данных")).toBeInTheDocument();
+    expect(screen.queryByText("Потрачено")).not.toBeInTheDocument();
+    expect(screen.queryByText("Отписались")).not.toBeInTheDocument();
+    rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={{ ...postcard, postcardResult: { ...postcard.postcardResult!, beforeStart: null } }} ru />);
+    expect(screen.queryByText(/уже ждали/)).not.toBeInTheDocument();
+    rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={report} ru />);
+    expect(screen.getByText("Потрачено")).toBeInTheDocument();
+  });
   it("shows the ongoing period, VP metrics, prices and estimate reason", () => {
     render(
       <TheoryPeriodReport
@@ -49,6 +76,13 @@ describe("theory period report", () => {
       within(region).getByText("Цена за 1000 просмотров"),
     ).toBeInTheDocument();
     expect(within(region).getByText(/0[.,]00042/)).toBeInTheDocument();
+  });
+  it("keeps spending and prices closed until they are opened", () => {
+    render(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={report} ru />);
+    for (const main of ["Просмотры", "Заявки", "Отписались с ВП"]) expect(screen.getByText(main)).toBeVisible();
+    for (const rest of ["Потрачено", "Цена заявки", "Цена просмотра"]) expect(screen.getByText(rest)).not.toBeVisible();
+    fireEvent.click(screen.getByText("Расходы и цены"));
+    expect(screen.getByText("Потрачено")).toBeVisible();
   });
   it("explains missing data in English for a completed period", () => {
     const missing: Report = {

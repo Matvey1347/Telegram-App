@@ -1,0 +1,26 @@
+/* One line per channel: a table on a computer, a name with facts under it on a phone. */
+.page { max-width: 1100px; margin-inline: auto; }
+.table { margin-top: 14px; }
+.head { display: none; }
+.row { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1.25fr); gap: 8px 12px; padding: 14px 6px; margin-inline: -6px; border-bottom: 1px solid var(--nx-line); }
+.table[data-cost="false"] .row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.table li:last-child .row { border-bottom: 0; }
+.row:is(a):active { background: var(--color-neutral-950); }
+.row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 12px; }
+.channel { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.channel b { min-width: 0; font-size: 15px; font-weight: 640; overflow-wrap: anywhere; }
+.fact { min-width: 0; font-size: 15px; font-weight: 640; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fact small { display: block; color: var(--color-neutral-500); font-size: 12px; font-weight: 450; }
+.fact[data-muted="true"] > span { color: var(--color-neutral-500); font-size: 13px; font-weight: 450; }
+.fact > span.note { display: block; margin-top: 2px; color: var(--color-neutral-500); font-size: 12px; font-weight: 450; }
+@media (hover: hover) and (pointer: fine) { .row:is(a):hover { background: var(--color-neutral-950); } }
+@media (min-width: 900px) {
+  .head, .row, .table[data-cost="false"] .row { grid-template-columns: minmax(0, 2.2fr) minmax(0, .8fr) minmax(0, 1.2fr) minmax(0, 1.2fr); align-items: center; gap: 24px; }
+  .table[data-cost="false"] :is(.head, .row) { grid-template-columns: minmax(0, 2.2fr) minmax(0, .8fr) minmax(0, 1.2fr); }
+  .head { display: grid; margin-inline: -6px; padding: 0 6px 8px; border-bottom: 1px solid var(--nx-line); color: var(--color-neutral-500); font-size: 13px; }
+  .row { min-height: 64px; padding-block: 11px; }
+  .channel { grid-column: auto; }
+  /* The column heading names the fact; the label stays for screen readers. */
+  .fact small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .fact { position: relative; }
+}

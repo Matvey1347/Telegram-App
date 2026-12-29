@@ -2,6 +2,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 
 type HydratedTelegramPostMetrics = {
   id: string;
+  workspaceId: string;
   telegramMessageId: string;
   viewsCount: number | null;
   forwardsCount: number | null;
@@ -46,6 +47,7 @@ export async function hydrateManagedTelegramPosts(
     where: { workspaceId, OR: [...managedPostKeys.values()] },
     select: {
       id: true,
+      workspaceId: true,
       telegramChannelId: true,
       telegramMessageId: true,
       viewsCount: true,

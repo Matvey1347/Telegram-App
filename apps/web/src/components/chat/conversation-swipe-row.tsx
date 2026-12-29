@@ -21,7 +21,7 @@ export function ConversationSwipeRow({ height, actions, open, onOpenChange, chil
   const count = [actions.archive, actions.status, actions.remove].filter(Boolean).length;
   const panel = count * SWIPE_BUTTON_WIDTH;
   const ref = useRef<HTMLDivElement>(null);
-  const gesture = useRef<{ x: number; y: number; base: number; active: boolean } | null>(null);
+  const gesture = useRef<{ x: number; y: number; base: number; active: boolean; offset: number } | null>(null);
   const suppressClick = useRef(false);
   const [drag, setDrag] = useState<number | null>(null);
   const [leaving, setLeaving] = useState<number | null>(null);
@@ -34,7 +34,12 @@ export function ConversationSwipeRow({ height, actions, open, onOpenChange, chil
 
   const down = (event: PointerEvent) => {
     if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0) || insidePanel(event)) return;
-    gesture.current = { x: event.clientX, y: event.clientY, base: open ? -panel : 0, active: false };
+    const base = open ? -panel : 0;
+    gesture.current = { x: event.clientX, y: event.clientY, base, active: false, offset: base };
+    // Preserve the original click target while the mouse is still deciding to drag.
+    if (event.pointerType === "mouse" && event.target instanceof Element) {
+      event.target.setPointerCapture?.(event.pointerId);
+    }
   };
   const move = (event: PointerEvent<HTMLDivElement>) => {
     const g = gesture.current;
@@ -43,11 +48,19 @@ export function ConversationSwipeRow({ height, actions, open, onOpenChange, chil
     if (!g.active) {
       const intent = dragIntent(dx, event.clientY - g.y);
       if (!intent) return;
-      if (intent === "scroll") { gesture.current = null; return; }
+      if (intent === "scroll") {
+        gesture.current = null;
+        const target = event.target;
+        if (event.pointerType === "mouse" && target instanceof Element && target.hasPointerCapture?.(event.pointerId)) {
+          target.releasePointerCapture(event.pointerId);
+        }
+        return;
+      }
       g.active = true;
       try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* synthetic pointer */ }
     }
-    setDrag(Math.min(0, Math.max(-width(), g.base + dx)));
+    g.offset = Math.min(0, Math.max(-width(), g.base + dx));
+    setDrag(g.offset);
   };
   const up = () => {
     const g = gesture.current;
@@ -55,7 +68,7 @@ export function ConversationSwipeRow({ height, actions, open, onOpenChange, chil
     if (!g?.active) return;
     suppressClick.current = true;
     setTimeout(() => { suppressClick.current = false; }, 0);
-    const released = drag ?? g.base;
+    const released = g.offset;
     setDrag(null);
     const outcome = swipeOutcome(released, panel, width());
     if (outcome === "full" && actions.archive) {
@@ -77,7 +90,7 @@ export function ConversationSwipeRow({ height, actions, open, onOpenChange, chil
   const buttonClass = "grid h-full w-16 shrink-0 place-items-center text-white";
 
   return <div ref={ref} role="presentation" className="relative overflow-hidden" style={{ height }}
-    onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onClickCapture={clickCapture}>
+    onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onDragStart={(event) => event.preventDefault()} onClickCapture={clickCapture}>
     <div data-swipe-panel aria-hidden={!revealed} className="absolute inset-y-0 right-0 flex justify-end overflow-hidden"
       style={{ width: -offset, transition: drag === null ? "width 180ms ease" : "none" }}>
       {actions.archive && <button type="button" tabIndex={revealed ? 0 : -1} aria-label={actions.archive.label}

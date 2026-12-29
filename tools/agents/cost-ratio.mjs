@@ -30,11 +30,22 @@ export function overBudget(tasks, state) {
   return out;
 }
 
+// The same share over the last days. The whole-history ratio moves too slowly to
+// show whether a saving measure works (#9874).
+export function recentLine(state, { limitPct = COORDINATION_LIMIT_PCT } = {}) {
+  const { days, coordUsd, devUsd } = state?.recent ?? {};
+  if (!(devUsd > 0)) return null;
+  const ratioPct = (coordUsd / devUsd) * 100;
+  return `За ${days} дней: ${pct(ratioPct)}% (${usd(coordUsd)} из ${usd(devUsd)}, порог ${limitPct}%)${ratioPct > limitPct ? ": превышен" : ""}.`;
+}
+
 // Flags for the digest and the site: ratio first, then budget overruns.
 export function costFlags(tasks, state, opts) {
   const r = costRatio(state, opts);
   const flags = [];
   if (r.ratioPct !== null) flags.push(r.line);
+  const recent = recentLine(state, opts);
+  if (recent) flags.push(recent);
   for (const b of overBudget(tasks, state)) flags.push(b.line);
   return { ratio: r, flags };
 }

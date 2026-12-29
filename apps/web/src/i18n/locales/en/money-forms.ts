@@ -1,4 +1,8 @@
 const moneyForms = {
+  "moneyForm.chooseAccount": "Choose an available account",
+  "moneyForm.chooseCategory": "Choose a category",
+  "moneyForm.accountsFailed": "Could not load accounts",
+  "moneyForm.retry": "Retry",
   "moneyForm.cancel": "Cancel",
   "moneyForm.lowBalance": "The account holds less",
   "moneyForm.lowBalanceNote": "You can still record it.",
@@ -6,6 +10,7 @@ const moneyForms = {
   "moneyForm.whatToRecord": "What to record",
   "moneyForm.today": "Today",
   "moneyForm.noDescription": "no description",
+  "moneyForm.date": "Date",
   "moneyForm.description": "Description",
   "moneyForm.income": "Income",
   "moneyForm.expense": "Expense",

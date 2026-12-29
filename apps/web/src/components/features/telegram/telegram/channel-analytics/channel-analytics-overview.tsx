@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel, moneyNumber } from "@/lib/features/finance/currency-label";
 import { Fragment, type ReactNode } from "react";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import type { TelegramChannel, TelegramChannelFinancialSummary } from "@/lib/api";
@@ -15,6 +16,7 @@ import {
 } from "./channel-analytics-format";
 import { SimplePanel, SnapshotItem } from "./channel-analytics-primitives";
 import type { SettingsState } from "./use-channel-analytics-queries";
+import { useUiText } from "@/i18n/ui-text";
 
 export function OverviewPanelSkeleton({ title }: { title: string }) {
   return (
@@ -43,87 +45,88 @@ function OverviewGrid({ children }: { children: ReactNode }) {
 }
 
 export function AudienceOverview({ audience }: { audience: any }) {
+  const tx = useUiText();
   return (
-    <SimplePanel title="Audience overview">
+    <SimplePanel title={tx("Audience overview")}>
       {audience?.dataQualityWarning ? (
         <div className="mb-2 rounded-lg border border-amber-700/70 bg-amber-950/30 px-3 py-2 text-xs font-medium text-amber-100">
-          {audience.dataQualityWarning}
+          {tx(audience.dataQualityWarning)}
         </div>
       ) : null}
       <OverviewGrid>
         <SnapshotItem
-          label="Subscribers"
+          label={tx("Subscribers")}
           value={formatNullableNumber(audience?.subscribersCount)}
         />
         <SnapshotItem
-          label="Known fake subscribers"
+          label={tx("Known fake subscribers")}
           value={formatNumber(audience?.knownFakeSubscribersCount)}
         />
         <SnapshotItem
-          label="Effective subscribers"
+          label={tx("Effective subscribers")}
           value={formatNullableNumber(audience?.effectiveSubscribersCount)}
         />
         <SnapshotItem
-          label="Own views per post"
+          label={tx("Own views per post")}
           value={formatNumber(audience?.ownViewsPerPost)}
         />
         <SnapshotItem
-          label="Own reactions per post"
+          label={tx("Own reactions per post")}
           value={formatNumber(audience?.ownReactionsPerPost)}
         />
         <SnapshotItem
-          label="Active subscribers"
+          label={tx("Active subscribers")}
           value={formatNullableNumber(audience?.activeSubscribersEstimate)}
         />
         <SnapshotItem
-          label="Raw active estimate"
+          label={tx("Raw active estimate")}
           value={formatNullableNumber(audience?.rawActiveSubscribersEstimate)}
         />
         <SnapshotItem
-          label="Capped active estimate"
+          label={tx("Capped active estimate")}
           value={formatNullableNumber(
             audience?.cappedActiveSubscribersEstimate,
           )}
         />
         <SnapshotItem
-          label="Paid active estimate"
+          label={tx("Paid active estimate")}
           value={formatNullableNumber(audience?.paidActiveSubscribersEstimate)}
         />
         <SnapshotItem
-          label="View rate"
+          label={tx("View rate")}
           value={formatPercent(audience?.viewRate)}
         />
         <SnapshotItem
-          label="Raw view rate"
+          label={tx("Raw view rate")}
           value={formatPercent(audience?.rawViewRate)}
         />
         <SnapshotItem
-          label="Capped view rate"
+          label={tx("Capped view rate")}
           value={formatPercent(audience?.cappedViewRate)}
         />
         <SnapshotItem
-          label="Avg adjusted views"
+          label={tx("Avg adjusted views")}
           value={formatNullableNumber(audience?.avgViewsAdjusted, 1)}
         />
         <SnapshotItem
-          label="Avg adjusted reactions"
+          label={tx("Avg adjusted reactions")}
           value={formatNullableNumber(audience?.avgReactionsAdjusted, 1)}
         />
         <div className="min-h-[58px] rounded-lg border border-slate-800 bg-slate-900/25 px-2.5 py-2">
-          <p className="text-xs text-slate-400">Data quality</p>
+          <p className="text-xs text-slate-400">{tx("Data quality")}</p>
           <span
             className={`mt-1 inline-flex rounded border px-2 py-0.5 text-xs ${dataQualityBadgeClass(audience?.dataQuality)}`}
           >
-            {audience?.dataQuality || "-"}
+            {audience?.dataQuality ? tx(audience.dataQuality) : "-"}
           </span>
           {audience?.subscriberBaseQuality ? (
             <p className="mt-1 truncate text-xs text-slate-400">
-              Subscriber base: {audience.subscriberBaseQuality}
+              {tx("Subscriber base:")} {tx(audience.subscriberBaseQuality)}
             </p>
           ) : null}
         </div>
         <SnapshotItem
-          label="Posts window"
+          label={tx("Posts window")}
           value={`${formatNumber(audience?.postsUsed)} / ${formatNumber(audience?.postsWindow)}`}
         />
       </OverviewGrid>
@@ -142,6 +145,7 @@ export function FinancialOverview({
   hasKpi: boolean;
   settings: SettingsState;
 }) {
+  const tx = useUiText();
   const currency = summary?.currency || settings.kpiCurrency || "USD";
   const purchase = channel?.purchaseTransaction;
   const purchaseAmount = toNumber(summary?.acquisitionCost ?? purchase?.amount);
@@ -164,14 +168,14 @@ export function FinancialOverview({
     {
       key: "totalSpend",
       show: totalSpend > 0,
-      node: <SnapshotItem label="Total spend" value={moneyValue("totalSpend", totalSpend)} />,
+      node: <SnapshotItem label={tx("Total spend")} value={moneyValue("totalSpend", totalSpend)} />,
     },
     {
       key: "purchase",
       show: hasPurchaseExpense,
       node: (
         <SnapshotItem
-          label="Channel purchase"
+          label={tx("Channel purchase")}
           value={moneyValue("acquisitionCost", purchaseAmount, summary?.acquisitionCost == null ? purchase?.currency : currency)}
         />
       ),
@@ -179,14 +183,14 @@ export function FinancialOverview({
     {
       key: "spend",
       show: adSpend > 0,
-      node: <SnapshotItem label="Ad spend" value={moneyValue("totalAdSpend", adSpend)} />,
+      node: <SnapshotItem label={tx("Ad spend")} value={moneyValue("totalAdSpend", adSpend)} />,
     },
     {
       key: "campaigns",
       show: hasPositiveValue(summary?.campaignsCount),
       node: (
         <SnapshotItem
-          label="Campaigns count"
+          label={tx("Campaigns count")}
           value={formatNumber(summary?.campaignsCount)}
         />
       ),
@@ -196,7 +200,7 @@ export function FinancialOverview({
       show: hasPositiveValue(summary?.totalJoinedSubscribers),
       node: (
         <SnapshotItem
-          label="Total joined subscribers"
+          label={tx("Total joined subscribers")}
           value={formatNumber(summary?.totalJoinedSubscribers)}
         />
       ),
@@ -206,7 +210,7 @@ export function FinancialOverview({
       show: hasPositiveValue(summary?.totalPendingSubscribers),
       node: (
         <SnapshotItem
-          label="Total pending requests"
+          label={tx("Total pending requests")}
           value={formatNumber(summary?.totalPendingSubscribers)}
         />
       ),
@@ -219,7 +223,7 @@ export function FinancialOverview({
           toNumber(summary?.totalJoinedSubscribers),
       node: (
         <SnapshotItem
-          label="Total attributed subscribers"
+          label={tx("Total attributed subscribers")}
           value={formatNumber(summary?.totalAttributedSubscribers)}
         />
       ),
@@ -229,7 +233,7 @@ export function FinancialOverview({
       show: hasPositiveValue(summary?.paidActiveSubscribersEstimate),
       node: (
         <SnapshotItem
-          label="Active subscribers from ads"
+          label={tx("Active subscribers from ads")}
           value={formatNullableNumber(summary?.paidActiveSubscribersEstimate)}
         />
       ),
@@ -238,7 +242,7 @@ export function FinancialOverview({
       key: "avgCpa",
       show: hasNumericValue(summary?.avgCpa),
       node: (
-        <SnapshotItem label="Avg CPA" value={moneyValue("avgCpa", summary?.avgCpa)} />
+        <SnapshotItem label={tx("Avg CPA")} value={moneyValue("avgCpa", summary?.avgCpa)} />
       ),
     },
     {
@@ -246,7 +250,7 @@ export function FinancialOverview({
       show: hasNumericValue(summary?.activeCpa),
       node: (
         <SnapshotItem
-          label="Active CPA"
+          label={tx("Active CPA")}
           value={moneyValue("activeCpa", summary?.activeCpa)}
         />
       ),
@@ -256,7 +260,7 @@ export function FinancialOverview({
       show: hasNumericValue(summary?.avgActiveRate),
       node: (
         <SnapshotItem
-          label="Avg active rate"
+          label={tx("Avg active rate")}
           value={formatPercent(summary?.avgActiveRate)}
         />
       ),
@@ -266,7 +270,7 @@ export function FinancialOverview({
       show: hasNumericValue(summary?.avgRetention7d),
       node: (
         <SnapshotItem
-          label="Avg retention 7d"
+          label={tx("Avg retention 7d")}
           value={formatPercent(summary?.avgRetention7d)}
         />
       ),
@@ -275,10 +279,10 @@ export function FinancialOverview({
   const showKpiStatus =
     hasKpi && summary?.kpiStatus && summary.kpiStatus !== "unknown";
   return (
-    <SimplePanel title="KPI / Financial overview">
+    <SimplePanel title={tx("KPI / Financial overview")}>
       {hasKpi && !hasPaidLaunches && !hasPurchaseExpense ? (
         <div className="mb-2 rounded-lg border border-slate-800 bg-slate-900/30 px-3 py-2 text-xs text-slate-300">
-          No paid launches yet.
+          {tx("No paid launches yet.")}
         </div>
       ) : null}
       {metrics.length || showKpiStatus ? (
@@ -289,11 +293,11 @@ export function FinancialOverview({
             ))}
             {showKpiStatus ? (
               <div className="min-h-[58px] rounded-lg border border-slate-800 bg-slate-900/25 px-2.5 py-2">
-                <p className="text-xs text-slate-400">KPI status</p>
+                <p className="text-xs text-slate-400">{tx("KPI status")}</p>
                 <span
                   className={`mt-1 inline-flex rounded border px-2 py-0.5 text-xs ${kpiBadgeClass(summary?.kpiStatus)}`}
                 >
-                  {summary?.kpiLabel || "-"}
+                  {summary?.kpiLabel ? tx(summary.kpiLabel) : "-"}
                 </span>
               </div>
             ) : null}
@@ -305,35 +309,36 @@ export function FinancialOverview({
   );
 }
 
-function KpiTargetsInline({ settings }: { settings: SettingsState }) {
+export function KpiTargetsInline({ settings }: { settings: SettingsState }) {
+  const tx = useUiText();
   const goodTo = settings.targetCpa;
   const stopFrom = settings.stopCpaFrom;
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(150px,100%),1fr))] gap-2">
       <KpiTarget
         tone="good"
-        label="Target CPA"
+        label={tx("Target CPA")}
         display={
-          goodTo ? `to ${formatNumber(goodTo, 2)} ${settings.kpiCurrency}` : "-"
+          goodTo ? tx("to {value}", { value: moneyLabel(Number(goodTo), settings.kpiCurrency) }) : "-"
         }
         compact
       />
       <KpiTarget
         tone="warn"
-        label="Acceptable CPA"
+        label={tx("Acceptable CPA")}
         display={
           goodTo && stopFrom
-            ? `${formatNumber(goodTo, 2)}–${formatNumber(stopFrom, 2)} ${settings.kpiCurrency}`
+            ? `${moneyNumber(Number(goodTo))}–${moneyLabel(Number(stopFrom), settings.kpiCurrency)}`
             : "-"
         }
         compact
       />
       <KpiTarget
         tone="bad"
-        label="Stop CPA"
+        label={tx("Stop CPA")}
         display={
           stopFrom
-            ? `from ${formatNumber(stopFrom, 2)} ${settings.kpiCurrency}`
+            ? tx("from {value}", { value: moneyLabel(Number(stopFrom), settings.kpiCurrency) })
             : "-"
         }
         compact

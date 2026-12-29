@@ -10,9 +10,16 @@ import {
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { ScheduledCancellationRejected } from '@api/telegram/shared/mtproto/telegram-scheduled-cancellation-ack';
 import { telegramReadFailureClass } from '@api/telegram/shared/mtproto/telegram-read-failure-class';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { nativeScheduleContentMatches } from './telegram-managed-post-rescheduler-repair';
+import {
+  noReplacementIntent,
+  replacementIntentData,
+  replacementLease,
+  type NativeCancellationReplacement,
+} from './telegram-managed-post-replacement-recovery';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 export type NativeCancellationPost = Pick<
@@ -48,6 +55,14 @@ export type NativeCancellationBotConversion = {
   recoverFrom?: { owner: string; fingerprint: string };
 };
 
+/** Errors after which it is unknown whether Telegram deleted the message, with the claim they left. */
+const unconfirmedClaims = new WeakMap<Error, string>();
+
+/** The claim still fencing the post when this error means a lost answer, not a refusal. */
+export function unconfirmedCancellationClaim(error: unknown) {
+  return error instanceof Error ? unconfirmedClaims.get(error) : undefined;
+}
+
 export async function cancelNativeManagedPost(
   deps: {
     prisma: PrismaService;
@@ -59,6 +74,8 @@ export async function cancelNativeManagedPost(
   post: NativeCancellationPost,
   eligibility?: Prisma.TelegramManagedPostWhereInput,
   conversion?: NativeCancellationBotConversion,
+  /** Another post takes this time: a crash is finished by the publication pass. */
+  replacement?: NativeCancellationReplacement,
 ) {
   const { prisma, mtprotoClient, access, logger } = deps;
   const recovering = conversion?.recoverFrom;
@@ -117,6 +134,14 @@ export async function cancelNativeManagedPost(
       },
       select: { deliveryClaimOwner: true },
     });
+    if (previous && replacement)
+      await prisma.telegramManagedPost.updateMany({
+        where: {
+          ...scheduledIdentity,
+          deliveryClaimOwner: previous.deliveryClaimOwner,
+        },
+        data: replacementIntentData(replacement),
+      });
     return previous?.deliveryClaimOwner;
   };
   const planned = Math.floor(scheduleAt.getTime() / 1000);
@@ -169,6 +194,10 @@ export async function cancelNativeManagedPost(
         deliveryClaimExpiresAt: new Date('9999-12-31T00:00:00Z'),
         ...(conversion &&
           !recovering && { botApiConversionIntent: conversion.target }),
+        // An intent left by older code must not make this claim a replacement.
+        ...(replacement
+          ? replacementIntentData(replacement)
+          : !conversion && noReplacementIntent),
       },
     });
   if (!recovering && (await acquireClaim()).count !== 1) {
@@ -178,6 +207,9 @@ export async function cancelNativeManagedPost(
       'The Telegram cancellation is active or requires reconciliation.',
     );
   }
+  // Persisted at once: after a crash the next process already has the wake.
+  if (replacement)
+    notifyScheduledTaskDueWorkChanged('telegram.managed_posts.publish_due');
   const ownedSchedule: Prisma.TelegramManagedPostWhereInput = {
     ...scheduledIdentity,
     deliveryClaimOwner: owner,
@@ -280,7 +312,7 @@ export async function cancelNativeManagedPost(
         'The saved original Telegram message identity could not be verified.',
       );
     if (conversion && !recovering) await conversion.recordRevision();
-    started = !conversion;
+    started = !conversion && !replacement;
     try {
       await mtprotoClient.deleteScheduledPost({
         ...credentials,
@@ -288,6 +320,19 @@ export async function cancelNativeManagedPost(
         messageIds: post.telegramScheduledMessageIds,
         scheduleAt: remoteDeadline,
         ...(recovering && { verifyBeforeDelete: verifyOriginal }),
+        ...(replacement && {
+          beforeDelete: async () => {
+            const renewed = await prisma.telegramManagedPost.updateMany({
+              where: ownedSchedule,
+              data: replacementLease(),
+            });
+            if (renewed.count !== 1)
+              throw new Error(
+                'The cancellation claim changed before Telegram deletion.',
+              );
+            started = true;
+          },
+        }),
         ...(conversion && {
           beforeDelete: async () => {
             if (recovering) {
@@ -356,6 +401,8 @@ export async function cancelNativeManagedPost(
       throw new ConflictException(
         'Telegram cancellation remains unconfirmed. Verify the original schedule before recovering.',
       );
+    if (started && !conversion && error instanceof Error)
+      unconfirmedClaims.set(error, owner);
     throw error;
   } finally {
     // A missing acknowledgement permanently fences automatic cancellation retries.
@@ -366,6 +413,7 @@ export async function cancelNativeManagedPost(
           deliveryClaimOwner: null,
           deliveryClaimExpiresAt: null,
           ...(conversion && { botApiConversionIntent: Prisma.DbNull }),
+          ...(replacement && noReplacementIntent),
         },
       });
     }

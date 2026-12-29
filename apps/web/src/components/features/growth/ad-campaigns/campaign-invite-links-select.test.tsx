@@ -3,6 +3,8 @@ import type { CampaignInviteRule } from "@telegram-system/shared";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { CampaignInviteLinksSelect } from "./campaign-invite-links-select";
+import { I18nProvider } from "@/providers/i18n-provider";
+import en from "@/i18n/locales/en/ad-sales/common";
 
 vi.mock("@/lib/features/telegram/use-telegram-invite-link-options", () => ({
   useTelegramInviteLinkOptions: () => ({ links: [{ id: "a", name: "Первая", url: "a", creatorPhotoUrl: "https://example.test/a.jpg", creatorFirstName: "А" }, { id: "b", name: "Вторая", url: "b", creatorPhotoUrl: "https://example.test/b.jpg", creatorFirstName: "Б" }], loading: false, requestAll: vi.fn() }),
@@ -12,6 +14,17 @@ vi.mock("./campaign-multi-value-select", () => ({ CampaignMultiValueSelect: () =
 vi.mock("@/components/ui/primitives", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/components/ui/primitives")>()), DateInput: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input type="date" {...props} /> }));
 
 describe("campaign invite link dates", () => {
+  it("shows restriction controls in English", () => {
+    render(<I18nProvider initialLocale="en" preloadedCatalogs={{ "ad-sales/common": en }}>
+      <CampaignInviteLinksSelect channelId="channel" value={["a", "b"]} initialLinks={[]} enabled onChange={vi.fn()} windows={{ a: { fromDate: "2026-11-01" } }} observations={[{ inviteLinkId: "a", fromDate: "2026-11-01", pendingCount: 3, peakPendingCount: 5 }]} onWindowChange={vi.fn()} />
+    </I18nProvider>);
+    expect(screen.getByLabelText("Count from date: Первая")).toHaveValue("2026-11-01");
+    expect(screen.getByRole("button", { name: "Remove restriction: Первая" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Restrict link by date" })).toBeVisible();
+    expect(screen.getByText(/Pending 3 · Peak 5/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Request count: Первая" }));
+    expect(screen.getByRole("button", { name: "Current requests" })).toBeVisible();
+  });
   it("shows and updates the date of each selected link independently", () => {
     const change = vi.fn();
     render(<CampaignInviteLinksSelect channelId="channel" value={["a", "b"]} initialLinks={[]} enabled onChange={vi.fn()} windows={{ a: { fromDate: "2026-11-01" } }} onWindowChange={change} />);

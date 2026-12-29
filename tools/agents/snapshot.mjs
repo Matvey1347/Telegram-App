@@ -34,19 +34,45 @@ const displayAccounts = (accounts = []) => accounts.map((account) => ({
   } }),
 }));
 
-export function buildSnapshot({ tasks, state, deploys, plan, merges = [], fileCommits = {}, mainCommit, now = new Date() }) {
+export function buildSnapshot({ tasks, state, deploys, plan, merges = [], fileCommits = {}, mainCommit, now = new Date(), queue = undefined, includeIssueTitles = false }) {
+  const sections = new Set(["fix", "design", "feature", "automation"]);
+  const sourceTasks = queue === undefined ? tasks : (queue?.tasks ?? []).map((task) => {
+    const marked = (task.labels ?? []).filter((label) => label.startsWith("section:")).map((label) => label.slice(8));
+    const section = marked.length === 1 && sections.has(marked[0]) ? marked[0] : "unassigned";
+    return { id: task.id, issue: task.issue, title: includeIssueTitles ? task.title : `Задача #${task.id}`, project: "nexeloq", stage: 1,
+      status: task.status, order: task.order, section, pr: task.pr ?? null,
+      blockedReason: task.status !== "blocked" ? undefined : (task.labels ?? []).includes("status:needs-owner") ? "Ждёт ответа владельца" : (task.labels ?? []).includes("manual") ? "Выполняется вручную" : "Причина не указана",
+      links: task.pr ? `PR #${Number(task.pr)}` : "", unknownDependency: Boolean(task.unknownDependency), ...(includeIssueTitles && { blockedBy: task.blockedBy ?? [] }), depends: [], origin: "owner", body: "" };
+  });
   return {
     at: now.toISOString(),
     mainCommit,
-    tasks: tasks.map(({ id, title, project, stage, status, origin = "owner", links, estimate, depends, body }) => ({ id, title, project, stage, status, origin, links, estimate, depends, body })),
+    tasks: queue !== undefined && !includeIssueTitles
+      ? sourceTasks.filter((task) => !["done", "cancelled"].includes(task.status)).map((task) => ({ id: task.id, issue: task.issue, status: task.blockedReason === "Ждёт ответа владельца" ? "needs-owner" : task.blockedReason === "Выполняется вручную" ? "manual" : task.status,
+        order: task.order, section: task.section, pr: task.pr, unknownDependency: task.unknownDependency }))
+      : sourceTasks.map(({ id, issue, title, project, stage, status, order, section, blockedBy, blockedReason, unknownDependency, origin = "owner", links, estimate, depends, body }) => ({ id, issue, title, project, stage, status, order, section, blockedReason, unknownDependency, ...(blockedBy && { blockedBy }), origin, links, estimate, depends, body })),
+    ...(queue !== undefined && { queue: { available: Boolean(queue), readAt: queue?.readAt ?? null, completedCount: sourceTasks.filter((task) => task.status === "done").length } }),
     accounts: displayAccounts(state?.accounts),
-    spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null, t3: state?.t3Spend ?? null },
-    budget: summarizeBudget(tasks, state?.perTask ?? {}),
-    health: summarizeHealth({ tasks, perTask: state?.perTask ?? {}, activity: activityMap(tasks, { fileCommits, merges }), now }),
+    spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, unassignedDev: state?.unassignedDev ?? null, otherProjects: state?.otherProjects ?? null, t3: state?.t3Spend ?? null, t3Period: state?.t3PeriodSummary ?? null, reconciliation: state?.reconciliation ?? null, reconciliationError: state?.reconciliationError ?? null },
+    budget: summarizeBudget(sourceTasks, state?.perTask ?? {}),
+    health: summarizeHealth({ tasks: sourceTasks, perTask: state?.perTask ?? {}, activity: activityMap(sourceTasks, { fileCommits, merges }), now, detectStuck: queue === undefined }),
     deploys: deploys ?? null,
     merges,
-    plan: [...(state ? [...costFlags(tasks, state).flags, ...costActions(tasks, state)] : []), ...(plan ?? [])],
+    plan: [...(state ? [...costFlags(sourceTasks, state).flags, ...costActions(sourceTasks, state)] : []), ...(plan ?? [])],
   };
+}
+
+// Rebuild all task-derived fields before publication, including when a caller
+// supplied a prebuilt snapshot; never copy private issue text into that output.
+export function applyQueueSnapshot(snapshot, queue, { includeIssueTitles = false, publicOutput = false } = {}) {
+  const state = { accounts: snapshot.accounts, perTask: snapshot.spend?.perTask ?? {} };
+  const view = buildSnapshot({ tasks: [], state, queue, includeIssueTitles });
+  const statuses = new Map((queue?.tasks ?? []).map((task) => [task.issue, task.status]));
+  const tasks = publicOutput ? view.tasks.filter((task) => !["done", "cancelled"].includes(task.status)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((task) => ({
+    id: task.id, issue: task.issue, status: task.blockedReason === "Ждёт ответа владельца" ? "needs-owner" : task.blockedReason === "Выполняется вручную" ? "manual" : task.status,
+    section: task.section, unknownDependency: Boolean(task.unknownDependency), ...(includeIssueTitles && { title: task.title, blockedBy: (task.blockedBy ?? []).map((number) => ({ number, status: statuses.get(number) ?? "missing" })) }),
+  })) : view.tasks.filter((task) => task.status !== "cancelled");
+  return { ...snapshot, tasks, queue: view.queue, budget: view.budget, health: view.health, plan: [], merges: [] };
 }
 
 // Only the newest snapshot is stored, so storage does not grow. `keep` protects the
@@ -55,6 +81,18 @@ export function pruneSnapshots(dir, keep) {
   if (!existsSync(dir)) return;
   for (const f of readdirSync(dir))
     if (f.endsWith(".json") && !keep.includes(f)) unlinkSync(join(dir, f));
+}
+
+// Keeps only the newest stored snapshot (names sort by time) and the site data that matches it.
+// Run after a successful publish: the published file is the newest one, also when a pending
+// snapshot was published instead of a new one.
+export function keepNewestSnapshot(snapDir, siteData) {
+  if (!existsSync(snapDir)) return null;
+  const newest = readdirSync(snapDir).filter((f) => f.endsWith(".json")).sort().at(-1);
+  if (!newest) return null;
+  pruneSnapshots(snapDir, [newest]);
+  pruneSnapshots(siteData, [newest, "index.json"]);
+  return newest;
 }
 
 export function saveSnapshot(snap, dir = SNAP_DIR, { keep = [] } = {}) {
@@ -69,7 +107,7 @@ export function saveSnapshot(snap, dir = SNAP_DIR, { keep = [] } = {}) {
 
 const summary = (s) => {
   const usd = Object.values(s.spend?.perTask ?? {}).reduce((sum, r) => sum + (r.usd ?? 0), 0);
-  const count = (st) => s.tasks.filter((t) => t.status === st).length;
+  const count = (st) => st === "done" && s.queue ? s.queue.completedCount : s.tasks.filter((t) => t.status === st).length;
   return { done: count("done"), accepting: count("accepting"), in_progress: count("in_progress"), queued: count("queued"), total: s.tasks.length, usd: Math.round(usd) };
 };
 

@@ -35,6 +35,7 @@ import type {
   TelegramAiPostingRunAccepted,
 } from "@telegram-system/shared";
 import { useOperationFeedback } from "@/providers/toast-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export function AiPostingTestConsole({
   channelId,
@@ -63,6 +64,7 @@ export function AiPostingTestConsole({
   settingsReady: boolean;
   onRememberImageRule?: (value: string) => Promise<void>;
 }) {
+  const tx = useUiText();
   const client = useQueryClient();
   const { start: startOperation } = useOperationFeedback();
   const generationOperation = useRef<ReturnType<typeof startOperation> | null>(
@@ -143,8 +145,8 @@ export function AiPostingTestConsole({
       });
       generationOperation.current = startOperation({
         id: `ai-posting-retry:${channelId}:${run.id}:${failureIndex}:${Date.now()}`,
-        title: retryText ? "Пересоздание текста" : "Перегенерация публикации",
-        message: retryText ? "Пишу текст по сохранённой теме…" : "Подготавливаю публикацию…",
+        title: retryText ? tx("Writing the text again") : tx("Generating the post again"),
+        message: retryText ? tx("Writing the text on the saved topic…") : tx("Preparing the post…"),
       });
       return streamProgressAction<
         TestRun & { retryFailures?: TestRun["failures"] },
@@ -159,14 +161,14 @@ export function AiPostingTestConsole({
         { failureIndex, expectedVersion: run.version },
         (item) => {
           const label =
-            generationStageLabel[item.stage] ?? "Обрабатываю публикацию";
-          const attempt = item.attempt ? ` · попытка ${item.attempt}` : "";
+            tx(generationStageLabel[item.stage] ?? "Processing the post");
+          const attempt = item.attempt ? ` · ${tx("attempt {number}", { number: item.attempt })}` : "";
           const state =
             item.status === "COMPLETED"
-              ? " · готово"
+              ? ` · ${tx("ready")}`
               : item.status === "FAILED"
-                ? " · ошибка"
-                : item.status === "MISSING" ? " · подходящего медиа нет" : "";
+                ? ` · ${tx("error")}`
+                : item.status === "MISSING" ? ` · ${tx("no media fits")}` : "";
           setGenerationProgress((previous) =>
             previous
               ? {
@@ -186,7 +188,7 @@ export function AiPostingTestConsole({
               : previous,
           );
           generationOperation.current?.update({
-            message: `${label} · публикация 1/1${attempt}${state}`,
+            message: `${label} · ${tx("post 1/1")}${attempt}${state}`,
             current: 0,
             total: 1,
           });
@@ -203,11 +205,11 @@ export function AiPostingTestConsole({
         : generationOperation.current?.succeed;
       finish?.({
         title: failed
-          ? "Публикация подготовлена не полностью"
-          : "Публикация перегенерирована",
+          ? tx("The post is only partly ready")
+          : tx("The post was generated again"),
         message: failed
-          ? "Подробности доступны в истории запуска."
-          : result.retryFailures ? "Текст обновлён в исходной публикации." : "Новый вариант появился в истории генераций.",
+          ? tx("See the run history for details.")
+          : result.retryFailures ? tx("The text is updated in the original post.") : tx("The new version is in the generation history."),
       });
       generationOperation.current = null;
       await client.invalidateQueries({
@@ -219,11 +221,11 @@ export function AiPostingTestConsole({
         previous ? { ...previous, failed: true } : previous,
       );
       generationOperation.current?.fail({
-        title: "Не удалось перегенерировать публикацию",
+        title: tx("Could not generate the post again"),
         message:
           cause instanceof Error && cause.message
             ? cause.message
-            : "Повторите попытку.",
+            : tx("Please try again."),
       });
       generationOperation.current = null;
       await client.invalidateQueries({
@@ -266,8 +268,8 @@ export function AiPostingTestConsole({
       if (action === "regenerate-image") {
         mediaOperation.current = startOperation({
           id: `ai-posting-media:${channelId}:${run.id}:${index}:${Date.now()}`,
-          title: "Подготовка медиа",
-          message: "Публикация 0 из 1 · Медиа: в процессе",
+          title: tx("Media preparation"),
+          message: tx("Post 0 of 1 · Media: in progress"),
           current: 0,
           total: 1,
         });
@@ -289,11 +291,11 @@ export function AiPostingTestConsole({
         mediaOperation.current?.update({ current: 1, total: 1 });
         const missing = data.publications?.[variables.index]?.mediaFailureCode === "AI_POSTING_IMAGE_SEARCH_EXHAUSTED";
         mediaOperation.current?.succeed(missing ? {
-          title: "Раунд поиска завершён",
-          message: failureMessage.AI_POSTING_IMAGE_SEARCH_EXHAUSTED,
+          title: tx("The search round is finished"),
+          message: tx(failureMessage.AI_POSTING_IMAGE_SEARCH_EXHAUSTED),
         } : {
-          title: "Медиа готово",
-          message: "Публикация 1 из 1 · Медиа добавлено к этой публикации.",
+          title: tx("Media is ready"),
+          message: tx("Post 1 of 1 · The media is added to this post."),
         });
         mediaOperation.current = null;
       }
@@ -315,10 +317,10 @@ export function AiPostingTestConsole({
       if (variables.action === "regenerate-image") {
         const { code } = resolveTestConsoleError(cause);
         mediaOperation.current?.fail({
-          title: "Ошибка подготовки медиа",
+          title: tx("Media preparation error"),
           message:
-            failureMessage[code] ??
-            "Не удалось подготовить медиа. Проверьте публикацию и повторите попытку.",
+            tx(failureMessage[code] ??
+            "Could not prepare the media. Check the post and try again."),
         });
         mediaOperation.current = null;
       }
@@ -432,8 +434,8 @@ export function AiPostingTestConsole({
             <Button
               variant="danger"
               className="!px-3"
-              aria-label="Очистить"
-              title="Очистить"
+              aria-label={tx("Clear")}
+              title={tx("Clear")}
               disabled={
                 clearRuns.isPending ||
                 generate.isPending ||
@@ -441,7 +443,7 @@ export function AiPostingTestConsole({
               }
               onClick={() => setClearHistoryOpen(true)}
             >
-              <Trash2 size={15} /> <span className="hidden @[24rem]:inline">Очистить</span>
+              <Trash2 size={15} /> <span className="hidden @[24rem]:inline">{tx("Clear")}</span>
             </Button>
           </div>
         ) : null}
@@ -452,19 +454,19 @@ export function AiPostingTestConsole({
       <AiPostingTestConsoleError code={errorCode} status={errorStatus} />
       {tracking?.refreshError && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-900 bg-amber-950/20 p-3 text-sm text-amber-200">
-          <p role="status">Не удалось обновить прогресс запуска.</p>
+          <p role="status">{tx("Could not refresh the progress of the run.")}</p>
           <Button type="button" variant="secondary" onClick={() => void tracking.refresh()}>
-            Обновить статус
+            {tx("Refresh status")}
           </Button>
         </div>
       )}
       {runs.isLoading && (
         <div className="rounded-lg border border-neutral-800 p-4 text-sm text-neutral-400">
-          Загружаем историю тестов…
+          {tx("Loading the test history…")}
         </div>
       )}
       {runs.isError && (
-        <ErrorState text="Не удалось загрузить историю тестов." onRetry={() => void runs.refetch()} />
+        <ErrorState text={tx("Could not load the test history.")} onRetry={() => void runs.refetch()} />
       )}
       {displayedRuns.map((run) => (
         <AiPostingTestRunCard
@@ -536,16 +538,16 @@ export function AiPostingTestConsole({
       ))}
       {!runs.isLoading && !runs.isError && !runList.length && (
         <p className="rounded-lg border border-dashed border-neutral-700 p-6 text-center text-sm text-neutral-400">
-          Тестовых запусков пока нет.
+          {tx("No test runs yet.")}
         </p>
       )}
       <ConfirmDeleteModal
         open={clearHistoryOpen}
         onClose={() => setClearHistoryOpen(false)}
         onConfirm={() => clearRuns.mutateAsync()}
-        entityName="прошлые варианты генерации AI Posting"
-        label="Очистить историю"
-        description="Активный тестовый запуск остановится. История тестов, включая зависшие попытки, и превью будут удалены. Сохранённые черновики и публикации останутся."
+        entityName={tx("past AI Posting versions")}
+        label={tx("Clear history")}
+        description={tx("The active test run stops. The test history, stuck attempts and previews are deleted. Saved drafts and posts stay.")}
       />
     </div>
   );

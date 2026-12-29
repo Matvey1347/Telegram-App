@@ -7,6 +7,7 @@ import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button, Modal } from "@/components/ui/primitives";
 import { formatObservedCount, formatViewsInThousands } from "./publication-calendar-metrics";
 import { calendarDisplayTime, conflictingSlotEvents } from "./publication-calendar-index";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 
 /** Buyer (AD) or partner (VP) avatar of a calendar tile; falls back to the icon avatar. */
 export function AdvertiserAvatar({
@@ -30,15 +31,17 @@ export function EventMarker({
   event: TelegramPublicationPlanCalendarEvent;
   showDealAmount?: boolean;
 }) {
+  const tx = useUiText();
+  const locale = useUiLocale();
   const dealAmount = showDealAmount && event.kind === "AD" ? event.placementAmount ?? event.dealAmount : undefined;
-  const label = event.kind === "AD" ? "Advertising" : "VP";
+  const label = event.kind === "AD" ? tx("Advertising") : tx("VP");
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-[10px] font-semibold text-neutral-200">
       <AdvertiserAvatar event={event} label={label} />
-      <span>{event.kind === "AD" ? "Ad" : "VP"}</span>
+      <span>{event.kind === "AD" ? tx("Ad") : tx("VP")}</span>
       {event.kind === "VP" && event.crossPromotionDay && event.crossPromotionDay.count > 1 ? (
         <span className="whitespace-nowrap tabular-nums text-neutral-400" data-testid="vp-day-span"
-          title="One VP over several days; the views are the sum of all its placements">
+          title={tx("One VP over several days; the views are the sum of all its placements")}>
           {event.crossPromotionDay.index}/{event.crossPromotionDay.count}
         </span>
       ) : null}
@@ -48,18 +51,18 @@ export function EventMarker({
         </span>
       ) : null}
       {event.kind === "VP" && event.observedViews != null ? (
-        <span className="whitespace-nowrap tabular-nums" aria-label="Latest synced views" title="Views in the first 72 hours, summed over all placements of this VP">
-          {formatViewsInThousands(event.observedViews)}
+        <span className="whitespace-nowrap tabular-nums" aria-label={tx("Latest synced views")} title={tx("Views in the first 72 hours, summed over all placements of this VP")}>
+          {formatViewsInThousands(event.observedViews, locale)}
         </span>
       ) : null}
       {event.kind === "VP" && event.observedRequests != null ? (
-        <span className="whitespace-nowrap tabular-nums" title="Join requests on tracked links since the plan baseline">
-          {formatObservedCount(event.observedRequests)} заявок
+        <span className="whitespace-nowrap tabular-nums" title={tx("Join requests on tracked links since the plan baseline")}>
+          {tx("{count} requests", { count: formatObservedCount(event.observedRequests, locale) })}
         </span>
       ) : null}
       {event.kind === "VP" && event.observedSubscribers != null ? (
-        <span className="whitespace-nowrap tabular-nums" title="Subscribers after requests were admitted">
-          {formatObservedCount(event.observedSubscribers)} подп.
+        <span className="whitespace-nowrap tabular-nums" title={tx("Subscribers after requests were admitted")}>
+          {tx("{count} subs", { count: formatObservedCount(event.observedSubscribers, locale) })}
         </span>
       ) : null}
     </span>
@@ -77,18 +80,19 @@ export function PublicationCalendarSlotModal({
   onClose: () => void;
   onOpenEvent: (event: TelegramPublicationPlanCalendarEvent) => void;
 }) {
+  const tx = useUiText();
   const conflict = conflictingSlotEvents(events).length > 0;
   return (
     <Modal
       open={events.length > 0}
       onClose={onClose}
-      title={conflict ? "Slot conflict" : "Publications in this slot"}
+      title={conflict ? tx("Slot conflict") : tx("Publications in this slot")}
       size="sm"
     >
       <p className="text-sm text-neutral-300">
         {conflict
-          ? "More than one publication is booked in the same channel at this time. Open one to reschedule it."
-          : "Several channels publish in this slot. Open one to edit it."}
+          ? tx("More than one publication is booked in the same channel at this time. Open one to reschedule it.")
+          : tx("Several channels publish in this slot. Open one to edit it.")}
       </p>
       <div className="mt-4 space-y-2">
         {events.map((event) => (
@@ -100,7 +104,7 @@ export function PublicationCalendarSlotModal({
             onClick={() => onOpenEvent(event)}
           >
             <span className="flex min-w-0 items-center gap-2">
-              <TelegramEntityAvatar imageUrl={event.channelAvatarUrl} kind="channel" alt="Channel" size="xs" />
+              <TelegramEntityAvatar imageUrl={event.channelAvatarUrl} kind="channel" alt={tx("Channel")} size="xs" />
               <span className="truncate">{event.channelTitle ?? event.title}</span>
               <EventMarker event={event} />
             </span>

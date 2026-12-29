@@ -218,6 +218,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
               return !value;
             });
           }}
+          data-field
           className={`flex min-h-9 w-full items-center justify-between rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left text-sm text-white outline-none ring-blue-500 focus:ring disabled:opacity-50 ${props.className ?? ""}`}
         >
           <span className="flex min-w-0 items-center gap-2">

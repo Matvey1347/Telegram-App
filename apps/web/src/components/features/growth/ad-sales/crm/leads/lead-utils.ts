@@ -1,7 +1,8 @@
 import { normalizeInstagramProfile } from "@telegram-system/shared";
 import type { LeadContact, LeadExport } from "@telegram-system/shared";
-export const displayLeadDate = (value: string | null) =>
-  value ? new Date(value).toLocaleString() : "No data";
+import type { UiText } from "@/i18n/ui-text";
+export const displayLeadDate = (value: string | null, tx: UiText = (text) => text, locale?: string) =>
+  value ? new Date(value).toLocaleString(locale) : tx("No data");
 export function leadSafeUrl(value: string | null) {
   if (!value) return undefined;
   try {

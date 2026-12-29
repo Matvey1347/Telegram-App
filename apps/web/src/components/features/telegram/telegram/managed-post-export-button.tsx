@@ -6,12 +6,14 @@ import { Button } from "@/components/ui/primitives";
 import type { TelegramManagedPost } from "@/lib/api";
 import { buildManagedPostsTextExport } from "@/lib/features/telegram/telegram-managed-post-export";
 import { useI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export function ManagedPostExportButton({
   posts,
 }: {
   posts: TelegramManagedPost[];
 }) {
+  const tx = useUiText();
   const { t } = useI18n();
   const download = () => {
     const blob = new Blob([buildManagedPostsTextExport(posts)], {
@@ -38,7 +40,7 @@ export function ManagedPostExportButton({
       className="flex h-9 items-center gap-1.5 px-3"
     >
       <Download size={15} />
-      TXT
+      {tx("TXT")}
     </Button>
   );
 }

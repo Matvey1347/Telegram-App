@@ -55,8 +55,7 @@ export function NotificationCenter({
 }) {
   const queryClient = useQueryClient();
   const { appearance } = useAppearance();
-  const locale = useOptionalI18n()?.locale;
-  const russian = appearance.design === "v2" && locale === "ru";
+  const russian = useOptionalI18n()?.locale === "ru";
   const copy = notificationCopy(russian);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);

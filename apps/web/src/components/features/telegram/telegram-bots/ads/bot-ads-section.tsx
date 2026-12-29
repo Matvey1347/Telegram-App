@@ -38,6 +38,7 @@ import {
   BotAdPublishDialog,
   type BotAdPlacementSeed,
 } from "./bot-ad-placement-dialogs";
+import { useBotAdsText } from "./use-bot-ads-text";
 
 const PromoFormModal = dynamic(() =>
   import("@/components/features/growth/ad-campaigns/promo-form-modal").then(
@@ -84,6 +85,7 @@ function PageControls({
 }
 
 export function BotAdsSection({ botId, environment }: BotAdsApiScope) {
+  const { say } = useBotAdsText();
   const scope = { botId, environment };
   const workspace = selectedWorkspaceDraftScope();
   const queryClient = useQueryClient();
@@ -198,7 +200,7 @@ export function BotAdsSection({ botId, environment }: BotAdsApiScope) {
         queryKey: botAdsKeys.placementPromos(workspace, botId, environment),
       });
     },
-    onError: () => pushToast("Could not update the promo archive.", "error"),
+    onError: () => pushToast(say("botAds.archiveFailed"), "error"),
   });
   const createLink = useMutation({
     mutationFn: (input: Parameters<typeof botAdsApi.createLink>[1]) =>
@@ -255,12 +257,12 @@ export function BotAdsSection({ botId, environment }: BotAdsApiScope) {
   }
 
   return (
-    <section className="space-y-4" aria-label="Bot advertising">
+    <section className="space-y-4" aria-label={say("botAds.title")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <BotAdsTabs value={tab} onChange={openTab} />
         {tab === "promos" ? (
           <Button type="button" onClick={() => setEditor("new")}>
-            Create promo
+            {say("botAds.createPromo")}
           </Button>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -270,15 +272,15 @@ export function BotAdsSection({ botId, environment }: BotAdsApiScope) {
               disabled={links.isFetching}
               onClick={() => void links.refetch()}
             >
-              <RefreshCw /> Refresh analytics
+              <RefreshCw /> {say("botAds.refresh")}
             </Button>
             {tab === "placements" ? (
               <Button type="button" onClick={() => startCampaign()}>
-                Create campaign
+                {say("botAds.createCampaign")}
               </Button>
             ) : (
               <Button type="button" onClick={() => startLink({})}>
-                Create invite link
+                {say("botAds.createInvite")}
               </Button>
             )}
           </div>
@@ -297,7 +299,7 @@ export function BotAdsSection({ botId, environment }: BotAdsApiScope) {
           {promos.isPending ? (
             <LoadingState />
           ) : promos.isError ? (
-            <ErrorState text="Could not load bot promos. Check the selected bot environment." />
+            <ErrorState text={say("botAds.promosFailed")} />
           ) : promos.data.items.length ? (
             <MasonryGrid className="xl:grid-cols-3">
               {promos.data.items.map((promo) => (
@@ -321,8 +323,8 @@ export function BotAdsSection({ botId, environment }: BotAdsApiScope) {
             <EmptyState
               text={
                 state === "archive"
-                  ? "No archived promos."
-                  : "No active promos yet."
+                  ? say("botAds.noArchived")
+                  : say("botAds.noActive")
               }
             />
           )}
@@ -341,22 +343,22 @@ export function BotAdsSection({ botId, environment }: BotAdsApiScope) {
             <div className="flex flex-wrap items-center gap-3">
               <h2 className="font-medium">
                 {filter
-                  ? `Placements for ${filter.title}`
-                  : "Campaign placements"}
+                  ? say("botAds.placementsFor", { title: filter.title })
+                  : say("botAds.campaignPlacements")}
               </h2>
               <Button
                 type="button"
                 variant="secondary"
                 onClick={() => openTab("placements")}
               >
-                All placements
+                {say("botAds.allPlacements")}
               </Button>
             </div>
           ) : null}
           {links.isPending ? (
             <LoadingState />
           ) : links.isError ? (
-            <ErrorState text="Could not load bot link analytics." />
+            <ErrorState text={say("botAds.linksFailed")} />
           ) : (
             <>
               {links.data.totals ? (
@@ -397,7 +399,7 @@ export function BotAdsSection({ botId, environment }: BotAdsApiScope) {
       {editor ? (
         <PromoFormModal
           open
-          title={initialPromo ? "Edit promo" : "Create promo"}
+          title={initialPromo ? say("botAds.editPromo") : say("botAds.createPromo")}
           initial={initialPromo}
           channels={emptyChannels}
           saving={save.isPending}
@@ -419,7 +421,7 @@ export function BotAdsSection({ botId, environment }: BotAdsApiScope) {
             createLink.error
               ? requestErrorMessage(
                   createLink.error,
-                  "Could not create a link.",
+                  say("botAds.linkFailed"),
                 )
               : undefined
           }
@@ -441,7 +443,7 @@ export function BotAdsSection({ botId, environment }: BotAdsApiScope) {
             createCampaign.error
               ? requestErrorMessage(
                   createCampaign.error,
-                  "Could not create the campaign.",
+                  say("botAds.campaignFailed"),
                 )
               : undefined
           }

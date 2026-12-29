@@ -123,6 +123,7 @@ export async function advertiserSearch(
       workspaceId,
       archivedAt: null,
       ...(ownerMemberId ? { ownerMemberId } : {}),
+      ...(query.manualSalesStatus ? { manualSalesStatus: query.manualSalesStatus } : {}),
       OR: [
         { displayName: { contains: search, mode: 'insensitive' } },
         { companyName: { contains: search, mode: 'insensitive' } },
@@ -189,6 +190,7 @@ export async function createAdvertiser(
       phone: operations.normalizePhone(dto.phone),
       email: operations.normalizeEmail(dto.email),
       displayName: dto.displayName,
+      telegramUserId: dto.telegramUserId?.trim() || null,
     });
     if (existing) {
       return tx.telegramAdvertiser.findUniqueOrThrow({

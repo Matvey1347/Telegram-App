@@ -19,6 +19,26 @@ describe('B2ObjectStorageService', () => {
 
   beforeEach(() => jest.restoreAllMocks());
 
+  it('cancels a media upload lookup when its caller aborts', async () => {
+    const controller = new AbortController();
+    jest.spyOn(global, 'fetch').mockImplementation(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new Error('aborted')),
+          );
+        }),
+    );
+    const result = new B2ObjectStorageService(
+      config as never,
+    ).persistImmutableMedia(
+      [{ bytes: Buffer.from('image'), mimeType: 'image/jpeg' }],
+      controller.signal,
+    );
+    controller.abort();
+    await expect(result).rejects.toThrow('aborted');
+  });
+
   function mockB2(
     existingKeys = new Set<string>(),
     rejections: Array<{ status: number; code: string }> = [],

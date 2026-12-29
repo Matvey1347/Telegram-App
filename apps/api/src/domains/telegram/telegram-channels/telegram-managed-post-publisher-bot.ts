@@ -11,7 +11,11 @@ import type {
 import type { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import { toTelegramBotInlineKeyboard } from '@api/telegram/shared/markup/telegram-inline-keyboard';
-import { telegramHtmlToMtprotoHtml } from '@api/telegram/shared/markup/telegram-markup';
+import {
+  telegramHtmlToMtprotoHtml,
+  telegramMarkupToRichHtml,
+  telegramMarkupToLegacyRichHtml,
+} from '@api/telegram/shared/markup/telegram-markup';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
 import type { BotMessageEntity } from './telegram-channels.internal';
@@ -21,6 +25,7 @@ import {
   type TelegramBotDeliveryOperation,
 } from './telegram-managed-post-bot-delivery';
 import { sendBotPhotoWithEmoji } from './telegram-managed-post-bot-photo-emoji';
+import { sendBotPhotoWithUpload } from './telegram-managed-post-bot-photo-upload';
 import {
   assertManagedPostDeliveryActive,
   managedPostDeliveryContext,
@@ -43,7 +48,10 @@ interface PublisherBotInput {
     TelegramChannelAccessService,
     'botTokenForSource' | 'botChatId'
   >;
-  botApi: Pick<TelegramBotApiClient, 'call' | 'editMessageReplyMarkup'>;
+  botApi: Pick<
+    TelegramBotApiClient,
+    'call' | 'editMessageReplyMarkup' | 'sendPhotoFile'
+  >;
   presentation: Pick<
     TelegramManagedPostPresentationService,
     'toBotMessageEntity'
@@ -61,7 +69,8 @@ interface PublisherBotInput {
   render: Pick<
     ReturnType<TelegramManagedPostPresentationService['renderManagedPostText']>,
     'richHtml' | 'captionHtml' | 'followupHtmlParts' | 'textHtmlParts'
-  >;
+  > & { legacyRichText?: string };
+  legacyRichHtml?: string | null;
   hasAcknowledgedActor: boolean;
   isOperatorRequest: boolean;
   repairOrganicPhotoEmoji?: boolean;
@@ -79,11 +88,25 @@ export async function publishManagedPostViaBot({
   source,
   buttonRows,
   mediaItems,
-  render: { richHtml, captionHtml, followupHtmlParts, textHtmlParts },
+  render: {
+    richHtml,
+    captionHtml,
+    followupHtmlParts,
+    textHtmlParts,
+    legacyRichText,
+  },
+  legacyRichHtml,
   hasAcknowledgedActor,
   isOperatorRequest,
   repairOrganicPhotoEmoji,
 }: PublisherBotInput) {
+  if (richHtml && legacyRichText !== undefined) {
+    const currentTextHtml = telegramMarkupToRichHtml(legacyRichText);
+    if (richHtml.endsWith(currentTextHtml))
+      legacyRichHtml =
+        richHtml.slice(0, richHtml.length - currentTextHtml.length) +
+        telegramMarkupToLegacyRichHtml(legacyRichText);
+  }
   const token = await channelAccess.botTokenForSource(
     workspaceId,
     source.sourceId,
@@ -100,6 +123,15 @@ export async function publishManagedPostViaBot({
       chat_id: chatId,
       ...body,
     });
+  const sendPhoto = (body: Record<string, unknown>, signal?: AbortSignal) => {
+    const fields = { chat_id: chatId, ...body };
+    return sendBotPhotoWithUpload<{ message_id: number }>(
+      fields,
+      () => botApi.call(token, 'sendPhoto', fields, 'POST', signal),
+      (rest, bytes) => botApi.sendPhotoFile(token, rest, bytes),
+      () => assertManagedPostDeliveryActive(prisma, post.id),
+    );
+  };
   const toBotFormattedText = (html: string) => {
     const [text, entities] = parseTelegramHtml(telegramHtmlToMtprotoHtml(html));
     return {
@@ -207,8 +239,9 @@ export async function publishManagedPostViaBot({
           body: { chat_id: chatId, ...operation.body },
         },
         async () => {
-          if (!trackPhotoEmoji || operation.method !== 'sendPhoto')
+          if (operation.method !== 'sendPhoto')
             return call(operation.method, operation.body);
+          if (!trackPhotoEmoji) return sendPhoto(operation.body);
 
           const caption = toBotFormattedText(repairCaptionHtml);
           const signal = managedPostDeliveryContext.getStore()?.signal;
@@ -219,20 +252,32 @@ export async function publishManagedPostViaBot({
               caption: caption.text,
               caption_entities: caption.entities,
             },
-            (body) =>
-              botApi.call(
-                token,
-                'sendPhoto',
-                { chat_id: chatId, ...body },
-                'POST',
-                signal,
-              ),
+            (body) => sendPhoto(body, signal),
             () => assertManagedPostDeliveryActive(prisma, post.id),
           );
           needsEmojiRepair = result.needsEmojiRepair;
           return result.ack;
         },
         (result) => operation.messageIds(result),
+        ...(operation.method === 'sendRichMessage' && legacyRichHtml
+          ? ([
+              {
+                payload: {
+                  method: operation.method,
+                  body: {
+                    chat_id: chatId,
+                    ...operation.body,
+                    rich_message: { html: legacyRichHtml },
+                  },
+                },
+                call: () =>
+                  call(operation.method, {
+                    ...operation.body,
+                    rich_message: { html: legacyRichHtml },
+                  }),
+              },
+            ] as const)
+          : ([] as const)),
       ),
     journaledMessageIds,
     call,

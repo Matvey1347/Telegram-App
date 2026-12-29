@@ -16,7 +16,7 @@ describe("DashboardRequestPriceInput", () => {
     );
 
     const input = screen.getByRole("textbox");
-    expect(input.nextElementSibling?.textContent).toBe("UAH");
+    expect(input.nextElementSibling?.textContent).toBe("грн");
 
     await userEvent.clear(input);
     await userEvent.type(input, "7,5");

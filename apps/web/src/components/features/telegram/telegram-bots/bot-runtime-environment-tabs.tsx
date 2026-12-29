@@ -2,6 +2,7 @@
 
 import type { TelegramBotRuntimeEnvironment } from "@telegram-system/shared";
 import { Headphones, Laptop, Server } from "lucide-react";
+import { useUiText } from "@/i18n/ui-text";
 
 const runtimeTabs = [
   { value: "PRODUCTION", label: "Production", Icon: Server },
@@ -29,13 +30,14 @@ export function BotRuntimeEnvironmentTabs({
     onSelect: () => void;
   };
 }) {
+  const tx = useUiText();
   if (!support && availableEnvironments.length < 2) return null;
 
   return (
     <div
       className="mt-2 inline-flex max-w-full flex-wrap rounded-lg border border-neutral-800 bg-neutral-900 p-0.5"
       role="tablist"
-      aria-label={label}
+      aria-label={tx(label)}
     >
       {runtimeTabs.map(({ value: option, label: title, Icon }) => {
         const available = availableEnvironments.includes(option);
@@ -51,7 +53,7 @@ export function BotRuntimeEnvironmentTabs({
             className={tabClass(selected)}
           >
             <Icon size={14} aria-hidden="true" />
-            {title}
+            {tx(title)}
           </button>
         );
       })}
@@ -64,7 +66,7 @@ export function BotRuntimeEnvironmentTabs({
           className={tabClass(support.selected)}
         >
           <Headphones size={14} aria-hidden="true" />
-          Support
+          {tx("Support")}
           {support.open !== undefined && (
             <span
               className={

@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { computeRetention, membersInCampaignWindow } from './ad-campaign-retention';
+import { loadEffectiveWindowIds } from './ad-campaign-effective-windows';
 
 @Injectable()
 export class AdCampaignRetentionService {
@@ -20,7 +21,7 @@ export class AdCampaignRetentionService {
         placementDate: true,
         endedAt: true,
         inviteLinks: { select: { id: true } },
-        inviteLinkWindows: { select: { inviteLinkId: true, fromDate: true, timezone: true } },
+        inviteLinkWindows: { select: { id: true, inviteLinkId: true, fromDate: true, timezone: true } },
       },
     });
     if (!campaign) throw new NotFoundException('Campaign not found');
@@ -30,7 +31,8 @@ export class AdCampaignRetentionService {
           select: { inviteLinkId: true, joinedAt: true, leftAt: true },
         })
       : [];
-    const members = membersInCampaignWindow(rows, campaign, campaign.inviteLinkWindows);
+    const effective = await loadEffectiveWindowIds(this.prisma, campaign.inviteLinkWindows.length ? [campaign.id] : []);
+    const members = membersInCampaignWindow(rows, campaign, campaign.inviteLinkWindows.filter((window) => effective.has(window.id)));
     return { joined: members.length, retention: computeRetention(members, now) };
   }
 }

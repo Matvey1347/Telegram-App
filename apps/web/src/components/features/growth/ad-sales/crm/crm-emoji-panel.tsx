@@ -7,7 +7,9 @@ import { IconAvatar } from "@/components/icons/icon-avatar";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { telegramChannelsApi } from "@/lib/api";
 import { workspaceKeys } from "@/lib/query-keys";
+import { composerPickerIcon } from "./crm-composer-control";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { useUiText } from "@/i18n/ui-text";
 
 type EmojiChoice = { emoji: string; documentId?: string } | null;
 
@@ -26,7 +28,7 @@ export function CrmEmojiPicker({ onSelect, onOpenChange, onDismiss, reaction = f
     <IconPicker bare iconOnly defaultOpen={reaction || autoOpen} disabled={disabled} anchor={anchor}
       allowImages={false} buttonLabel={label} onOpenChange={onOpenChange} onDismiss={onDismiss}
       triggerContent={<Smile size={18} />}
-      className="h-10 w-10 shrink-0 rounded-full hover:bg-neutral-800"
+      className={`h-10 w-10 shrink-0 rounded-full ${composerPickerIcon}`}
       removeLabel={reaction ? t("crmThread.removeReaction") : null}
       onEmojiChange={(emoji) => onSelect(emoji ? { emoji } : null)}
       onChange={(_, icon) => {
@@ -43,6 +45,7 @@ function PremiumEmojiChoices({ search, disabled, onSelect }: {
   disabled?: boolean;
   onSelect: (value: NonNullable<EmojiChoice>) => void;
 }) {
+  const tx = useUiText();
   const t = useCrmSalesCopy();
   const packs = useQuery({ queryKey: workspaceKeys.telegramCustomEmojiPacks(), queryFn: () => telegramChannelsApi.customEmojiPacks() });
   if (packs.isPending) return <p role="status" className="p-3 text-sm text-neutral-400">{t("crmThread.loadingPremium")}</p>;
@@ -56,7 +59,7 @@ function PremiumEmojiChoices({ search, disabled, onSelect }: {
     {choices.map((pack) => <section key={pack.id}>
       <p className="px-1 py-2 text-xs text-neutral-400">{pack.title}</p>
       <div className="grid grid-cols-8 gap-1">{pack.emojis.map((emoji) => <button
-        key={emoji.documentId} type="button" aria-label={emoji.alt || "Premium"} disabled={disabled}
+        key={emoji.documentId} type="button" aria-label={emoji.alt || tx("Premium")} disabled={disabled}
         onClick={() => onSelect({ emoji: emoji.alt, documentId: emoji.documentId })}
         className="flex min-h-9 items-center justify-center rounded-md hover:bg-neutral-800 focus-visible:ring-2 focus-visible:ring-blue-500">
         <IconAvatar size="xs" bordered={false} className="!bg-transparent" icon={{ type: "unicode", value: emoji.alt, telegramCustomEmojiId: emoji.documentId,

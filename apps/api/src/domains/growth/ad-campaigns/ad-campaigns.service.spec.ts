@@ -328,7 +328,7 @@ describe('AdCampaignsService campaign creation without a cost', () => {
       },
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
       advertisingSource: { findMany: jest.fn().mockResolvedValue([]) },
-      telegramInviteLink: { updateMany: jest.fn() },
+      telegramInviteLink: { updateMany: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
       adCampaignPromo: { deleteMany: jest.fn() },
       transaction: { upsert: jest.fn() },
     };

@@ -242,7 +242,7 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
       token: string;
     },
   ) {
-    await this.prisma.crossPromotionPlan.updateMany({
+    const { count } = await this.prisma.crossPromotionPlan.updateMany({
       where: {
         id,
         workspaceId,
@@ -257,6 +257,8 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
         claimPreviousStatus: null,
       },
     });
+    // A pass that came meanwhile left the plan alone and planned no return.
+    if (count) notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
   }
 
   async claimRescheduling(

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/primitives";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { invalidateLeadResults } from "@/lib/features/growth/lead-discovery-query";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadManualCandidate({
   workspace,
   observation,
@@ -23,6 +24,7 @@ export function LeadManualCandidate({
   observation: string;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const t = useLeadText();
   const client = useQueryClient();
   const [title, setTitle] = useState("");
@@ -45,9 +47,9 @@ export function LeadManualCandidate({
         await invalidateLeadResults(client, workspace);
       },
       {
-        successMessage: t("Candidate created."),
+        successMessage: t(tx("Candidate created.")),
         errorMessage: t(
-          "Candidate could not be created. Confirm source eligibility, evidence approval and contact syntax.",
+          tx("Candidate could not be created. Confirm source eligibility, evidence approval and contact syntax."),
         ),
       },
     );
@@ -58,7 +60,7 @@ export function LeadManualCandidate({
   return (
     <Modal
       open
-      title={t("Create a candidate from evidence")}
+      title={t(tx("Create a candidate from evidence"))}
       onClose={onClose}
       loading={action.pending}
       footer={
@@ -68,27 +70,27 @@ export function LeadManualCandidate({
           loading={action.pending}
           onClick={() => void submit()}
         >
-          {t("Create review candidate")}
+          {t(tx("Create review candidate"))}
         </Button>
       }
     >
       <div className="space-y-3">
         <p className="text-sm text-neutral-400">
           {t(
-            "Manual fallback uses this approved material only. No AI call, CRM client or commercial conversation is created.",
+            tx("Manual fallback uses this approved material only. No AI call, CRM client or commercial conversation is created."),
           )}
         </p>
-        <FormField label={t("Advertiser / project title")}>
+        <FormField label={t(tx("Advertiser / project title"))}>
           <Input
-            aria-label="Candidate title"
+            aria-label={tx("Candidate title")}
             value={title}
             maxLength={200}
             onChange={(e) => setTitle(e.target.value)}
           />
         </FormField>
-        <FormField label={t("Public business contact type (optional)")}>
+        <FormField label={t(tx("Public business contact type (optional)"))}>
           <Select
-            aria-label="Business contact type"
+            aria-label={tx("Business contact type")}
             value={contact.type}
             onChange={(e) =>
               setContact({
@@ -107,17 +109,17 @@ export function LeadManualCandidate({
             ))}
           </Select>
         </FormField>
-        <FormField label={t("Public contact value")}>
+        <FormField label={t(tx("Public contact value"))}>
           <Input
-            aria-label={t("Public contact value")}
+            aria-label={t(tx("Public contact value"))}
             value={contact.value}
             maxLength={300}
             onChange={(e) => setContact({ ...contact, value: e.target.value })}
           />
         </FormField>
-        <FormField label={t("Contact role")}>
+        <FormField label={t(tx("Contact role"))}>
           <Select
-            aria-label={t("Contact role")}
+            aria-label={t(tx("Contact role"))}
             value={contact.role}
             onChange={(e) =>
               setContact({
@@ -137,9 +139,9 @@ export function LeadManualCandidate({
             ))}
           </Select>
         </FormField>
-        <FormField label={t("Evidence for the contact")}>
+        <FormField label={t(tx("Evidence for the contact"))}>
           <Textarea
-            aria-label="Contact evidence"
+            aria-label={tx("Contact evidence")}
             value={contact.evidence}
             maxLength={500}
             rows={3}

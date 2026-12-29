@@ -40,6 +40,9 @@ async function patch(body: Record<string, unknown>) {
       update,
     },
   };
+  prisma.$transaction = (run: (tx: unknown) => unknown) => run(prisma);
+  prisma.$queryRaw = jest.fn().mockResolvedValue([{ locked: true }]);
+  prisma.$executeRaw = jest.fn().mockResolvedValue(0);
   await new FinanceCoreService(prisma).updateCategory(
     "profile",
     "category",

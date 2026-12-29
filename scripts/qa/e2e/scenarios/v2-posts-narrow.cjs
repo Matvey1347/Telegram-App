@@ -11,12 +11,18 @@ module.exports = {
     await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
     await page.setViewportSize(PHONE);
     await page.goto(`${ORIGIN}/telegram-posts/${channel.id}/editor`);
-    const reschedule = page.getByRole('button', { name: 'Перепланировать запланированные публикации' });
-    await reschedule.waitFor({ timeout: 60000 });
+    const header = page.locator('[data-app-page-header]');
+    const picker = header.getByRole('button', { name: /Test 2/ });
+    await picker.waitFor({ timeout: 60000 });
     await page.evaluate(() => document.fonts.ready);
-    // The toolbar may be mounted again while the page loads: a button seen a moment ago has no box yet.
-    const box = await eventually(() => reschedule.boundingBox(), Boolean, 'the reschedule button to have a place on the page');
-    assert.ok(box.x >= 0 && box.x + box.width <= PHONE.width, `"reschedule" spans ${box.x}..${box.x + box.width}px`);
+    // The header may be mounted again while the page loads: a button seen a moment ago has no box yet.
+    const box = await eventually(() => picker.boundingBox(), Boolean, 'the channel picker to have a place on the page');
+    assert.ok(box.x >= 0 && box.x + box.width <= PHONE.width, `the channel picker spans ${box.x}..${box.x + box.width}px`);
+    // The new design keeps only the channel choice in the header.
+    assert.equal(await page.getByRole('button', { name: 'Перепланировать запланированные публикации' }).count(), 0);
+    for (const name of ['Импорт', 'Календарь']) {
+      assert.equal(await header.getByRole('button', { name, exact: true }).count(), 0, `no "${name}" in the header`);
+    }
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(width <= PHONE.width, `the page is ${width}px wide`);
   },

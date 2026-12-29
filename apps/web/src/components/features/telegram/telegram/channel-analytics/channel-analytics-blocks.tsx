@@ -20,6 +20,7 @@ import {
   summarizeSync,
   type useChannelAnalyticsMutations,
 } from "./use-channel-analytics-mutations";
+import { useUiText } from "@/i18n/ui-text";
 
 /* Blocks of the channel analytics page shared by the classic and v2 layouts. */
 
@@ -60,17 +61,18 @@ const ChannelSettingsModal = dynamic(
 );
 
 export function ChannelAnalyticsPanels({ queries, report }: Props) {
+  const tx = useUiText();
   const { audience, financialSummary, settings } = queries;
   const { activeChannel, showAudiencePanelSkeleton, showFinancialPanelSkeleton } = report;
   return (
     <section className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(460px,100%),1fr))] gap-4">
       {showAudiencePanelSkeleton ? (
-        <OverviewPanelSkeleton title="Audience overview" />
+        <OverviewPanelSkeleton title={tx("Audience overview")} />
       ) : (
         <AudienceOverview audience={audience} />
       )}
       {showFinancialPanelSkeleton ? (
-        <OverviewPanelSkeleton title="KPI / Financial overview" />
+        <OverviewPanelSkeleton title={tx("KPI / Financial overview")} />
       ) : (
         <FinancialOverview
           summary={financialSummary}
@@ -84,6 +86,7 @@ export function ChannelAnalyticsPanels({ queries, report }: Props) {
 }
 
 export function ChannelAnalyticsCharts({ queries, report }: Props) {
+  const tx = useUiText();
   const { audienceSnapshots, isAudienceSnapshotsLoading } = queries;
   const { mtprotoGraphs, hasAudienceChart } = report;
   return (
@@ -91,7 +94,7 @@ export function ChannelAnalyticsCharts({ queries, report }: Props) {
             {!hasAudienceChart &&
             !mtprotoGraphs.length &&
             isAudienceSnapshotsLoading ? (
-              <SimplePanel title="Charts">
+              <SimplePanel title={tx("Charts")}>
                 <div className="h-64 rounded-lg bg-slate-900/40 p-2">
                   <div className="space-y-3 p-3">
                     <Skeleton className="h-4 w-28" />
@@ -117,6 +120,7 @@ export function ChannelAnalyticsModals({
   report,
   syncMutation,
 }: Props & { syncMutation: ReturnType<typeof useChannelAnalyticsMutations>["syncMutation"] }) {
+  const tx = useUiText();
   const {
     syncScopeOpen,
     setSyncScopeOpen,
@@ -150,29 +154,29 @@ export function ChannelAnalyticsModals({
       ) : null}
       <ChannelSyncScopeModal
         open={syncScopeOpen}
-        title="Sync sources and scope"
-        description="Choose what to sync for this channel."
-        helperText="This selection applies only to this sync. Saved channel settings remain unchanged."
+        title={tx("Sync sources and scope")}
+        description={tx("Choose what to sync for this channel.")}
+        helperText={tx("This selection applies only to this sync. Saved channel settings remain unchanged.")}
         onClose={() => setSyncScopeOpen(false)}
         isSyncing={syncMutation.isPending}
         selection={syncSelection}
         postLimit={syncPostLimit}
-        submitLabel="Sync selected"
+        submitLabel={tx("Sync selected")}
         onSelectionChange={setSyncSelection}
         onPostLimitChange={setSyncPostLimit}
         statusContent={
           <div className="rounded-md border border-slate-800 bg-slate-900/40 p-3 text-sm text-slate-300">
             <p>
-              Now syncing:{" "}
+              {tx("Now syncing:")}{" "}
               {syncMutation.isPending
-                ? "data from available connected sources"
-                : "idle"}
+                ? tx("data from available connected sources")
+                : tx("idle")}
             </p>
             <p>
-              Last sync payload:{" "}
+              {tx("Last sync payload:")}{" "}
               {lastSyncResult
-                ? summarizeSync(lastSyncResult)
-                : "Run sync to capture detailed result in UI"}
+                ? summarizeSync(lastSyncResult, tx)
+                : tx("Run sync to capture detailed result in UI")}
             </p>
           </div>
         }

@@ -1,6 +1,7 @@
 "use client";
 
-import { SortControl, type SortDirection } from "@/components/ui/sort-control";
+import { SortControl } from "@/components/ui/sort-control";
+import type { SortDirection } from "@/components/ui/v2/sort-control";
 import { useI18n } from "@/providers/i18n-provider";
 
 export type AdCampaignSort =
@@ -19,19 +20,24 @@ const OPTION_KEYS = [
   ["joined", "ads.sort_joined"],
 ] as const;
 
-function splitSort(value: AdCampaignSort) {
+export function splitSort(value: AdCampaignSort) {
   const [field, direction] = value.split("_") as [
     AdCampaignSortField,
-    Lowercase<SortDirection>,
+    SortDirection,
   ];
-  return { field, direction: direction.toUpperCase() as SortDirection };
+  return { field, direction };
 }
 
-function joinSort(
+export function joinSort(
   field: AdCampaignSortField,
   direction: SortDirection,
 ): AdCampaignSort {
-  return `${field}_${direction.toLowerCase()}` as AdCampaignSort;
+  return `${field}_${direction}` as AdCampaignSort;
+}
+
+export function useCampaignSortOptions() {
+  const { t } = useI18n();
+  return OPTION_KEYS.map(([value, key]) => ({ value, label: t(key) }));
 }
 
 export function AdCampaignSortMenu({
@@ -42,17 +48,18 @@ export function AdCampaignSortMenu({
   onChange: (value: AdCampaignSort) => void;
 }) {
   const { t } = useI18n();
+  const options = useCampaignSortOptions();
   const current = splitSort(value);
   return (
     <SortControl
       className="w-full sm:w-64"
       field={current.field}
-      options={OPTION_KEYS.map(([option, key]) => ({ value: option, label: t(key) }))}
-      direction={current.direction}
+      options={options}
+      direction={current.direction === "asc" ? "ASC" : "DESC"}
       fieldLabel={t("ads.sort_by")}
       onFieldChange={(field) => onChange(joinSort(field, current.direction))}
       onDirectionChange={(direction) =>
-        onChange(joinSort(current.field, direction))
+        onChange(joinSort(current.field, direction === "ASC" ? "asc" : "desc"))
       }
     />
   );

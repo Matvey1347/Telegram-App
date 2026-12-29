@@ -88,15 +88,15 @@ describe("LanguageSwitcher", () => {
     renderSwitcher("first", true);
     expect(screen.getByLabelText("Current display currency")).toHaveTextContent("UAH");
     await waitFor(() => expect(screen.getByLabelText("Total").textContent).toBe(formatFinanceAmount(350, "UAH")));
-    const trigger = screen.getByRole("button", { name: "Language and currency: UAH" });
-    expect(trigger).toHaveTextContent(/^🇺🇦UAH$/);
+    const trigger = screen.getByRole("button", { name: "Language and currency: грн" });
+    expect(trigger).toHaveTextContent(/^🇺🇦грн$/);
     fireEvent.click(trigger);
     const panel = screen.getByRole("dialog", { name: "Language and currency" });
     expect(panel).not.toHaveAttribute("aria-modal");
     expect(trigger.parentElement).toContainElement(panel);
     const currencies = within(panel).getByRole("group", { name: "Display currency" });
     expect(within(currencies).getAllByRole("button")).toHaveLength(4);
-    expect(within(currencies).getByRole("button", { name: "₴ · UAH", pressed: true })).toBeVisible();
+    expect(within(currencies).getByRole("button", { name: "₴ · грн", pressed: true })).toBeVisible();
     expect(within(currencies).getByRole("button", { name: "$ · USD" })).toBeVisible();
     expect(within(currencies).getByRole("button", { name: "€ · EUR" })).toBeVisible();
     fireEvent.click(within(currencies).getByRole("button", { name: "zł · PLN" }));

@@ -7,6 +7,8 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { uiCopy } from "@/lib/ui-i18n";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useOperationFeedback } from "@/providers/toast-provider";
 
 type InvalidateTarget<TData, TVariables> =
@@ -72,6 +74,7 @@ export function useAppMutation<TData, TVariables>({
 }) {
   const queryClient = useQueryClient();
   const operation = useOperationFeedback();
+  const locale = useOptionalI18n()?.locale;
   const operationIdRef = useRef<string | null>(null);
 
   return useMutation({
@@ -124,7 +127,7 @@ export function useAppMutation<TData, TVariables>({
       if (feedback && operationIdRef.current) {
         const message = feedback.error
           ? resolveErrorMessage(feedback.error, error, variables)
-          : "The operation could not be completed.";
+          : uiCopy(locale).operationFailed;
         operation.start({
           id: operationIdRef.current,
           title:

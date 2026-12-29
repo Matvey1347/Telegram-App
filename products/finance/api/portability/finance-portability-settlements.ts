@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
   ConsumerFinanceDebtSettlement,
@@ -12,11 +13,45 @@ export const IMPORTED_SETTLEMENT_COMMAND_PREFIX = 'imported:';
 
 const profileLockKey = (profileId: string) => `finance-import:${profileId}`;
 
-export function lockFinanceImport(
+// Held by imports only, so writers can tell a running import from another write.
+const importRunKey = (profileId: string) => `finance-import-run:${profileId}`;
+
+export async function lockFinanceImport(
   tx: Prisma.TransactionClient,
   profileId: string,
 ) {
-  return acquirePostgresTransactionLock(tx, profileLockKey(profileId));
+  await acquirePostgresTransactionLock(tx, importRunKey(profileId));
+  await acquirePostgresTransactionLock(tx, profileLockKey(profileId));
+}
+
+export function isFinanceImportInProgress(error: unknown) {
+  if (!(error instanceof ConflictException)) return false;
+  const response = error.getResponse() as { code?: string };
+  return response.code === 'FINANCE_IMPORT_IN_PROGRESS';
+}
+
+/** Fail promptly during an import, without occupying a connection of the shared pool. */
+async function rejectDuringFinanceImport(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+) {
+  const rows = await tx.$queryRaw<Array<{ locked: boolean }>>(
+    Prisma.sql`SELECT pg_try_advisory_xact_lock_shared(hashtextextended(${importRunKey(profileId)}, 0)) AS locked`,
+  );
+  if (!rows[0]?.locked)
+    throw new ConflictException({
+      code: 'FINANCE_IMPORT_IN_PROGRESS',
+      message: 'A Finance import is in progress. Please try again.',
+    });
+}
+
+/** Exclusive lock for debt writes that move money or settlement history. */
+export async function lockFinanceWriterAgainstImport(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+) {
+  await rejectDuringFinanceImport(tx, profileId);
+  await acquirePostgresTransactionLock(tx, profileLockKey(profileId));
 }
 
 export async function lockFinanceSettlementAgainstImport(
@@ -28,6 +63,14 @@ export async function lockFinanceSettlementAgainstImport(
   );
 }
 
+export async function lockFinancePreferencesAgainstImport(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+) {
+  await rejectDuringFinanceImport(tx, profileId);
+  await lockFinanceSettlementAgainstImport(tx, profileId);
+}
+
 export function financeSettlementValuations(
   document: ConsumerFinanceImportDocument,
 ) {
@@ -35,7 +78,9 @@ export function financeSettlementValuations(
     document.version === 2 ? (document.data.debtSettlementHistory ?? []) : [];
   return new Map(
     entries.flatMap(({ transactionRef, valuation }) =>
-      valuation ? [[transactionRef, valuation] as const] : [],
+      valuation && transactionRef
+        ? [[transactionRef, valuation] as const]
+        : [],
     ),
   );
 }
@@ -51,6 +96,7 @@ export async function readFinanceSettlementHistory(
       id: true,
       debtId: true,
       transactionId: true,
+      counterDebtId: true,
       amount: true,
       currency: true,
       balanceBefore: true,
@@ -75,6 +121,7 @@ export async function readFinanceSettlementHistory(
     ref: row.id,
     debtRef: row.debtId,
     transactionRef: row.transactionId,
+    ...(row.counterDebtId ? { counterDebtRef: row.counterDebtId } : {}),
     amount: row.amount.toString(),
     currency: row.currency,
     balanceBefore: row.balanceBefore.toString(),
@@ -82,19 +129,26 @@ export async function readFinanceSettlementHistory(
     ...(row.debtVersion == null ? {} : { debtVersion: row.debtVersion }),
     occurredAt: row.occurredAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
-    valuation: {
-      amountInDefaultCurrency:
-        row.transaction.amountInDefaultCurrency.toString(),
-      exchangeRateToDefault: row.transaction.exchangeRateToDefault.toString(),
-      valuationCurrency: row.transaction.valuationCurrency,
-      amountInValuationCurrency:
-        row.transaction.amountInValuationCurrency?.toString() ?? null,
-      economicAmountInValuationCurrency:
-        row.transaction.economicAmountInValuationCurrency?.toString() ?? null,
-      exchangeRateToValuation:
-        row.transaction.exchangeRateToValuation?.toString() ?? null,
-      valuationRateAt: row.transaction.valuationRateAt?.toISOString() ?? null,
-    },
+    ...(row.transaction
+      ? {
+          valuation: {
+            amountInDefaultCurrency:
+              row.transaction.amountInDefaultCurrency.toString(),
+            exchangeRateToDefault:
+              row.transaction.exchangeRateToDefault.toString(),
+            valuationCurrency: row.transaction.valuationCurrency,
+            amountInValuationCurrency:
+              row.transaction.amountInValuationCurrency?.toString() ?? null,
+            economicAmountInValuationCurrency:
+              row.transaction.economicAmountInValuationCurrency?.toString() ??
+              null,
+            exchangeRateToValuation:
+              row.transaction.exchangeRateToValuation?.toString() ?? null,
+            valuationRateAt:
+              row.transaction.valuationRateAt?.toISOString() ?? null,
+          },
+        }
+      : {}),
   }));
 }
 
@@ -134,7 +188,9 @@ export async function writeFinanceSettlementHistory(input: {
       const proof = proofById.get(entry.ref);
       const id = randomUUID();
       const debtId = input.debtIds.get(entry.debtRef)!;
-      const transactionId = input.transactionIds.get(entry.transactionRef)!;
+      const transactionId = entry.transactionRef
+        ? input.transactionIds.get(entry.transactionRef)!
+        : null;
       const saved = proof?.response as
         | ConsumerFinanceDebtSettlement
         | null
@@ -178,6 +234,9 @@ export async function writeFinanceSettlementHistory(input: {
         profileId: input.profileId,
         debtId,
         transactionId,
+        counterDebtId: entry.counterDebtRef
+          ? input.debtIds.get(entry.counterDebtRef)!
+          : null,
         clientCommandId:
           proof?.clientCommandId ??
           `${IMPORTED_SETTLEMENT_COMMAND_PREFIX}${id}`,

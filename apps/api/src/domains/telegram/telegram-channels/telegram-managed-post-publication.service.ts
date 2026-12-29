@@ -1,6 +1,6 @@
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma, TelegramManagedPostStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
@@ -8,6 +8,7 @@ import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtp
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import {
   PublishTelegramManagedPostDto,
+  ReplaceTelegramManagedPostDto,
   ScheduleTelegramManagedPostDto,
 } from './dto';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -23,10 +24,14 @@ import {
   type NativeCancellationBotConversion,
   type NativeCancellationPost,
 } from './telegram-managed-post-native-cancellation';
+import { settleNativeCancellation } from './telegram-managed-post-cancellation-outcome';
 import type { TelegramManagedPost } from '@prisma/client';
-import { PublicationSlotOccupiedError } from './telegram-managed-post-publication-slot';
+import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
 import type { ManualScheduleCommit } from './telegram-managed-post-schedule-admission';
 import { ManagedPostCancellationService } from './telegram-managed-post-cancellation.service';
+import type { NativeCancellationReplacement } from './telegram-managed-post-replacement-recovery';
+import { replaceScheduledPost } from './telegram-managed-post-replacement';
+import { TelegramManagedPostBrandingService } from './telegram-managed-post-branding.service';
 import { ManagedPostScheduleService } from './telegram-managed-post-schedule.service';
 
 @Injectable()
@@ -47,6 +52,8 @@ export class TelegramManagedPostPublicationService {
     private readonly telegramPostGroupsService: TelegramPostGroupsService,
     private readonly telegramManagedPostGroupPresentationService: TelegramManagedPostGroupPresentationService,
     private readonly telegramManagedPostPublisherService: TelegramManagedPostPublisherService,
+    @Optional()
+    private readonly branding?: TelegramManagedPostBrandingService,
   ) {}
 
   async publishManagedPost(
@@ -62,12 +69,22 @@ export class TelegramManagedPostPublicationService {
       message?: string,
     ) => void,
     manualSchedule?: ManualScheduleCommit,
+    preserveLocalSchedule = false,
   ) {
     await requireNonBatchManagedPosts(this.prisma, {
       workspaceId,
       channelId,
       postIds: [postId],
     });
+    const brandedAt = await this.branding?.apply({
+      workspaceId,
+      channelId,
+      postId,
+      actorUserId,
+      reviewedUpdatedAt: manualSchedule?.reviewedUpdatedAt,
+    });
+    if (brandedAt && manualSchedule?.reviewedUpdatedAt)
+      manualSchedule = { ...manualSchedule, reviewedUpdatedAt: brandedAt };
     return this.publishManagedPostInternal(
       workspaceId,
       channelId,
@@ -78,6 +95,7 @@ export class TelegramManagedPostPublicationService {
       requireTelegramNativeSchedule,
       onRescheduleProgress,
       manualSchedule,
+      preserveLocalSchedule,
     );
   }
 
@@ -109,11 +127,10 @@ export class TelegramManagedPostPublicationService {
       message?: string,
     ) => void,
     manualSchedule?: ManualScheduleCommit,
+    preserveLocalSchedule = false,
   ) {
-    const manual: [autopilot?: undefined, commit?: ManualScheduleCommit] =
-      manualSchedule ? [undefined, manualSchedule] : [];
     try {
-      return await this.telegramManagedPostPublisherService.publishManagedPost(
+      const args = [
         workspaceId,
         channelId,
         postId,
@@ -122,10 +139,25 @@ export class TelegramManagedPostPublicationService {
         actorUserId,
         requireTelegramNativeSchedule,
         onRescheduleProgress,
-        ...manual,
-      );
+      ] as const;
+      return preserveLocalSchedule
+        ? await this.telegramManagedPostPublisherService.publishManagedPost(
+            ...args,
+            undefined,
+            manualSchedule,
+            true,
+          )
+        : manualSchedule
+          ? await this.telegramManagedPostPublisherService.publishManagedPost(
+              ...args,
+              undefined,
+              manualSchedule,
+            )
+          : await this.telegramManagedPostPublisherService.publishManagedPost(
+              ...args,
+            );
     } catch (error) {
-      if (error instanceof PublicationSlotOccupiedError) throw error;
+      if (error instanceof ScheduleRefusedError) throw error;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
       const message =
         error instanceof Error ? error.message : 'Telegram publish failed';
@@ -174,6 +206,7 @@ export class TelegramManagedPostPublicationService {
       support: this.telegramChannelsSupportService,
       publisher: this.telegramManagedPostPublisherService,
       publish: (...args) => this.publishManagedPost(...args),
+      brand: async (input) => this.branding?.apply(input),
     });
   }
 
@@ -251,6 +284,28 @@ export class TelegramManagedPostPublicationService {
     );
   }
 
+  scheduleManagedPostForUser(
+    userId: string,
+    channelId: string,
+    postId: string,
+    dto: ScheduleTelegramManagedPostDto,
+    onProgress?: (
+      item: { stage: string; message?: string },
+      current: number,
+      total: number,
+    ) => void,
+    autopilotScheduleViaBot = false,
+  ) {
+    return this.scheduling.scheduleManagedPostForUser(
+      userId,
+      channelId,
+      postId,
+      dto,
+      onProgress,
+      autopilotScheduleViaBot,
+    );
+  }
+
   /**
    * Read-only reconciliation of a native schedule whose instant has passed.
    * Never sends, schedules or deletes anything: it only reports whether the
@@ -308,12 +363,32 @@ export class TelegramManagedPostPublicationService {
     post: NativeCancellationPost,
     eligibility?: Prisma.TelegramManagedPostWhereInput,
     conversion?: NativeCancellationBotConversion,
+    replacement?: NativeCancellationReplacement,
   ) {
     return this.cancellation.cancelScheduledManagedPost(
       workspaceId,
       post,
       eligibility,
       conversion,
+      replacement,
+    );
+  }
+
+  /** What a cancellation that ended in an error really did; see the function. */
+  settleNativeCancellation(
+    workspaceId: string,
+    postId: string,
+    ownClaim?: string,
+  ) {
+    return settleNativeCancellation(
+      {
+        prisma: this.prisma,
+        mtprotoClient: this.mtprotoClient,
+        access: this.telegramChannelAccessService,
+      },
+      workspaceId,
+      postId,
+      ownClaim,
     );
   }
 
@@ -322,12 +397,60 @@ export class TelegramManagedPostPublicationService {
     channelId: string,
     postId: string,
     onlyIfMissing = false,
+    expectedScheduledAt?: Date,
   ) {
     return this.cancellation.returnManagedPostToDraft(
       userId,
       channelId,
       postId,
       onlyIfMissing,
+      expectedScheduledAt,
+    );
+  }
+
+  returnManagedPostToDraftForUser(
+    userId: string,
+    channelId: string,
+    postId: string,
+    onlyIfMissing = false,
+    expectedScheduledAt?: Date,
+  ) {
+    return this.cancellation.returnManagedPostToDraftForUser(
+      userId,
+      channelId,
+      postId,
+      onlyIfMissing,
+      expectedScheduledAt,
+    );
+  }
+
+  replaceScheduledPost(
+    userId: string,
+    channelId: string,
+    postId: string,
+    dto: ReplaceTelegramManagedPostDto,
+  ) {
+    return replaceScheduledPost(
+      {
+        prisma: this.prisma,
+        support: this.telegramChannelsSupportService,
+        revisions: this.telegramManagedPostRevisionStore,
+        groups: this.telegramPostGroupsService,
+        publisher: this.telegramManagedPostPublisherService,
+        brand: async (input) => this.branding?.apply(input),
+        cancelScheduled: (workspaceId, post, replacement) =>
+          this.cancelScheduledManagedPost(
+            workspaceId,
+            post,
+            undefined,
+            undefined,
+            replacement,
+          ),
+      },
+      userId,
+      channelId,
+      postId,
+      dto,
     );
   }
 }

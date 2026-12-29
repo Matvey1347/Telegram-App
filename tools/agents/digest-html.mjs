@@ -28,9 +28,10 @@ export const STATUS_VIEW = {
   in_progress: { label: "В работе", color: C.amber },
   queued: { label: "Ожидают реализации", color: C.gray },
   backlog: { label: "В бэклоге", color: C.gray },
+  manual: { label: "Выполняется вручную", color: C.red },
   blocked: { label: "Заблокированы, нужен ответ владельца", color: C.red },
 };
-const ORDER = ["done", "accepting", "in_progress", "queued", "backlog", "blocked"];
+const ORDER = ["done", "accepting", "in_progress", "queued", "backlog", "blocked", "manual"];
 const STAGE_VIEW = {
   1: { name: "Этап 1", goal: "Починить то, что уже сломано" },
   2: { name: "Этап 2", goal: "Новый функционал" },
@@ -107,12 +108,13 @@ ${bar(statusParts(list), 8)}</td>`;
   return `<table width="100%" cellspacing="0" cellpadding="0"><tr>${[1, 2, 3].map((s) => (s > 1 ? `<td width="5%" align="center" style="${txt(22, C.muted)}">→</td>` : "") + cell(s)).join("")}</tr></table>`;
 }
 
-function stateCard(tasks) {
+function stateCard(tasks, queue = null) {
   const c = countBy(tasks);
+  if (queue) c.done = queue.completedCount ?? 0;
   const body = ORDER.map((s) => dotRow(STATUS_VIEW[s].color, STATUS_VIEW[s].label, c[s])).join("");
-  return card(`${title("Текущее состояние", `готово ${c.done} из ${tasks.length}`)}
+  return card(`${title("Текущее состояние", `готово ${queue?.completedCount ?? c.done} из ${tasks.length + (queue?.completedCount ?? 0)}`)}
 ${bar(statusParts(tasks))}${rows(body)}${divider}
-<div style="${txt(14, C.muted)}">Всего задач двух проектов: ${tasks.length}.</div>`);
+<div style="${txt(14, C.muted)}">${queue ? "Открытых задач" : "Всего задач двух проектов"}: ${tasks.length}.</div>`);
 }
 
 // Who created a non-owner task: "создана координатором" / "найдено исполнителем".
@@ -120,8 +122,8 @@ const ORIGIN_NOTE = { coordinator: "создана координатором", 
 const originNote = (t) => (ORIGIN_NOTE[t.origin] ? ` · ${ORIGIN_NOTE[t.origin]}` : "");
 
 // One list of every task of both projects; the project is a logo and a name on each row.
-function allTasksCard(tasks, spendByTask) {
-  const list = tasks;
+function allTasksCard(tasks, spendByTask, queue = null) {
+  const list = tasks.filter((t) => t.status !== "done");
   if (!list.length) return "";
   const c = countBy(list);
   const summary = ORDER.filter((s) => c[s]).map((s) => dotRow(STATUS_VIEW[s].color, STATUS_VIEW[s].label, c[s])).join("");
@@ -129,10 +131,10 @@ function allTasksCard(tasks, spendByTask) {
     .map((t) => {
       const sp = spendByTask?.[t.id];
       const spend = sp?.usd >= 0.01 ? ` · ${usd(sp.usd)}` : "";
-      return `<tr><td width="18" valign="top" style="padding:4px 0;font-size:11px;color:${STATUS_VIEW[t.status].color}">●</td><td style="padding:4px 0;${txt(14, C.soft)}">${logo(t.project, 14)}${link(`task-${t.id}`, `#${t.id} ${esc(t.title)}`, C.soft)}<div style="${txt(12, C.muted)}">${PROJECT_VIEW[t.project]} · ${STAGE_VIEW[t.stage].name} · ${STATUS_VIEW[t.status].label.toLowerCase()}${originNote(t)}${t.links ? ` · ${esc(t.links)}` : ""}${spend}</div></td></tr>`;
+      return `<tr><td width="18" valign="top" style="padding:4px 0;font-size:11px;color:${STATUS_VIEW[t.status].color}">●</td><td style="padding:4px 0;${txt(14, C.soft)}">${queue ? "" : logo(t.project, 14)}${link(`task-${t.id}`, `#${t.issue ?? t.id} ${esc(t.title)}`, C.soft)}<div style="${txt(12, C.muted)}">${queue ? "" : `${PROJECT_VIEW[t.project]} · ${STAGE_VIEW[t.stage].name} · `}${STATUS_VIEW[t.status].label.toLowerCase()}${originNote(t)}${t.links ? ` · ${esc(t.links)}` : ""}${spend}</div></td></tr>`;
     })
     .join("");
-  return card(`${title("Все задачи", `${c.done}/${list.length}`)}
+  return card(`${title("Открытые задачи", `${list.length}`)}
 ${bar(statusParts(list))}${rows(summary)}${divider}${rows(items)}`);
 }
 
@@ -197,9 +199,9 @@ function spendCard(tasks, state) {
   if (!state?.perTask) return "";
   const list = Object.entries(state.perTask)
     .map(([id, r]) => ({ r, t: tasks.find((x) => x.id === Number(id)) }))
-    .filter((x) => x.t && x.r.usd >= 0.01)
+    .filter((x) => x.t && x.t.status !== "done" && x.r.usd >= 0.01)
     .sort((a, b) => b.r.usd - a.r.usd);
-  const onTasks = list.reduce((s, x) => s + x.r.usd, 0);
+  const onTasks = Object.values(state.perTask).reduce((s, r) => s + (r.usd ?? 0), 0);
   const coord = state.coordination?.usd ?? 0;
   const items = list
     .map(({ r, t }) => {
@@ -220,7 +222,7 @@ ${rows(items || `<tr><td style="${txt(14, C.muted)};padding-top:8px">Расхо�
 }
 
 // Rule-based suggestions for the digest.
-export function optimizationPlan({ tasks, state, now = new Date() }) {
+export function optimizationPlan({ tasks, state, queue = null, now = new Date() }) {
   const out = [];
   const claude = state?.accounts?.find((a) => a.id === "claude");
   const codex = (state?.accounts ?? []).filter((a) => a.provider === "codex" && !a.blocked);
@@ -240,6 +242,7 @@ export function optimizationPlan({ tasks, state, now = new Date() }) {
   for (const [id, r] of Object.entries(state?.perTask ?? {})) {
     const total = r.claude + r.codex;
     const t = tasks.find((x) => x.id === Number(id));
+    if (queue && !t) continue;
     const issues = [];
     if (t?.estimate && total > t.estimate * 1.5) issues.push(`потрачено ${r1(total)} п.п. при оценке ${t.estimate}`);
     if (total >= 3 && r.review / total > 0.5) issues.push(`${Math.round((r.review / total) * 100)}% ушло на ревью и переделки`);
@@ -281,14 +284,14 @@ export function publicationNote(publication, now) {
   return `${latest}${pending ? ` ${reasons[pending.reason]}. Локальный снимок от ${fmtDate(pending.at)} ожидает публикации.` : ""}${checkout}`;
 }
 
-export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, notes = "", now = new Date(), logos = LOGOS, publication, mainCommit, snapshotAt }) {
+export function renderOwnerDigest({ tasks, queue = null, state = null, history = [], deploys = null, notes = "", now = new Date(), logos = LOGOS, publication, mainCommit, snapshotAt }) {
   logoSrc = logos;
   const current = [1, 2, 3].find((s) => tasks.some((t) => t.stage === s && t.status !== "done")) ?? 3;
   const c = countBy(tasks);
   const claude = state?.accounts?.find((a) => a.id === "claude");
   const stamp = new Date(snapshotAt ?? now).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-  const subject = `Прогресс: готово ${c.done}/${tasks.length}, в работе ${c.in_progress}, ждёт приёмки ${c.accepting}${claude?.weeklyPct !== undefined ? ` · Claude ${claude.weeklyPct}%` : ""}`;
-  const plan = optimizationPlan({ tasks, state, now });
+  const subject = `Прогресс: готово ${queue?.completedCount ?? c.done}/${tasks.length + (queue?.completedCount ?? 0)}, в работе ${c.in_progress}, ждёт приёмки ${c.accepting}${claude?.weeklyPct !== undefined ? ` · Claude ${claude.weeklyPct}%` : ""}`;
+  const plan = optimizationPlan({ tasks, state, queue, now });
   // Gmail strips interactive CSS, so the tabs open the same view on the history site.
   const pill = (hash, inner) => `<td style="padding:0 6px 6px 0"><a href="${SITE_URL}#${hash}" style="display:inline-block;padding:7px 12px;border:1px solid ${C.border};border-radius:999px;${txt(13, C.soft)};text-decoration:none;white-space:nowrap">${inner}</a></td>`;
   const tabs = `<table cellspacing="0" cellpadding="0"><tr>${pill("overview", "Обзор")}${pill("tasks", "Задачи")}${pill("spend", "Расходы")}${pill("history", "История")}</tr></table>`;
@@ -298,14 +301,15 @@ export function renderOwnerDigest({ tasks, state = null, history = [], deploys =
 <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%">
 <tr><td style="padding:0 4px 12px 4px"><div style="${txt(24, C.text, 700)}">${logo("nexeloq", 30)}${logo("groshly", 30)}</div><div style="${txt(13, C.muted)};margin-top:4px">Снимок от ${esc(stamp)}${mainCommit ? ` · main ${esc(mainCommit.slice(0, 7))}` : ""}</div>${publication ? `<div style="${txt(13, C.muted)};margin-top:4px">${esc(publicationNote(publication, now))}</div>` : ""}</td></tr>
 <tr><td style="padding:0 0 16px 0">${tabs}</td></tr>
-${card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, current)}`)}
-${stateCard(tasks)}
+${queue && !queue.available ? card(`${title("Нет данных очереди")}`) : ""}
+${queue ? "" : card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, current)}`)}
+${stateCard(tasks, queue)}
 ${spendCard(tasks, state)}
-${allTasksCard(tasks, state?.perTask)}
+${allTasksCard(tasks, state?.perTask, queue)}
 ${planCard(plan, notes)}
 ${deploysCard(deploys)}
 ${limitsCard(tasks, state, history, now)}
-<tr><td style="padding:4px 4px 0 4px;${txt(12, C.muted)}">Письмо собрано из tasks/*.md и локальных логов агентов (tools/agents/progress.mjs). Статус «готово» ставится только после приёмки владельцем.</td></tr>
+<tr><td style="padding:4px 4px 0 4px;${txt(12, C.muted)}">Письмо собрано из ${queue ? "снимка очереди" : "tasks/*.md"} и локальных логов агентов (tools/agents/progress.mjs). Статус «готово» ставится только после приёмки владельцем.</td></tr>
 </table></td></tr></table></body></html>`;
   return { subject, html, plan };
 }

@@ -70,6 +70,14 @@ describe("SalesTab", () => {
     ).toBe("astrakarmaved");
   });
 
+  it("names a sale without a client in the interface language", () => {
+    const tx = (text: string) => `ru:${text}`;
+    const sale = { advertiserId: null, advertiserName: "Direct sale" } as unknown as TelegramAdSale;
+    expect(adSaleClientLabel(sale, tx)).toBe("ru:Direct sale");
+    expect(adSaleClientLabel(sale)).toBe("Direct sale");
+    expect(adSaleClientLabel({ ...sale, advertiserId: "a" }, tx)).toBe("Direct sale");
+  });
+
   it("shows deal details and sends the bot confirmation in one action", async () => {
     const send = vi.spyOn(telegramAdSalesApi, "sendToBot").mockResolvedValue({ status: "SENT" });
     const onOpenSale = vi.fn();
@@ -221,7 +229,7 @@ describe("SalesTab", () => {
     expect(screen.getByText("Booking only")).toBeTruthy();
     expect(screen.queryByText("0/1 posts linked")).toBeNull();
     expect(screen.queryByText("20/08/2026")).toBeNull();
-    expect(buyer.getByText("4,300 UAH")).toBeTruthy();
+    expect(buyer.getByText("4,300грн")).toBeTruthy();
     expect(buyer.getByLabelText("Views: 2000")).toBeTruthy();
     expect(buyer.getByLabelText("Reactions: 75")).toBeTruthy();
     expect(buyer.getByLabelText("Comments: 10")).toBeTruthy();

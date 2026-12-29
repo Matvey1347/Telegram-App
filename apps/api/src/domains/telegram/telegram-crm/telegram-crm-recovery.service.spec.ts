@@ -1,5 +1,14 @@
 import type { TelegramCrmMtprotoUpdate } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import { TelegramCrmRecoveryService } from './telegram-crm-recovery.service';
+import { readCrmBlockedChats } from './telegram-crm-blocked-chats';
+
+jest.mock('./telegram-crm-blocked-chats', () => ({
+  readCrmBlockedChats: jest.fn(),
+}));
+const blockedChats = jest.mocked(readCrmBlockedChats);
+beforeEach(() =>
+  blockedChats.mockResolvedValue({ blocked: new Set(), allowedAt: new Map() }),
+);
 
 const callArgument = (
   mock: { mock: { calls: unknown[][] } },
@@ -10,6 +19,25 @@ const checkpoint = { pts: 10, qts: 0, date: 20, seq: 30 };
 const account = { id: 'account-1', workspaceId: 'workspace-1' } as never;
 
 describe('TelegramCrmRecoveryService', () => {
+  it('releases its recovery slot when Telegram state never responds', async () => {
+    jest.useFakeTimers();
+    try {
+      const prisma = { telegramCrmAccountSyncState: { findUnique: jest.fn().mockResolvedValue(null) } };
+      const handle = {
+        getState: jest.fn().mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValue(checkpoint),
+        getDifference: jest.fn().mockResolvedValue({ updates: [], peers: [], checkpoint, final: true, tooLong: false }),
+      };
+      const batchStore = { applyUpdates: jest.fn().mockResolvedValue({ needsRecovery: false }) };
+      const service = new TelegramCrmRecoveryService(prisma as never, batchStore as never);
+      const result = service.recover({ account, handle: handle as never, captureQueue: () => [] });
+      const rejected = expect(result).rejects.toThrow('CRM recovery state timed out');
+      await jest.advanceTimersByTimeAsync(15_001);
+      await rejected;
+      await expect(service.recover({ account, handle: handle as never, captureQueue: () => [] }))
+        .resolves.toEqual({ outcome: 'SUCCESS', checkpoint });
+    } finally { jest.useRealTimers(); }
+  });
+
   it('drains the complete captured baseline queue before checkpointing it', async () => {
     const updates = Array.from(
       { length: 256 },
@@ -281,6 +309,24 @@ describe('CRM difference peer recovery', () => {
     });
   });
 
+  it('does not look up in Telegram a chat that was removed for good', async () => {
+    const h = setup();
+    blockedChats.mockImplementation(async (_db, _scope, ids) => ({
+      blocked: new Set(ids.slice(-3)),
+      allowedAt: new Map(),
+    }));
+    // The store mock of this suite knows nothing about blocks; only the lookups matter here.
+    await h.service
+      .recover({ account, handle: h.handle as never, captureQueue: () => [] })
+      .catch(() => undefined);
+    expect(blockedChats).toHaveBeenCalledWith(
+      h.prisma,
+      { workspaceId: 'workspace-1', accountId: 'account-1' },
+      expect.any(Array),
+    );
+    expect(h.handle.resolvePrivatePeer).toHaveBeenCalledTimes(7);
+  });
+
   it('keeps the prior checkpoint and skips apply when missing peer resolution fails', async () => {
     const h = setup(true);
     await expect(
@@ -308,11 +354,9 @@ it('marks new-peer folder work before import/checkpoint and does not rewrite unc
   };
   const prisma = {
     telegramCrmAccountSyncState: {
-      findUnique: jest
-        .fn()
-        .mockResolvedValue({
-          incrementalCheckpoint: JSON.stringify(checkpoint),
-        }),
+      findUnique: jest.fn().mockResolvedValue({
+        incrementalCheckpoint: JSON.stringify(checkpoint),
+      }),
     },
     telegramCrmConversation: { findMany: jest.fn().mockResolvedValue([]) },
   };
@@ -374,23 +418,19 @@ it('does not advance a folder-change checkpoint when the durable marker write fa
   const store = { applyUpdates: jest.fn() };
   const prisma = {
     telegramCrmAccountSyncState: {
-      findUnique: jest
-        .fn()
-        .mockResolvedValue({
-          incrementalCheckpoint: JSON.stringify(checkpoint),
-        }),
+      findUnique: jest.fn().mockResolvedValue({
+        incrementalCheckpoint: JSON.stringify(checkpoint),
+      }),
     },
   };
   const handle = {
-    getDifference: jest
-      .fn()
-      .mockResolvedValue({
-        updates: [{ type: 'folders.changed' }],
-        peers: [],
-        checkpoint,
-        final: true,
-        tooLong: false,
-      }),
+    getDifference: jest.fn().mockResolvedValue({
+      updates: [{ type: 'folders.changed' }],
+      peers: [],
+      checkpoint,
+      final: true,
+      tooLong: false,
+    }),
   };
   const folderRefresh = {
     markDirty: jest.fn().mockRejectedValue(new Error('database offline')),

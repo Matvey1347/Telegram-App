@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TelegramAiPostingRunProgressRead } from "@telegram-system/shared";
+import { useUiText } from "@/i18n/ui-text";
 import { api } from "@/lib/api";
 import { useOperationFeedback } from "@/providers/toast-provider";
 import { aiPostingTestRunKeys, generationStageLabel, publicationBatchProgress, type TestRun } from "./ai-posting-test-console-model";
@@ -10,6 +11,7 @@ import { aiPostingTestRunKeys, generationStageLabel, publicationBatchProgress, t
 const PROGRESS_REFRESH_MS = 5_000;
 
 export function useRestoredAiPostingRun(channelId: string, run: TestRun | undefined) {
+  const tx = useUiText();
   const client = useQueryClient();
   const { start } = useOperationFeedback();
   const handle = useRef<ReturnType<typeof start> | null>(null);
@@ -46,25 +48,25 @@ export function useRestoredAiPostingRun(channelId: string, run: TestRun | undefi
     if (!activeRunId) return;
     const operation = start({
       id: `ai-posting-restored:${channelId}:${activeRunId}`,
-      title: "Генерация публикаций",
-      message: "Проверяю прогресс запуска…",
+      title: tx("Post generation"),
+      message: tx("Checking the progress of the run…"),
     });
     handle.current = operation;
     return () => {
       operation.dismiss();
       handle.current = null;
     };
-  }, [activeRunId, channelId, start]);
+  }, [activeRunId, channelId, start, tx]);
 
   useEffect(() => {
     if (!activeRunId || !progress) return;
     const { current, total } = publicationBatchProgress(progress);
     const stage = current === total
-      ? "Сохраняю результаты"
-      : generationStageLabel[progress.stage ?? ""] ?? "Подготавливаю запуск";
-    const message = `Публикация ${progress.publicationIndex + 1} из ${total} · ${stage}`;
+      ? tx("Saving the results")
+      : tx(generationStageLabel[progress.stage ?? ""] ?? "Preparing the run");
+    const message = `${tx("Post {number} of {total}", { number: progress.publicationIndex + 1, total })} · ${stage}`;
     handle.current?.update({ message, current, total });
-  }, [activeRunId, progress]);
+  }, [activeRunId, progress, tx]);
 
   if (!run) return undefined;
   return {

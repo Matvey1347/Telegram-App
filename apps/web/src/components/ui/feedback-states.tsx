@@ -58,7 +58,7 @@ export function LoadingState({ text }: { text?: string }) {
 }
 
 export function TableLoadingState({
-  text = "Loading...",
+  text,
   columns = 4,
   rows = 5,
 }: {
@@ -66,13 +66,15 @@ export function TableLoadingState({
   columns?: number;
   rows?: number;
 }) {
+  const i18n = useOptionalI18n();
+  const resolvedText = text ?? i18n?.t("common.loading") ?? "Loading...";
   return (
     <div
       className="overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900"
       role="status"
-      aria-label={text}
+      aria-label={resolvedText}
     >
-      <span className="sr-only">{text}</span>
+      <span className="sr-only">{resolvedText}</span>
       <div className="border-b border-neutral-800 bg-neutral-900 px-3 py-2">
         <div
           className="grid gap-3"

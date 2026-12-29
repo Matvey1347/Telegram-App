@@ -12,7 +12,7 @@ const english = (key: WindowTextKey, values?: TranslationValues) => interpolateT
 
 /**
  * Texts of the channel windows (statistics, traffic sources, settings), which both designs share.
- * The classic design keeps its English texts; the new design speaks the interface language.
+ * Both speak the interface language; without a language provider the texts are English.
  */
 export function useWindowText() {
   const v2 = useAppearance().appearance.design === "v2";
@@ -20,11 +20,11 @@ export function useWindowText() {
   const t = i18n?.t;
   const interfaceLocale = i18n?.locale;
   return useMemo(() => {
-    const translated = v2 && t && interfaceLocale;
+    const translated = t && interfaceLocale;
     return {
       v2,
       say: translated ? (key: WindowTextKey, values?: TranslationValues) => t(key, values) : english,
-      /** For numbers and dates; the classic design leaves them to the browser. */
+      /** For numbers and dates; without a language provider they are left to the browser. */
       locale: translated ? (interfaceLocale === "ru" ? "ru-RU" : "en-US") : undefined,
     };
   }, [v2, t, interfaceLocale]);

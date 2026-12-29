@@ -8,7 +8,10 @@ import { AccountPreview } from "./finance-format";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { transactionAvatar } from "./transaction-avatar";
+import { categoryName, operationTitle } from "./v2/names";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { LinkedAdSaleDateSummary, linkedAdSaleEditable } from "./linked-ad-sale-transaction";
+import { useUiText } from "@/i18n/ui-text";
 
 export function FinanceTransactionRow({
   transaction,
@@ -24,6 +27,11 @@ export function FinanceTransactionRow({
   readOnly?: boolean;
   timezone?: string;
 }) {
+  const tx = useUiText();
+  const i18n = useOptionalI18n();
+  const category = i18n && transaction.categoryRef ? categoryName(transaction.categoryRef, i18n.t) : transaction.categoryRef?.name || transaction.category;
+  // Only a server-written description is translated; a deal's own name or a typed text stays as it was.
+  const title = (i18n && transaction.systemDescription ? operationTitle(transaction, i18n.t) : transaction.description) || (transaction.categoryRef && category) || (i18n?.t("common.financeRow.transaction") ?? tx("Transaction"));
   const linkedPayment = transaction.adSalePayment;
   const canEditLinked = linkedPayment && linkedAdSaleEditable(linkedPayment);
   const signed = (amount: number | string) => String(transaction.type === "expense" ? -Number(amount) : amount);
@@ -44,28 +52,26 @@ export function FinanceTransactionRow({
         />
         <div className="min-w-0">
           <div className="truncate font-medium text-white">
-            {transaction.description ||
-              transaction.categoryRef?.name ||
-              "Transaction"}
+            {title}
           </div>
           <div className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs text-neutral-500">
             <span className="flex min-w-0 items-center gap-1">
               <IconAvatar
                 icon={transaction.categoryRef?.iconPresentation}
-                label={transaction.categoryRef?.name || transaction.category}
+                label={category}
                 size="xs"
                 bordered={false}
                 className="!h-3.5 !w-3.5 !bg-transparent text-[10px]"
               />
               <span className="truncate">
-                {transaction.categoryRef?.name || transaction.category}
+                {category}
               </span>
             </span>
             <span aria-hidden="true">·</span>
             <span className="flex min-w-0 items-center gap-1">
               <IconAvatar
                 icon={transaction.account?.iconPresentation}
-                label={transaction.account?.name || "Account"}
+                label={transaction.account?.name || (i18n?.t("common.financeRow.account") ?? tx("Account"))}
                 size="xs"
                 bordered={false}
                 className="!h-3.5 !w-3.5 !bg-transparent text-[10px]"
@@ -74,7 +80,7 @@ export function FinanceTransactionRow({
             </span>
             {!transaction.adSalePayment && (<>
               <span aria-hidden="true">·</span>
-              <span className="shrink-0">{formatDate(transaction.date, undefined, timezone)}</span>
+              <span className="shrink-0">{formatDate(transaction.date, i18n?.locale, timezone)}</span>
             </>)}
           </div>
           <LinkedAdSaleDateSummary transaction={transaction} timezone={timezone} />
@@ -99,10 +105,10 @@ export function FinanceTransactionRow({
         >
           {linkedPayment ? (
             <Button type="button" variant="secondary" className="!h-10 !w-10 !p-0"
-              aria-label={canEditLinked ? "Edit transaction" : "View transaction details"} onClick={onEdit}>
+              aria-label={canEditLinked ? tx("Edit transaction") : tx("View transaction details")} onClick={onEdit}>
               {canEditLinked ? <Pencil aria-hidden /> : <Eye aria-hidden />}
             </Button>
-          ) : <FinanceActionMenu label="transaction" onEdit={onEdit} onDelete={onDelete} />}
+          ) : <FinanceActionMenu label={tx("transaction")} onEdit={onEdit} onDelete={onDelete} />}
         </div>
       ) : null}
     </div>
@@ -118,6 +124,7 @@ export function FinanceTransferRow({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const tx = useUiText();
   return (
     <div
       data-finance-row="transfer"
@@ -126,7 +133,7 @@ export function FinanceTransferRow({
       <div className="min-w-0 md:pr-10">
         <TransferAccount
           account={transfer.fromAccount}
-          label="Withdrawn"
+          label={tx("Withdrawn")}
           money={transfer.displayWithdrawal ?? { amount: String(-Number(transfer.fromAmount)), currency: transfer.fromCurrency }}
           amountClassName="text-rose-300"
         />
@@ -135,7 +142,7 @@ export function FinanceTransferRow({
       <div className="min-w-0 md:pl-10 md:pr-8">
         <TransferAccount
           account={transfer.toAccount}
-          label="Received"
+          label={tx("Received")}
           money={transfer.displayReceipt ?? { amount: String(transfer.toAmount), currency: transfer.toCurrency }}
           amountClassName="text-emerald-300"
         />
@@ -145,7 +152,7 @@ export function FinanceTransferRow({
         className="absolute right-3 top-3"
       >
         <FinanceActionMenu
-          label="transfer"
+          label={tx("transfer")}
           onEdit={onEdit}
           onDelete={onDelete}
         />
@@ -179,10 +186,11 @@ function TransferAccount({
 }
 
 export function TransferFlowArrow() {
+  const tx = useUiText();
   return (
     <div
       data-testid="transfer-flow-arrow"
-      aria-label="Transfer direction"
+      aria-label={tx("Transfer direction")}
       role="img"
       className="flex h-10 items-center justify-start pl-3 text-neutral-600 md:absolute md:inset-y-0 md:left-1/2 md:h-auto md:w-[72px] md:-translate-x-1/2 md:justify-center md:pl-0"
     >

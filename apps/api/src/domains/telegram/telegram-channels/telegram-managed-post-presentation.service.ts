@@ -5,6 +5,7 @@ import {
   requiresNativeTelegramRichMessage,
   telegramMarkupToHtml,
   telegramMarkupToRichHtml,
+  telegramMarkupToLegacyRichHtml,
 } from '@api/telegram/shared/markup/telegram-markup';
 import {
   BotMessageEntity,
@@ -49,6 +50,7 @@ export class TelegramManagedPostPresentationService {
     },
     longTextMode: 'IMAGES_THEN_TEXT' | 'CAPTION_THEN_TEXT' = 'IMAGES_THEN_TEXT',
     forceRichMessage = false,
+    legacyRichMessage = false,
   ): ManagedPostPublishRender {
     const mediaItems =
       mediaInput.length && typeof mediaInput[0] === 'string'
@@ -59,7 +61,7 @@ export class TelegramManagedPostPresentationService {
       .map((item) => item.url);
     const mediaCount = mediaItems.length;
     const html = telegramMarkupToHtml(text);
-    const richHtml =
+    let richHtml =
       (forceRichMessage || requiresNativeTelegramRichMessage(text)) &&
       mediaItems.every((item) => item.kind === 'PHOTO')
         ? [
@@ -71,9 +73,22 @@ export class TelegramManagedPostPresentationService {
                   .replace(/</g, '&lt;')
                   .replace(/>/g, '&gt;')}"/>`,
             ),
-            telegramMarkupToRichHtml(text),
+            (legacyRichMessage
+              ? telegramMarkupToLegacyRichHtml
+              : telegramMarkupToRichHtml)(text),
           ].join('\n')
         : null;
+    if (
+      richHtml &&
+      !legacyRichMessage &&
+      !fitsTelegramRichHtmlLimits(richHtml)
+    ) {
+      const currentText = telegramMarkupToRichHtml(text);
+      const previous =
+        richHtml.slice(0, richHtml.length - currentText.length) +
+        telegramMarkupToLegacyRichHtml(text);
+      if (fitsTelegramRichHtmlLimits(previous)) richHtml = previous;
+    }
     const [plainText] = parseTelegramHtml(html);
     let captionHtml = html;
     let followupHtmlParts: string[] = [];

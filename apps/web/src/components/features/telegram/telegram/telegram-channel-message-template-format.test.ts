@@ -173,7 +173,7 @@ describe("renderTelegramChannelMessageTemplate", () => {
       },
       {
         id: "p2",
-        name: "3/72",
+        name: "1/72",
         price: "338.4",
         internalPrice: "250",
         expectedViews: 1_000,
@@ -187,14 +187,14 @@ describe("renderTelegramChannelMessageTemplate", () => {
       DEFAULT_CHANNEL_MESSAGE_TEMPLATE,
       [source],
       {
-        excludedProductNames: ["3/72"],
+        excludedProductNames: ["1/72"],
         priceRounding: "NEAREST_5",
       },
     );
 
     expect(rendered).toContain("**265UAH**");
     expect(rendered).not.toContain("1/24 — **265UAH**");
-    expect(rendered).not.toContain("3/72");
+    expect(rendered).not.toContain("1/72");
   });
 
   it("keeps a channel heading gap without repeating gaps between prices", () => {
@@ -212,7 +212,7 @@ describe("renderTelegramChannelMessageTemplate", () => {
       },
       {
         id: "p2",
-        name: "2/48",
+        name: "1/48",
         price: "150",
         internalPrice: "120",
         expectedViews: 1_000,
@@ -230,7 +230,7 @@ describe("renderTelegramChannelMessageTemplate", () => {
 {{/channels}}`;
 
     expect(renderTelegramChannelMessageTemplate(template, [source])).toBe(
-      "One\n\n1/24 — 100\n2/48 — 150",
+      "One\n\n1/24 — 100\n1/48 — 150",
     );
   });
 
@@ -315,7 +315,7 @@ describe("renderTelegramChannelMessageTemplate", () => {
       {
         ...first.products[0],
         id: "one-48",
-        name: "2/48",
+        name: "1/48",
         price: "211.2",
         expectedViews: 704,
       },
@@ -330,7 +330,7 @@ describe("renderTelegramChannelMessageTemplate", () => {
       {
         ...second.products[0],
         id: "two-48",
-        name: "2/48",
+        name: "1/48",
         price: "338.14",
         expectedViews: 1_537,
       },
@@ -345,13 +345,13 @@ describe("renderTelegramChannelMessageTemplate", () => {
       template,
       [first, second],
       {
-        excludedProductNames: ["1/24", "2/48"],
+        excludedProductNames: ["1/24", "1/48"],
         showProductViews: true,
-        viewProductNames: ["1/24", "2/48"],
+        viewProductNames: ["1/24", "1/48"],
         showTotalViews: true,
         viewsEmoji: "👁",
         priceCurrency: "UAH",
-        productNameOverrides: { "2/48": "Дві доби" },
+        productNameOverrides: { "1/48": "Дві доби" },
       },
     );
 

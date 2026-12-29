@@ -9,6 +9,7 @@ import { TelegramDynamicsModal } from "../telegram-dynamics-modal";
 import { TelegramEntityAvatar } from "../telegram-entity-avatar";
 import { useWindowText } from "../use-window-text";
 import type { ChannelActions } from "./channel-menu-v2";
+import { channelName } from "@/lib/channel-name";
 
 const HistoryPanel = dynamic(() => import("../channel-performance-history-panel").then((module) => module.ChannelPerformanceHistoryPanel), { ssr: false, loading: () => <ChannelDynamicsSkeleton /> });
 const TrafficModal = dynamic(() => import("../channel-traffic-attribution-modal").then((module) => module.ChannelTrafficAttributionModal), { ssr: false, loading: () => null });
@@ -31,8 +32,8 @@ export function ChannelWindowsV2({ channel, view, onClose, ...actions }: { chann
   if (view === "settings") return <SettingsModal channel={channel} currencySettings={actions.currencySettings} canManageBot={owned} onClose={onClose} />;
   const economics = preview?.displayAssetEconomics ?? preview?.financialSummary?.assetEconomics;
   return (
-    <TelegramDynamicsModal open onClose={onClose} title={say("channelWindows.dynamics", { title: channel.title })}
-      leadingHeaderAction={<TelegramEntityAvatar imageUrl={channel.photoUrl} kind="channel" alt={channel.title} size="sm" />}>
+    <TelegramDynamicsModal open onClose={onClose} title={say("channelWindows.dynamics", { title: channelName(channel.title) })}
+      leadingHeaderAction={<TelegramEntityAvatar imageUrl={channel.photoUrl} kind="channel" alt={channelName(channel.title)} size="sm" />}>
       {owned ? null : (
         <div className="mb-3">
           <ExternalChannelAdAnalysis channel={channel} onEdit={(analysis) => actions.onEditAnalysis(channel, analysis)} onDelete={(analysis) => actions.onDeleteAnalysis(channel, analysis)} />

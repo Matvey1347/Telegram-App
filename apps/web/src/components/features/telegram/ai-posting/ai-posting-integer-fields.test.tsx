@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
+import { renderInRussian as render } from "@/test/render-with-i18n";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { AiPostingSphereWeights } from "./ai-posting-sphere-weights";

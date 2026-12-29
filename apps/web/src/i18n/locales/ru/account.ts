@@ -3,7 +3,7 @@ import type { TranslationCatalog } from "@/i18n/types";
 const messages = {
   "account.meta.title": "Мой профиль · Nexeloq",
   "account.page.title": "Мой профиль",
-  "account.page.subtitle": "Личные данные, Telegram-профиль и безопасность",
+  "account.page.subtitle": "Личные данные и безопасность",
   "account.sections": "Разделы профиля",
   "account.tabs.profile": "Настройки профиля",
   "account.tabs.password": "Изменить пароль",
@@ -22,22 +22,6 @@ const messages = {
   "account.avatar.description": "Виден участникам рабочего пространства.",
   "account.fields.name": "Имя",
   "account.fields.email": "Email",
-  "account.telegram.title": "Telegram-профиль",
-  "account.telegram.description":
-    "Выберите один источник профиля для рабочих процессов.",
-  "account.telegram.usernameMode": "Имя пользователя",
-  "account.telegram.accountMode": "Подключённый аккаунт",
-  "account.telegram.username": "Имя пользователя Telegram",
-  "account.telegram.usernameHelp":
-    "Используется, если подключённый аккаунт не назначен.",
-  "account.telegram.account": "Аккаунт Telegram",
-  "account.telegram.loadingAccounts": "Загрузка аккаунтов…",
-  "account.telegram.selectAccount": "Выберите подключённый аккаунт",
-  "account.telegram.selectPrompt":
-    "Выберите аккаунт, который будет отображаться в вашем профиле.",
-  "account.telegram.noneAvailable":
-    "Нет доступных подключённых аккаунтов Telegram.",
-  "account.telegram.connected": "Подключён",
   "account.actions.save": "Сохранить изменения",
   "account.actions.saving": "Сохранение…",
   "account.actions.retry": "Повторить",
@@ -58,8 +42,6 @@ const messages = {
   "account.errors.network":
     "Не удалось подключиться к серверу. Повторите попытку позже.",
   "account.errors.loadProfile": "Не удалось загрузить профиль.",
-  "account.errors.loadTelegramAccounts":
-    "Не удалось загрузить подключённые аккаунты Telegram.",
   "account.errors.updateProfile": "Не удалось обновить профиль.",
   "account.errors.updatePassword": "Не удалось обновить пароль.",
   "account.errors.nameEmpty": "Имя не может быть пустым.",

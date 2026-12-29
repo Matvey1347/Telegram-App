@@ -17,11 +17,21 @@ import { TelegramAdSalesBotDeletionPreflightService } from './telegram-ad-sales-
 import { TelegramAdSalesBotExistingPlacementService } from './telegram-ad-sales-bot-existing-placement.service';
 import { TelegramAdSalesBotTargetsService } from './telegram-ad-sales-bot-targets.service';
 import { TelegramAdSalesBotReservationService } from './telegram-ad-sales-bot-reservation.service';
+import { currentAdSalesProductName } from './telegram-ad-sales-format-aliases';
 import type {
   TelegramAdSalesBotCommitInput,
   TelegramAdSalesBotSale,
 } from './telegram-ad-sales-bot-command.types';
+import {
+  assertPostNotSold,
+  linkPostToAd,
+} from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
+
+const PREPARED_STATUSES: string[] = [
+  TelegramAdPlacementStatus.DRAFT,
+  TelegramAdPlacementStatus.RESERVED,
+];
 
 type BotPlacement = TelegramAdSalesBotSale['placements'][number];
 
@@ -64,6 +74,23 @@ export class TelegramAdSalesBotCommandExecutorService {
     >,
   ) {
     const target = await this.resolveNewTarget(userId, input);
+    const idempotencyKey = `system-bot-ad-sale:${commandId}`;
+    if (input.existingManagedPostId) {
+      // Before a deal is made for it. A retry goes on with the deal it has made.
+      const { workspaceId } = assignment;
+      const made = await this.prisma.telegramAdSale.findFirst({
+        where: {
+          workspaceId,
+          OR: [{ idempotencyKey }, { payments: { some: { idempotencyKey } } }],
+        },
+        select: { id: true },
+      });
+      await assertPostNotSold(
+        this.prisma,
+        { workspaceId, saleId: made?.id },
+        { managedPostId: input.existingManagedPostId },
+      );
+    }
     if (input.existingManagedPostId && target.channelIds.length !== 1) {
       throw new BadRequestException(
         'An existing managed post can only be attached to one channel',
@@ -139,7 +166,7 @@ export class TelegramAdSalesBotCommandExecutorService {
         };
       }),
     };
-    const { sale, idempotencyKey } = await this.reservations.reserve({
+    const { sale } = await this.reservations.reserve({
       userId,
       workspaceId: assignment.workspaceId,
       commandId,
@@ -180,6 +207,15 @@ export class TelegramAdSalesBotCommandExecutorService {
     if (input.deliveryAction === 'SKIP_POST') {
       throw new BadRequestException('Existing placement requires post content');
     }
+    // Before the placement is taken: a refused command would keep it.
+    await assertPostNotSold(
+      this.prisma,
+      {
+        workspaceId: assignment.workspaceId,
+        placementId: input.existingPlacementId,
+      },
+      { managedPostId: input.existingManagedPostId },
+    );
     const claimed = await this.existingPlacements.claim(
       userId,
       assignment.workspaceId,
@@ -203,11 +239,36 @@ export class TelegramAdSalesBotCommandExecutorService {
       },
       content: managedPost ?? input.post ?? {},
     });
-
-    if (
+    const reserves =
       input.deliveryAction !== 'SAVE_DRAFT' &&
-      claimed.saleStatus === TelegramAdSaleStatus.DRAFT
-    ) {
+      claimed.saleStatus === TelegramAdSaleStatus.DRAFT;
+    // Before the deal is reserved or confirmed: the post may be sold meanwhile.
+    if (managedPost && !claimed.managedPostId) {
+      const { workspaceId } = assignment;
+      const { placementId, saleId, placementStatus } = claimed;
+      try {
+        // A published ad is not prepared again below: its message and time come
+        // with the post at once.
+        if (
+          placementStatus === TelegramAdPlacementStatus.PUBLISHED &&
+          !reserves
+        )
+          await this.sales.attachManagedPost(userId, saleId, placementId, {
+            managedPostId: managedPost.id,
+          });
+        else
+          await linkPostToAd(
+            this.prisma,
+            { workspaceId, placementId },
+            managedPost.id,
+          );
+      } catch (error) {
+        await this.existingPlacements.release(workspaceId, placementId, commandId);
+        throw error;
+      }
+    }
+
+    if (reserves) {
       await this.sales.reserveSale(userId, claimed.saleId, {
         placements: [
           {
@@ -289,7 +350,11 @@ export class TelegramAdSalesBotCommandExecutorService {
   }) {
     let placement = params.placement;
     let createdNow = false;
-    if (!placement.managedPostId) {
+    // The deal has the post from the start, and is only being prepared yet.
+    const attaches =
+      placement.managedPostId === params.existingManagedPostId &&
+      PREPARED_STATUSES.includes(placement.status);
+    if (!placement.managedPostId || attaches) {
       if (params.existingManagedPostId) {
         placement = (await this.sales.attachManagedPost(
           params.userId,
@@ -355,8 +420,11 @@ export class TelegramAdSalesBotCommandExecutorService {
         : null);
     if (!target) throw new BadRequestException('Target is required');
     const resolved = await this.targets.resolve(userId, target);
-    const format = input.formatName
-      ? resolved.formats.find((item) => item.name === input.formatName)
+    // A step stored before the one-hour rule still carries the old name.
+    const formatName =
+      input.formatName && currentAdSalesProductName(input.formatName);
+    const format = formatName
+      ? resolved.formats.find((item) => item.name === formatName)
       : resolved.formats.find(
           (item) =>
             input.channelId &&

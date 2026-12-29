@@ -44,8 +44,16 @@ module.exports = {
     await page.goto(ORIGIN + '/new/ai?from=link');
     await at('/new/ai?from=link');
     const tabs = page.getByRole('navigation', { name: 'AI sections' });
-    await tabs.getByRole('link', { name: 'Limits' }).click();
-    await at('/new/ai?from=link&tab=limits');
+    assert.equal(await tabs.getByRole('link', { name: 'Limits' }).count(), 0);
+    await page.goto(ORIGIN + '/new/ai?tab=limits');
+    await at('/new/ai?tab=limits');
+    await tabs.getByRole('link', { name: 'Spending' }).and(tabs.locator('[aria-current="page"]')).waitFor();
+    await page.goto(ORIGIN + '/new/ai/limits');
+    await at('/new/ai/usage');
+    await tabs.getByRole('link', { name: 'Spending' }).and(tabs.locator('[aria-current="page"]')).waitFor();
+    await page.getByRole('button', { name: /Monthly limit/ }).click();
+    const limitDialog = page.getByRole('dialog', { name: 'Monthly limit' });
+    await limitDialog.getByRole('button', { name: 'Close' }).click();
     assert.deepEqual(await lostLinks(page), [], 'links without /new on the AI page');
     await page.goto(ORIGIN + '/new/settings/ai-usage?from=link');
     await at('/new/ai/usage?from=link');
@@ -61,6 +69,9 @@ module.exports = {
 
     // Signed out: the login page is in the new design too and returns to the same page.
     const [session] = (await page.context().cookies(API)).filter(({ name }) => name === 'session');
+    // Leave the app first: a request of the open page that is answered 401 once the cookie is
+    // gone sends that page to the login, and its redirect aborts the goto below.
+    await page.goto(ORIGIN + '/health');
     await page.context().clearCookies({ name: 'session' });
     await page.goto(ORIGIN + '/new/finance?tab=overview');
     await at('/new/login?redirect=' + encodeURIComponent('/new/finance?tab=overview'));

@@ -2,6 +2,11 @@ import { Prisma } from '@prisma/client';
 import { FinanceLedgerService } from '@consumer-finance/api/ledger/finance-ledger.service';
 import { FinanceProposalService } from '@consumer-finance/api/chat-flows/finance-proposal.service';
 
+jest.mock('@consumer-finance/api/portability/finance-portability-settlements', () => ({
+  ...jest.requireActual('@consumer-finance/api/portability/finance-portability-settlements'),
+  lockFinancePreferencesAgainstImport: jest.fn().mockResolvedValue(undefined),
+}));
+
 describe('FinanceProposalService confirmation atomicity', () => {
   const input = {
     token: 'proposal-token',

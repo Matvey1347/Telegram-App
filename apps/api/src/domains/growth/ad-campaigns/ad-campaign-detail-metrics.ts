@@ -4,6 +4,7 @@ import { evaluateCreativePerformance } from '../creative-performance';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { campaignBotRequestShares, withoutBotLinks } from './bot-request-share';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
+import { loadEffectiveWindowIds } from './ad-campaign-effective-windows';
 import { campaignLinkFunnels } from './ad-campaign-link-funnels';
 
 export async function campaignDetailMetrics(prisma: PrismaService, campaign: any) {
@@ -11,7 +12,9 @@ export async function campaignDetailMetrics(prisma: PrismaService, campaign: any
     ? await prisma.telegramInviteLink.findMany({ where: { workspaceId: campaign.workspaceId, adCampaignId: campaign.id }, select: { id: true, name: true, joinedCount: true, memberLimit: true, requestedCount: true, joinedObservedAt: true, requestedObservedAt: true, joinedObserved: true, requestedObserved: true, lastSyncedAt: true } }) : [];
   const bot = campaign.id ? await campaignBotRequestShares(prisma, campaign.workspaceId, [campaign.id]) : null;
   const links: any[] = withoutBotLinks(attachedLinks, bot?.botLinkIds);
-  const windows = campaign.id ? await prisma.adCampaignInviteLinkWindow.findMany({ where: { adCampaignId: campaign.id, inviteLink: { adCampaignId: campaign.id } }, select: { inviteLinkId: true, fromDate: true, currentRequests: true, peakPendingCount: true, timezone: true, joinedCount: true, pendingCount: true } }) : [];
+  const stored = campaign.id ? await prisma.adCampaignInviteLinkWindow.findMany({ where: { adCampaignId: campaign.id, inviteLink: { adCampaignId: campaign.id } }, select: { id: true, inviteLinkId: true, fromDate: true, currentRequests: true, peakPendingCount: true, timezone: true, joinedCount: true, pendingCount: true } }) : [];
+  const effective = await loadEffectiveWindowIds(prisma, stored.length ? [campaign.id] : []);
+  const windows = stored.filter((window) => effective.has(window.id));
   const counts = campaignInviteWindowMetrics(links, windows, campaign.startedAt ?? campaign.placementDate);
   // Stored campaign counters are a fallback for ads without links, not for an ad whose only link is the bot link.
   const joinedCount = attachedLinks.length ? counts.joined : Number(campaign.joinedCount ?? 0);

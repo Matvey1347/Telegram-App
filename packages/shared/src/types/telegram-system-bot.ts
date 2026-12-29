@@ -5,6 +5,10 @@ import type { TelegramPostMediaItem } from "./telegram-post-media";
 export const TELEGRAM_SYSTEM_BOT_IMPORT_ACTIVE_ERROR_CODE =
   "TELEGRAM_SYSTEM_BOT_IMPORT_ACTIVE";
 
+/** This server can send as the bot but gets none of its messages, so a post sent to the bot would never arrive. */
+export const TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE =
+  "TELEGRAM_SYSTEM_BOT_NOT_LISTENING";
+
 export const TELEGRAM_SYSTEM_BOT_POST_IMPORT_MAX_POSTS = 50;
 
 export type TelegramSystemBotPostImportMode = "single" | "multiple";

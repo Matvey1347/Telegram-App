@@ -1,5 +1,6 @@
 "use client";
 
+import { channelName } from "@/lib/channel-name";
 import { useState } from "react";
 import { Check, Plus } from "lucide-react";
 import type { TelegramChannel, TelegramInviteLinkOption } from "@/lib/api";
@@ -28,7 +29,7 @@ export function LinkPickerDialog({ channel, value, hidden, onPick, onCreate, onC
     : `${link.name} ${link.url}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <Modal open title={say("Ссылка-приглашение", "Invite link")} onClose={onClose} closeLabel={say("Назад", "Back")} loading={register.isPending}
     footer={<Button variant="secondary" className="w-full" onClick={onCreate}><Plus size={18} aria-hidden />{say("Создать новую ссылку", "Create a new link")}</Button>}>
-    <p className={styles.hint}>{channel.title}</p>
+    <p className={styles.hint}>{channelName(channel.title)}</p>
     <Input value={search} onChange={(event) => setSearch(event.target.value)} aria-label={say("Найти или вставить ссылку", "Find or paste a link")}
       placeholder={say("Найти или вставить ссылку", "Find or paste a link")} />
     {pasted && !known.length && <Button className="mt-3 w-full" onClick={() => register.mutate(search)}>
@@ -56,9 +57,9 @@ export function LinkCreateDialog({ queue, title, onCreated, onClose }: {
   if (!item) return null;
   return <Modal open title={say("Новая ссылка", "New link")} loading={pending} onClose={onClose} closeLabel={say("Назад", "Back")}
     headerAction={queue.length > 1 ? <span className="nx-count ml-auto">{index + 1} {say("из", "of")} {queue.length}</span> : undefined}>
-    <p className={styles.hint}>{item.channel.title}</p>
+    <p className={styles.hint}>{channelName(item.channel.title)}</p>
     <TelegramInviteLinkCreateInline key={item.key} channelId={item.channel.id} initialTitle={title(item.key)} open
-      onOpenChange={() => undefined} onPendingChange={setPending} onCreated={(link) => {
+      onOpenChange={() => undefined} onCancel={onClose} onPendingChange={setPending} onCreated={(link) => {
         onCreated(item.key, link);
         setPending(false);
         if (index + 1 < queue.length) setIndex(index + 1);

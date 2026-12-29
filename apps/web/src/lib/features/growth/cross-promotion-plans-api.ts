@@ -17,12 +17,14 @@ const basePath = "/cross-promotion-plans";
 export const crossPromotionPlanKeys = {
   all: ["cross-promotion-plans"] as const,
   combined: ["cross-promotion-plans", "combined"] as const,
+  detail: (id: string) => [...crossPromotionPlanKeys.all, "detail", id] as const,
   list: (kind: CrossPromotionPlanKind) =>
     [...crossPromotionPlanKeys.all, kind] as const,
 };
 
 export const crossPromotionPlansApi = {
   listAll: async () => (await api.get<CrossPromotionPlan[]>(basePath)).data,
+  get: async (id: string) => (await api.get<CrossPromotionPlan>(`${basePath}/${encodeURIComponent(id)}`)).data,
   list: async (kind: CrossPromotionPlanKind) =>
     (await api.get<CrossPromotionPlan[]>(basePath, { params: { kind } })).data,
   saveDraft: async (

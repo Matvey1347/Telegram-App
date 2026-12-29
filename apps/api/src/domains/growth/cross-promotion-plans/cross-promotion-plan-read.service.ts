@@ -1,3 +1,4 @@
+import { advertiserPhotoUrl } from '../../telegram/telegram-crm/telegram-advertiser-photo.service';
 import { Injectable } from '@nestjs/common';
 import type {
   CrossPromotionPlacementPost,
@@ -14,6 +15,7 @@ import {
   loadPromotionInviteLinkPeaks,
   observedRequestPeak,
 } from '../promotion-invite-link-peaks';
+import { openPendingByPlan } from './cross-promotion-pending-placement';
 import {
   publisherPlacements,
   RESCHEDULING_TIMEOUT_MS,
@@ -166,6 +168,7 @@ export class CrossPromotionPlanReadService {
       advertisers,
       icons,
       activeJobs,
+      pendingByPlan,
     ] = await Promise.all([
       this.prisma.telegramChannel.findMany({
         where: { workspaceId, id: { in: channelIds } },
@@ -270,6 +273,7 @@ export class CrossPromotionPlanReadService {
               id: true,
               displayName: true,
               telegramUsername: true,
+              telegramPhotoUrl: true,
               crmPeers: {
                 orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
                 take: 10,
@@ -282,6 +286,7 @@ export class CrossPromotionPlanReadService {
               id: string;
               displayName: string;
               telegramUsername: string | null;
+              telegramPhotoUrl: string | null;
               crmPeers: Array<{ photoUrl: string | null }>;
             }>,
           ),
@@ -304,6 +309,11 @@ export class CrossPromotionPlanReadService {
         this.prisma,
         workspaceId,
         'CROSS_PROMOTION_PLAN',
+        rows.map((row) => row.id),
+      ),
+      openPendingByPlan(
+        this.prisma,
+        workspaceId,
         rows.map((row) => row.id),
       ),
     ]);
@@ -423,9 +433,7 @@ export class CrossPromotionPlanReadService {
     const thumbnails = compactAvatars
       ? await promotionAvatarThumbnails([
           ...channels.map(({ photoUrl }) => photoUrl),
-          ...advertisers.map(
-            ({ crmPeers }) => crmPeers.find((peer) => peer.photoUrl)?.photoUrl,
-          ),
+          ...advertisers.map((advertiser) => advertiserPhotoUrl(advertiser)),
         ])
       : new Map<string, string | null>();
     const advertiserById = new Map(
@@ -437,7 +445,7 @@ export class CrossPromotionPlanReadService {
           telegramUsername: advertiser.telegramUsername,
           photoUrl: promotionAvatarUrl(
             thumbnails,
-            advertiser.crmPeers.find((peer) => peer.photoUrl)?.photoUrl,
+            advertiserPhotoUrl(advertiser),
           ),
         },
       ]),
@@ -601,6 +609,7 @@ export class CrossPromotionPlanReadService {
             ? null
             : row.lastError,
         activeJob: activeJobs.get(row.id) ?? null,
+        pendingPlacements: pendingByPlan.get(row.id) ?? [],
         advertiser: row.advertiserId
           ? (advertiserById.get(row.advertiserId) ?? null)
           : null,

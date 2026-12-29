@@ -9,6 +9,10 @@ import {
   publishTelegramPost,
   type TelegramPublishPostParams,
 } from './telegram-mtproto-publish-post';
+import {
+  deleteTelegramPublishedMessages,
+  type TelegramDeletePublishedParams,
+} from './telegram-mtproto-delete-published';
 import { completeTelegramScheduledMessages } from './telegram-history-cutoff';
 import {
   withTelegramPublicationDeadline,
@@ -396,39 +400,8 @@ export class TelegramMtprotoPublicationTransport {
     });
   }
 
-  async deletePublishedMessages(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channelRef?: string;
-    channel?: StoredTelegramChannelReference;
-    messageIds: string[];
-  }) {
-    const client = await this.context.createClient(params);
-    try {
-      const deleteFrom = async (channel?: StoredTelegramChannelReference) => {
-        const resolved = channel ? await this.context.resolveStoredChannel(client, channel) : null;
-        if (resolved && !resolved.channel.isCreator && !resolved.channel.adminRights?.deleteMessages) {
-          throw new BadRequestException('The selected Telegram account no longer has delete rights.');
-        }
-        const peer = resolved?.peer ?? await client.getInputEntity(params.channelRef as string);
-        await client.invoke(new Api.channels.DeleteMessages({
-          channel: peer,
-          id: params.messageIds.map(Number).filter(Number.isFinite),
-        }));
-      };
-      try {
-        await deleteFrom(params.channel);
-      } catch (error) {
-        // The API explicitly rejected the peer. Resolve the same channel for
-        // this account before a single retry with the exact same message IDs.
-        if (!params.channel?.telegramAccessHash || (error as { errorMessage?: string })?.errorMessage !== 'CHANNEL_INVALID')
-          throw error;
-        await deleteFrom({ ...params.channel, telegramAccessHash: null });
-      }
-    } finally {
-      await this.context.closeClient(client);
-    }
+  deletePublishedMessages(params: TelegramDeletePublishedParams) {
+    return deleteTelegramPublishedMessages(this.context, params);
   }
 
   async getPublishedPhotoCaption(params: {
@@ -438,6 +411,7 @@ export class TelegramMtprotoPublicationTransport {
     channel: StoredTelegramChannelReference;
     messageId: string;
     allowText?: boolean;
+    includeRichType?: boolean;
   }) {
     const id = Number(params.messageId);
     if (!Number.isSafeInteger(id) || id <= 0) return null;
@@ -451,7 +425,16 @@ export class TelegramMtprotoPublicationTransport {
         const [message] = await client.getMessages(entity, { ids: [id] });
         if (message?.id !== id || !(params.allowText || message.media instanceof Api.MessageMediaPhoto))
           return null;
-        return { text: message.message, entities: message.entities ?? [] };
+        return {
+          text: message.message,
+          entities: message.entities ?? [],
+          ...(params.includeRichType
+            ? {
+                isRich: Boolean(message.richMessage),
+                isPhoto: message.media instanceof Api.MessageMediaPhoto,
+              }
+            : {}),
+        };
       },
     });
   }

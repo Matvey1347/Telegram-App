@@ -9,14 +9,14 @@ export type AccountOwnerGroup = {
   accounts: Account[];
 };
 
-export function groupAccountsByOwner(accounts: Account[]): AccountOwnerGroup[] {
+export function groupAccountsByOwner(accounts: Account[], unassigned = "Unassigned"): AccountOwnerGroup[] {
   const groups = new Map<string, AccountOwnerGroup>();
   for (const account of accounts) {
     const member = account.assignedMember;
     const key = member?.id ?? "unassigned";
     const group = groups.get(key) ?? {
       key,
-      label: member?.user.name ?? "Unassigned",
+      label: member?.user.name ?? unassigned,
       member,
       accounts: [],
     };

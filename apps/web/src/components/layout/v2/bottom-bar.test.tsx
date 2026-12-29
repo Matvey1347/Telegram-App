@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { Landmark, Wallet } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import { BottomBar, bottomBarItems } from "./bottom-bar";
 import { createActionsFor, createHrefForSlot, createMenuFor } from "./create-actions";
@@ -58,13 +59,27 @@ describe("＋ actions", () => {
     const query = "create-channel=city&create-at=2026-12-22T10%3A00%3A00.000Z";
     expect(href("sale")).toBe(`/ad-sales/sales?create-new=sale&${query}`);
     expect(href("mutual-promotion")).toBe(`/ad-campaigns?section=mutual-promotion&create-new=mutual-promotion&${query}`);
+    expect(href("own-channels")).toBe(`/ad-campaigns?section=mutual-promotion&create-new=own-channels&${query}`);
     expect(href("post")).toBe(`/telegram-posts/city/editor?${query}&create-new=post`);
+  });
+
+  it("draws a wallet for the sale and the bank of the side menu for finance", () => {
+    const icon = (kind: string) => createMenuFor({ isOwner: true, permissionKeys: [] }).find((action) => action.kind === kind)?.Icon;
+    expect(icon("sale")).toBe(Wallet);
+    expect(icon("finance")).toBe(Landmark);
   });
 
   it("keeps the rows of a free slot", () => {
     expect(createActionsFor({ isOwner: true, permissionKeys: [] }).map(({ kind, label }) => [kind, label])).toEqual(expect.arrayContaining([
       ["sale", "navigation.create.sale"], ["mutual-promotion", "navigation.create.mutual"], ["post", "navigation.create.post"],
     ]));
+  });
+
+  it("carries only a day when the channel and time are still to choose", () => {
+    const href = (kind: string) => createHrefForSlot(createActionsFor({ isOwner: true, permissionKeys: [] }).find((action) => action.kind === kind)!, { channelId: null, day: "2026-12-26" });
+    expect(href("sale")).toBe("/ad-sales/sales?create-new=sale&create-day=2026-12-26");
+    expect(href("mutual-promotion")).toBe("/ad-campaigns?section=mutual-promotion&create-new=mutual-promotion&create-day=2026-12-26");
+    expect(href("post")).toBe("/telegram-posts?postView=editor&create-new=post");
   });
 
   it("has exactly four rows, links to the page that owns the window and closes on Escape", () => {

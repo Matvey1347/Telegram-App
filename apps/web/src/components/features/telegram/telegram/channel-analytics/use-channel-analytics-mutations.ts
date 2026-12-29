@@ -1,6 +1,5 @@
 "use client";
 
-import { formatStatsPeriod } from "@/components/features/telegram/telegram/telegram-channel-graphs";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_CHANNEL_SYNC_SELECTION } from "@/components/features/telegram/telegram/channel-sync-scope-modal";
 import {
@@ -15,70 +14,36 @@ import {
   invalidateTelegramPostMetricReads,
 } from "@/lib/features/telegram/telegram-query-invalidation";
 import { useAppToast } from "@/providers/toast-provider";
-import { toNumber, formatNumber } from "./channel-analytics-format";
+import { channelSyncSentences } from "../channel-sync-summary";
 import type { useChannelAnalyticsQueries } from "./use-channel-analytics-queries";
+import { useUiText, type UiText } from "@/i18n/ui-text";
 
-export function summarizeSync(result: any) {
+export function summarizeSync(result: any, tx: UiText) {
   const status = result?.status || "success";
   const steps = Array.isArray(result?.steps) ? result.steps : [];
-  const historical = result?.historical || {};
-  const publicInfo = result?.publicInfo || {};
-  const posts = result?.postsMetricsSync || {};
-  const olderPosts = result?.olderPostsBackfill || {};
-  const stats = result?.channelStatsSync || {};
-  const managedPosts = result?.managedPostsSync || {};
-  const importedLinks = toNumber(historical.imported);
-  const updatedLinks = toNumber(historical.updated);
-  const dailyRows = toNumber(historical.postsUpdated);
-  const syncedPosts = toNumber(posts.syncedPosts);
-  const olderSyncedPosts = toNumber(olderPosts.syncedPosts);
-  const points = toNumber(stats.pointsUpserted);
-  const syncedManagedPosts = Array.isArray(managedPosts.posts)
-    ? managedPosts.posts.length
+  const managed = Array.isArray(result?.managedPostsSync?.posts)
+    ? result.managedPostsSync.posts.length
     : 0;
-  const failedSteps = steps.filter((step: any) => step?.status === "failed");
-  const skippedSteps = steps.filter((step: any) => step?.status === "skipped");
-  const period = formatStatsPeriod(
-    stats.snapshot?.normalizedStats?.period,
-    stats.snapshot?.normalizedStats?.graphs,
-  );
-  const linkText =
-    importedLinks || updatedLinks
-      ? `Invite links: added ${importedLinks}, updated ${updatedLinks}.`
-      : "Invite links: no new or changed links.";
-  const inviteGapText =
-    historical.inviteLinksScope === "PARTIAL_ADMINS"
-      ? `Invite links fetched ${toNumber(historical.inviteLinksFetchedTotal)} of ${toNumber(historical.inviteLinksExpectedTotal)} expected, missing ${toNumber(historical.inviteLinksMissingTotal)}.`
-      : null;
-  const postText =
-    dailyRows || syncedPosts || olderSyncedPosts
-      ? `Posts: refreshed ${syncedPosts} post metrics, backfilled ${olderSyncedPosts} older posts, and ${dailyRows} daily rows.`
-      : "Posts: no post updates returned.";
-  const statsText = stats.success
-    ? `Analytics: loaded ${points} chart points${period !== "-" ? ` for ${period}` : ""}.`
-    : `Analytics: not updated${stats.snapshot?.normalizedStats?.status ? ` (${stats.snapshot.normalizedStats.status})` : ""}.`;
-  const publicText = publicInfo.updated
-    ? `Channel info: refreshed${publicInfo.subscribersCount != null ? `, ${formatNumber(publicInfo.subscribersCount)} subscribers` : ""}.`
-    : publicInfo.reason
-      ? `Channel info: not updated (${publicInfo.reason}).`
-      : "Channel info: refreshed.";
-  const managedPostsText = syncedManagedPosts
-    ? `Managed posts: refreshed ${syncedManagedPosts}.`
-    : "Managed posts: no changes returned.";
+  const failedSteps = steps.filter((step: any) => step?.status === "failed").length;
+  const skippedSteps = steps.filter((step: any) => step?.status === "skipped").length;
+  const { info, links, missingLinks, posts, analytics } = channelSyncSentences(result, tx);
   const statusText =
     status === "partial"
-      ? "Sync completed partially."
+      ? tx("Sync completed partially.")
       : status === "failed"
-        ? "Sync failed."
-        : "Sync completed.";
+        ? tx("Sync failed.")
+        : tx("Sync completed.");
+  const managedPosts = managed
+    ? tx("Managed posts: refreshed {count}.", { count: managed })
+    : tx("Managed posts: no changes returned.");
   const notes = [
-    inviteGapText,
-    failedSteps.length ? `Failed steps: ${failedSteps.length}.` : null,
-    skippedSteps.length ? `Skipped steps: ${skippedSteps.length}.` : null,
+    missingLinks,
+    failedSteps ? tx("Failed steps: {count}.", { count: failedSteps }) : null,
+    skippedSteps ? tx("Skipped steps: {count}.", { count: skippedSteps }) : null,
   ]
     .filter(Boolean)
     .join(" ");
-  return `${statusText}\n${publicText}\n${linkText}\n${postText}\n${statsText}\n${managedPostsText}${notes ? `\n${notes}` : ""}`;
+  return [statusText, info, links, posts, analytics, managedPosts, notes].filter(Boolean).join("\n");
 }
 
 function countSelectedSyncSections(selection: TelegramChannelSyncSelection) {
@@ -93,6 +58,7 @@ export function useChannelAnalyticsMutations(
   id: string,
   queries: MutationQueries,
 ) {
+  const tx = useUiText();
   const { channel, setSyncScopeOpen, setLastSyncResult } = queries;
   const queryClient = useQueryClient();
   const { pushToast, setProgress, clearProgress } = useAppToast();
@@ -100,7 +66,7 @@ export function useChannelAnalyticsMutations(
   const syncMutation = useMutation({
     mutationFn: async (payload: TelegramChannelSyncNowPayload) => {
       const progressId = `telegram-channel-sync:${id}`;
-      const progressTitle = `Sync ${channel?.title || "channel"}`;
+      const progressTitle = channel?.title ? tx("Sync {title}", { title: channel.title }) : tx("Channel sync");
       const syncSelection: TelegramChannelSyncSelection = {
         syncIncludePublicInfo:
           payload.syncIncludePublicInfo ??
@@ -136,7 +102,7 @@ export function useChannelAnalyticsMutations(
         title: progressTitle,
         current: 0,
         total: totalSelectedSteps,
-        message: "Starting sync…",
+        message: tx("Starting sync…"),
         iconUrl: channel?.photoUrl || undefined,
       });
       try {
@@ -164,10 +130,10 @@ export function useChannelAnalyticsMutations(
           current: totalSelectedSteps,
           total: totalSelectedSteps,
           message: failed
-            ? "Channel sync failed"
+            ? tx("Channel sync failed")
             : partial
-              ? "Channel sync completed partially"
-              : "Channel sync completed",
+              ? tx("Channel sync completed partially")
+              : tx("Channel sync completed"),
           completed: !failed,
           successCount: failed ? 0 : partial ? 0 : 1,
           failedCount: failed ? 1 : 0,
@@ -189,13 +155,13 @@ export function useChannelAnalyticsMutations(
       setSyncScopeOpen(false);
       setLastSyncResult(result);
       pushToast(
-        summarizeSync(result),
+        summarizeSync(result, tx),
         result?.status === "partial" ? "info" : "success",
         8000,
       );
     },
     onError: (error: any) =>
-      pushToast(error?.response?.data?.message || "Sync failed.", "error"),
+      pushToast(error?.response?.data?.message || tx("Sync failed."), "error"),
   });
 
   const manualMetricsMutation = useMutation({
@@ -212,11 +178,11 @@ export function useChannelAnalyticsMutations(
     }) => telegramChannelsApi.updatePostManualMetrics(id, postId, payload),
     onSuccess: () => {
       void invalidateTelegramPostMetricReads(queryClient, id);
-      pushToast("Post correction saved.", "success");
+      pushToast(tx("Post correction saved."), "success");
     },
     onError: (error: any) =>
       pushToast(
-        error?.response?.data?.message || "Failed to save post correction.",
+        error?.response?.data?.message || tx("Failed to save post correction."),
         "error",
       ),
   });

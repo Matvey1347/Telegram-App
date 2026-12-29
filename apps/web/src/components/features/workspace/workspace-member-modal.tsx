@@ -17,6 +17,7 @@ import {
   Input,
   Modal,
 } from "@/components/ui/primitives";
+import { useWorkspaceText } from "./use-workspace-text";
 
 export type MemberFormValues = {
   email: string;
@@ -56,6 +57,7 @@ export function WorkspaceMemberModal({
   loading?: boolean;
 }) {
   const formId = useId();
+  const { text, roleName } = useWorkspaceText();
   const [identityMode, setIdentityMode] = useState<"username" | "account">(
     "username",
   );
@@ -135,17 +137,17 @@ export function WorkspaceMemberModal({
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
+            {text("common.memberForm.cancel")}
           </Button>
           <Button type="submit" form={formId} loading={loading} disabled={!watch("roleDefinitionId")}>
-            {mode === "create" ? "Add" : "Save"}
+            {text(mode === "create" ? "common.memberForm.submitAdd" : "common.memberForm.submitSave")}
           </Button>
         </div>
       }
       title={
         mode === "create"
-          ? "Add Member"
-          : `Edit ${member?.user.name ?? "member"}`
+          ? text("common.members.add")
+          : text("common.memberForm.editTitle", { name: member?.user.name ?? "" })
       }
     >
       <form
@@ -153,14 +155,14 @@ export function WorkspaceMemberModal({
         className="space-y-5"
         onSubmit={handleSubmit((values) => onSubmit(values))}
       >
-        <FormField label="Avatar image">
+        <FormField label={text("common.memberForm.avatar")}>
           <IconPicker
             iconId={watch("avatarIconId") ?? null}
             icon={member?.avatarPresentation}
             onChange={(avatarIconId) =>
               setValue("avatarIconId", avatarIconId, { shouldDirty: true })
             }
-            buttonLabel="Upload avatar"
+            buttonLabel={text("common.members.uploadAvatar")}
           />
         </FormField>
 
@@ -168,29 +170,28 @@ export function WorkspaceMemberModal({
           {mode === "create" ? (
             <>
               <FormField
-                label="Email"
+                label={text("common.memberForm.email")}
                 required
-                error={errors.email ? "Required field" : undefined}
+                error={errors.email ? text("common.memberForm.required") : undefined}
               >
                 <Input {...register("email", { required: true })} />
               </FormField>
-              <FormField label="Name">
+              <FormField label={text("common.memberForm.name")}>
                 <Input {...register("name")} />
               </FormField>
-              <FormField label="Password (optional)">
+              <FormField label={text("common.memberForm.passwordLabel")}>
                 <Input
                   type="password"
                   autoComplete="new-password"
                   {...register("password")}
                 />
                 <p className="mt-2 text-xs text-neutral-500">
-                  Leave blank to generate a password shown once after the member
-                  is added.
+                  {text("common.memberForm.passwordHint")}
                 </p>
               </FormField>
             </>
           ) : null}
-          <FormField label="Role" required>
+          <FormField label={text("common.memberForm.role")} required>
             <CustomSelect
               value={watch("roleDefinitionId")}
               onChange={(roleDefinitionId) =>
@@ -199,22 +200,22 @@ export function WorkspaceMemberModal({
                 })
               }
               disabled={rolesLoading || !allowedRoles.length}
-              placeholder={rolesLoading ? "Loading roles…" : "Select role"}
+              placeholder={text(rolesLoading ? "common.memberForm.loadingRoles" : "common.memberForm.selectRole")}
               options={allowedRoles.map((role) => ({
                 value: role.id,
-                label: role.name,
+                label: roleName(role.name),
                 iconPresentation: role.iconPresentation ?? undefined,
                 iconEmoji: role.emoji ?? undefined,
-                iconFallback: role.name,
+                iconFallback: roleName(role.name),
               }))}
             />
             {rolesError ? (
               <p className="mt-2 text-xs text-red-300">
-                Roles could not be loaded. Close the modal and try again.
+                {text("common.memberForm.rolesFailed")}
               </p>
             ) : !rolesLoading && !allowedRoles.length ? (
               <p className="mt-2 text-xs text-neutral-500">
-                Create a role on the Roles &amp; access page first.
+                {text("common.memberForm.noRoles")}
               </p>
             ) : null}
           </FormField>
@@ -229,11 +230,11 @@ export function WorkspaceMemberModal({
               id="telegram-identity-heading"
               className="text-sm font-medium text-white"
             >
-              Telegram identity
+              {text("common.memberForm.identity")}
             </p>
             <SegmentedControl
               value={identityMode}
-              ariaLabel="Telegram identity"
+              ariaLabel={text("common.memberForm.identity")}
               onChange={(nextMode) => {
                 setIdentityMode(nextMode);
                 if (nextMode === "username") {
@@ -243,24 +244,24 @@ export function WorkspaceMemberModal({
                 }
               }}
               options={[
-                { value: "username", label: "Username" },
-                { value: "account", label: "Connected account" },
+                { value: "username", label: text("common.memberForm.username") },
+                { value: "account", label: text("common.memberForm.connected") },
               ]}
             />
           </div>
           {identityMode === "username" ? (
-            <FormField label="Telegram username">
+            <FormField label={text("common.memberForm.usernameLabel")}>
               <Input
                 autoComplete="off"
                 placeholder="@username"
                 {...register("telegramUsername")}
               />
               <p className="mt-2 text-xs text-neutral-500">
-                Used when no connected MTProto account is assigned.
+                {text("common.memberForm.usernameHint")}
               </p>
             </FormField>
           ) : (
-            <FormField label="Telegram account">
+            <FormField label={text("common.memberForm.account")}>
               <CustomSelect
                 value={selectedAccountId}
                 onChange={(accountId) =>
@@ -270,7 +271,7 @@ export function WorkspaceMemberModal({
                     { shouldDirty: true },
                   )
                 }
-                placeholder="Select connected account"
+                placeholder={text("common.memberForm.selectAccount")}
                 disabled={!availableTelegramAccounts.length}
                 options={availableTelegramAccounts.map((account) => {
                   const title =
@@ -290,7 +291,7 @@ export function WorkspaceMemberModal({
               />
               {!availableTelegramAccounts.length ? (
                 <p className="mt-2 text-xs text-neutral-500">
-                  No available connected MTProto accounts.
+                  {text("common.memberForm.noAccounts")}
                 </p>
               ) : null}
             </FormField>

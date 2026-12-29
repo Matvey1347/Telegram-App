@@ -10,6 +10,7 @@ import {
   invalidateTelegramAdSalesDerivedQueries,
   reconcileTelegramAdSaleCache,
 } from "@/lib/features/growth/telegram-ad-sales-query";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 
 type PastSlotAssignment = {
   saleId: string;
@@ -55,6 +56,8 @@ export function AdSalesPostLinkDialogs({
   setPostImages: Dispatch<SetStateAction<string>>;
   queryClient: QueryClient;
 }) {
+  const tx = useUiText();
+  const uiLocale = useUiLocale();
   const linkAction = useModalAction();
   const postAction = useModalAction();
   const closeLink = () => {
@@ -76,7 +79,7 @@ export function AdSalesPostLinkDialogs({
         });
         return telegramAdSalesApi.reconcileSale(current.saleId, true);
       },
-      { successMessage: "Post linked." },
+      { successMessage: tx("Post linked.") },
     );
     if (result.status !== "success") return;
     closeLink();
@@ -104,7 +107,7 @@ export function AdSalesPostLinkDialogs({
             .map((value) => value.trim())
             .filter(Boolean),
         }),
-      { successMessage: "Post created." },
+      { successMessage: tx("Post created.") },
     );
     if (result.status !== "success") return;
     setPostEditorPlacement(null);
@@ -123,19 +126,19 @@ export function AdSalesPostLinkDialogs({
         open={Boolean(pastSlotAssignment)}
         loading={linkAction.pending}
         onClose={closeLink}
-        title="Link sold post"
+        title={tx("Link sold post")}
         size="md"
         footer={
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={closeLink}>
-              Skip for now
+              {tx("Skip for now")}
             </Button>
             <Button
               disabled={!selectedPastPostId}
               loading={linkAction.pending}
               onClick={() => void linkPost()}
             >
-              Save
+              {tx("Save")}
             </Button>
           </div>
         }
@@ -143,22 +146,22 @@ export function AdSalesPostLinkDialogs({
         {pastSlotAssignment ? (
           <div className="space-y-4">
             <p className="text-sm text-neutral-400">
-              Choose the real ad post for {pastSlotAssignment.channelTitle} on{" "}
+              {tx("Choose the real ad post for")}{" "}{pastSlotAssignment.channelTitle}{" "}{tx("on")}{" "}
               {pastSlotAssignment.slotDateLabel}.
             </p>
-            <FormField label="Published post">
+            <FormField label={tx("Published post")}>
               <Select
                 value={selectedPastPostId}
                 onChange={(event) => setSelectedPastPostId(event.target.value)}
               >
                 {pastSlotAssignment.posts.map((post) => {
-                  const label = post.title?.trim() || "Untitled post";
+                  const label = post.title?.trim() || tx("Untitled post");
                   return (
                     <option key={post.id} value={post.id}>
                       {post.dateValue
-                        ? `${new Date(post.dateValue).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · `
+                        ? `${new Date(post.dateValue).toLocaleTimeString(uiLocale, { hour: "2-digit", minute: "2-digit" })} · `
                         : ""}
-                      {post.kind === "telegram" ? "Post · " : "Managed · "}
+                      {post.kind === "telegram" ? tx("Post · ") : tx("Managed · ")}
                       {label}
                     </option>
                   );
@@ -173,7 +176,7 @@ export function AdSalesPostLinkDialogs({
         open={Boolean(postEditorPlacement)}
         loading={postAction.pending}
         onClose={() => setPostEditorPlacement(null)}
-        title="Create advertising post"
+        title={tx("Create advertising post")}
         size="xl"
         footer={
           <div className="flex justify-end gap-2">
@@ -181,34 +184,34 @@ export function AdSalesPostLinkDialogs({
               variant="secondary"
               onClick={() => setPostEditorPlacement(null)}
             >
-              Cancel
+              {tx("Cancel")}
             </Button>
             <Button loading={postAction.pending} onClick={() => void createPost()}>
-              Create post
+              {tx("Create post")}
             </Button>
           </div>
         }
       >
         <div className="space-y-4">
-          <FormField label="Title">
+          <FormField label={tx("Title")}>
             <Input
               value={postTitle}
               onChange={(event) => setPostTitle(event.target.value)}
             />
           </FormField>
-          <FormField label="Text">
+          <FormField label={tx("Text")}>
             <Textarea
               rows={8}
               value={postText}
               onChange={(event) => setPostText(event.target.value)}
             />
           </FormField>
-          <FormField label="Image URLs">
+          <FormField label={tx("Image URLs")}>
             <Textarea
               rows={4}
               value={postImages}
               onChange={(event) => setPostImages(event.target.value)}
-              placeholder="One URL per line"
+              placeholder={tx("One URL per line")}
             />
           </FormField>
         </div>

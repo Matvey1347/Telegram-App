@@ -52,6 +52,7 @@ import { TelegramInvitePersistenceService } from '../telegram-invite-persistence
 import { TelegramInviteMembershipService } from '../telegram-invite-membership.service';
 import { TelegramInviteSnapshotStore } from '../telegram-invite-snapshot.store';
 import { TelegramInviteSyncService } from '../telegram-invite-sync.service';
+import { TelegramBotInviteCountersService } from '../telegram-bot-invite-counters.service';
 import { TelegramManagedPostBulkService } from '../telegram-managed-post-bulk.service';
 import { TelegramManagedPostCalendarService } from '../telegram-managed-post-calendar.service';
 import { TelegramManagedPostCommandService } from '../telegram-managed-post-command.service';
@@ -67,6 +68,7 @@ import { TelegramManagedPostImportParserService } from '../telegram-managed-post
 import { TelegramManagedPostIdentityService } from '../telegram-managed-post-identity.service';
 import { TelegramManagedPostMoveService } from '../telegram-managed-post-move.service';
 import { TelegramManagedPostPresentationService } from '../telegram-managed-post-presentation.service';
+import { TelegramManagedPostBrandingService } from '../telegram-managed-post-branding.service';
 import { TelegramManagedPostPublicationService } from '../telegram-managed-post-publication.service';
 import { TelegramManagedPostPublisherService } from '../telegram-managed-post-publisher.service';
 import { TelegramManagedPostPremiumEmojiRepairService } from '../telegram-managed-post-premium-emoji-repair.service';
@@ -190,12 +192,19 @@ export function createTelegramChannelsTestHarness(
 ): TelegramChannelsTestHarness {
   const fixturePrisma = prisma as unknown as {
     telegramManagedPostSendOperation?: unknown;
+    telegramManagedPost?: { findMany?: unknown };
   };
+  fixturePrisma.telegramManagedPost ??= {};
+  fixturePrisma.telegramManagedPost.findMany ??= jest
+    .fn()
+    .mockResolvedValue([]);
   fixturePrisma.telegramManagedPostSendOperation ??= {
     deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
   };
   const instances = new Map<unknown, unknown>([
     [PrismaService, prisma],
+    [TelegramBotInviteCountersService, undefined],
+    [TelegramManagedPostBrandingService, undefined],
     [ChannelAvatarEmojiService, { enqueue: jest.fn().mockResolvedValue(undefined), enqueueInitial: jest.fn().mockResolvedValue(undefined) }],
     [
       TelegramManagedPostDeliveryDispatcherService,

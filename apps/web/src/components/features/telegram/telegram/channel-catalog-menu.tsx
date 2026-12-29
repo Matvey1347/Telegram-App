@@ -8,6 +8,7 @@ import {
   ChannelMenuAction,
   ChannelMenuLink,
 } from "./channel-card-actions";
+import { useUiText } from "@/i18n/ui-text";
 
 /** The card menu (with the settings button) shared by the classic and v2 channel cards. */
 export function ChannelCatalogMenu({
@@ -27,6 +28,7 @@ export function ChannelCatalogMenu({
   onSync: (channel: TelegramChannel) => void;
   onRefreshPublicData?: (username: string) => void;
 }) {
+  const tx = useUiText();
   const isOwned = Boolean(channel.adminLinks?.length);
   const username = String(channel.username || "").replace(/^@/, "").trim();
 
@@ -42,28 +44,28 @@ export function ChannelCatalogMenu({
     >
       {isOwned ? (
         <ChannelMenuLink
-          label="Open channel"
+          label={tx("Open channel")}
           href={`/telegram/channels/${channel.id}`}
           icon={<ArrowUpRight size={17} />}
         />
       ) : null}
       {isOwned && !channel.archivedAt ? (
         <ChannelMenuAction
-          label="Sync channel"
+          label={tx("Sync channel")}
           icon={<RefreshCw size={17} />}
           onClick={() => onSync(channel)}
         />
       ) : null}
       {!isOwned && username && !channel.archivedAt && onRefreshPublicData ? (
         <ChannelMenuAction
-          label="Refresh public data"
+          label={tx("Refresh public data")}
           icon={<RefreshCw size={17} />}
           onClick={() => onRefreshPublicData(username)}
         />
       ) : null}
       {isOwned && !channel.archivedAt && channel.preview?.canPostMessages ? (
         <ChannelMenuLink
-          label="Posts"
+          label={tx("Posts")}
           href={buildTelegramPostsUrl({
             channelId: channel.id,
             postView: "editor",

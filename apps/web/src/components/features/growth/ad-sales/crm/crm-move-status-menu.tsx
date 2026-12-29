@@ -3,7 +3,7 @@ import { ArrowRightLeft, CheckCheck } from "lucide-react";
 import { ActionMenuItem } from "@/components/ui/action-menu";
 import { ActionSubmenu } from "@/components/ui/action-submenu";
 import { useCrmSalesCopy } from "./crm-sales-copy";
-import { crmStatusColumns } from "./crm-status-presentation";
+import { useCrmStatusColumns } from "./use-crm-status-columns";
 
 export function CrmMoveStatusMenu({ status, effectiveStatus, disabled, onMove, closeOnMove, open, onOpenChange }: {
   status?: CrmManualSalesStatus | null;
@@ -15,8 +15,9 @@ export function CrmMoveStatusMenu({ status, effectiveStatus, disabled, onMove, c
   onOpenChange?: (open: boolean) => void;
 }) {
   const t = useCrmSalesCopy();
+  const columns = useCrmStatusColumns();
   return <ActionSubmenu open={open} onOpenChange={onOpenChange} label={t("crmClients.status.move")} icon={<ArrowRightLeft size={16} />}>
-    {(dismiss) => crmStatusColumns.map(({ key, Icon, iconClass }) => {
+    {(dismiss) => columns.map(({ key, Icon, iconClass }) => {
       const automatic = key === "NO_REPLY" || key === "SCHEDULED";
       const manualStatus = key === "UNCLASSIFIED" ? null : key;
       return <ActionMenuItem key={key} icon={<Icon size={16} className={iconClass} />}

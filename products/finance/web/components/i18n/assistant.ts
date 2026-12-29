@@ -22,6 +22,8 @@ const copy = {
     limitUpgradeDescription:
       "Move to Pro for more Jarvis requests and faster everyday finance capture.",
     limitUpgradeCta: "Get more Jarvis requests",
+    paidLimitTitle: "Your Groshly AI limit has been reached.",
+    paidLimitDescription: "Try again later or check your subscription details.",
     intro:
       "Hi, I’m Jarvis. I can answer questions about your finances, help choose the right section, understand a receipt or voice note, and prepare transactions for review. I never record money without your confirmation.",
     ready:
@@ -105,6 +107,8 @@ const copy = {
     limitUpgradeDescription:
       "Перейдіть на Pro, щоб отримати більше запитів Джарвису та швидше вести щоденні фінанси.",
     limitUpgradeCta: "Отримати більше запитів",
+    paidLimitTitle: "Ліміт Groshly AI вичерпано.",
+    paidLimitDescription: "Спробуйте пізніше або перевірте дані підписки.",
     intro:
       "Привіт, я Джаврис. Можу відповісти про ваші фінанси, підказати потрібний розділ, розібрати чек або голосове та підготувати операції для перевірки. Без вашого підтвердження я нічого не записую.",
     ready: "Поставте запитання, опишіть платіж або додайте чек чи голосове.",
@@ -187,6 +191,8 @@ const copy = {
     limitUpgradeDescription:
       "Перейдите на Pro, чтобы получить больше запросов Джарвису и быстрее вести ежедневные финансы.",
     limitUpgradeCta: "Получить больше запросов",
+    paidLimitTitle: "Лимит Groshly AI исчерпан.",
+    paidLimitDescription: "Попробуйте позже или проверьте данные подписки.",
     intro:
       "Привет, я Джаврис. Могу ответить о ваших финансах, подсказать нужный раздел, разобрать чек или голосовое и подготовить операции для проверки. Без вашего подтверждения я ничего не записываю.",
     ready: "Задайте вопрос, опишите платёж или добавьте чек либо голосовое.",
@@ -270,6 +276,7 @@ export function groshlyAssistantCopy(locale: FinanceLocale): FinanceAssistantCop
       limitUpgradeTitle: "Groshly AI доступний із Plus",
       limitUpgradeDescription: "Оформи Plus, щоб запитувати про свої фінанси й додавати операції через асистента.",
       limitUpgradeCta: "Переглянути Plus",
+      voiceRequiresPro: "Голосові повідомлення доступні з Plus",
     },
     en: {
       thinking: "Groshly AI is preparing a reply",
@@ -279,6 +286,7 @@ export function groshlyAssistantCopy(locale: FinanceLocale): FinanceAssistantCop
       limitUpgradeTitle: "Groshly AI is included with Plus",
       limitUpgradeDescription: "Get Plus to ask about your finances and add transactions with the assistant.",
       limitUpgradeCta: "View Plus",
+      voiceRequiresPro: "Voice messages are available with Plus",
     },
     ru: {
       thinking: "Groshly AI готовит ответ",
@@ -288,6 +296,7 @@ export function groshlyAssistantCopy(locale: FinanceLocale): FinanceAssistantCop
       limitUpgradeTitle: "Groshly AI доступен с Plus",
       limitUpgradeDescription: "Подключи Plus, чтобы задавать вопросы о финансах и добавлять операции через ассистента.",
       limitUpgradeCta: "Посмотреть Plus",
+      voiceRequiresPro: "Голосовые сообщения доступны с Plus",
     },
   }[locale];
   return { ...base, ...(localized ?? {}), title: "Groshly AI", thinkingStages: [base.thinking, base.thinking, base.thinking] };

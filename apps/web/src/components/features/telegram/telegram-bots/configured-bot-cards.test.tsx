@@ -50,7 +50,7 @@ it("groups the system and finance cards and displays the system audience in one 
     const audience = within(system).getByLabelText("System bot audience");
     expect(audience).toHaveTextContent("Registered19");
     expect(audience).toHaveTextContent("7 active in 30 days");
-    expect(within(system).queryByText("Paid")).toBeNull();
+    expect(within(system).queryByText("Paying")).toBeNull();
     expect(within(system).getByRole("tab", { name: "Local" })).toBeDisabled();
 
     await user.click(within(system).getByRole("tab", { name: "Support 0" }));

@@ -30,7 +30,7 @@ commands, private profile, supported routes and browser verification.
    stay blocked pending reconciliation. Before another local restart, let the
    previous request finish or record its receipt state.
 5. Run the normal code and release gates. When an authorized release is due,
-   follow the repository AI sync gate, `pnpm release:check` and the Railway
+   follow `pnpm release:check` and the Railway
    deployment procedure. Verify the deployed version using live UI. A local
    formatter change in a supported use case needs no matching production
    rollout before the operator test.

@@ -61,8 +61,9 @@ it("hands the chosen channel and time to the v2 window", async () => {
   expect(address.search).toBe("section=mutual-promotion");
 });
 
+// Own channels from the "+" menu skip this question in the classic design too: cross-promotion-plans-page.test.tsx.
 it("still asks for the type first in the classic design", async () => {
-  show("section=mutual-promotion&create-new=own-channels", "classic");
-  expect(await screen.findByRole("button", { name: "Own channels" })).toHaveAttribute("aria-pressed", "true");
+  show("section=mutual-promotion&create-new=mutual-promotion", "classic");
+  expect(await screen.findByRole("button", { name: "Mutual promotion" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.queryByTestId("window")).toBeNull();
 });

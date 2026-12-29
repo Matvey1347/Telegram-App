@@ -5,6 +5,10 @@ import type { ReactNode } from "react";
 import { RotateCw } from "lucide-react";
 import { Button, Card } from "@/components/ui/primitives";
 import { IntegerInput } from "@/components/ui/integer-input";
+import { useAppearance } from "@/providers/appearance-provider";
+import { useI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
+import { StepField } from "@/components/ui/v2/step-parts";
 
 export function AiPostingGenerationControls({
   requestedCount,
@@ -23,26 +27,28 @@ export function AiPostingGenerationControls({
   onGenerate: () => void;
   historyAction?: ReactNode;
 }) {
+  const tx = useUiText();
+  const { t } = useI18n();
+  const v2 = useAppearance().appearance.design === "v2";
+  const countInput = <IntegerInput
+    aria-label={t("telegram.posts.aiPosting.requestedCount")}
+    min={1}
+    max={MAX_TELEGRAM_AI_POSTING_BATCH_SIZE}
+    value={requestedCount}
+    disabled={pending || busy}
+    onChange={(event) => onCountChange(event.target.value)}
+  />;
   return (
     <>
       <Card className="@container flex flex-wrap items-center justify-between gap-3 bg-neutral-900/60">
         <div>
           <h2 id="ai-posting-test-title" className="text-lg font-semibold">
-            Тестирование AI Posting
+            {tx("AI Posting test")}
           </h2>
         </div>
-        <div className="flex w-full flex-nowrap items-end gap-2">
-          <label className="w-16 min-w-0 shrink-0 text-xs text-neutral-400">
-            Число постов
-            <IntegerInput
-              aria-label="Число публикаций"
-              min={1}
-              max={MAX_TELEGRAM_AI_POSTING_BATCH_SIZE}
-              value={requestedCount}
-              disabled={pending || busy}
-              onChange={(event) => onCountChange(event.target.value)}
-            />
-          </label>
+        <div className={`flex w-full gap-2 ${v2 ? "flex-wrap items-center" : "flex-nowrap items-end"}`}>
+          {v2 ? <div className="w-40 min-w-32 shrink"><StepField label={t("telegram.posts.aiPosting.requestedCount")}>{countInput}</StepField></div> :
+            <label className="w-16 min-w-0 shrink-0 text-xs text-neutral-400">{tx("Number of posts")}{countInput}</label>}
           <Button
             className="!px-3 shrink-0"
             onClick={onGenerate}
@@ -50,16 +56,16 @@ export function AiPostingGenerationControls({
           >
             {pending ? (
               <>
-                <RotateCw size={16} className="animate-spin" /> Генерируем…
+                <RotateCw size={16} className="animate-spin" /> {" "}{tx("Generating…")}
               </>
-            ) : "Сгенерировать"}
+            ) : tx("Generate")}
           </Button>
           {historyAction && <div className="ml-auto shrink-0">{historyAction}</div>}
         </div>
       </Card>
       {!settingsReady && (
         <p className="text-sm text-amber-300">
-          Сначала сохраните текущие настройки AI Posting.
+          {tx("Save the current AI Posting settings first.")}
         </p>
       )}
     </>

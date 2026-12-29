@@ -35,6 +35,8 @@ import { CrossPromotionPlanActions } from "./cross-promotion-plan-actions";
 import { canUpdatePublicationInTelegram } from "./cross-promotion-publication-actions";
 import { buildCrossPromotionChannelActions } from "./cross-promotion-channel-actions";
 import { CrossPromotionIdentityStep } from "./cross-promotion-create-steps";
+import { useSuggestedVpSlot } from "./mutual-promotion/v2/use-promotion-slots";
+import { useUiText } from "@/i18n/ui-text";
 
 type DraftState = ReturnType<typeof useCrossPromotionDraftState>;
 
@@ -120,6 +122,7 @@ export function CrossPromotionPlanView({
   publicationHasTelegramMessage: Record<string, boolean>;
   partnerLinkTitle: string;
 }) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   const [mySideOpen, setMySideOpen] = useState(true);
   const [partnerSideOpen, setPartnerSideOpen] = useState(true);
@@ -160,6 +163,7 @@ export function CrossPromotionPlanView({
     setTime,
     publisherSettings,
     setPublisherSettings,
+    closeTime,
     partnerSettings,
     outboundMode,
     setOutboundMode,
@@ -168,6 +172,11 @@ export function CrossPromotionPlanView({
     error,
     drafts,
   } = state;
+  useSuggestedVpSlot(state, open && kind === "DIRECT_MUTUAL");
+  /** A format leaves the suggested day and time open, a day or time chosen in any post does not. */
+  const stopSuggesting = (before: typeof publisherSettings, next: typeof publisherSettings) => {
+    if (next.dates !== before.dates || next.times !== before.times) closeTime();
+  };
   const publishedPrimaryMediaCount =
     initial?.status === "ACTIVE"
       ? normalizeTelegramPostMediaItems(
@@ -205,7 +214,7 @@ export function CrossPromotionPlanView({
             disabled={saving || savingDraft}
             onClick={() => onUpdatePublicationInTelegram?.(publicationId)}
           >
-            {published ? "Update in all channels" : "Update scheduled posts"}
+            {published ? tx("Update in all channels") : tx("Update scheduled posts")}
           </Button>
         ) : null}
         <Button
@@ -214,7 +223,7 @@ export function CrossPromotionPlanView({
           disabled={saving || savingDraft}
           onClick={() => onReplacePublicationAndPublishNow?.(publicationId)}
         >
-          {published ? "Delete and publish now" : "Publish now"}
+          {published ? tx("Delete and publish now") : tx("Publish now")}
         </Button>
       </>
     );
@@ -254,14 +263,14 @@ export function CrossPromotionPlanView({
     <Modal
       open={open}
       onClose={onClose}
-      title={crossPromotionModalTitle(mode, kind)}
+      title={tx(crossPromotionModalTitle(mode, kind))}
       loading={botFlow.sendStatus === "working" || saving || savingDraft}
       allowCloseWhileLoading={allowCloseWhileLoading && botFlow.sendStatus !== "working" && !savingDraft}
       readOnlyReason={initial?.additionInterrupted
-        ? i18n?.t("ads.vp_addition_interrupted") ?? "Adding the partner post was interrupted. The post may have been sent to Telegram. Check Telegram before retrying; retry is unavailable until reconciliation."
+        ? i18n?.t("ads.vp_addition_interrupted") ?? tx("Adding the partner post was interrupted. The post may have been sent to Telegram. Check Telegram before retrying; retry is unavailable until reconciliation.")
         : readOnlyReason}
       leadingHeaderAction={
-        onBack && !saving && !savingDraft ? <ModalBackButton label="Back to promotion types" onClick={onBack} /> : null
+        onBack && !saving && !savingDraft ? <ModalBackButton label={tx("Back to promotion types")} onClick={onBack} /> : null
       }
       size="xl"
       compactTitle
@@ -272,7 +281,7 @@ export function CrossPromotionPlanView({
       ) : !initial && drafts.pendingDrafts.length ? (
         <ModalDraftPicker
           drafts={drafts.pendingDrafts}
-          titleFor={(draft) => draft.title.trim() || "Unfinished promotion placement"}
+          titleFor={(draft) => draft.title.trim() || tx("Unfinished promotion placement")}
           onContinue={drafts.continueDraft}
           onDelete={drafts.deleteDraft}
           onCreateNew={drafts.createNewDraft}
@@ -281,7 +290,7 @@ export function CrossPromotionPlanView({
         <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_224px] lg:items-start xl:grid-cols-[minmax(0,1fr)_256px]">
         <div className="min-w-0 space-y-4">
           <section className="space-y-4 rounded-xl border border-neutral-800 p-3 sm:p-4">
-            <h3 className="flex items-center gap-3 font-semibold text-white"><FormSectionNumber>1</FormSectionNumber>Promotion details</h3>
+            <h3 className="flex items-center gap-3 font-semibold text-white"><FormSectionNumber>1</FormSectionNumber>{tx("Promotion details")}</h3>
             <CrossPromotionIdentityStep
               kind={kind}
               partnerContact={partnerContact}
@@ -303,7 +312,7 @@ export function CrossPromotionPlanView({
               <span className="flex min-w-0 items-center gap-3">
                 <FormSectionNumber>2</FormSectionNumber>
                 <span>
-                  <span className="block font-semibold text-white">My side</span>
+                  <span className="block font-semibold text-white">{tx("My side")}</span>
                 </span>
               </span>
               <ChevronDown
@@ -332,8 +341,8 @@ export function CrossPromotionPlanView({
                     );
                   }}
                   onChannelsChange={setPublisherIds}
-                  label="My channels"
-                  channelsPlaceholder="Channels for partner posts"
+                  label={tx("My channels")}
+                  channelsPlaceholder={tx("Channels for partner posts")}
                   channelsPlaceholderClassName="truncate text-[11px] sm:text-sm"
                 />
                 {publisherIds.length ? (
@@ -343,13 +352,13 @@ export function CrossPromotionPlanView({
                         <section className="space-y-3 border-t border-neutral-800 pt-3 sm:rounded-xl sm:border sm:p-3">
                           <div className="relative flex flex-wrap items-center justify-between gap-2 pr-8">
                             <div>
-                              <h4 className="text-sm font-semibold text-white">Partner post 1</h4>
+                              <h4 className="text-sm font-semibold text-white">{tx("Partner post 1")}</h4>
                             </div>
                             <div className="flex min-w-0 flex-wrap items-center gap-1">{publicationActions("publisher-1")}</div>
                             <button
                               type="button"
                               className="absolute right-0 top-0 rounded-md p-1 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white"
-                              aria-label="Toggle partner post 1"
+                              aria-label={tx("Toggle partner post 1")}
                               aria-expanded={publisherPostOpen.primary ?? true}
                               onClick={() =>
                                 setPublisherPostOpen((current) => ({
@@ -367,7 +376,7 @@ export function CrossPromotionPlanView({
                           {(publisherPostOpen.primary ?? true) ? (
                             <>
                               <CrossPromotionPlacementSettings
-                                title="Slots for this post"
+                                title={tx("Slots for this post")}
                                 channelIds={publisherIds}
                                 channels={allChannels}
                                 productsByChannelId={productsByChannelId}
@@ -375,7 +384,10 @@ export function CrossPromotionPlanView({
                                 defaultDate={date}
                                 defaultTime={time}
                                 onDefaultDateChange={setDate}
-                                onChange={setPublisherSettings}
+                                onChange={(next) => {
+                                  stopSuggesting(publisherSettings, next);
+                                  setPublisherSettings(next);
+                                }}
                                 showAdSlots
                                 managedPostUrls={publisherManagedPostUrls}
                                 placementActions={publicationChannelActions("publisher-1")}
@@ -385,7 +397,7 @@ export function CrossPromotionPlanView({
                                 directMutual
                                 post={post}
                                 revealToken={validationReveal.token}
-                                error={showValidationErrors && !hasCrossPromotionPostContent(post) ? "Post text is required." : undefined}
+                                error={showValidationErrors && !hasCrossPromotionPostContent(post) ? tx("Post text is required.") : undefined}
                                 publishingChannel={allChannels.find((channel) => channel.id === publisherIds[0])}
                                 botConnected={botConnected}
                                 importStatus={postStatus.importStatus}
@@ -416,13 +428,13 @@ export function CrossPromotionPlanView({
                           >
                             <div className="relative flex flex-wrap items-center justify-between gap-2 pr-8">
                               <span>
-                                <h4 className="text-sm font-semibold text-white">Partner post {index + 2}</h4>
+                                <h4 className="text-sm font-semibold text-white">{tx("Partner post {index}", { index: index + 2 })}</h4>
                               </span>
                               <div className="flex min-w-0 flex-wrap items-center gap-1">
                                 <Button
                                   type="button"
                                   variant="danger"
-                                  aria-label={`Remove partner post ${index + 2}`}
+                                  aria-label={tx("Remove partner post {index}", { index: index + 2 })}
                                   onClick={() =>
                                     setAdditionalPublisherPosts((current) =>
                                       current.filter((item) => item.id !== publication.id),
@@ -436,7 +448,7 @@ export function CrossPromotionPlanView({
                               <button
                                 type="button"
                                 className="absolute right-0 top-0 rounded-md p-1 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white"
-                                aria-label={`Toggle partner post ${index + 2}`}
+                                aria-label={tx("Toggle partner post {index}", { index: index + 2 })}
                                 aria-expanded={publisherPostOpen[publication.id] ?? true}
                                 onClick={() =>
                                   setPublisherPostOpen((current) => ({
@@ -454,7 +466,7 @@ export function CrossPromotionPlanView({
                             {(publisherPostOpen[publication.id] ?? true) ? (
                               <>
                                 <CrossPromotionPlacementSettings
-                                  title="Slots for this post"
+                                  title={tx("Slots for this post")}
                                   channelIds={publisherIds}
                                   channels={allChannels}
                                   productsByChannelId={productsByChannelId}
@@ -478,13 +490,14 @@ export function CrossPromotionPlanView({
                                       ),
                                     )
                                   }
-                                  onChange={(settings) =>
+                                  onChange={(settings) => {
+                                    stopSuggesting(publication.settings, settings);
                                     setAdditionalPublisherPosts((current) =>
                                       current.map((item) =>
                                         item.id === publication.id ? { ...item, settings } : item,
                                       ),
-                                    )
-                                  }
+                                    );
+                                  }}
                                   showAdSlots
                                   placementActions={publicationChannelActions(publication.id)}
                                 />
@@ -558,7 +571,7 @@ export function CrossPromotionPlanView({
                             ])
                           }
                         >
-                          <Plus size={15} /> Add partner post
+                          <Plus size={15} /> {tx("Add partner post")}
                         </Button>
                       </>
                     ) : null}
@@ -569,7 +582,7 @@ export function CrossPromotionPlanView({
                     directMutual
                     post={post}
                     revealToken={validationReveal.token}
-                    error={showValidationErrors && !hasCrossPromotionPostContent(post) ? "Post text is required." : undefined}
+                    error={showValidationErrors && !hasCrossPromotionPostContent(post) ? tx("Post text is required.") : undefined}
                     publishingChannel={undefined}
                     botConnected={botConnected}
                     importStatus={postStatus.importStatus}

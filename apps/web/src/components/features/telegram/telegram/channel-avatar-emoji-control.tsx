@@ -9,6 +9,7 @@ import { channelAvatarEmojiApi } from "@/lib/features/telegram/channel-avatar-em
 import { patchTelegramChannelCaches } from "@/lib/features/telegram/telegram-channel-cache";
 import { workspaceKeys } from "@/lib/query-keys";
 import { useWindowText } from "./use-window-text";
+import { useUiText } from "@/i18n/ui-text";
 
 export function ChannelAvatarEmojiControl({
   channel,
@@ -21,6 +22,7 @@ export function ChannelAvatarEmojiControl({
   selectionDirty?: boolean;
   onChange: (iconId: string | null, manualChange?: boolean) => void;
 }) {
+  const tx = useUiText();
   const { say } = useWindowText();
   const client = useQueryClient();
   const [result, setResult] = useState<{
@@ -72,8 +74,8 @@ export function ChannelAvatarEmojiControl({
               onClick={() => operation.mutate("refresh")}
             >
               {operation.isPending && operation.variables === "refresh"
-                ? "Обновляем emoji…"
-                : "Обновить emoji из аватарки"}
+                ? tx("Updating the emoji…")
+                : tx("Update the emoji from the avatar")}
             </Button>
             <Button
               type="button"
@@ -86,27 +88,27 @@ export function ChannelAvatarEmojiControl({
               }
               onClick={() => operation.mutate("restore")}
             >
-              Вернуть аватарку как иконку
+              {tx("Use the avatar as the icon again")}
             </Button>
           </div>
         </div>
         <p className="text-xs text-neutral-400" role="status">
           {changed
-            ? "Сохраните выбранную иконку перед обновлением аватарки."
+            ? tx("Save the chosen icon before updating the avatar.")
             : current.avatarEmojiManual
-              ? "Выбрана ручная иконка. Обновление аватарки её не заменит."
+              ? tx("The icon was chosen by hand. Updating the avatar will not replace it.")
               : current.avatarEmojiStatus === "NO_AVATAR"
-                ? "У канала нет аватарки. Используется обычная иконка."
+                ? tx("The channel has no avatar. A regular icon is used.")
                 : current.avatarEmojiStatus === "PENDING"
-                  ? "Emoji аватарки создаётся. Проверить результат можно кнопкой обновления."
+                  ? tx("The avatar emoji is being created. Use the update button to check the result.")
                   : current.avatarEmojiStatus === "READY"
-                    ? "Используется emoji аватарки канала."
-                    : "Emoji создаётся из актуальной аватарки Telegram."}
+                    ? tx("The channel avatar emoji is used.")
+                    : tx("The emoji is created from the current Telegram avatar.")}
         </p>
         {(operation.isError || current.avatarEmojiStatus === "ERROR") && (
           <p className="text-sm text-rose-300" role="alert">
             {current.avatarEmojiError ||
-              "Не удалось обновить emoji. Попробуйте обновление ещё раз."}
+              tx("Could not update the emoji. Try updating again.")}
           </p>
         )}
       </div>

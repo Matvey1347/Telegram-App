@@ -372,3 +372,37 @@ describe("useWorkspaceModalDrafts", () => {
     expect(localStorage.getItem("test-modal:draft:workspace-1")).toBeNull();
   });
 });
+
+it("clears the renamed draft itself, and never another one opened since", async () => {
+  localStorage.clear();
+  const { result } = renderHook(() => useHarness());
+  act(() => result.current.setValue({ title: "Sale" }));
+  const ids = () => ((JSON.parse(localStorage.getItem("test-modal:draft:workspace-1") ?? "{}") as { drafts?: { id: string }[] }).drafts ?? []).map(({ id }) => id);
+  await waitFor(() => expect(ids()).toHaveLength(1));
+  const before = result.current.session, from = before.currentDraft!.id;
+  act(() => { before.renameDraft(from, "saved-1", form => form, form => form); before.clearCurrentDraft(); });
+  expect(ids()).toEqual([]);
+  expect(result.current.session.currentDraft).toBeNull();
+
+  act(() => result.current.session.createNewDraft());
+  act(() => result.current.setValue({ title: "First" }));
+  const first = result.current.session;
+  act(() => first.createNewDraft());
+  act(() => result.current.setValue({ title: "Second" }));
+  const second = result.current.session.currentDraft!.id;
+  act(() => first.clearCurrentDraft());
+  expect(result.current.session.currentDraft?.id).toBe(second);
+  expect(ids()).toEqual([second]);
+});
+
+it("goes on under an id given elsewhere, as one draft and not two", async () => {
+  localStorage.clear();
+  const { result } = renderHook(() => useHarness());
+  act(() => result.current.setValue({ title: "Sale" }));
+  const stored = () => (JSON.parse(localStorage.getItem("test-modal:draft:workspace-1") ?? "{}") as { drafts?: { id: string; form: Form }[] }).drafts ?? [];
+  await waitFor(() => expect(stored()).toHaveLength(1));
+  act(() => result.current.session.renameDraft(result.current.session.currentDraft!.id, "saved-1", form => form, form => form));
+  await waitFor(() => expect(stored().map(({ id, form }) => [id, form.title])).toEqual([["saved-1", "Sale"]]));
+  act(() => result.current.setValue({ title: "Sale, changed" }));
+  await waitFor(() => expect(stored().map(({ id, form }) => [id, form.title])).toEqual([["saved-1", "Sale, changed"]]));
+});

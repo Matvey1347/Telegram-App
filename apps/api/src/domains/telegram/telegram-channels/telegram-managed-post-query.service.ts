@@ -25,6 +25,8 @@ import {
 } from './telegram-post-engagement';
 import { readManagedDraftEditorialPairs } from './telegram-managed-draft-editorial';
 import { managedPostNotFound } from './telegram-posts.errors';
+import { readAutopilotReportPostIds } from './telegram-ai-posting-autopilot-report-posts';
+import { findSlotDrafts } from './telegram-managed-slot-drafts';
 
 type ManagedPostMemberRow = {
   id: string;
@@ -103,8 +105,7 @@ export class TelegramManagedPostQueryService {
     },
     adSalePlacements: {
       where: { status: TelegramAdPlacementStatus.SCHEDULED },
-      select: { timezone: true },
-      take: 1,
+      select: { timezone: true, workspaceId: true, telegramChannelId: true },
     },
   } as const;
 
@@ -176,7 +177,11 @@ export class TelegramManagedPostQueryService {
     return posts.map((post) => {
       const { adSalePlacements, aiPostingGeneration, ...managedPost } =
         post as ManagedPostReadRow & {
-          adSalePlacements?: Array<{ timezone: string }>;
+          adSalePlacements?: Array<{
+            timezone: string;
+            workspaceId: string;
+            telegramChannelId: string;
+          }>;
         };
       const linkedMessageIds = this.linkedMessageIds(post);
       return {
@@ -184,7 +189,12 @@ export class TelegramManagedPostQueryService {
         aiGenerated:
           Boolean(aiPostingGeneration) ||
           typeof post.aiPostingApprovedWithoutEdits === 'boolean',
-        scheduleTimezone: adSalePlacements?.[0]?.timezone ?? null,
+        scheduleTimezone:
+          adSalePlacements?.find(
+            (placement) =>
+              placement.workspaceId === post.workspaceId &&
+              placement.telegramChannelId === channel.id,
+          )?.timezone ?? null,
         readOnlyTelegramPost: false,
         primaryTelegramMessageUrl:
           post.telegramMessageUrls[0] ??
@@ -285,30 +295,21 @@ export class TelegramManagedPostQueryService {
     );
   }
 
-  private async autopilotReportPostIds(workspaceId: string, channelId: string, runId: string) {
-    const run = await this.prisma.telegramAiPostingAutopilotRun.findFirst({
-      where: { id: runId, workspaceId, telegramChannelId: channelId },
-      select: { summary: true },
-    });
-    if (!run) return [];
-    const summary = run.summary;
-    if (summary && typeof summary === 'object' && !Array.isArray(summary) && Array.isArray(summary.reportPostIds)) {
-      return summary.reportPostIds.filter((id): id is string => typeof id === 'string');
-    }
-
-    // Previously sent reports can be resolved using the stored generation ledger.
-    const operations = await this.prisma.aiOperation.findMany({
-      where: {
-        workspaceId,
-        aiPostingChannelId: channelId,
-        aiPostingAutopilotRunId: runId,
-        aiPostingManagedPostId: { not: null },
-      },
-      select: { aiPostingManagedPostId: true },
-      distinct: ['aiPostingManagedPostId'],
-    });
-    return operations.flatMap(({ aiPostingManagedPostId }) =>
-      aiPostingManagedPostId ? [aiPostingManagedPostId] : [],
+  async slotDrafts(
+    userId: string,
+    channelId: string,
+    at: string,
+    replacing?: string,
+  ) {
+    const workspaceId = await this.support.workspace(userId);
+    // Refuses a channel this member cannot open.
+    await this.catalog.findOne(userId, channelId);
+    return findSlotDrafts(
+      this.prisma,
+      workspaceId,
+      channelId,
+      new Date(at),
+      replacing,
     );
   }
 
@@ -325,7 +326,11 @@ export class TelegramManagedPostQueryService {
     const pagination = normalizePagination(query);
     const where = this.managedWhere(workspaceId, channelId, query);
     if (query.autopilotRunId !== undefined) {
-      const ids = await this.autopilotReportPostIds(workspaceId, channelId, query.autopilotRunId);
+      const ids = await readAutopilotReportPostIds(
+        this.prisma,
+        { workspaceId, telegramChannelId: channelId },
+        query.autopilotRunId,
+      );
       if (!ids.length) return { ...createPaginatedResponse([], 0, pagination), editorialPairs: undefined };
       where.id = { in: ids };
     }

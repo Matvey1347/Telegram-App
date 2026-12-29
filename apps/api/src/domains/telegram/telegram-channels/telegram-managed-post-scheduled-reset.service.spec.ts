@@ -1347,4 +1347,221 @@ describe('TelegramManagedPostScheduledResetService', () => {
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it('does not cancel a target when a scheduled post links to it', async () => {
+    const target = {
+      ...scheduledPost('target'),
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
+    const source = {
+      ...scheduledPost('source'),
+      text: '[target](tg-post:target)',
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
+    const { service, cancellation, prisma } = harness({
+      posts: [target, source],
+    });
+    const result = await service.resetChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+      ['target'],
+    );
+    expect(result.results[0]).toMatchObject({
+      status: 'SKIPPED',
+      reason: expect.stringContaining('source'),
+    });
+    expect(cancellation.cancelScheduledManagedPost).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('does not cancel the selected target if cancelling its dependent fails', async () => {
+    const target = {
+      ...scheduledPost('target'),
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
+    const source = {
+      ...scheduledPost('source'),
+      text: '[target](tg-post:target)',
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
+    const { service, cancellation, prisma } = harness({
+      posts: [target, source],
+    });
+    cancellation.cancelScheduledManagedPost.mockRejectedValue(
+      new Error('source cancellation failed'),
+    );
+    const result = await service.resetChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+      ['target', 'source'],
+    );
+    expect(result.results.map((item) => item.postId)).toEqual([
+      'source',
+      'target',
+    ]);
+    expect(cancellation.cancelScheduledManagedPost).toHaveBeenCalledTimes(1);
+    expect(cancellation.cancelScheduledManagedPost).toHaveBeenCalledWith(
+      'workspace-1',
+      expect.objectContaining({ id: 'source' }),
+    );
+    expect(result.results[1].reason).toContain('source');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['target', 'source'],
+    ['source', 'target'],
+  ])(
+    'returns the dependent before its target for selection %s, %s',
+    async (first, second) => {
+      const target = {
+        ...scheduledPost('target'),
+        remoteImportKey: null,
+        telegramMessageIds: [],
+      };
+      const source = {
+        ...scheduledPost('source'),
+        text: '[target](tg-post:target)',
+        remoteImportKey: null,
+        telegramMessageIds: [],
+      };
+      const posts = [target, source];
+      const { service, cancellation, prisma, tx } = harness({ posts });
+      prisma.telegramManagedPost.findMany.mockImplementation(
+        async ({ where }: any) => {
+          if (where.text?.contains)
+            return posts.filter(
+              (post) =>
+                post.status === 'SCHEDULED' &&
+                post.id !== where.id?.not &&
+                post.text.includes(where.text.contains),
+            );
+          if (where.OR?.some((part: any) => part.text))
+            return posts.filter(
+              (post) =>
+                post.status === 'SCHEDULED' && post.text.includes('tg-post:'),
+            );
+          return posts.filter((post) => where.id?.in?.includes(post.id));
+        },
+      );
+      tx.telegramManagedPost.updateMany.mockImplementation(
+        async ({ where }: any) => {
+          posts.find((post) => post.id === where.id)!.status =
+            TelegramManagedPostStatus.DRAFT;
+          return { count: 1 };
+        },
+      );
+      const result = await service.resetChannelScheduledPosts(
+        'user-1',
+        'channel-1',
+        [first, second],
+      );
+      expect(result.results.map((item) => [item.postId, item.status])).toEqual([
+        ['source', 'DRAFTED'],
+        ['target', 'DRAFTED'],
+      ]);
+      expect(
+        cancellation.cancelScheduledManagedPost.mock.calls.map(
+          (call) => call[1].id,
+        ),
+      ).toEqual(['source', 'target']);
+    },
+  );
+
+  it('rechecks when a dependent is scheduled after the channel snapshot', async () => {
+    const target = {
+      ...scheduledPost('target'),
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
+    const source = {
+      ...scheduledPost('source'),
+      text: '[target](tg-post:target)',
+    };
+    const { service, cancellation, prisma } = harness({ posts: [target] });
+    prisma.telegramManagedPost.findMany.mockImplementation(
+      async ({ where }: any) => {
+        if (where.text?.contains) return [source];
+        if (where.OR?.some((part: any) => part.text)) return [];
+        return [target];
+      },
+    );
+    const result = await service.resetChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+      ['target'],
+    );
+    expect(result.results[0].reason).toContain('source');
+    expect(cancellation.cancelScheduledManagedPost).not.toHaveBeenCalled();
+  });
+
+  it('returns to draft and names a dependent appearing after native cancellation', async () => {
+    const target = {
+      ...scheduledPost('target'),
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
+    const source = {
+      ...scheduledPost('source'),
+      text: '[target](tg-post:target)',
+    };
+    const { service, cancellation, prisma, tx } = harness({ posts: [target] });
+    let checks = 0;
+    prisma.telegramManagedPost.findMany.mockImplementation(
+      async ({ where }: any) => {
+        if (where.text?.contains) return ++checks === 1 ? [] : [source];
+        if (where.OR?.some((part: any) => part.text)) return [];
+        return [target];
+      },
+    );
+    const result = await service.resetChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+      ['target'],
+    );
+    expect(result.results[0]).toMatchObject({
+      status: 'DRAFTED',
+      remoteDeletedCount: 1,
+      reason: expect.stringContaining('source'),
+    });
+    expect(cancellation.cancelScheduledManagedPost).toHaveBeenCalledTimes(1);
+    expect(tx.telegramManagedPost.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'DRAFT' }),
+      }),
+    );
+  });
+
+  it('still returns to draft when the post-cancellation dependency read fails', async () => {
+    const target = {
+      ...scheduledPost('target'),
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
+    const { service, prisma, tx } = harness({ posts: [target] });
+    let checks = 0;
+    prisma.telegramManagedPost.findMany.mockImplementation(
+      async ({ where }: any) => {
+        if (where.text?.contains && ++checks === 2)
+          throw new Error('private database detail');
+        if (where.text?.contains || where.OR?.some((part: any) => part.text))
+          return [];
+        return [target];
+      },
+    );
+    const result = await service.resetChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+      ['target'],
+    );
+    expect(result.results[0]).toMatchObject({
+      status: 'DRAFTED',
+      reason: 'Could not check scheduled dependants.',
+    });
+    expect(tx.telegramManagedPost.updateMany).toHaveBeenCalled();
+  });
 });

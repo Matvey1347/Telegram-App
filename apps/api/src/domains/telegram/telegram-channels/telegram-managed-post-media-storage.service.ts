@@ -24,12 +24,18 @@ export class TelegramManagedPostMediaStorageService {
 
   async persistImageBytes(
     images: Array<{ bytes: Buffer; contentType?: string | null }>,
+    /** A photo a person uploaded still needs the channel watermark. */
+    uploadedByPerson = false,
   ) {
     if (!images.length) return [];
     const normalized = await Promise.all(
       images.map((image, index) => this.normalizeImage(image.bytes, index)),
     );
-    return (await this.storage.persistImmutableImages(normalized)).urls;
+    return (
+      uploadedByPerson
+        ? await this.storage.persistImmutableImages(normalized, 'post-uploads')
+        : await this.storage.persistImmutableImages(normalized)
+    ).urls;
   }
 
   async prepareRichPhoto(photo: TelegramPostMediaItem) {
@@ -120,9 +126,10 @@ export class TelegramManagedPostMediaStorageService {
       );
     }
     if (input.kind === 'PHOTO') {
-      const [url] = await this.persistImageBytes([
-        { bytes: input.bytes, contentType: input.contentType },
-      ]);
+      const [url] = await this.persistImageBytes(
+        [{ bytes: input.bytes, contentType: input.contentType }],
+        true,
+      );
       return { ...mediaMetadata(input), kind: 'PHOTO', url };
     }
     const mimeType = detectedMotionMimeType(input.bytes, input.contentType);
@@ -150,43 +157,7 @@ export class TelegramManagedPostMediaStorageService {
   }
 
   persistMediaUrls(mediaItems: unknown, legacyImageUrls: unknown = []) {
-    const normalized = normalizeTelegramPostMediaItems(
-      mediaItems,
-      legacyImageUrls,
-    )
-      .slice(0, 10)
-      .map((item, index) => ({
-        ...item,
-        url: this.validHttpUrl(item.url, index),
-      }));
-    if (
-      normalized.some((item) => item.kind === 'ANIMATION') &&
-      normalized.length !== 1
-    ) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_MEDIA_ALBUM_INVALID',
-        'An animation must be the only media item in a post.',
-      );
-    }
-    return {
-      mediaItems: normalized,
-      imageUrls: telegramPostPhotoUrls(normalized),
-    };
-  }
-
-  private validHttpUrl(value: string, index: number) {
-    try {
-      const url = new URL(value.trim());
-      if (!['http:', 'https:'].includes(url.protocol) || isUnsafeMediaUrl(url))
-        throw new Error();
-      return url.toString();
-    } catch {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_MEDIA_URL_INVALID',
-        `Media ${index + 1} must use a valid HTTP or HTTPS URL.`,
-        { index: index + 1 },
-      );
-    }
+    return validPostMediaUrls(mediaItems, legacyImageUrls);
   }
 
   private async normalizeImage(bytes: Buffer, index: number) {
@@ -220,6 +191,47 @@ export class TelegramManagedPostMediaStorageService {
         { index: index + 1 },
       );
     }
+  }
+}
+
+/** The media a post is stored with; refuses an unsafe URL or a mixed album. */
+export function validPostMediaUrls(
+  mediaItems: unknown,
+  legacyImageUrls: unknown = [],
+) {
+  const normalized = normalizeTelegramPostMediaItems(
+    mediaItems,
+    legacyImageUrls,
+  )
+    .slice(0, 10)
+    .map((item, index) => ({ ...item, url: validHttpUrl(item.url, index) }));
+  if (
+    normalized.some((item) => item.kind === 'ANIMATION') &&
+    normalized.length !== 1
+  ) {
+    throw telegramPostsBadRequest(
+      'TELEGRAM_POST_MEDIA_ALBUM_INVALID',
+      'An animation must be the only media item in a post.',
+    );
+  }
+  return {
+    mediaItems: normalized,
+    imageUrls: telegramPostPhotoUrls(normalized),
+  };
+}
+
+function validHttpUrl(value: string, index: number) {
+  try {
+    const url = new URL(value.trim());
+    if (!['http:', 'https:'].includes(url.protocol) || isUnsafeMediaUrl(url))
+      throw new Error();
+    return url.toString();
+  } catch {
+    throw telegramPostsBadRequest(
+      'TELEGRAM_POST_MEDIA_URL_INVALID',
+      `Media ${index + 1} must use a valid HTTP or HTTPS URL.`,
+      { index: index + 1 },
+    );
   }
 }
 

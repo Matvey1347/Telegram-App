@@ -3,8 +3,13 @@ import { Logger } from '@nestjs/common';
 import { TelegramClient } from 'telegram';
 import { Logger as GramJsLogger, LogLevel } from 'telegram/extensions/Logger';
 import { StringSession } from 'telegram/sessions';
-import { assertTelegramTransportEnabled } from '../core/telegram-transport-guard';
+import {
+  restrictTelegramMtprotoToLocalStand,
+  telegramMtprotoLocalStandAccess,
+  type TelegramMtprotoLocalStandUse,
+} from './telegram-mtproto-local-readonly';
 import { acquireTelegramMtprotoSessionLease } from './telegram-mtproto-session-lease';
+import { telegramReadSignals } from './telegram-operation-signal';
 import {
   TelegramMtprotoSessionPool,
   TelegramOperatorSessionHandoff,
@@ -15,6 +20,11 @@ export type TelegramMtprotoSessionCredentials = {
   apiId: string;
   apiHash: string;
   session?: string;
+};
+
+/** What a session is opened with. `localStandUse` lets a local stand with a closed transport open it read-only. */
+type SessionRequest = TelegramMtprotoSessionCredentials & {
+  localStandUse?: TelegramMtprotoLocalStandUse;
 };
 
 const logger = new Logger('TelegramMtprotoSessionFactory');
@@ -64,12 +74,12 @@ export async function closeTelegramMtprotoSession(client: TelegramClient) {
 }
 
 async function openPhysical(
-  credentials: TelegramMtprotoSessionCredentials,
+  credentials: SessionRequest,
   signal: AbortSignal,
   singleRequestAttempt = false,
   handoff?: 'operator-withdrawal',
 ) {
-  assertTelegramTransportEnabled();
+  const localStand = telegramMtprotoLocalStandAccess(credentials.localStandUse);
   const { apiId, apiHash, session } = credentials;
   const releaseLease =
     handoff && session
@@ -108,8 +118,11 @@ async function openPhysical(
   signal.addEventListener('abort', abortConnect, { once: true });
   try {
     signal.throwIfAborted();
+    const identify =
+      localStand && restrictTelegramMtprotoToLocalStand(client, localStand);
     await client.connect();
     signal.throwIfAborted();
+    await identify?.();
     return client;
   } catch (error) {
     await closePhysical(client);
@@ -161,12 +174,13 @@ async function acquireOperatorSessionLease(
 }
 
 export async function createTelegramMtprotoSession(
-  credentials: TelegramMtprotoSessionCredentials,
+  credentials: SessionRequest,
   signal?: AbortSignal,
   singleRequestAttempt = false,
   handoff?: 'operator-withdrawal',
+  cancelBorrowerOnly = false,
 ) {
-  assertTelegramTransportEnabled();
+  telegramMtprotoLocalStandAccess(credentials.localStandUse);
   // An operation requiring a single attempt cannot borrow a client with normal retries.
   if (!credentials.session || singleRequestAttempt)
     return openPhysical(
@@ -180,5 +194,10 @@ export async function createTelegramMtprotoSession(
     digest(`${credentials.apiId}:${credentials.apiHash}`),
     (connectSignal) => openPhysical(credentials, connectSignal),
     signal,
+    cancelBorrowerOnly
+      ? 'borrower'
+      : signal !== undefined && telegramReadSignals.has(signal)
+        ? 'read'
+        : 'transport',
   );
 }

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { PassThrough, Writable } from "node:stream";
 import { test } from "node:test";
-import { profileFingerprint, readCodexQuota } from "./codex-quota-read.mjs";
+import { codexBinary, profileFingerprint, readCodexQuota } from "./codex-quota-read.mjs";
 
 const profile = { driver: "codex", enabled: true };
 const email = "fixture@example.test";
@@ -56,4 +56,13 @@ test("app-server reads only the confirmed profile and returns sanitized windows"
   const failed = await read();
   assert.equal(failed.error, "provider_error");
   assert.doesNotMatch(JSON.stringify(failed), /private details/);
+});
+
+test("codex is found when a LaunchAgent's PATH does not hold it", () => {
+  const present = (...files) => (file) => files.includes(file);
+  const env = { HOME: "/home/a", PATH: "/usr/bin:/bin" };
+  assert.equal(codexBinary(env, present("/home/a/.local/bin/codex")), "/home/a/.local/bin/codex");
+  assert.equal(codexBinary({ ...env, PATH: "/x:/usr/bin" }, present("/x/codex", "/home/a/.local/bin/codex")), "/x/codex");
+  assert.equal(codexBinary({ ...env, NEXELOQ_CODEX_BIN: "/y/codex" }, present()), "/y/codex");
+  assert.equal(codexBinary(env, present()), "codex");
 });

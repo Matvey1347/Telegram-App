@@ -1,7 +1,7 @@
 "use client";
 
 import type { CreateSlot } from "@/hooks/use-create-request";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type {
   CrossPromotionPlacementPost,
@@ -10,6 +10,7 @@ import type {
   CrossPromotionTargetInput,
   ResolvedEmoji,
   TelegramSystemBotPostDraft,
+  TelegramChannelNetworkOption,
 } from "@telegram-system/shared";
 import { authApi, type TelegramChannel } from "@/lib/api";
 import {
@@ -23,6 +24,7 @@ import {
 } from "@/hooks/use-workspace-modal-drafts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
+import { withSavedAnswers } from "./mutual-promotion/v2/post-answer";
 import { promotionDraftNamespace } from "./promotion-draft-namespace";
 import {
   emptyCrossPromotionPost as emptyPost,
@@ -32,8 +34,11 @@ import {
   placementSettingsFromStored,
   type CrossPromotionModalDraft,
   type AdditionalCrossPromotionPublisherPost,
+  type MainPublication,
+  type PostAnswer,
 } from "./cross-promotion-plan-draft";
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
+import { useUiText } from "@/i18n/ui-text";
 
 type CrossPromotionDefaults = Required<Pick<CrossPromotionModalDraft, "targets" | "publisherSettings" | "additionalPublisherPosts">>;
 
@@ -48,14 +53,22 @@ export function useCrossPromotionDraftState({
   kind,
   initialDraftId,
   slot,
+  publisherDefaults,
 }: {
   open: boolean;
   initial: CrossPromotionPlan | null;
   kind: CrossPromotionPlanKind;
   initialDraftId?: string | null;
-  /** The channel and time a new promotion starts with. */
+  publisherDefaults?: {
+    loading: boolean;
+    networkOptionsState?: "refreshing" | "unavailable";
+    networks: readonly TelegramChannelNetworkOption[];
+    channels: readonly TelegramChannel[];
+  };
+  /** The channel and time, or only the day, a new promotion starts with. */
   slot?: CreateSlot | null;
 }) {
+  const tx = useUiText();
   const [iconId, setIconId] = useState<string | null>(null);
   const [iconPresentation, setIconPresentation] =
     useState<ResolvedEmoji | null>(null);
@@ -64,6 +77,12 @@ export function useCrossPromotionDraftState({
     useState<TelegramChannelScopeMode>("channels");
   const [publisherNetworkId, setPublisherNetworkId] = useState("");
   const [publisherIds, setPublisherIds] = useState<string[]>([]);
+  const pendingNetworkDefault = useRef(false);
+  const [startedFromDraftPicker, setStartedFromDraftPicker] = useState(false);
+  const choosePublishers = useCallback((ids: string[]) => {
+    if (ids !== publisherIds) pendingNetworkDefault.current = false;
+    setPublisherIds(ids);
+  }, [publisherIds]);
   const [partnerIds, setPartnerIds] = useState<string[]>([]);
   const [partnerAdvertiserId, setPartnerAdvertiserId] = useState<string | null>(
     null,
@@ -77,12 +96,18 @@ export function useCrossPromotionDraftState({
   >([]);
   const [date, setDate] = useState("");
   const [partnerDate, setPartnerDate] = useState("");
+  const [mainPublication, setMainPublication] = useState<MainPublication>();
   const [time, setTime] = useState("10:00");
+  /** A form started from nothing: its time is a placeholder until a person chooses one. Never true for anything saved. */
+  const [timeOpen, setTimeOpen] = useState(false);
+  /** The same for the day; a day the window was opened with is already chosen. */
+  const [dayOpen, setDayOpen] = useState(false);
   const [publisherSettings, setPublisherSettings] = useState(emptySettings);
   const [partnerSettings, setPartnerSettings] = useState(emptySettings);
   const [outboundMode, setOutboundMode] = useState<"PROMO" | "CUSTOM">("PROMO");
   const [outboundPost, setOutboundPost] =
     useState<TelegramSystemBotPostDraft>(emptyPost);
+  const [ownPostAnswer, setOwnPostAnswer] = useState<PostAnswer>();
   const [importedChannels, setImportedChannels] = useState<TelegramChannel[]>(
     [],
   );
@@ -99,6 +124,7 @@ export function useCrossPromotionDraftState({
     openedWith?: CrossPromotionModalDraft["openedWith"];
     filled: Partial<CrossPromotionDefaults>;
   }>({ filled: {} });
+  const exactSlot = Boolean(slot?.channelId), fromSlot = Boolean(slot);
   const restoreDraft = useCallback(
     (
       draft: CrossPromotionModalDraft,
@@ -117,18 +143,22 @@ export function useCrossPromotionDraftState({
       setTargets(draft.targets);
       setPost(draft.post);
       setAdditionalPublisherPosts(draft.additionalPublisherPosts ?? []);
+      setMainPublication(draft.mainPublication);
       setDate(draft.date);
       setPartnerDate(draft.partnerDate ?? draft.date);
       setTime(draft.time);
+      setTimeOpen(!stored && !exactSlot);
+      setDayOpen(!stored && !fromSlot);
       setPublisherSettings(draft.publisherSettings ?? emptySettings());
       setPartnerSettings(draft.partnerSettings ?? emptySettings());
       setOutboundMode(draft.outboundMode ?? "PROMO");
       setOutboundPost(draft.outboundPost ?? emptyPost());
+      setOwnPostAnswer(draft.ownPostAnswer);
       setImportedChannels(draft.importedChannels);
       setOpened(({ filled }) => ({ openedWith: draft.openedWith, filled }));
       setError("");
     },
-    [],
+    [exactSlot, fromSlot],
   );
   useEffect(() => {
     if (!open || !initial) return;
@@ -145,14 +175,14 @@ export function useCrossPromotionDraftState({
       )?.formDraft;
       const savedDraft = normalizeCrossPromotionModalDraft(persistedDraft);
       if (savedDraft) {
-        restoreDraft(savedDraft);
+        restoreDraft(withSavedAnswers(savedDraft));
         return;
       }
       const publisherPlacements = initialPost?.publisherPlacements ?? [];
       const partnerPlacements = initialPost?.partnerPlacements ?? [];
       const firstScheduledAt =
         publisherPlacements[0]?.scheduledAt ??
-        partnerPlacements[0]?.scheduledAt;
+        partnerPlacements[0]?.scheduledAt ?? initial.scheduledAt;
       const instant = firstScheduledAt
         ? new Date(firstScheduledAt)
         : new Date(Date.now() + 86_400_000);
@@ -200,7 +230,7 @@ export function useCrossPromotionDraftState({
       } else setTargets(initialTargets);
       const storedPublications = initialPost?.publisherPublications ?? [];
       setPost(
-        initialPost?.ownSourcePost ?? storedPublications[0]?.post ?? initial?.publicationPost ?? emptyPost(),
+        { ...emptyPost(), ...(initialPost?.ownSourcePost ?? storedPublications[0]?.post ?? initial?.publicationPost) },
       );
       setAdditionalPublisherPosts(
         (kind === "OWN_CHANNELS" ? [] : storedPublications.slice(1)).map((publication) => ({
@@ -212,6 +242,7 @@ export function useCrossPromotionDraftState({
           ),
         })),
       );
+      setMainPublication(undefined);
       setDate(channelLocalDateKey(instant, timezone));
       setPartnerDate(channelLocalDateKey(partnerInstant, timezone));
       setTime(channelLocalTime(instant, timezone));
@@ -227,6 +258,7 @@ export function useCrossPromotionDraftState({
       setPartnerSettings(partnerStored);
       setOutboundMode(initialPost?.partnerPostSource ?? "PROMO");
       setOutboundPost(initialPost?.partnerPublicationPost ?? emptyPost());
+      setOwnPostAnswer(undefined);
       setImportedChannels([]);
       setError("");
     });
@@ -249,6 +281,7 @@ export function useCrossPromotionDraftState({
       targets,
       post,
       additionalPublisherPosts,
+      mainPublication,
       date,
       partnerDate,
       time,
@@ -256,14 +289,17 @@ export function useCrossPromotionDraftState({
       partnerSettings,
       outboundMode,
       outboundPost,
+      ownPostAnswer,
       importedChannels,
     }),
     [
       date,
       iconId,
       importedChannels,
+      mainPublication,
       outboundMode,
       outboundPost,
+      ownPostAnswer,
       partnerAdvertiserId,
       partnerContact,
       partnerDate,
@@ -307,14 +343,28 @@ export function useCrossPromotionDraftState({
     };
     setters[field](after);
   };
+  const canSeedDefaultNetwork = kind === "DIRECT_MUTUAL" && !initial && !initialDraftId && !slot?.channelId;
+  const refreshingDefault = canSeedDefaultNetwork && publisherDefaults?.networkOptionsState === "refreshing";
+  const background = useOptionalBackgroundModal();
+  const workspaceId = background?.workspaceId || selectedWorkspaceDraftScope();
+  const namespace = promotionDraftNamespace(kind);
+  const waitingForDefaultNetwork = refreshingDefault && (initialDraftId !== undefined || !startedFromDraftPicker);
   const emptyDraft = useCallback((): CrossPromotionModalDraft => {
-    const instant = slot ? new Date(slot.at) : new Date(Date.now() + 86_400_000);
+    const instant = slot?.channelId ? new Date(slot.at) : new Date(Date.now() + 86_400_000);
+    const day = slot?.channelId === null ? slot.day : channelLocalDateKey(instant, timezone);
+    const network = canSeedDefaultNetwork && !publisherDefaults?.networkOptionsState
+      ? publisherDefaults?.networks.find((option) => option.isDefaultForVp)
+      : undefined;
+    const available = network && new Set(publisherDefaults?.channels
+      .filter((channel) => channel.adminLinks?.length && channel.isActive !== false && !channel.archivedAt)
+      .map(({ id }) => id));
+    const defaultPublisherIds = network?.channels.filter(({ id }) => available?.has(id)).map(({ id }) => id) ?? [];
     const empty: CrossPromotionModalDraft = {
       iconId: null,
       title: "",
       publisherMode: "channels",
       publisherNetworkId: "",
-      publisherIds: slot ? [slot.channelId] : [],
+      publisherIds: slot?.channelId ? [slot.channelId] : defaultPublisherIds,
       partnerIds: [],
       partnerAdvertiserId: null,
       partnerContact: "",
@@ -322,8 +372,8 @@ export function useCrossPromotionDraftState({
       targets: [],
       post: emptyPost(),
       additionalPublisherPosts: [],
-      date: channelLocalDateKey(instant, timezone),
-      partnerDate: channelLocalDateKey(instant, timezone),
+      date: day,
+      partnerDate: day,
       time: channelLocalTime(instant, timezone),
       publisherSettings: emptySettings(),
       partnerSettings: emptySettings(),
@@ -331,25 +381,59 @@ export function useCrossPromotionDraftState({
       outboundPost: emptyPost(),
       importedChannels: [],
     };
-    return slot ? { ...empty, openedWith: empty } : empty;
-  }, [slot, timezone]);
-  const background = useOptionalBackgroundModal();
-  const drafts = useWorkspaceModalDrafts<CrossPromotionModalDraft>({
-    namespace: promotionDraftNamespace(kind),
-    workspaceId: background?.workspaceId || selectedWorkspaceDraftScope(),
+    return slot || refreshingDefault || defaultPublisherIds.length ? { ...empty, openedWith: empty } : empty;
+  }, [slot, timezone, canSeedDefaultNetwork, refreshingDefault, publisherDefaults]);
+  const localDrafts = useWorkspaceModalDrafts<CrossPromotionModalDraft>({
+    namespace,
+    workspaceId,
     schemaVersion: 1,
     initialDraftId,
-    open: open && !meQuery.isLoading,
+    // The automatic draft picker opens above the loading step while networks refresh.
+    open: open && !meQuery.isLoading && !publisherDefaults?.loading && (!refreshingDefault || initialDraftId === undefined),
     enabled: !initial,
     value: storedValue,
-    preview: { title: title || "Untitled placement", icon: iconPresentation },
+    preview: { title: title || tx("Untitled placement"), icon: iconPresentation },
     createInitialValue: emptyDraft,
     normalize: normalizeCrossPromotionModalDraft,
-    onRestore: restoreDraft,
+    onRestore: (draft, stored) => {
+      pendingNetworkDefault.current = refreshingDefault && !stored;
+      setStartedFromDraftPicker(Boolean(stored));
+      restoreDraft(draft, stored);
+    },
     isMeaningful: hasMeaningfulCrossPromotionDraft,
   });
 
+  const drafts = {
+    ...localDrafts,
+    createNewDraft: () => {
+      localDrafts.createNewDraft();
+      setStartedFromDraftPicker(true);
+    },
+  };
+
+  useEffect(() => {
+    if (!open || !canSeedDefaultNetwork) {
+      pendingNetworkDefault.current = false;
+      return;
+    }
+    if (refreshingDefault || !pendingNetworkDefault.current) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled || !pendingNetworkDefault.current) return;
+      pendingNetworkDefault.current = false;
+      const { publisherIds: ids } = emptyDraft();
+      if (!ids.length) return;
+      setPublisherIds(ids);
+      setOpened((current) => ({
+        ...current,
+        openedWith: current.openedWith && { ...current.openedWith, publisherIds: ids },
+      }));
+    });
+    return () => { cancelled = true; };
+  }, [open, canSeedDefaultNetwork, refreshingDefault, emptyDraft]);
+
   return {
+    waitingForDefaultNetwork,
     iconId,
     setIconId,
     iconPresentation,
@@ -360,7 +444,7 @@ export function useCrossPromotionDraftState({
     publisherNetworkId,
     setPublisherNetworkId,
     publisherIds,
-    setPublisherIds,
+    setPublisherIds: choosePublishers,
     partnerIds,
     setPartnerIds,
     partnerAdvertiserId,
@@ -378,9 +462,15 @@ export function useCrossPromotionDraftState({
     date,
     setDate,
     partnerDate,
+    mainPublication,
+    setMainPublication,
     setPartnerDate,
     time,
     setTime,
+    timeOpen: timeOpen && !initial,
+    closeTime: () => setTimeOpen(false),
+    dayOpen: dayOpen && !initial,
+    closeDay: () => setDayOpen(false),
     publisherSettings,
     setPublisherSettings,
     partnerSettings,
@@ -389,6 +479,8 @@ export function useCrossPromotionDraftState({
     setOutboundMode,
     outboundPost,
     setOutboundPost,
+    ownPostAnswer,
+    setOwnPostAnswer,
     importedChannels,
     setImportedChannels,
     error,

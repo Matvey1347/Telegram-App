@@ -1,5 +1,6 @@
 "use client";
 
+import { crmClientPhotoUrl } from "./crm-client-photo";
 import { type ReactNode } from "react";
 import Link from "@/components/navigation/link";
 import { deriveCrmBoardStatus } from "@telegram-system/shared";
@@ -39,6 +40,7 @@ import {
 
 import { CrmMoveStatusMenu } from "./crm-move-status-menu";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmContactCard({
   contact,
@@ -99,12 +101,11 @@ export function CrmContactCard({
             {contact.avatarPresentation ? (
               <IconAvatar icon={contact.avatarPresentation} label={contact.displayName} size="sm" />
             ) : <TelegramEntityAvatar
-              imageUrl={
-                contact.peer?.photoUrl ??
-                (telegramUsername
-                  ? `https://t.me/i/userpic/320/${telegramUsername}.jpg`
-                  : undefined)
-              }
+              imageUrl={crmClientPhotoUrl(
+                contact.peer?.photoUrl,
+                contact.photoUrl,
+                telegramUsername,
+              )}
               alt={contact.displayName}
               kind="person"
               size="sm"
@@ -192,6 +193,7 @@ export function CrmContactCard({
 }
 
 function ContactTag({ tag }: { tag: CrmTagSummary }) {
+  const tx = useUiText();
   const color = tag.color ?? "#737373";
   return (
     <span
@@ -204,7 +206,7 @@ function ContactTag({ tag }: { tag: CrmTagSummary }) {
       title={tag.name}
     >
       {tag.emojiPresentation && <CrmTagIcon tag={tag} />}
-      <span className="truncate">{crmTagDisplayName(tag)}</span>
+      <span className="truncate">{crmTagDisplayName(tag, tx)}</span>
     </span>
   );
 }

@@ -34,6 +34,10 @@ const visit = (path: string, headers: Record<string, string> = {}) =>
 const from = (page: string, extra = {}) => ({ referer: `https://app.example.test${page}`, ...extra });
 
 describe("the new design address", () => {
+  it("redirects the removed new-design analytics page to Today while keeping classic analytics", () => {
+    expect(visit("/new/analytics").headers.get("location")).toBe("https://app.example.test/new");
+    expect(visit("/analytics").headers.get("location")).toBeNull();
+  });
   it("serves the same page behind /new and tells the server render about it", () => {
     for (const [path, page] of [["/new", "/"], ["/new/finance?tab=a", "/finance?tab=a"], ["/new//evil", "/evil"]]) {
       const response = visit(path);

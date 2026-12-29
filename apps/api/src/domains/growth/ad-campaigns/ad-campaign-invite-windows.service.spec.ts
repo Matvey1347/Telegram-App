@@ -14,6 +14,8 @@ describe('AdCampaignInviteWindowsService', () => {
         findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn(), upsert: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       $transaction: jest.fn(async (callback) => callback(prisma)),
+      // The stored window 'w' is effective unless a test says otherwise.
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'w' }]),
     };
     registration = { register: jest.fn() };
     service = new AdCampaignInviteWindowsService(prisma, { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('w') } as any, registration);
@@ -39,7 +41,7 @@ describe('AdCampaignInviteWindowsService', () => {
     const startedAt = new Date('2026-11-12T12:30:00.000Z');
     prisma.adCampaign.findFirst.mockResolvedValue({ ...campaign, startedAt });
     prisma.adCampaignInviteLinkWindow.findMany.mockResolvedValue([
-      { inviteLinkId: 'a', fromDate: '2026-08-19', timezone: 'Europe/Kyiv' },
+      { id: 'w', inviteLinkId: 'a', fromDate: '2026-08-19', timezone: 'Europe/Kyiv' },
     ]);
     registration.register.mockResolvedValue({ joinedWithinPeriod: 12, pendingWithinPeriod: 7 });
     expect(await service.refresh('user', 'c')).toEqual([]);
@@ -51,7 +53,7 @@ describe('AdCampaignInviteWindowsService', () => {
 
   it('retains a higher observed request count after the live queue drops', async () => {
     prisma.adCampaignInviteLinkWindow.findMany.mockResolvedValue([
-      { inviteLinkId: 'a', fromDate: null, timezone: 'Europe/Kyiv', currentRequests: true, pendingCount: 18, peakPendingCount: 32 },
+      { id: 'w', inviteLinkId: 'a', fromDate: null, timezone: 'Europe/Kyiv', currentRequests: true, pendingCount: 18, peakPendingCount: 32 },
     ]);
     registration.register.mockResolvedValue({ currentRequestedCount: 11 });
     expect(await service.refresh('user', 'c')).toEqual([]);
@@ -61,16 +63,28 @@ describe('AdCampaignInviteWindowsService', () => {
   });
 
   it('marks results unavailable when Telegram cannot return complete counts', async () => {
-    prisma.adCampaignInviteLinkWindow.findMany.mockResolvedValue([{ inviteLinkId: 'a', fromDate: '2026-11-12', timezone: 'Europe/Kyiv' }]);
+    prisma.adCampaignInviteLinkWindow.findMany.mockResolvedValue([{ id: 'w', inviteLinkId: 'a', fromDate: '2026-11-12', timezone: 'Europe/Kyiv' }]);
     registration.register.mockResolvedValue({ joinedWithinPeriod: 10, pendingWithinPeriod: null });
     expect(await service.refresh('user', 'c')).toEqual(['a']);
     expect(prisma.adCampaignInviteLinkWindow.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ joinedCount: 10, lastAttemptStatus: 'PARTIAL' }) }));
+  });
+  it('neither shows nor refreshes an ignored automatic window, and saving it makes it the user\'s', async () => {
+    prisma.$queryRaw.mockResolvedValue([]);
+    prisma.adCampaignInviteLinkWindow.findMany.mockResolvedValue([
+      { id: 'w', inviteLinkId: 'a', fromDate: '2026-11-12', currentRequests: false, timezone: 'Europe/Kyiv', configurationToken: null },
+    ]);
+    expect(await service.list('user', 'c')).toEqual([]);
+    await service.refresh('user', 'c');
+    expect(registration.register).not.toHaveBeenCalled();
+    await service.set('user', 'c', { windows: [{ inviteLinkId: 'a', fromDate: '2026-11-12' }] });
+    expect(prisma.adCampaignInviteLinkWindow.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.objectContaining({ configurationToken: expect.any(String) }) }));
   });
 });
 
 describe('OT-04 — refresh after ownership changes', () => {
   it.each(['permission error', 'incomplete importers'] as const)('retains an existing verified window on %s', async (failure) => {
     const window = {
+      id: 'w',
       inviteLinkId: 'window-link',
       fromDate: '2026-11-12',
       timezone: 'Europe/Warsaw',
@@ -79,6 +93,7 @@ describe('OT-04 — refresh after ownership changes', () => {
       computedAt: new Date('2026-11-14T12:00:00Z'),
     };
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'w' }]),
       adCampaign: { findFirst: jest.fn().mockResolvedValue({
         id: 'campaign-fixture',
         inviteLinks: [{ id: window.inviteLinkId, url: 'fixture-invite', telegramChannelId: 'fixture-channel' }],

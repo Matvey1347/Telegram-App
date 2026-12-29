@@ -5,6 +5,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramInviteLinkRegistrationService } from '../../telegram/telegram-channels/telegram-invite-link-registration.service';
 import { utcDateKey, zonedDateTimeToUtc } from '../../telegram/telegram-ad-sales/domain/timezone';
 import { SetAdCampaignInviteWindowsDto } from './ad-campaign-invite-windows.dto';
+import { loadEffectiveWindowIds } from './ad-campaign-effective-windows';
 
 @Injectable()
 export class AdCampaignInviteWindowsService {
@@ -26,10 +27,12 @@ export class AdCampaignInviteWindowsService {
 
   async list(userId: string, campaignId: string) {
     await this.context(userId, campaignId);
-    return this.prisma.adCampaignInviteLinkWindow.findMany({
+    const rows = await this.prisma.adCampaignInviteLinkWindow.findMany({
       where: { adCampaignId: campaignId, inviteLink: { adCampaignId: campaignId } },
-      select: { inviteLinkId: true, fromDate: true, currentRequests: true, peakPendingCount: true, timezone: true, joinedCount: true, pendingCount: true, computedAt: true, lastAttemptAt: true, lastAttemptStatus: true, lastAttemptReason: true },
+      select: { id: true, inviteLinkId: true, fromDate: true, currentRequests: true, peakPendingCount: true, timezone: true, joinedCount: true, pendingCount: true, computedAt: true, lastAttemptAt: true, lastAttemptStatus: true, lastAttemptReason: true },
     });
+    const effective = await loadEffectiveWindowIds(this.prisma, rows.length ? [campaignId] : []);
+    return rows.filter((row) => effective.has(row.id)).map(({ id: _id, ...row }) => row);
   }
 
   async set(userId: string, campaignId: string, dto: SetAdCampaignInviteWindowsDto) {
@@ -52,6 +55,7 @@ export class AdCampaignInviteWindowsService {
     }
     const current = await this.prisma.adCampaignInviteLinkWindow.findMany({ where: { adCampaignId: campaignId } });
     const byLink = new Map(current.map((item) => [item.inviteLinkId, item]));
+    const effective = await loadEffectiveWindowIds(this.prisma, current.length ? [campaignId] : []);
     const changed: string[] = [];
     await this.prisma.$transaction(async (tx) => {
       await tx.adCampaignInviteLinkWindow.deleteMany({ where: { adCampaignId: campaignId, inviteLinkId: { notIn: [...linkIds] } } });
@@ -64,7 +68,8 @@ export class AdCampaignInviteWindowsService {
         const fromDate = entry.fromDate && campaignDate && campaignDate > entry.fromDate
           ? campaignDate : entry.fromDate ?? null;
         const currentRequests = Boolean(entry.currentRequests);
-        if (old?.fromDate === fromDate && old.timezone === timezone && old.currentRequests === currentRequests) continue;
+        // An ignored automatic window does not count as already saved: saving the same rule makes it the user's.
+        if (old && (old.configurationToken || effective.has(old.id)) && old.fromDate === fromDate && old.timezone === timezone && old.currentRequests === currentRequests) continue;
         changed.push(entry.inviteLinkId);
         const configurationToken = randomUUID();
         await tx.adCampaignInviteLinkWindow.upsert({
@@ -81,10 +86,11 @@ export class AdCampaignInviteWindowsService {
   async refresh(userId: string, campaignId: string, onlyIds?: string[]) {
     const { campaign } = await this.context(userId, campaignId);
     const windows = await this.prisma.adCampaignInviteLinkWindow.findMany({ where: { adCampaignId: campaignId } });
+    const effective = await loadEffectiveWindowIds(this.prisma, windows.length ? [campaignId] : []);
     const byLink = new Map(campaign.inviteLinks.map((link) => [link.id, link]));
     const failed: string[] = [];
     for (const window of windows) {
-      if (onlyIds && !onlyIds.includes(window.inviteLinkId)) continue;
+      if (!effective.has(window.id) || (onlyIds && !onlyIds.includes(window.inviteLinkId))) continue;
       const link = byLink.get(window.inviteLinkId);
       if (!link) continue;
       const start = campaign.startedAt ?? campaign.placementDate;

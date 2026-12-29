@@ -16,11 +16,13 @@ import { CrmTagIcon, crmTagDisplayName, isCrmLocalTag } from "./crm-tag-presenta
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { useCrmTagCreation } from "./crm-tag-creation";
 import { CrmTagMultiSelect } from "./crm-tag-multi-select";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmContactTagsEditor({
   contact,
   canEdit,
   inline = false,
+  hideLabel = false,
   conversationId,
   inboxConversationId,
 }: {
@@ -29,10 +31,13 @@ export function CrmContactTagsEditor({
   };
   canEdit: boolean;
   inline?: boolean;
+  /** The place around it already says "Tags". */
+  hideLabel?: boolean;
   conversationId?: string;
   /** Inbox dialog whose cached tags mirror this contact's edits while the request is in flight. */
   inboxConversationId?: string;
 }) {
+  const tx = useUiText();
   const t = useCrmSalesCopy();
   const queryClient = useQueryClient();
   const create = useCrmTagCreation();
@@ -79,14 +84,14 @@ export function CrmContactTagsEditor({
   const disabled = !canEdit || save.isPending;
   return (
     <div className="space-y-2">
-      {inline && <p className="text-sm font-medium text-neutral-200">{conversationId ? t("crmClients.tags.chat") : t("crmClients.tags.client")}</p>}
+      {inline && !hideLabel && <p className="text-sm font-medium text-neutral-200">{conversationId ? t("crmClients.tags.chat") : t("crmClients.tags.client")}</p>}
       {inline && tags.isPending && !options.length && <p role="status" className="text-sm text-neutral-400">{t("crmClients.tags.loading")}</p>}
       {inline && tags.isSuccess && !options.length && <p className="text-sm text-neutral-400">{t("crmClients.tags.empty")}</p>}
       {inline ? options.map((tag) => <label key={tag.id} className="flex min-h-9 items-center gap-2 text-sm text-neutral-200">
         <Checkbox checked={value.includes(tag.id)} disabled={disabled}
           onChange={(event) => save.mutate(event.target.checked ? [...value, tag.id] : value.filter((id) => id !== tag.id))} />
         <CrmTagIcon tag={tag} />
-        {crmTagDisplayName(tag)}
+        {crmTagDisplayName(tag, tx)}
       </label>) : <CrmTagMultiSelect
         value={value}
         onChange={(ids) => save.mutate(ids)}

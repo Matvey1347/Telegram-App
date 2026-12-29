@@ -112,6 +112,7 @@ export type MutualPromotionInviteLinkOption = {
   available: boolean;
   unavailableReason: "ADS" | "OVERLAP" | null;
   creatorUsername: string | null;
+  creatorIsSystemBot?: boolean;
   creatorFirstName: string | null;
   creatorPhotoUrl: string | null;
   creatorMember: {
@@ -244,6 +245,7 @@ export type MutualPromotionFolderParticipant = {
     joinedCount: number;
     requestedCount: number;
     creatorUsername: string | null;
+    creatorIsSystemBot?: boolean;
     creatorFirstName: string | null;
     creatorPhotoUrl: string | null;
     creatorMember: {

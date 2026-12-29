@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 import type { Appearance } from "@/lib/appearance";
 import { AppShell } from "../app-shell";
 
-const mocks = vi.hoisted(() => ({ choose: vi.fn(), appearance: { design: "v2", theme: "light" } as { design: string; theme: string }, pathname: "/settings", search: "" }));
+const mocks = vi.hoisted(() => ({ choose: vi.fn(), appearance: { design: "v2", theme: "light" } as { design: string; theme: string }, pathname: "/settings", search: "", workspaceId: "" }));
 vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useRouter: () => ({ refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(mocks.search) }));
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: mocks.appearance as Appearance }) }));
 vi.mock("@/providers/i18n-provider", () => {
@@ -15,7 +16,7 @@ vi.mock("@/lib/api", () => ({ accountApi: { shell: vi.fn().mockResolvedValue(nul
 vi.mock("@/providers/query-provider", () => ({ clearPersistedQueryCache: vi.fn() }));
 vi.mock("../use-global-refresh", () => ({ useGlobalRefresh: () => ({ refreshing: false, handleGlobalRefresh: vi.fn() }) }));
 vi.mock("../use-workspace-switch", () => ({
-  useWorkspaceSwitch: () => ({ workspaces: [], selectedWorkspaceId: "", activeWorkspaceId: "", switchWorkspace: vi.fn() }),
+  useWorkspaceSwitch: () => ({ workspaces: [], selectedWorkspaceId: mocks.workspaceId, activeWorkspaceId: mocks.workspaceId, switchWorkspace: vi.fn() }),
 }));
 vi.mock("@/components/layout/use-system-bot-workspace-sync", () => ({ useSystemBotWorkspaceSync: vi.fn() }));
 vi.mock("../use-appearance-preference", () => ({ useAccountAppearanceSync: vi.fn(), useAppearancePreference: () => ({ choose: mocks.choose, pending: false }) }));
@@ -34,6 +35,29 @@ function mount(design: string) {
 }
 
 describe("AppShell designs", () => {
+  afterEach(() => { mocks.workspaceId = ""; });
+  it("keeps an open page window when the initial workspace loads, and resets it on a workspace switch", () => {
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return <><button onClick={() => setOpen(true)}>Saved messages</button>{open && <div role="dialog">Saved messages window</div>}</>;
+    }
+    mocks.appearance = { design: "v2", theme: "light" };
+    mocks.workspaceId = "";
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = () => <QueryClientProvider client={client}><AppShell><Page /></AppShell></QueryClientProvider>;
+    const { rerender, unmount } = render(tree());
+    const button = screen.getByRole("button", { name: "Saved messages" });
+    fireEvent.click(button);
+    mocks.workspaceId = "workspace-a";
+    rerender(tree());
+    expect(screen.getByRole("button", { name: "Saved messages" })).toBe(button);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Saved messages window");
+    mocks.workspaceId = "workspace-b";
+    rerender(tree());
+    expect(screen.getByRole("button", { name: "Saved messages" })).not.toBe(button);
+    expect(screen.queryByText("Saved messages window")).toBeNull();
+    unmount();
+  });
   it("renders the classic shell without any part of the new one", () => {
     const { container } = mount("classic");
     expect(container.querySelector("#app-sidebar")).not.toBeNull();

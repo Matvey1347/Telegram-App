@@ -1,4 +1,5 @@
 "use client";
+import { currencyLabel, withCurrency } from "@/lib/features/finance/currency-label";
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { CrmPackageProduct } from "@telegram-system/shared";
@@ -59,7 +60,7 @@ export function LeadPreparationProducts({
               }}
               options={choices.map((v) => ({
                 value: v.id,
-                label: `${v.name} · ${v.channel.title} · ${v.fixedPrice ?? t("Quote required")} ${v.currency ?? ""}`,
+                label: `${v.name} · ${v.channel.title} · ${v.fixedPrice == null ? `${t("Quote required")} ${currencyLabel(v.currency)}` : withCurrency(v.fixedPrice, v.currency)}`,
               }))}
               placeholder={t("Select products")}
             />

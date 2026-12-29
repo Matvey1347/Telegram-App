@@ -72,7 +72,7 @@ export function AiLimitRow({ workspaceId, reached, children }: { workspaceId: st
   return (
     <>
       <Card className="!py-1">
-        <button type="button" onClick={() => setOpen(true)} className="block w-full text-left">
+        <button type="button" aria-label={t("Monthly limit")} onClick={() => setOpen(true)} className="block w-full text-left">
           <Row
             avatar={<span className="grid size-10 place-items-center rounded-xl bg-neutral-800"><Settings size={18} aria-hidden /></span>}
             title={t("Monthly limit")}

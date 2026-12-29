@@ -16,7 +16,14 @@ describe('FinanceCategoriesService', () => {
       transactionCategory: {
         findMany: jest
           .fn()
-          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              key: 'salary',
+              name: 'Salary',
+              isSystem: true,
+              icon: { name: 'custom icon', emoji: '😀' },
+            },
+          ])
           .mockResolvedValueOnce([])
           .mockResolvedValueOnce([
             {
@@ -97,7 +104,6 @@ describe('FinanceCategoriesService', () => {
         update: {
           isSystem: true,
           name: 'Salary',
-          iconId: 'icon-salary',
         },
       }),
     );
@@ -130,7 +136,7 @@ describe('FinanceCategoriesService', () => {
             key: 'advertising',
             name: 'Advertising',
             isSystem: true,
-            icon: { name: 'card file box', emoji: '🗃️' },
+            icon: { name: 'custom icon', emoji: '😀' },
           },
           {
             key: 'buy_channels',

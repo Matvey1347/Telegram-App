@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "@/components/navigation/link";
 import type { DisplayMoney } from "@telegram-system/shared";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
@@ -10,9 +9,9 @@ import { useDashboardPeriod, useDashboardSummary } from "../use-dashboard-summar
 import styles from "./today-v2.module.css";
 
 const amounts = (list: DisplayMoney[]) =>
-  list.map((money) => <span key={money.currency}><DisplayMoneyAmount money={money} compact={false} /></span>);
+  list.map((money) => <span key={money.currency}><DisplayMoneyAmount money={money} compact={false} trimZeroCents /></span>);
 
-/** Month revenue over the forest picture; opens Analytics. Figures a member may not see are left out. */
+/** Month revenue over the forest picture. Figures a member may not see are left out. */
 export function TodayHero() {
   const ru = useOptionalI18n()?.locale === "ru";
   const { data, isLoading, isError, refetch } = useDashboardSummary(useDashboardPeriod());
@@ -28,7 +27,7 @@ export function TodayHero() {
       (data.totalBalancePrimary == null ? null : [{ amount: String(data.totalBalancePrimary), currency }]));
   if (revenue === undefined && !result && !balance) return null;
   return (
-    <Link href="/analytics" className={styles.hero}>
+    <div className={styles.hero}>
       {revenue !== undefined && <>
         <span className={styles.label}>{ru ? "Выручка от рекламы за месяц" : "Ad revenue this month"}</span>
         <span className={styles.huge}>
@@ -45,6 +44,6 @@ export function TodayHero() {
           <b>{amounts(balance)}</b>
         </span>}
       </span>
-    </Link>
+    </div>
   );
 }

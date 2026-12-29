@@ -8,6 +8,7 @@ import {
 import { Modal } from "@/components/ui/primitives";
 import { formatNullableNumber } from "./channel-analytics-format";
 import { SnapshotItem, EmptyState } from "./channel-analytics-primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 export function SyncStatusModal({
   open,
@@ -20,49 +21,50 @@ export function SyncStatusModal({
   latestSnapshot: any;
   mtprotoStats: any;
 }) {
+  const tx = useUiText();
   return (
-    <Modal open={open} onClose={onClose} title="Sync status">
+    <Modal open={open} onClose={onClose} title={tx("Sync status")}>
       {latestSnapshot ? (
         <div className="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
           <SnapshotItem
-            label="Latest snapshot"
+            label={tx("Latest snapshot")}
             value={formatDateTime(latestSnapshot.syncedAt)}
           />
           <SnapshotItem
-            label="Status"
+            label={tx("Status")}
             value={mtprotoStats?.status || "unknown"}
           />
           <SnapshotItem
-            label="Followers"
+            label={tx("Followers")}
             value={formatNullableNumber(mtprotoStats?.followers?.current)}
           />
           <SnapshotItem
-            label="Views / Post"
+            label={tx("Views / Post")}
             value={formatNullableNumber(
               mtprotoStats?.views_per_post?.current,
               1,
             )}
           />
           <SnapshotItem
-            label="Shares / Post"
+            label={tx("Shares / Post")}
             value={formatNullableNumber(
               mtprotoStats?.shares_per_post?.current,
               1,
             )}
           />
           <SnapshotItem
-            label="Reactions / Post"
+            label={tx("Reactions / Post")}
             value={formatNullableNumber(
               mtprotoStats?.reactions_per_post?.current,
               1,
             )}
           />
           <SnapshotItem
-            label="Notifications enabled"
+            label={tx("Notifications enabled")}
             value={formatTelegramPercent(mtprotoStats?.enabled_notifications)}
           />
           <SnapshotItem
-            label="Telegram window"
+            label={tx("Telegram window")}
             value={formatStatsPeriod(
               mtprotoStats?.period,
               mtprotoStats?.graphs,
@@ -70,7 +72,7 @@ export function SyncStatusModal({
           />
         </div>
       ) : (
-        <EmptyState text="No channel snapshot yet." />
+        <EmptyState text={tx("No channel snapshot yet.")} />
       )}
     </Modal>
   );

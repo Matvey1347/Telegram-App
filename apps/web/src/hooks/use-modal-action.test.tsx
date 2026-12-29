@@ -105,6 +105,18 @@ describe("useModalAction", () => {
     results = [];
   });
 
+  it("shows no alert for a window that says the reason itself", async () => {
+    const failed = vi.fn();
+    function Quiet() {
+      const { run } = useModalAction();
+      return <button type="button" onClick={() => void run(() => Promise.reject(new Error("Failed to fetch")), { errorMessage: "", rethrow: true }).catch(failed)}>Send</button>;
+    }
+    renderWithProviders(<Quiet />);
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(failed).toHaveBeenCalledOnce());
+    expect(screen.queryByText("Failed to fetch")).toBeNull();
+  });
+
   it("rethrows after the alert when asked, for callers with inline error state", async () => {
     let caught: unknown;
     function Probe() {

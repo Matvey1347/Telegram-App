@@ -3,7 +3,7 @@ import { TelegramManagedPostStatus } from '@prisma/client';
 import { TelegramPostCalendarPlannerService } from './telegram-post-calendar-planner.service';
 
 describe('TelegramPostCalendarPlannerService', () => {
-  const setup = () => {
+  const setup = (bookings: object[] = []) => {
     const prisma = {
       telegramChannel: {
         findFirst: jest.fn().mockResolvedValue({
@@ -26,6 +26,7 @@ describe('TelegramPostCalendarPlannerService', () => {
         create: jest.fn(),
         update: jest.fn(),
       },
+      telegramChannelPublicationScheduleAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
       telegramPostPlannerSlot: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -63,7 +64,15 @@ describe('TelegramPostCalendarPlannerService', () => {
       },
       telegramAiPostingSettings: { findFirst: jest.fn().mockResolvedValue(null) },
       telegramManagedPost: {
-        findMany: jest.fn().mockImplementation(async (args) => {
+        findMany: jest.fn().mockImplementation((args: {
+          select?: { scheduledAt?: boolean };
+          where?: { status?: unknown; plannerRunId?: unknown; id?: { notIn?: string[] } };
+        }) => {
+          if (bookings.length && args?.where?.status !== 'DRAFT') return bookings;
+          if (args?.where?.plannerRunId) return [{
+            id: 'existing', revisions: [], scheduledAt: new Date('2099-08-10T07:30:00Z'),
+            plannerSlot: { time: '09:30', timezone: 'Europe/Warsaw' },
+          }];
           if (args?.select?.scheduledAt) return [];
           const posts = [
             {
@@ -87,6 +96,7 @@ describe('TelegramPostCalendarPlannerService', () => {
         update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest
         .fn()
         .mockImplementation(async (callback) => callback(prisma)),
@@ -154,6 +164,28 @@ describe('TelegramPostCalendarPlannerService', () => {
       plannedPosts: 2,
       unfilledSlots: 0,
     });
+  });
+
+  it('leaves a moved post in place and never gives its old time to a new draft', async () => {
+    const moved = {
+      id: 'moved', scheduledAt: new Date('2099-08-10T08:30:00Z'),
+      revisions: [{ scheduledAt: new Date('2099-08-10T07:30:00Z') }],
+      plannerSlot: { time: '09:30', timezone: 'Europe/Warsaw' },
+    };
+    const { service, telegramChannelsService } = setup([moved]);
+    const result = await service.rerollDay('user-1', 'channel-1', { date: '2099-08-10' });
+    expect(telegramChannelsService.returnManagedPostToDraft).not.toHaveBeenCalled();
+    expect(result.preview.assignments.map((item) => item.slotId)).toEqual(['slot-2']);
+  });
+
+  it('respects a full local day even when none of the posts match a planner slot', async () => {
+    const { service } = setup([
+      { scheduledAt: new Date('2099-08-09T22:15:00Z'), revisions: [] },
+      { scheduledAt: new Date('2099-08-10T08:30:00Z'), revisions: [] },
+    ]);
+    const result = await service.preview('user-1', 'channel-1', { from: '2099-08-10', to: '2099-08-10' });
+    expect(result.summary.availableSlots).toBe(0);
+    expect(result.assignments).toEqual([]);
   });
 
   it('uses each publishing time only once when formats share the same slot', async () => {
@@ -278,20 +310,6 @@ describe('TelegramPostCalendarPlannerService', () => {
     expect(result.assignments.map((assignment) => assignment.formatId)).toEqual(
       ['format-1'],
     );
-  });
-
-  it('reroll day returns existing auto-planned posts to draft before applying', async () => {
-    const { service, telegramChannelsService } = setup();
-
-    const result = await service.rerollDay('user-1', 'channel-1', {
-      date: '2099-08-10',
-      postGroupIds: ['group-1'],
-      formatIds: ['format-1'],
-    });
-
-    expect(telegramChannelsService.returnManagedPostToDraft).toHaveBeenCalled();
-    expect(result.plannerRunId).toEqual(expect.any(String));
-    expect(result.preview.assignments.length).toBeGreaterThan(0);
   });
 
   it('rejects planner slots for post groups outside the workspace channel', async () => {

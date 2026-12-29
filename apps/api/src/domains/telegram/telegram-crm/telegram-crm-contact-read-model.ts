@@ -149,6 +149,7 @@ export const crmChatContactContextSelect = {
   workspaceId: true,
   displayName: true,
   telegramUsername: true,
+  telegramPhotoUrl: true,
   ownerMemberId: true,
   crmPeers: {
     orderBy: [{ updatedAt: 'desc' as const }, { id: 'desc' as const }],
@@ -273,6 +274,7 @@ export function mapCrmContactDetail(
   paymentSummary: PaymentSummaryRow[],
   dealCount: number,
   unreadCount: number,
+  hasScheduledTelegramMessages: boolean,
 ): CrmContactDetail {
   const accounts = new Map(
     row.crmConversations.map((conversation) => [
@@ -282,6 +284,7 @@ export function mapCrmContactDetail(
   );
   return {
     ...mapCrmContact(row),
+    hasScheduledTelegramMessages,
     ownerMember: mapCrmMemberSummary(row.ownerMember),
     unreadCount,
     peers: row.crmPeers.map(mapCrmPeerSummary),
@@ -329,6 +332,7 @@ export function mapCrmChatContactContext(
     workspaceId: row.workspaceId,
     displayName: row.displayName,
     telegramUsername: row.telegramUsername,
+    photoUrl: row.telegramPhotoUrl,
     ownerMemberId: row.ownerMemberId,
     peers: row.crmPeers.map(mapCrmPeerSummary),
     conversationAccounts: [...accounts.values()].slice(

@@ -3,6 +3,7 @@
 import { Download } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -10,6 +11,7 @@ type InstallPromptEvent = Event & {
 };
 
 export function InstallAppButton() {
+  const tx = useUiText();
   const [promptEvent, setPromptEvent] = useState<InstallPromptEvent | null>(
     null,
   );
@@ -43,9 +45,9 @@ export function InstallAppButton() {
   if (standalone || !promptEvent) return null;
   return (
     <div className="border-t border-neutral-800 pt-4">
-      <p className="text-sm font-medium text-white">Install Nexeloq</p>
+      <p className="text-sm font-medium text-white">{tx("Install Nexeloq")}</p>
       <p className="mt-1 text-xs leading-5 text-neutral-400">
-        Add this workspace app to your device for quicker access.
+        {tx("Add this workspace app to your device for quicker access.")}
       </p>
       <Button
         variant="secondary"
@@ -59,7 +61,7 @@ export function InstallAppButton() {
             });
         }}
       >
-        <Download size={15} /> Install app
+        <Download size={15} /> {tx("Install app")}
       </Button>
     </div>
   );

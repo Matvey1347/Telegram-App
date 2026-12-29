@@ -1,3 +1,4 @@
+import type { UiText } from "@/i18n/ui-text";
 import { telegramChannelAccessLabel } from "@/components/features/telegram/telegram/channel-access-badge";
 import { type TelegramChannel } from "@/lib/api";
 
@@ -82,10 +83,10 @@ export function hasKpiSettings(channel?: TelegramChannel) {
   );
 }
 
-export function channelSubtitle(channel?: TelegramChannel | null) {
+export function channelSubtitle(channel: TelegramChannel | null | undefined, tx: UiText) {
   const username = String(channel?.username || "").trim();
   if (username) return username.startsWith("@") ? username : `@${username}`;
-  return telegramChannelAccessLabel(channel?.accessMode);
+  return tx(telegramChannelAccessLabel(channel?.accessMode));
 }
 
 export function dataQualityBadgeClass(status?: string | null) {

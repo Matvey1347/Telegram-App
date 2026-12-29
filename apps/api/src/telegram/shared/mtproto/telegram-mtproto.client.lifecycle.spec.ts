@@ -21,7 +21,12 @@ const close = jest.mocked(closeTelegramMtprotoSession);
 describe('TelegramMtprotoClient lifecycle', () => {
   const credentials = { apiId: '1', apiHash: 'hash', session: 'session' };
   const login = { apiId: '1', apiHash: 'hash', tempSession: 'prior' };
-  const resumed = { apiId: '1', apiHash: 'hash', session: 'prior' };
+  const resumed = {
+    apiId: '1',
+    apiHash: 'hash',
+    session: 'prior',
+    localStandUse: 'login',
+  };
   const user = new Api.User({ id: 42 as never, firstName: 'Test' });
   const remote = {
     sendCode: jest.fn(),
@@ -124,6 +129,7 @@ describe('TelegramMtprotoClient lifecycle', () => {
         apiId: '1',
         apiHash: 'hash',
         session: undefined,
+        localStandUse: 'login',
       });
       expectClosedOnce();
     });

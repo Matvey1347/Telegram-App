@@ -107,7 +107,7 @@ describe("useTelegramChannelBatchImport", () => {
     );
     expect(succeedOperation).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: "2 imported; 1 failed",
+        message: "Imported: 2, failed: 1",
         details: expect.stringContaining("Invalid invite"),
       }),
     );
@@ -142,7 +142,7 @@ describe("useTelegramChannelBatchImport", () => {
 
     expect(startOperation).toHaveBeenCalledOnce();
     expect(failOperation).toHaveBeenCalledWith({
-      message: "Could not import 1 channel",
+      message: "Channels not imported: 1",
       details: "https://t.me/+invalid: Invite expired",
       progressSummary: { successful: 0, failed: 1 },
     });

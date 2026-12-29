@@ -37,7 +37,7 @@ export type TelegramAdSalesBotCommitInput = {
   target?:
     | { kind: 'CHANNELS'; channelIds: string[] }
     | { kind: 'NETWORK'; networkId: string };
-  formatName?: '1/24' | '2/48' | '3/72' | 'No auto-delete';
+  formatName?: '1/24' | '1/48' | '1/72' | 'No auto-delete';
   /** @deprecated Temporary compatibility for the original single-channel wizard. */
   channelId?: string;
   /** @deprecated Temporary compatibility for the original single-channel wizard. */

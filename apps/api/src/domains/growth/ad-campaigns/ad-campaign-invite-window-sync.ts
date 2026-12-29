@@ -1,12 +1,14 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { utcDateKey } from '../../telegram/telegram-ad-sales/domain/timezone';
+import { effectiveWindowSql, loadReusedCampaignLinkIds } from './ad-campaign-effective-windows';
 
 /**
- * Campaign links (revoked ones too: their counters still feed the metrics) without a window would credit everything the link admitted
- * before the ad (all-time counter). Give each such link a default window that
- * starts on the campaign start day, so the daily refresh counts only joins
- * since the ad. Existing windows (owner-configured) are never touched.
+ * A link reused from an earlier campaign (revoked ones too) gets a default
+ * window from this campaign's start day, so joins are not counted twice. A link
+ * with a single campaign gets none: people often arrive before the date written
+ * on the campaign, and all of them are this campaign's. Existing windows are
+ * never touched.
  */
 export async function ensureDefaultCampaignInviteWindows(
   prisma: PrismaService,
@@ -17,7 +19,8 @@ export async function ensureDefaultCampaignInviteWindows(
   const links = await prisma.telegramInviteLink.findMany({
     where: {
       workspaceId, telegramChannelId: { in: channelIds },
-      adCampaignId: { not: null }, adCampaign: { endedAt: null },
+      // Ended campaigns too: a reused link must not credit them with its whole past.
+      adCampaignId: { not: null },
     },
     select: {
       id: true,
@@ -25,7 +28,9 @@ export async function ensureDefaultCampaignInviteWindows(
       adCampaign: { select: { id: true, startedAt: true, placementDate: true, workspace: { select: { timezone: true } } } },
     },
   });
+  const reused = await loadReusedCampaignLinkIds(prisma, links.map((link) => link.id));
   const data = links.flatMap(({ id, adCampaign, campaignWindows }) => {
+    if (!reused.has(id)) return [];
     // A window left from a previous campaign must not block this campaign's default window.
     if (adCampaign && campaignWindows.some((w) => w.adCampaignId === adCampaign.id)) return [];
     const start = adCampaign?.startedAt ?? adCampaign?.placementDate;
@@ -60,9 +65,10 @@ export async function loadDueCampaignInviteWindows(
     FROM "AdCampaignInviteLinkWindow" w
     JOIN "AdCampaign" c ON c.id = w."adCampaignId"
     JOIN "TelegramInviteLink" l ON l.id = w."inviteLinkId" AND l."adCampaignId" = c.id
-    WHERE c."workspaceId" = ${workspaceId} AND c."endedAt" IS NULL
+    WHERE c."workspaceId" = ${workspaceId} AND (c."endedAt" IS NULL OR w."computedAt" IS NULL)
       AND l."workspaceId" = ${workspaceId}
       AND l."telegramChannelId" IN (${Prisma.join(channelIds)})
+      AND ${effectiveWindowSql}
       AND COALESCE(w."lastAttemptAt", w."computedAt", 'epoch'::timestamp) <= ${cutoff}
     ORDER BY l."telegramChannelId", COALESCE(w."lastAttemptAt", w."computedAt", 'epoch'::timestamp), l.id
   `;

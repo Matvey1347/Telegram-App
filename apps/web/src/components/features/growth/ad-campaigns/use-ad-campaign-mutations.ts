@@ -11,6 +11,7 @@ import {
   dashboardKeys,
   telegramChannelKeys,
 } from "@/lib/query-keys";
+import { useUiText } from "@/i18n/ui-text";
 
 function affectedKeys() {
   return [
@@ -25,12 +26,13 @@ function affectedKeys() {
 }
 
 export function useAdCampaignMutations() {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const saveWindows = async (id: string, windows: Array<CampaignInviteRule & { inviteLinkId: string }>) => {
     const result = await adCampaignsApi.setInviteLinkWindows(id, windows);
     queryClient.setQueryData(adCampaignKeys.inviteLinkWindows(id), result.windows);
-    if (result.failed.length) pushToast("Настройки подсчёта сохранены, но Telegram не вернул данные по некоторым ссылкам. Обновите ссылки позже.", "info");
+    if (result.failed.length) pushToast(tx("Counting settings are saved, but Telegram returned no data for some links. Refresh the links later."), "info");
   };
   const invalidateAffected = () =>
     Promise.all(

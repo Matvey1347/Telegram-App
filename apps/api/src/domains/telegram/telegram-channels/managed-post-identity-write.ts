@@ -9,6 +9,7 @@ export type IdentityWritePost = {
   status?: string;
   scheduledAt?: Date | null;
   scheduleIntentRevision?: number;
+  deleteAfterHours?: number | null;
 };
 
 export async function updateIdentityIfUnchanged(
@@ -37,6 +38,10 @@ export async function updateIdentityIfUnchanged(
                 ? { scheduleIntentRevision: post.scheduleIntentRevision }
                 : {}),
             }
+          : {}),
+        // A deletion deadline is only valid for the removal time it was counted from.
+        ...('deleteAt' in data && post.deleteAfterHours !== undefined
+          ? { deleteAfterHours: post.deleteAfterHours }
           : {}),
         telegramLinkSource: post.telegramLinkSource,
         telegramMessageIds: { equals: post.telegramMessageIds },

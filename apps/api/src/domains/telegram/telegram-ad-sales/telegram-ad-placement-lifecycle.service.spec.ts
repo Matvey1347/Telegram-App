@@ -6,7 +6,7 @@ import { TelegramAdPlacementLifecycleService } from './telegram-ad-placement-lif
 describe('TelegramAdPlacementLifecycleService', () => {
   it('notifies the due scheduler after persisted placement lifecycle changes', async () => {
     const publishedAt = new Date('2026-08-19T08:00:00.000Z');
-    const update = jest.fn().mockResolvedValue({});
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
     const prisma = {
       telegramAdSalePlacement: {
         findMany: jest.fn().mockResolvedValue([
@@ -20,14 +20,18 @@ describe('TelegramAdPlacementLifecycleService', () => {
             deleteAfterHoursSnapshot: 24,
             isPermanentSnapshot: false,
             managedPost: {
+              workspaceId: 'workspace-1',
+              telegramChannelId: 'channel-1',
               publishedAt,
               telegramMessageIds: ['42'],
             },
           },
         ]),
-        update,
+        updateMany,
       },
       telegramPost: {
+        workspaceId: 'workspace-1',
+        telegramChannelId: 'channel-1',
         findFirst: jest.fn().mockResolvedValue({ id: 'telegram-post-1' }),
       },
     };
@@ -43,7 +47,7 @@ describe('TelegramAdPlacementLifecycleService', () => {
       scheduledTaskWakeNotifier.off('changed', wake);
     }
 
-    expect(update).toHaveBeenCalledWith(
+    expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: TelegramAdPlacementStatus.PUBLISHED,
@@ -57,7 +61,7 @@ describe('TelegramAdPlacementLifecycleService', () => {
 
   it('repairs a directly linked post that is missing its publication lifecycle', async () => {
     const postDate = new Date('2026-08-20T09:16:00.000Z');
-    const update = jest.fn().mockResolvedValue({});
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
     const prisma = {
       telegramAdSalePlacement: {
         findMany: jest.fn().mockResolvedValue([
@@ -71,10 +75,10 @@ describe('TelegramAdPlacementLifecycleService', () => {
             deleteAfterHoursSnapshot: 24,
             isPermanentSnapshot: false,
             managedPost: null,
-            telegramPost: { id: 'post-1', postDate },
+            telegramPost: { workspaceId: 'workspace-1', telegramChannelId: 'channel-1', id: 'post-1', postDate },
           },
         ]),
-        update,
+        updateMany,
       },
       telegramPost: { findFirst: jest.fn() },
     };
@@ -83,8 +87,12 @@ describe('TelegramAdPlacementLifecycleService', () => {
     await expect(service.reconcilePublishedPlacements()).resolves.toEqual({
       reconciled: 1,
     });
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 'placement-direct' },
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'placement-direct',
+        status: TelegramAdPlacementStatus.RESERVED,
+        telegramPostId: 'post-1',
+      },
       data: expect.objectContaining({
         status: TelegramAdPlacementStatus.PUBLISHED,
         publishedAt: postDate,

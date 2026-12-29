@@ -177,9 +177,6 @@ export function validateFinanceImportDocument(
   const goalRefs = refs(data, 'savingsGoals');
   const investmentRefs = refs(data, 'investments');
   const regularPaymentRefs = refs(data, 'regularPayments');
-  const regularPaymentByRef = new Map(
-    data.regularPayments.map((row) => [row.ref, row]),
-  );
   const valuationRefs = refs(data, 'investmentValuations');
   const transferByRef = new Map(data.transfers.map((row) => [row.ref, row]));
   const goalByRef = new Map(data.savingsGoals.map((row) => [row.ref, row]));
@@ -298,16 +295,10 @@ export function validateFinanceImportDocument(
       true,
     );
     if (typeof row.recurringPaymentRef !== 'string') return;
-    const payment = regularPaymentByRef.get(row.recurringPaymentRef)!;
     if (row.type !== 'EXPENSE' || (row.purpose ?? 'ORDINARY') !== 'ORDINARY')
       fail(
         `${path}.recurringPaymentRef`,
         'A recurring payment history row must be an ordinary EXPENSE transaction',
-      );
-    if (row.accountRef !== payment.accountRef)
-      fail(
-        `${path}.recurringPaymentRef`,
-        'A recurring payment history row must use the payment account',
       );
     const key = `${row.recurringPaymentRef}:${row.occurredAt}`;
     if (historicOccurrenceKeys.has(key))

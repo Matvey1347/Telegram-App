@@ -22,6 +22,8 @@ import type {
   ParticipantDraft,
 } from "./mutual-promotion-form-types";
 import { MutualPromotionBulkExpenseControls } from "./mutual-promotion-bulk-expense-controls";
+import { useUiText } from "@/i18n/ui-text";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export function MutualPromotionParticipantsEditor({
   channels,
@@ -47,6 +49,9 @@ export function MutualPromotionParticipantsEditor({
     bulkExpense: BulkExpenseDraft;
   }) => void;
 }) {
+  const tx = useUiText();
+  // "Paid" alone means a settled payment in the shared dictionary.
+  const paidLabel = useOptionalI18n()?.t("ads.folder_role_paid") ?? "Paid";
   const byChannel = new Map(
     participants.map((participant) => [participant.channelId, participant]),
   );
@@ -102,18 +107,17 @@ export function MutualPromotionParticipantsEditor({
   return (
     <section className="space-y-3">
       <div>
-        <h4 className="text-sm font-semibold text-white">Channels</h4>
+        <h4 className="text-sm font-semibold text-white">{tx("Channels")}</h4>
         <p className="text-xs text-neutral-400">
-          Select your channels, then choose which publish and which pay without
-          publishing.
+          {tx("Select your channels, then choose which publish and which pay without publishing.")}
         </p>
       </div>
       <MultiSelect
         compactSelectedAfter={1}
         value={selectedChannelIds}
         onChange={selectChannels}
-        placeholder="Select channels"
-        searchPlaceholder="Search your channels"
+        placeholder={tx("Select channels")}
+        searchPlaceholder={tx("Search your channels")}
         options={channels.map((channel) => ({
           value: channel.id,
           label: channel.username
@@ -171,7 +175,7 @@ export function MutualPromotionParticipantsEditor({
                 }`}
               >
                 <div className="grid content-start gap-3">
-                  <FormField label="Participation">
+                  <FormField label={tx("Participation")}>
                     <Select
                       value={role}
                       disabled={bulkExpense.enabled}
@@ -183,25 +187,25 @@ export function MutualPromotionParticipantsEditor({
                     >
                       <option
                         value="PUBLISHER"
-                        {...presentationOptionIcon("Publisher", {
+                        {...presentationOptionIcon(tx("Publisher"), {
                           type: "unicode",
                           value: "📣",
                         })}
                       >
-                        Publisher
+                        {tx("Publisher")}
                       </option>
                       <option
                         value="PAID"
-                        {...presentationOptionIcon("Paid", {
+                        {...presentationOptionIcon(paidLabel, {
                           type: "unicode",
                           value: "💳",
                         })}
                       >
-                        Paid
+                        {paidLabel}
                       </option>
                     </Select>
                   </FormField>
-                  <FormField label="Invite link" required>
+                  <FormField label={tx("Invite link")} required>
                     <CustomSelect
                       value={participant.inviteLinkId}
                       onChange={(inviteLinkId) =>
@@ -210,8 +214,8 @@ export function MutualPromotionParticipantsEditor({
                       disabled={inviteLinksLoading}
                       onOpen={onInviteLinksOpen}
                       loading={inviteLinksLoading}
-                      loadingLabel="Loading invite links…"
-                      placeholder="Select link"
+                      loadingLabel={tx("Loading invite links…")}
+                      placeholder={tx("Select link")}
                       options={channelLinks.map((link) => ({
                         value: link.id,
                         label: telegramInviteLinkOptionLabel(link),
@@ -222,6 +226,7 @@ export function MutualPromotionParticipantsEditor({
                         iconFallback: inviteLinkCreatorFallback(link),
                         icon: (
                           <TelegramInviteLinkCreatorAvatar
+                            isSystemBot={link.creatorIsSystemBot}
                             photoUrl={link.creatorPhotoUrl}
                             memberAvatar={
                               link.creatorMember?.avatarPresentation
@@ -241,7 +246,7 @@ export function MutualPromotionParticipantsEditor({
                           : undefined
                       }
                       createOptionLabel={() =>
-                        "Verify and add this invite link"
+                        tx("Verify and add this invite link")
                       }
                       onCreateOption={
                         onRegisterInviteLink
@@ -253,24 +258,24 @@ export function MutualPromotionParticipantsEditor({
                 </div>
                 {role === "PAID" && !bulkExpense.enabled ? (
                   <aside
-                    aria-label="Paid participation details"
+                    aria-label={tx("Paid participation details")}
                     className="grid content-start gap-3 rounded-xl border border-amber-800/60 bg-amber-950/20 p-3"
                   >
                     <div>
                       <h5 className="text-sm font-semibold text-amber-100">
-                        💳 Paid participation
+                        {tx("💳 Paid participation")}
                       </h5>
                       <p className="text-xs text-amber-200/60">
-                        Record this channel&apos;s cost for this folder.
+                        {tx("Record this channel's cost for this folder.")}
                       </p>
                     </div>
-                    <FormField label="Expense account">
+                    <FormField label={tx("Expense account")}>
                       <CustomSelect
                         value={participant.accountId}
                         onChange={(accountId) =>
                           update(channel.id, { accountId })
                         }
-                        placeholder="Add later"
+                        placeholder={tx("Add later")}
                         options={accounts.map((account) => ({
                           value: account.id,
                           label: account.name,
@@ -281,7 +286,7 @@ export function MutualPromotionParticipantsEditor({
                         }))}
                       />
                     </FormField>
-                    <FormField label="Participation expense">
+                    <FormField label={tx("Participation expense")}>
                       <CurrencyAmountInput
                         type="number"
                         currency={
@@ -307,7 +312,7 @@ export function MutualPromotionParticipantsEditor({
       </div>
       {!selectedChannels.length ? (
         <p className="text-sm text-neutral-500">
-          Select one or more channels above.
+          {tx("Select one or more channels above.")}
         </p>
       ) : null}
     </section>

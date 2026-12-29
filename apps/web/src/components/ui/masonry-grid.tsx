@@ -12,9 +12,18 @@ export function MasonryGrid({
   children,
   className = "",
   itemClassName = "",
-}: PropsWithChildren<{ className?: string; itemClassName?: string }>) {
+  columnsClassName = "grid-cols-1 md:grid-cols-2 xl:grid-cols-3",
+}: PropsWithChildren<{
+  className?: string;
+  itemClassName?: string;
+  /** Column rules; pass container-query classes to follow the content width. */
+  columnsClassName?: string;
+}>) {
   const gridRef = useRef<HTMLDivElement>(null);
-  const itemCount = Children.count(children);
+  // By key, not by count: another card in the place of one must be measured too.
+  const items = Children.map(children, (child, index) =>
+    isValidElement(child) && child.key != null ? String(child.key) : index,
+  )?.join("\n");
 
   useLayoutEffect(() => {
     const grid = gridRef.current;
@@ -42,12 +51,12 @@ export function MasonryGrid({
     });
     contents.forEach((content) => observer.observe(content));
     return () => observer.disconnect();
-  }, [itemCount]);
+  }, [items]);
 
   return (
     <div
       ref={gridRef}
-      className={`grid grid-flow-row-dense grid-cols-1 gap-x-4 [grid-auto-rows:1px] md:grid-cols-2 xl:grid-cols-3 ${className}`}
+      className={`grid grid-flow-row-dense gap-x-4 [grid-auto-rows:1px] ${columnsClassName} ${className}`}
     >
       {Children.map(children, (child, index) => (
         <MasonryGridItem

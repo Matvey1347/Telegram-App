@@ -1,7 +1,6 @@
 import type { DashboardRequestPrice } from '@telegram-system/shared';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import {
-  inviteLinkJoinedSubscribers,
   sumInviteLinkAttributedSubscribers,
   sumInviteLinkJoinedSubscribers,
 } from '../../../common/analytics/invite-link-metrics';
@@ -49,9 +48,6 @@ import {
 } from './dashboard-surface';
 
 const dec = (v: unknown) => Number(v ?? 0);
-type DashboardCampaign = Awaited<
-  ReturnType<DashboardReadService['load']>
->['periodCampaigns'][number];
 function sumValuedCampaignSpend(campaigns: { priceInPrimaryCurrency: number | null }[]) {
   if (campaigns.some(({ priceInPrimaryCurrency }) => priceInPrimaryCurrency === null))
     return null;
@@ -287,38 +283,17 @@ export class DashboardService {
         ? remainingToBreakEven / projectedMonthlyProfit
         : null;
     const reportCampaigns = headlineOnly ? [] : periodCampaignsRaw;
-    const selectedInviteLinkIds = reportCampaigns
-      .map((campaign) => String(campaign.telegramInviteLinkId || '').trim())
-      .filter(Boolean);
-    const [selectedInviteLinks, displaySpends] = await Promise.all([
-      this.reads.loadSelectedInviteLinks(workspaceId, selectedInviteLinkIds),
-      valueDatedMoney(
-        this.conversionService,
-        workspaceId,
-        workspace.primaryCurrency,
-        reportCampaigns.map((campaign) => ({
-          id: campaign.id,
-          amount: campaign.price.toString(),
-          currency: campaign.currency,
-          date: adCampaignValuationDate(campaign),
-        })),
-      ),
-    ]);
-    const selectedInviteLinksById = new Map(
-      selectedInviteLinks.map((link) => [
-        link.id,
-        inviteLinkJoinedSubscribers(link),
-      ]),
+    const displaySpends = await valueDatedMoney(
+      this.conversionService,
+      workspaceId,
+      workspace.primaryCurrency,
+      reportCampaigns.map((campaign) => ({
+        id: campaign.id,
+        amount: campaign.price.toString(),
+        currency: campaign.currency,
+        date: adCampaignValuationDate(campaign),
+      })),
     );
-    const campaignJoinedCount = (campaign: DashboardCampaign) => {
-      const selectedLinkId = String(campaign.telegramInviteLinkId || '').trim();
-      if (selectedLinkId && selectedInviteLinksById.has(selectedLinkId)) {
-        return Number(selectedInviteLinksById.get(selectedLinkId) || 0);
-      }
-
-      const linkedJoined = sumInviteLinkJoinedSubscribers(campaign.inviteLinks);
-      return Math.max(Number(campaign.joinedCount || 0), linkedJoined);
-    };
     const convertCurrency = async (
       amount: number,
       fromCurrency: string,
@@ -337,13 +312,16 @@ export class DashboardService {
         const spend = displaySpend && !displaySpend.rateUnavailable
           ? Number(displaySpend.amount)
           : null;
-        const joinedCount = campaignJoinedCount(campaign);
-        const attributedCount = Math.max(
-          joinedCount,
-          sumInviteLinkAttributedSubscribers(campaign.inviteLinks),
-        );
+        // The campaign list's rule: the links' counters, else the stored total, plus the bot's requests.
+        const linked = campaign.inviteLinks.length > 0;
+        const joinedCount = linked
+          ? sumInviteLinkJoinedSubscribers(campaign.inviteLinks)
+          : Number(campaign.joinedCount || 0);
+        const attributedCount = campaign.countsUnavailable
+          ? null
+          : (linked ? sumInviteLinkAttributedSubscribers(campaign.inviteLinks) : joinedCount) + (campaign.botRequests ?? 0);
         const cpa =
-          attributedCount > 0 && spend !== null ? spend / attributedCount : null;
+          attributedCount && spend !== null ? spend / attributedCount : null;
         const campaignCurrency = String(campaign.currency || '').toUpperCase();
         const kpiCurrency = String(
           campaign.telegramChannel?.kpiCurrency || campaignCurrency,
@@ -354,7 +332,7 @@ export class DashboardService {
             ? nativeCost
             : await convertCurrency(nativeCost, campaignCurrency, kpiCurrency);
         const cpaInKpiCurrency =
-          costInKpiCurrency != null && attributedCount > 0
+          costInKpiCurrency != null && attributedCount
             ? costInKpiCurrency / attributedCount
             : null;
         return {
@@ -387,7 +365,6 @@ export class DashboardService {
     const cpas = periodCampaigns.map((c) => dec(c.cpa)).filter((x) => x > 0);
     const rankedCampaigns = periodCampaigns.filter(
       (campaign) =>
-        campaign.joinedCount > 0 &&
         dec(campaign.priceInPrimaryCurrency) > 0 &&
         campaign.cpa !== null,
     );

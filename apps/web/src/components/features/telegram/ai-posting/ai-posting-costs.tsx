@@ -9,6 +9,9 @@ import { telegramAiPostingKeys } from "@/lib/query-keys";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ErrorState } from "@/components/ui/primitives";
 
+export const aiPostingMoney = (amount: string, ru: boolean) =>
+  new Intl.NumberFormat(ru ? "ru" : "en", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(Number(amount));
+
 export function AiPostingCosts({ channelId }: { channelId: string }) {
   const [open, setOpen] = useState(false);
   const ru = useOptionalI18n()?.locale === "ru";
@@ -21,8 +24,7 @@ export function AiPostingCosts({ channelId }: { channelId: string }) {
     staleTime: 60_000,
     enabled: open,
   });
-  const money = (amount: string | null | undefined) => amount == null ? "—" :
-    new Intl.NumberFormat(ru ? "ru" : "en", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(Number(amount));
+  const money = (amount: string | null | undefined) => amount == null ? "—" : aiPostingMoney(amount, ru);
   const data = costs.data;
   const modeCost = (mode: AiPostingUsageMode) =>
     money(data?.byMode.find((row) => row.mode === mode)?.knownCost ?? "0");

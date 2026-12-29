@@ -19,6 +19,13 @@ const waitFor = async (
   }
 };
 
+// The polling helpers give up after 5 s with their own message; Jest's default
+// limit of the same length would hide it.
+if (connectionString) jest.setTimeout(20_000);
+
+// Marks the scheduler's own sessions: other suites may share the database.
+const schedulerSession = `startup-spec-${randomUUID()}`;
+
 integration('Scheduler startup with real PostgreSQL', () => {
   let db: PrismaClient; // the scheduler's own small pool
   let admin: PrismaClient;
@@ -26,6 +33,9 @@ integration('Scheduler startup with real PostgreSQL', () => {
   let publicationKey: string;
   let workspaceIds: string[];
   let postId: string | undefined;
+  let recoveries: Array<Promise<unknown>> = [];
+  let liveWorkspaces = 0;
+  let maxLiveWorkspaces = 0;
 
   beforeAll(async () => {
     const target = new URL(connectionString!);
@@ -37,11 +47,20 @@ integration('Scheduler startup with real PostgreSQL', () => {
         'Scheduler PostgreSQL tests require an explicitly configured localhost database',
       );
     }
-    const client = (max?: number) =>
+    const client = (
+      options: { max?: number; application_name?: string } = {},
+    ) =>
       new PrismaClient({
-        adapter: new PrismaPg({ connectionString: connectionString!, max }),
+        adapter: new PrismaPg({
+          connectionString: connectionString!,
+          ...options,
+        }),
       });
-    [db, admin, blocker] = [client(4), client(), client()];
+    [db, admin, blocker] = [
+      client({ max: 4, application_name: schedulerSession }),
+      client(),
+      client(),
+    ];
     await Promise.all([db, admin, blocker].map((c) => c.$connect()));
   });
 
@@ -82,6 +101,17 @@ integration('Scheduler startup with real PostgreSQL', () => {
   });
 
   afterEach(async () => {
+    // Shutdown does not stop a recovery that is already running. Let it end
+    // here, or its queries are counted in the next test.
+    let settled = false;
+    void Promise.allSettled(recoveries).then(() => (settled = true));
+    const drained = await waitFor(() => settled).then(
+      () => true,
+      () => false,
+    );
+    const seen = { drained, starts: recoveries.length, maxLiveWorkspaces };
+    recoveries = [];
+    liveWorkspaces = maxLiveWorkspaces = 0;
     await admin.scheduledTaskConfig.deleteMany({
       where: {
         OR: [
@@ -91,6 +121,11 @@ integration('Scheduler startup with real PostgreSQL', () => {
       },
     });
     await admin.workspace.deleteMany({ where: { id: { in: workspaceIds } } });
+    // Counted over the whole test, not sampled: recovery never starts twice
+    // and never works on two workspaces at once.
+    expect(seen.drained).toBe(true);
+    expect(seen.starts).toBeLessThanOrEqual(1);
+    expect(seen.maxLiveWorkspaces).toBeLessThanOrEqual(1);
   });
 
   afterAll(async () => {
@@ -185,7 +220,34 @@ integration('Scheduler startup with real PostgreSQL', () => {
     const internals = service as unknown as {
       logger: { warn: (message: string) => void; log: () => void };
       wakeTimer: { scheduleNext: () => Promise<void> };
+      automaticEligibility: {
+        recover: () => Promise<void>;
+        refreshWorkspace: (workspaceId: string) => Promise<void>;
+      };
     };
+    const eligibility = internals.automaticEligibility;
+    const recover = eligibility.recover.bind(
+      eligibility,
+    ) as () => Promise<void>;
+    jest.spyOn(eligibility, 'recover').mockImplementation(() => {
+      const running = recover();
+      recoveries.push(running);
+      return running;
+    });
+    const refresh = eligibility.refreshWorkspace.bind(eligibility) as (
+      workspaceId: string,
+    ) => Promise<void>;
+    jest
+      .spyOn(eligibility, 'refreshWorkspace')
+      .mockImplementation(async (workspaceId) => {
+        liveWorkspaces += 1;
+        maxLiveWorkspaces = Math.max(maxLiveWorkspaces, liveWorkspaces);
+        try {
+          await refresh(workspaceId);
+        } finally {
+          liveWorkspaces -= 1;
+        }
+      });
     const warn = jest
       .spyOn(internals.logger, 'warn')
       .mockImplementation(() => undefined);
@@ -214,9 +276,25 @@ integration('Scheduler startup with real PostgreSQL', () => {
       (
         await admin.$queryRaw<Array<{ count: bigint }>>`
           SELECT count(*) AS count FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock'`
+          WHERE application_name = ${schedulerSession}
+            AND wait_event_type = 'Lock'`
       )[0].count,
     );
+
+  /**
+   * Recovery reaches the lock and stays the only blocked query. The watch is
+   * several times the 200 ms step limit: a second recovery would queue for the
+   * maintenance slot and block only after that hand-off.
+   */
+  async function expectOneBlockedRecoveryQuery() {
+    await waitFor(async () => (await blockedRecoveryQueries()) > 0);
+    const watchUntil = Date.now() + 1_000;
+    do {
+      expect(await blockedRecoveryQueries()).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } while (Date.now() < watchUntil);
+    expect(recoveries).toHaveLength(1);
+  }
 
   /** Replaces a system task's config for one test and restores it after. */
   async function swapSystemConfig(taskKey: string) {
@@ -331,13 +409,14 @@ integration('Scheduler startup with real PostgreSQL', () => {
         () => runner.executeScheduledOccurrence.mock.calls.length > 0,
       );
       // Recovery waits on the lock with one connection; the pool still serves.
-      expect(await blockedRecoveryQueries()).toBe(1);
+      await expectOneBlockedRecoveryQuery();
       await expect(db.$queryRaw`SELECT 1 AS ok`).resolves.toEqual([{ ok: 1 }]);
 
       const rearmsBefore = rearm.mock.calls.length;
       await admin.$executeRaw`
         SELECT pg_cancel_backend(pid) FROM pg_stat_activity
-        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        WHERE application_name = ${schedulerSession}
+          AND wait_event_type = 'Lock'`;
       const lateFailure = () =>
         warn.mock.calls.filter(([message]) =>
           message.startsWith(
@@ -366,6 +445,7 @@ integration('Scheduler startup with real PostgreSQL', () => {
       expect(await blockedRecoveryQueries()).toBe(0);
     } finally {
       service.onApplicationShutdown();
+      await release();
     }
   });
 
@@ -403,7 +483,7 @@ integration('Scheduler startup with real PostgreSQL', () => {
       await waitFor(
         () => runner.executeScheduledOccurrence.mock.calls.length > 0,
       );
-      expect(await blockedRecoveryQueries()).toBe(1);
+      await expectOneBlockedRecoveryQuery();
     } finally {
       service.onApplicationShutdown();
       await release();

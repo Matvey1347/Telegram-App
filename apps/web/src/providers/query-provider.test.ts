@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import {
   createAppQueryClient,
   isPersistedQuery,
@@ -92,6 +93,11 @@ describe("workspace query isolation", () => {
     expect(isWorkspaceScopedQuery([root, "detail"])).toBe(true);
   });
 
+  it("drops the clients offered in a deal when the workspace changes", () => {
+    for (const key of [telegramAdSalesKeys.recentBuyers(), telegramAdSalesKeys.clientSearch("bo")])
+      expect(isWorkspaceScopedQuery(key)).toBe(true);
+  });
+
   it.each(["auth", "workspaces"])(
     "keeps %s across a workspace switch",
     (root) => {
@@ -102,6 +108,15 @@ describe("workspace query isolation", () => {
   it("never persists private Lead Discovery evidence in browser query storage", () => {
     expect(isPersistedQuery(["lead-discovery", "workspace-one", "feed"])).toBe(
       false,
+    );
+  });
+
+  it("never persists the publications summary, which carries AI prices", () => {
+    expect(
+      isPersistedQuery(["telegram-channels", "publication-summary", true]),
+    ).toBe(false);
+    expect(isPersistedQuery(["telegram-channels", "select", null, true])).toBe(
+      true,
     );
   });
 

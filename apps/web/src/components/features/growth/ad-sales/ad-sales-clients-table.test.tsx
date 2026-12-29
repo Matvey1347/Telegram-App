@@ -57,7 +57,7 @@ describe("AdSalesClientsTable", () => {
     );
 
     expect(screen.getByText("No client")).toBeTruthy();
-    expect(screen.getByText("887.93 UAH")).toBeTruthy();
+    expect(screen.getByText("887.93грн")).toBeTruthy();
     expect(screen.queryByText(/19\.87|PLN|USD/)).toBeNull();
     expect(screen.getByText("Orders")).toBeTruthy();
     expect(screen.getByText("Paid")).toBeTruthy();

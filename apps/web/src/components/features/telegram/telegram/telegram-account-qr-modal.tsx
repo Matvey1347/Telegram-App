@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import type { TelegramUserAccount } from "@/lib/api";
 import { telegramUserAccountsApi } from "@/lib/api";
 import { Button, Modal } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 type TelegramQrCodeProgress = Extract<
   TelegramQrLoginProgress,
@@ -71,6 +72,7 @@ function TelegramAccountQrAttempt({
   onConnected: (account: TelegramQrLoginAccount) => void;
   onNeedPassword: () => void;
 }) {
+  const tx = useUiText();
   const [qr, setQr] = useState<TelegramQrCodeProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
@@ -159,27 +161,27 @@ function TelegramAccountQrAttempt({
     <Modal
       open
       onClose={close}
-      title={`Link Telegram: ${account.label}`}
+      title={tx("Link Telegram: {label}", { label: account.label })}
       size="sm"
     >
       <div className="space-y-4">
         <div className="rounded-lg border border-neutral-700 bg-neutral-950 p-4">
           <ol className="list-decimal space-y-1 pl-5 text-sm text-neutral-200">
-            <li>Open Telegram on your phone.</li>
-            <li>Go to Settings, then Devices.</li>
-            <li>Choose Link Desktop Device and scan this code.</li>
+            <li>{tx("Open Telegram on your phone.")}</li>
+            <li>{tx("Go to Settings, then Devices.")}</li>
+            <li>{tx("Choose Link Desktop Device and scan this code.")}</li>
           </ol>
         </div>
 
         <div
           className="flex min-h-64 items-center justify-center rounded-lg border border-neutral-700 bg-white p-4"
           aria-live="polite"
-          aria-label={qr ? "Telegram login QR code" : undefined}
+          aria-label={qr ? tx("Telegram login QR code") : undefined}
           role={qr ? "img" : undefined}
         >
           {error ? (
             <div className="max-w-sm text-center text-sm text-rose-700">
-              <p role="alert">{error}</p>
+              <p role="alert">{tx(error)}</p>
             </div>
           ) : qr ? (
             <QRCodeSVG
@@ -192,25 +194,24 @@ function TelegramAccountQrAttempt({
             />
           ) : (
             <p className="text-sm text-neutral-700" role="status">
-              Preparing QR code…
+              {tx("Preparing QR code…")}
             </p>
           )}
         </div>
 
         {!error ? (
           <p className="text-center text-xs text-neutral-400">
-            Keep this window open. The QR code refreshes automatically when it
-            expires.
+            {tx("Keep this window open. The QR code refreshes automatically when it expires.")}
           </p>
         ) : null}
 
         <div className="flex justify-end gap-2">
           <Button variant="secondary" type="button" onClick={close}>
-            Cancel
+            {tx("Cancel")}
           </Button>
           {error ? (
             <Button type="button" onClick={retry}>
-              Try again
+              {tx("Try again")}
             </Button>
           ) : null}
         </div>

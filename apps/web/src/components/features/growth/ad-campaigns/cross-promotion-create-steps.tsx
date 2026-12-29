@@ -2,6 +2,7 @@ import type { CrossPromotionPlanKind, TelegramAdvertiser } from "@telegram-syste
 import { CrmClientField } from "../crm/crm-client-field";
 import { Folder, Network, Repeat2 } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export type PromotionKind = CrossPromotionPlanKind | "FOLDER";
 
@@ -12,6 +13,7 @@ const promotionKinds = {
 };
 
 export function PromotionTypeBadge({ kind }: { kind: PromotionKind }) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   const { icon: Icon, label, tone } = promotionKinds[kind];
   return (
@@ -23,7 +25,7 @@ export function PromotionTypeBadge({ kind }: { kind: PromotionKind }) {
         ? i18n?.t("ads.folder_badge")
         : kind === "OWN_CHANNELS"
           ? i18n?.t("ads.section_own")
-          : null) ?? label}
+          : null) ?? tx(label)}
     </span>
   );
 }
@@ -32,11 +34,12 @@ export function CrossPromotionKindChoice({ kind, onSelect }: {
   kind?: PromotionKind;
   onSelect: (kind: PromotionKind) => void;
 }) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   const options = [
-    { kind: "DIRECT_MUTUAL", title: i18n?.t("ads.promotion_mutual_title") ?? "Mutual promotion" },
-    { kind: "OWN_CHANNELS", title: i18n?.t("ads.section_own") ?? "My channels" },
-    { kind: "FOLDER", title: i18n?.t("ads.folder_badge") ?? "Folder" },
+    { kind: "DIRECT_MUTUAL", title: i18n?.t("ads.promotion_mutual_title") ?? tx("Mutual promotion") },
+    { kind: "OWN_CHANNELS", title: i18n?.t("ads.section_own") ?? tx("My channels") },
+    { kind: "FOLDER", title: i18n?.t("ads.folder_badge") ?? tx("Folder") },
   ] as const;
 
   return (

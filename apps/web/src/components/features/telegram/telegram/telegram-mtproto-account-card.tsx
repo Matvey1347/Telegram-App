@@ -21,6 +21,11 @@ import {
   TelegramCardMenuAction,
 } from "./telegram-card-actions-menu";
 import { TelegramCrmAccountCapabilitiesModal } from "./telegram-crm-account-capabilities";
+import { useWindowText } from "./use-window-text";
+import { useUiText } from "@/i18n/ui-text";
+
+/** What the server says about an account without a session; shown in the interface language. */
+const NOT_CONNECTED = "Account is not connected yet";
 
 function displayName(account: TelegramUserAccount) {
   const username = String(account.username || "").replace(/^@/, "");
@@ -52,8 +57,18 @@ export function TelegramMtprotoAccountCard({
   onDelete: () => void;
   children?: ReactNode;
 }) {
+  const tx = useUiText();
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
+  const { say } = useWindowText();
+  const phone = say("channelWindows.accountPhone", {
+    phone: account.phoneMasked || "-",
+  });
   const sessionRefreshRequired = requiresTelegramSessionRefresh(account);
+  // A connected account needs no login, so the closed server is not its problem.
+  const loginClosed =
+    account.status !== "connected" && Boolean(account.loginClosedReason);
+  const localConnect = account.localStandLogin && !sessionRefreshRequired &&
+    (account.status === "disabled" || account.status === "pending" || account.status === "error");
   const fullName = [account.firstName, account.lastName]
     .filter(Boolean)
     .join(" ")
@@ -65,25 +80,25 @@ export function TelegramMtprotoAccountCard({
         <ChannelPreview
           channel={{ title: displayName(account), photoUrl: account.photoUrl }}
           avatarKind="mtproto"
-          subtitle={fullName || `Phone: ${account.phoneMasked || "-"}`}
+          subtitle={fullName || phone}
           badges={<AccountCapabilityBadges account={account} />}
           rightAction={
             canManage ? (
               <TelegramCardActionsMenu
-                label={`Actions for ${displayName(account)}`}
+                label={tx("Actions for {account}", { account: displayName(account) })}
               >
                 <TelegramCardMenuAction
-                  label="Synchronize account"
+                  label={tx("Synchronize account")}
                   icon={<RefreshCw size={17} />}
                   onClick={onSynchronize}
                 />
                 <TelegramCardMenuAction
-                  label="Sync channels"
+                  label={tx("Sync channels")}
                   icon={<RefreshCw size={17} />}
                   onClick={onSync}
                 />
                 <TelegramCardMenuAction
-                  label="Settings"
+                  label={tx("Settings")}
                   icon={<Settings2 size={17} />}
                   onClick={() => setCapabilitiesOpen(true)}
                 />
@@ -93,14 +108,14 @@ export function TelegramMtprotoAccountCard({
                 account.status === "connected" &&
                 !sessionRefreshRequired ? (
                   <TelegramCardMenuAction
-                    label="Обновить локальную сессию по QR"
+                    label={tx("Refresh the local session by QR")}
                     icon={<QrCode size={17} />}
                     onClick={onRefreshQr}
                   />
                 ) : null}
                 <TelegramCardMenuAction
                   danger
-                  label="Delete account"
+                  label={tx("Delete account")}
                   icon={<Trash2 size={17} />}
                   onClick={onDelete}
                 />
@@ -112,48 +127,81 @@ export function TelegramMtprotoAccountCard({
 
         {account.status !== "connected" ? (
           <div className="mb-1 mt-3 flex items-center gap-2 text-xs uppercase tracking-wide text-amber-300">
-            Status: {account.status}
+            {say("channelWindows.accountStatus", {
+              status: say(localConnect ? "channelWindows.accountStatus.notConnected" : `channelWindows.accountStatus.${account.status}`),
+            })}
           </div>
         ) : null}
         <div className="mt-3 space-y-1 text-sm">
-          <p>Phone: {account.phoneMasked || "-"}</p>
+          <p>{phone}</p>
           <p>
-            Last Check:{" "}
-            {account.lastCheckedAt
-              ? formatDateTime(account.lastCheckedAt)
-              : "-"}
+            {say("channelWindows.accountLastCheck", {
+              date: account.lastCheckedAt
+                ? formatDateTime(account.lastCheckedAt)
+                : "-",
+            })}
           </p>
-          {account.lastErrorMessage ? (
-            <p className="text-rose-300">{account.lastErrorMessage}</p>
+          {account.lastErrorMessage && !((loginClosed || localConnect) && account.lastErrorMessage === NOT_CONNECTED) ? (
+            <p className="text-rose-300">
+              {account.lastErrorMessage === NOT_CONNECTED
+                ? say("channelWindows.accountNotConnected")
+                : account.lastErrorMessage}
+            </p>
+          ) : null}
+          {loginClosed ? (
+            <p role="alert" className="text-amber-300">
+              {say("channelWindows.accountLoginClosed")}
+            </p>
           ) : null}
         </div>
 
-        {canManage ? (
+        {canManage && !loginClosed ? (
           <div className="mt-3 flex flex-wrap gap-2">
-            {account.status === "pending" ||
+            {localConnect ? (
+              <Button onClick={onRefreshQr}>{say("channelWindows.accountConnect")}</Button>
+            ) : account.status === "pending" ||
             (account.status === "error" && !sessionRefreshRequired) ? (
-              <Button
-                variant="secondary"
-                disabled={isStartingLogin}
-                onClick={onStartLogin}
-              >
-                {isStartingLogin ? "Sending…" : "Start login"}
-              </Button>
+              <>
+                <Button onClick={onRefreshQr}>
+                  {say("channelWindows.accountLoginQr")}
+                </Button>
+                {account.codeLoginUnavailable ? (
+                  <p className="w-full text-xs text-neutral-400">
+                    {say("channelWindows.accountQrOnly")}
+                  </p>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    disabled={isStartingLogin}
+                    onClick={onStartLogin}
+                  >
+                    {say(
+                      isStartingLogin
+                        ? "channelWindows.accountSending"
+                        : "channelWindows.accountStartLogin",
+                    )}
+                  </Button>
+                )}
+              </>
             ) : null}
             {sessionRefreshRequired ? (
-              <Button onClick={onRefreshQr}>Reconnect via QR</Button>
+              <Button onClick={onRefreshQr}>
+                {say("channelWindows.accountReconnectQr")}
+              </Button>
             ) : null}
             {account.status === "needs_code" ? (
               <>
-                <Button onClick={onRefreshQr}>Login via QR</Button>
+                <Button onClick={onRefreshQr}>
+                  {say("channelWindows.accountLoginQr")}
+                </Button>
                 <Button variant="secondary" onClick={onEnterCode}>
-                  Use code instead
+                  {say("channelWindows.accountUseCode")}
                 </Button>
               </>
             ) : null}
             {account.status === "needs_password" ? (
               <Button variant="secondary" onClick={onPassword}>
-                2FA password
+                {say("channelWindows.accountPassword")}
               </Button>
             ) : null}
           </div>
@@ -174,11 +222,12 @@ function AccountCapabilityBadges({
 }: {
   account: TelegramUserAccount;
 }) {
+  const tx = useUiText();
   return (
     <>
       {account.isPremium ? (
         <CapabilityBadge className="border-amber-500/40 bg-amber-500/15 text-amber-200">
-          Premium
+          {tx("Premium")}
         </CapabilityBadge>
       ) : null}
       {account.mtprotoPublishingEnabled || account.isPriorityPublisher ? (
@@ -190,12 +239,12 @@ function AccountCapabilityBadges({
           }
         >
           <Share2 size={12} aria-hidden />{" "}
-          {account.isPriorityPublisher ? "Priority publishing" : "Publishing"}
+          {account.isPriorityPublisher ? tx("Priority publishing") : tx("Publishing")}
         </CapabilityBadge>
       ) : null}
       {account.isPreferredInviteLinkAccount ? (
         <CapabilityBadge className="border-emerald-500/40 bg-emerald-500/10 text-emerald-200">
-          <Link2 size={12} aria-hidden /> Default for invite links
+          <Link2 size={12} aria-hidden /> {tx("Default for invite links")}
         </CapabilityBadge>
       ) : null}
     </>

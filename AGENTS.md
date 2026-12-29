@@ -39,14 +39,15 @@ Short map for every agent session. Full rules: `docs/agents/ENGINEERING_RULES.md
 
 ## How work flows
 
-- Queue: `tasks/*.md`; table `node tools/agents/progress.mjs roadmap --print`; rules
+- Queue: GitHub Issues when `issueQueue` is on (`docs/agents/ISSUES_WORKFLOW.md`), else
+  `tasks/*.md`; table `node tools/agents/progress.mjs roadmap --print`; rules
   `docs/agents/PROGRESS_AND_USAGE.md`. Find or add the task before starting.
 - Agents: `docs/agents/MULTI_AGENT.md`. Launch executors only through
   `node tools/agents/delegate.mjs run`; the LaunchAgent dispatcher
   (`tools/agents/dispatch.mjs`) fills free slots. Owner wishes:
   `docs/agents/OWNER_WISHES.md`.
 - Autonomy: agents merge their own PRs after green CI and the other provider's
-  review, accept the task **locally first** (prod only for the classes in
+  review (with `claudeReviewOnly` in the machine config: a fresh Claude thread), accept the task **locally first** (prod only for the classes in
   `ENGINEERING_RULES.md#acceptance-local-first`) and close it; the owner never
   merges or accepts by hand.
 - Skills: `.claude/skills` (Codex `.codex/skills`), index `.claude/skills/README.md`.
@@ -68,7 +69,7 @@ Short map for every agent session. Full rules: `docs/agents/ENGINEERING_RULES.md
 - Files: 100-400 lines target, 800 hard; `pnpm architecture:check`.
   [File-size policy](docs/agents/ENGINEERING_RULES.md#file-size-policy)
 - Production timers, polling, logging, external calls: `docs/runtime-cost-efficiency.md`.
-- Release: `pnpm ai:sync`, `pnpm ai:sync --execute`, `pnpm release:check`.
+- Release: `pnpm release:check`.
   [Release gate](docs/agents/ENGINEERING_RULES.md#local-ai-expense-release-gate)
 - Pattern docs: modal drafts `docs/design-system/MODAL_DRAFTS.md`, System Bot
   post import `docs/external-integrations/system-bot-post-import.md`, icons

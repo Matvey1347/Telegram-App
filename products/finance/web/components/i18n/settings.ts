@@ -33,6 +33,8 @@ const copy = {
     importModeAdd: "Keep and add",
     importModeAddHelp: "Keep current Finance records and add the file to them.",
     importModeReplace: "Replace all",
+    replacementPaused:
+      "Replace all and import rollback are temporarily off while we fix data loss in them. Adding from a file and export work as usual.",
     importModeReplaceHelp:
       "Delete current ledger and planning records, then load only this file. Profile, plan and access stay intact.",
     importReplacesData:
@@ -45,6 +47,7 @@ const copy = {
       "This exact file was already imported. Nothing was duplicated.",
     importedRecords: "Imported records",
     importError: "The import could not be completed.",
+    importCategoryPreferencesError: "The file must contain an unambiguous match for default categories and merchant mappings. Check the categories and try again.",
     importProgress: "Import progress",
     portabilityHistory: "Import and export history",
     portabilityHistoryHelp:
@@ -127,6 +130,8 @@ const copy = {
     importModeAdd: "Зберегти й додати",
     importModeAddHelp: "Зберегти поточні записи Finance й додати до них файл.",
     importModeReplace: "Замінити все",
+    replacementPaused:
+      "Заміну всіх даних і відкат імпорту тимчасово вимкнено: виправляємо втрату даних. Додавання з файлу й експорт працюють як завжди.",
     importModeReplaceHelp:
       "Видалити поточні фінансові та планові записи, а потім завантажити лише цей файл. Профіль, тариф і доступ залишаться.",
     importReplacesData:
@@ -138,6 +143,7 @@ const copy = {
     importDuplicate: "Цей файл уже імпортовано. Дані не дублювалися.",
     importedRecords: "Імпортовано записів",
     importError: "Не вдалося завершити імпорт.",
+    importCategoryPreferencesError: "Файл має містити однозначні відповідники для категорій за замовчуванням і прив'язок продавців. Перевірте категорії та спробуйте ще раз.",
     importProgress: "Прогрес імпорту",
     portabilityHistory: "Історія імпорту та експорту",
     portabilityHistoryHelp:
@@ -221,6 +227,8 @@ const copy = {
     importModeAddHelp:
       "Сохранить текущие записи Finance и добавить к ним файл.",
     importModeReplace: "Заменить всё",
+    replacementPaused:
+      "Замена всех данных и откат импорта временно отключены: исправляем потерю данных. Добавление из файла и экспорт работают как обычно.",
     importModeReplaceHelp:
       "Удалить текущие финансовые и плановые записи, затем загрузить только этот файл. Профиль, тариф и доступ сохранятся.",
     importReplacesData:
@@ -232,6 +240,7 @@ const copy = {
     importDuplicate: "Этот файл уже импортирован. Данные не дублировались.",
     importedRecords: "Импортировано записей",
     importError: "Не удалось завершить импорт.",
+    importCategoryPreferencesError: "Файл должен содержать однозначные соответствия для категорий по умолчанию и привязок продавцов. Проверьте категории и повторите попытку.",
     importProgress: "Прогресс импорта",
     portabilityHistory: "История импорта и экспорта",
     portabilityHistoryHelp:

@@ -108,6 +108,8 @@ export type TelegramChannelNetwork = {
   iconId?: string | null;
   iconPresentation?: ResolvedEmoji | null;
   isSystem?: boolean;
+  isDefaultForVp?: boolean;
+  isDefaultForLeads?: boolean;
   systemKey?: "ALL" | null;
   canEdit?: boolean;
   canDelete?: boolean;
@@ -127,6 +129,8 @@ export type CreateTelegramChannelNetworkPayload = {
   telegramChannelIds: string[];
 };
 export type UpdateTelegramChannelNetworkPayload = {
+  isDefaultForVp?: boolean;
+  isDefaultForLeads?: boolean;
   name?: string;
   description?: string | null;
   iconId?: string | null;

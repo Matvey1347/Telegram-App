@@ -20,7 +20,7 @@ function normalizeMetricToken(value: string) {
   return value
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ");
+    .replace(/[^a-zа-яё0-9]+/g, " ");
 }
 
 type MetricIconMatch = {
@@ -39,27 +39,29 @@ const metricIconMatches: MetricIconMatch[] = [
       "expense",
       "expenses",
       "spent",
+      "расход",
+      "потрачено",
     ],
     icon: CircleMinus,
     toneClassName: "text-rose-400",
   },
   {
-    tokens: ["cpm", "cpa", "price", "revenue", "outstanding", "underpricing"],
+    tokens: ["cpm", "cpa", "price", "revenue", "outstanding", "underpricing", "выручка", "стоимость"],
     icon: BadgeDollarSign,
     toneClassName: "text-emerald-300",
   },
   {
-    tokens: ["views", "view rate", "err"],
+    tokens: ["views", "view rate", "err", "просмотр"],
     icon: Eye,
     toneClassName: "text-sky-300",
   },
   {
-    tokens: ["subscribers", "joined", "attributed"],
+    tokens: ["subscribers", "joined", "attributed", "подписчик", "вступ"],
     icon: Users,
     toneClassName: "text-violet-300",
   },
   {
-    tokens: ["active subscribers", "active estimate", "active"],
+    tokens: ["active subscribers", "active estimate", "active", "активн"],
     icon: UserCheck,
     toneClassName: "text-emerald-300",
   },
@@ -74,23 +76,23 @@ const metricIconMatches: MetricIconMatch[] = [
     toneClassName: "text-amber-300",
   },
   {
-    tokens: ["pending requests", "pending"],
+    tokens: ["pending requests", "pending", "заяв"],
     icon: UserPlus,
     toneClassName: "text-amber-300",
   },
   {
-    tokens: ["placements", "slots", "upcoming"],
+    tokens: ["placements", "slots", "upcoming", "размещени", "слот"],
     icon: CalendarRange,
     toneClassName: "text-blue-300",
   },
-  { tokens: ["reactions"], icon: Sparkles, toneClassName: "text-fuchsia-300" },
+  { tokens: ["reactions", "реакци"], icon: Sparkles, toneClassName: "text-fuchsia-300" },
   {
-    tokens: ["comments"],
+    tokens: ["comments", "комментари"],
     icon: MessageCircleMore,
     toneClassName: "text-cyan-300",
   },
   {
-    tokens: ["fill rate", "rate"],
+    tokens: ["fill rate", "rate", "доля"],
     icon: Percent,
     toneClassName: "text-teal-300",
   },
@@ -100,7 +102,7 @@ const metricIconMatches: MetricIconMatch[] = [
     toneClassName: "text-rose-400",
   },
   {
-    tokens: ["growth", "trend"],
+    tokens: ["growth", "trend", "прирост"],
     icon: TrendingUp,
     toneClassName: "text-emerald-300",
   },

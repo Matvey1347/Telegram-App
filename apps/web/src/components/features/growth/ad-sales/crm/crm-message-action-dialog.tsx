@@ -7,6 +7,7 @@ import { Modal } from "@/components/ui/primitives";
 import { CrmEmojiPicker } from "./crm-emoji-panel";
 import { CrmForwardRecipients } from "./crm-forward-recipients";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { useUiText } from "@/i18n/ui-text";
 
 export type MessageActionSelection = { kind: Exclude<CrmChatActionRequest["kind"], "EDIT" | "DELETE">; message: CrmMessageListItem; anchor?: ChatActionAnchor };
 export function CrmMessageActionDialog({ selection, workspaceId, accountId, pending, blocked, onClose, onExecute }: {
@@ -18,6 +19,7 @@ export function CrmMessageActionDialog({ selection, workspaceId, accountId, pend
   onClose: () => void;
   onExecute: (body: Omit<CrmChatActionRequest, "operationId">) => Promise<boolean>;
 }) {
+  const tx = useUiText();
   const { kind, message } = selection;
   const t = useCrmSalesCopy();
   const [failed, setFailed] = useState(false);
@@ -40,7 +42,7 @@ export function CrmMessageActionDialog({ selection, workspaceId, accountId, pend
       onSelect={(choice) => void execute({ emoji: choice?.documentId ? `custom:${choice.documentId}` : choice?.emoji ?? null })} />
     {resultMessage}
   </div>;
-  return <Modal open loading={pending} onClose={onClose} title="Forward message" size="md">
+  return <Modal open loading={pending} onClose={onClose} title={tx("Forward message")} size="md">
     {kind === "FORWARD" && <CrmForwardRecipients workspaceId={workspaceId} accountId={accountId}
       sourceId={message.conversationId} disabled={pending || blocked} onSelect={(destinationConversationId) => void execute({ destinationConversationId })} />}
     {resultMessage}

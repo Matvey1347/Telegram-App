@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { uiCopy } from "@/lib/ui-i18n";
 import type { OperationEntry } from "@/providers/operation-toast-items";
 
 export type OperationPhase = "loading" | "success" | "error" | "info";
@@ -27,15 +28,18 @@ function buildDetails({
   details,
   code,
   correlationId,
+  locale,
 }: {
   details?: string;
   code?: string;
   correlationId?: string;
+  locale: string;
 }) {
+  const ui = uiCopy(locale);
   const parts = [
     details?.trim(),
-    code ? `Code: ${code}` : undefined,
-    correlationId ? `Correlation ID: ${correlationId}` : undefined,
+    code ? `${ui.errorCode}: ${code}` : undefined,
+    correlationId ? `${ui.correlationId}: ${correlationId}` : undefined,
   ].filter(Boolean);
   return parts.join("\n");
 }
@@ -112,7 +116,7 @@ export function useOperationEntries(locale: string) {
     (id: string, phase: OperationPhase, input: OperationTransitionInput) => {
       clearDismissTimer(id);
       const rawMessage =
-        input.message ?? entriesRef.current.get(id)?.message ?? "Working…";
+        input.message ?? entriesRef.current.get(id)?.message ?? uiCopy(locale).working;
       upsertEntry(id, (existing) => ({
         id,
         createdAt: existing?.createdAt ?? Date.now(),
@@ -132,6 +136,7 @@ export function useOperationEntries(locale: string) {
             details: locale === "ru" ? undefined : input.details,
             code: input.code,
             correlationId: input.correlationId,
+            locale,
           }) || existing?.details,
       }));
       const dismissMs = PHASE_DISMISS_MS[phase];

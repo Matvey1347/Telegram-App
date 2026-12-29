@@ -2,6 +2,7 @@ import { Eye, Megaphone, Percent } from "lucide-react";
 import type { TelegramChannelNetworkSummary } from "@/lib/api";
 import { NativeMoney } from "@/components/ui/native-money";
 import { EntityCard } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 function number(value: unknown, decimals = 0) {
   if (value == null || !Number.isFinite(Number(value))) return "-";
@@ -16,6 +17,7 @@ export function TelegramNetworkEconomicsPanel({
 }: {
   summary: TelegramChannelNetworkSummary;
 }) {
+  const tx = useUiText();
   const economics = summary.assetEconomics;
   if (!economics) return null;
   const currency = economics.currency || summary.currency;
@@ -24,17 +26,17 @@ export function TelegramNetworkEconomicsPanel({
   return (
     <section className="mt-6 space-y-4">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(190px,100%),1fr))] gap-4">
-        <EntityCard title="Invested" actions={null}>
+        <EntityCard title={tx("Invested")} actions={null}>
           <p className="text-2xl font-semibold text-rose-300">
             <NativeMoney amount={economics.invested} currency={currency} />
           </p>
         </EntityCard>
-        <EntityCard title="Earned" actions={null}>
+        <EntityCard title={tx("Earned")} actions={null}>
           <p className="text-2xl font-semibold text-emerald-300">
             <NativeMoney amount={economics.revenue} currency={currency} />
           </p>
         </EntityCard>
-        <EntityCard title="Payback" actions={null}>
+        <EntityCard title={tx("Payback")} actions={null}>
           <p className="flex items-center gap-2 text-2xl font-semibold">
             <Percent size={19} className="text-teal-300" aria-hidden="true" />
             {economics.paybackPercent == null
@@ -42,7 +44,7 @@ export function TelegramNetworkEconomicsPanel({
               : `${number(economics.paybackPercent, 1)}%`}
           </p>
         </EntityCard>
-        <EntityCard title="Ads to break even" actions={null}>
+        <EntityCard title={tx("Ads to break even")} actions={null}>
           <p className="flex items-center gap-2 text-2xl font-semibold">
             <Megaphone
               size={19}
@@ -55,15 +57,15 @@ export function TelegramNetworkEconomicsPanel({
       </div>
 
       {pricing ? (
-        <EntityCard title="Combined advertising prices" actions={null}>
+        <EntityCard title={tx("Combined advertising prices")} actions={null}>
           <p className="mb-3 text-sm text-slate-400">
-            CPM <NativeMoney amount={pricing.cpm} currency={pricing.currency} />
+            {tx("CPM")} <NativeMoney amount={pricing.cpm} currency={pricing.currency} />
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {[
               ["1/24", pricing.h24],
-              ["2/48", pricing.h48],
-              ["No delete", pricing.permanent],
+              ["1/48", pricing.h48],
+              [tx("No delete"), pricing.permanent],
             ].map(([label, item]) => {
               const window = item as typeof pricing.h24;
               return (
@@ -84,7 +86,7 @@ export function TelegramNetworkEconomicsPanel({
                       className="text-sky-300"
                       aria-hidden="true"
                     />
-                    {number(window.expectedViews)} views
+                    {number(window.expectedViews)} {tx("views")}
                   </p>
                 </div>
               );
@@ -99,8 +101,7 @@ export function TelegramNetworkEconomicsPanel({
 
       {economics.conversionUnavailable ? (
         <p className="rounded-lg border border-amber-800/70 bg-amber-950/20 p-3 text-sm text-amber-200">
-          Some channels use different or non-comparable currencies, so combined
-          financial totals are unavailable.
+          {tx("Some channels use different or non-comparable currencies, so combined financial totals are unavailable.")}
         </p>
       ) : null}
     </section>

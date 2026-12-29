@@ -26,9 +26,21 @@ function palette(marker: string) {
 }
 
 describe("appearance", () => {
+  it("sets the native control scheme for each v2 theme", () => {
+    expect(css).toMatch(/html\[data-design="v2"\]\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark/);
+    expect(css).toMatch(/html\[data-design="v2"\]\[data-theme="light"\]\s*\{[^}]*color-scheme:\s*light/);
+  });
   beforeEach(() => {
     root.removeAttribute("data-design");
     root.removeAttribute("data-theme");
+  });
+
+  it("turns the text of a grey button white when the pointer darkens it, readable in both themes", () => {
+    const rule = css.match(/\[data-theme="light"\] :is\(\.hover\\:bg-neutral-600, \.hover\\:bg-neutral-500\):is\(button, a\):not\(:disabled\):hover \{([^}]*)\}/)![1];
+    expect(rule).toContain("color: #fff; --color-white: #fff;");
+    expect(contrast("#ffffff", rule.match(/background-color: (#[0-9a-f]{6})/)![1])).toBeGreaterThanOrEqual(4.5);
+    // The dark theme keeps its white text on its own hover grey.
+    expect(contrast("#ffffff", palette('[data-theme="dark"],')["neutral-600"])).toBeGreaterThanOrEqual(4.5);
   });
 
   it("keeps the current design for missing, broken or unknown cookies", () => {

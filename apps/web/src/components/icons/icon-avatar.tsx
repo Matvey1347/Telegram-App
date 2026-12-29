@@ -28,6 +28,9 @@ type IconAvatarProps = {
   className?: string;
   bordered?: boolean;
   decorative?: boolean;
+  /** The emoji itself, with no tile behind it. */
+  plain?: boolean;
+  transparentFallback?: boolean;
 };
 
 export function IconAvatar(props: IconAvatarProps) {
@@ -91,16 +94,20 @@ function IconAvatarView({
   className = "",
   bordered = true,
   decorative = false,
+  plain = false,
+  transparentFallback = false,
 }: IconAvatarProps) {
   const displayIcon = icon;
   const hasEmoji = displayIcon?.type === "unicode";
   const hasImage = displayIcon?.type === "image";
-  const base = `inline-flex shrink-0 items-center justify-center overflow-hidden rounded-md ${
+  const base = `inline-flex shrink-0 items-center justify-center overflow-hidden ${
+    plain && hasEmoji ? "" : "rounded-md"
+  } ${
     bordered && !hasEmoji && !hasImage ? "border border-neutral-700" : ""
   } ${
-    hasImage ? "bg-transparent" : "bg-neutral-800"
+    hasImage || (plain && hasEmoji) ? "bg-transparent" : "bg-neutral-800"
   } text-white ${sizes[size]} ${className}`;
-  const fallbackClassName = `${base} !bg-neutral-800`;
+  const fallbackClassName = `${base} ${transparentFallback ? "!bg-transparent" : "!bg-neutral-800"}`;
 
   const fallback = (Array.from(label?.trim() || "")[0] || "·").toUpperCase();
 

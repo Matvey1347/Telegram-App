@@ -127,8 +127,8 @@ describe("WorkspaceMemberFinance", () => {
         investedTotal: { amount: "40", currency: "USD" },
       },
     });
-    expect(screen.getByText("3.00 $")).toBeInTheDocument();
-    expect(screen.getByText(/^Invested 16\.00 \$$/)).toBeInTheDocument();
+    expect(screen.getByText("3 $")).toBeInTheDocument();
+    expect(screen.getByText(/^Invested 16 \$$/)).toBeInTheDocument();
     expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
   });
 

@@ -28,9 +28,15 @@ export type TelegramInviteLinksResult = {
     requested: number;
     usageObserved?: boolean;
     requestedObserved?: boolean;
+    joinedReadStartedAt?: Date;
+    joinedReadFinishedAt?: Date;
+    requestedReadStartedAt?: Date;
+    requestedReadFinishedAt?: Date;
     requestNeeded: boolean;
     permanent: boolean;
     revoked: boolean;
+    /** False when only the counters were confirmed and `revoked` is a guess. */
+    revokedObserved?: boolean;
     joinedWithinPeriod?: number | null;
     pendingWithinPeriod?: number | null;
   }>;

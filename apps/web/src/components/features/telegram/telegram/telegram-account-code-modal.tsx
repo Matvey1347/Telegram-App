@@ -5,12 +5,13 @@ import { useForm } from "react-hook-form";
 import type { TelegramUserAccount } from "@/lib/api";
 import { telegramUserAccountsApi } from "@/lib/api";
 import { Button, FormField, Input, Modal } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 type ToastTone = "success" | "error" | "info" | "loading";
 
-function errorMessage(error: unknown) {
+function errorMessage(error: unknown, fallback: string) {
   const responseError = error as { response?: { data?: { message?: string } } };
-  return responseError.response?.data?.message || "Failed to confirm code.";
+  return responseError.response?.data?.message || fallback;
 }
 
 export function TelegramAccountCodeModal({
@@ -36,6 +37,7 @@ export function TelegramAccountCodeModal({
   isResending: boolean;
   pushToast: (message: string, tone?: ToastTone) => void;
 }) {
+  const tx = useUiText();
   const {
     register,
     handleSubmit,
@@ -49,10 +51,10 @@ export function TelegramAccountCodeModal({
         onNeedPassword();
         return;
       }
-      pushToast("Account connected.", "success");
+      pushToast(tx("Account connected."), "success");
       onDone();
     },
-    onError: (error: unknown) => pushToast(errorMessage(error), "error"),
+    onError: (error: unknown) => pushToast(errorMessage(error, tx("Failed to confirm code.")), "error"),
   });
   if (!account) return null;
 
@@ -61,22 +63,21 @@ export function TelegramAccountCodeModal({
       open={open}
       onClose={onClose}
       loading={isResending || mutation.isPending}
-      title={`Enter code: ${account.label}`}
+      title={tx("Enter code: {label}", { label: account.label })}
     >
       <form
         className="space-y-3"
         onSubmit={handleSubmit((values) => mutation.mutate(values.code))}
       >
         <FormField
-          label="Code"
+          label={tx("Code")}
           required
-          error={errors.code ? "Required field" : undefined}
+          error={errors.code ? tx("Required field") : undefined}
         >
           <Input {...register("code", { required: true })} />
         </FormField>
         <p className="text-xs text-slate-400">
-          Check the official Telegram service chat on an already authorized
-          device. If no code arrived, request another one below.
+          {tx("Check the official Telegram service chat on an already authorized device. If no code arrived, request another one below.")}
         </p>
         <div className="flex justify-end gap-2">
           <Button
@@ -85,7 +86,7 @@ export function TelegramAccountCodeModal({
             disabled={isResending}
             onClick={onResend}
           >
-            {isResending ? "Sending…" : "Send code again"}
+            {isResending ? tx("Sending…") : tx("Send code again")}
           </Button>
           {showSmsFallback ? (
             <Button
@@ -94,14 +95,14 @@ export function TelegramAccountCodeModal({
               disabled={isResending}
               onClick={onSendSms}
             >
-              Send via SMS
+              {tx("Send via SMS")}
             </Button>
           ) : null}
           <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
+            {tx("Cancel")}
           </Button>
           <Button type="submit" loading={mutation.isPending}>
-            {mutation.isPending ? "Confirming…" : "Confirm"}
+            {mutation.isPending ? tx("Confirming…") : tx("Confirm")}
           </Button>
         </div>
       </form>

@@ -1,11 +1,13 @@
 import { Prisma } from '@prisma/client';
 import { TelegramAdSalesCatalogController } from './telegram-ad-sales-catalog.controller';
+import { NOT_SUPERSEDED_AD_SALES_PRODUCT } from './telegram-ad-sales-format-aliases';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 describe('catalog controller responses', () => {
   it('returns workspace products with decimal money serialized as strings', async () => {
     const product = {
       id: 'product-1',
+      name: '1/24',
       workspaceId: 'workspace-1',
       telegramChannelId: 'channel-1',
       defaultCpm: new Prisma.Decimal('12.34'),
@@ -47,6 +49,7 @@ describe('catalog controller responses', () => {
       items: [
         {
           id: 'product-1',
+          name: '1/24',
           workspaceId: 'workspace-1',
           telegramChannelId: 'channel-1',
           defaultCpm: '12.34',
@@ -67,7 +70,12 @@ describe('catalog controller responses', () => {
       },
     });
     expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { workspaceId: 'workspace-1' } }),
+      expect.objectContaining({
+        where: {
+          workspaceId: 'workspace-1',
+          ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
+        },
+      }),
     );
     expect(workspace.resolveWorkspaceIdForUser).toHaveBeenCalledWith('user-1');
   });

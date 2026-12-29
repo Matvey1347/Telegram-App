@@ -183,11 +183,11 @@ describe("MutualPromotionFolderCard", () => {
     expect(within(performance).getByText("29")).toBeInTheDocument();
     expect(within(performance).getAllByText("Peak requests")).toHaveLength(4);
     expect(within(performance).queryByText("33")).not.toBeInTheDocument();
-    expect(within(performance).getByText("8.62 UAH")).toBeInTheDocument();
-    expect(within(performance).getByText("8.62 UAH")).toHaveClass(
+    expect(within(performance).getByText("8.62грн")).toBeInTheDocument();
+    expect(within(performance).getByText("8.62грн")).toHaveClass(
       "text-emerald-300",
     );
-    expect(within(performance).getByText("9.62 UAH")).toHaveClass(
+    expect(within(performance).getByText("9.62грн")).toHaveClass(
       "text-yellow-300",
     );
     expect(within(performance).getAllByText("💳 Paid")).toHaveLength(2);
@@ -203,11 +203,11 @@ describe("MutualPromotionFolderCard", () => {
     ).toHaveLength(2);
     expect(within(performance).getAllByText("Price")).toHaveLength(2);
 
-    await user.hover(within(performance).getByText("8.62 UAH"));
-    expect(await screen.findByText("KPI (UAH)")).toBeInTheDocument();
-    expect(screen.getByText("target to 9.00 UAH")).toBeInTheDocument();
-    expect(screen.getByText("ok 9.00–12.00 UAH")).toBeInTheDocument();
-    expect(screen.getByText("stop from 12.00 UAH")).toBeInTheDocument();
+    await user.hover(within(performance).getByText("8.62грн"));
+    expect(await screen.findByText("KPI (грн)")).toBeInTheDocument();
+    expect(screen.getByText("target to 9грн")).toBeInTheDocument();
+    expect(screen.getByText("ok 9–12грн")).toBeInTheDocument();
+    expect(screen.getByText("stop from 12грн")).toBeInTheDocument();
     expect(screen.getByText("08/09/2026, 19:00").parentElement).toHaveClass(
       "flex-wrap",
     );

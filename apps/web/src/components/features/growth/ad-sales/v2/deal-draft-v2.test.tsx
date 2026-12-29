@@ -1,85 +1,104 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramAdSale } from "@telegram-system/shared";
-import { workspaceMembersApi } from "@/lib/api";
+import { telegramAdSalesApi } from "@/lib/api";
+import { AppearanceProvider } from "@/providers/appearance-provider";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
+import "@/components/ui/v2/dialog-test";
 import { SaleDetailsModal } from "../ad-sales-sale-details-modal";
 
-vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
-vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: ({ onChange }: { onChange: (id: string) => void }) =>
-  <button type="button" onClick={() => onChange("m2")}>Pick Sam</button> }));
-vi.mock("@/components/features/growth/crm/crm-client-field", () => ({
-  CrmClientField: ({ onSelect, onContactChange, selectedClient }: {
-    onSelect: (advertiser: unknown) => void; onContactChange: (value: string) => void; selectedClient: { displayName: string } | null;
-  }) => <div>
-    <p data-testid="field-client">{selectedClient?.displayName}</p>
-    <button type="button" onClick={() => onSelect({ id: "b", displayName: "Bob" })}>Pick Bob</button>
-    <button type="button" onClick={() => { onSelect(null); onContactChange(""); }}>Clear client</button>
-  </div>,
-}));
+// The scenarios of the old v2 deal card (#2077), on the window that replaced it.
+vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales" }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: { isOwner: true, permissionKeys: [] } } }) }));
+vi.mock("./use-deal-overlaps", () => ({ useDealOverlaps: () => new Map() }));
+vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: ({ value, onChange }: { value: string; onChange: (id: string) => void }) =>
+  <select aria-label="Seller" value={value} onChange={(event) => onChange(event.target.value)}><option value="">none</option><option value="m1">Mia</option><option value="m2">Sam</option></select> }));
+vi.mock("@/lib/api", async (original) => {
+  const api = await original<typeof import("@/lib/api")>();
+  return { ...api, workspaceMembersApi: { ...api.workspaceMembersApi, select: async () => [{ id: "m1", user: { name: "Mia" } }, { id: "m2", user: { name: "Sam" } }] } };
+});
 
+type Props = React.ComponentProps<typeof SaleDetailsModal>;
 const deal = (extra: object = {}) => ({
-  id: "d", advertiserId: "a", advertiserName: "Ann", status: "DRAFT", origin: null, settlementCurrency: "USD",
-  totalAgreedAmount: "10", totalPaidAmount: "0", outstandingAmount: "10", payments: [],
-  sellerMemberId: "m1", sellerMember: { id: "m1", name: "Mia" },
-  placements: [{ id: "p", telegramChannelId: "c", scheduledAt: "2026-03-01T10:00:00.000Z", timezone: "UTC",
-    status: "DRAFT", agreedPrice: "10", paidAllocatedAmount: "0", currency: "USD" }],
+  id: "d", advertiserId: "a", advertiserName: "Ann", advertiserNameSnapshot: "Ann", status: "DRAFT", origin: "DIRECT", settlementCurrency: "USD", updatedAt: "1",
+  totalAgreedAmount: "10", totalPaidAmount: "0", outstandingAmount: "10", payments: [], sellerMemberId: "m1", sellerMember: { id: "m1", name: "Mia" },
+  placements: [{ id: "p", telegramChannelId: "c", scheduledAt: "2030-03-01T10:00:00.000Z", timezone: "UTC", updatedAt: "1", status: "DRAFT",
+    agreedPrice: "10", recommendedPrice: "10", minimumPrice: "0", paidAllocatedAmount: "0", currency: "USD" }],
   ...extra,
 }) as unknown as TelegramAdSale;
+const saved = deal({ advertiserId: "b", advertiserName: "Bob", advertiserNameSnapshot: "Bob", updatedAt: "2", sellerMemberId: "m2", sellerMember: { id: "m2", name: "Sam" } });
 
-const onSave = vi.fn(async () => undefined);
-const modal = (sale: TelegramAdSale) => <QueryClientProvider client={client}><ToastProvider>
-  <SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[{ id: "c", title: "Alpha" } as never]}
-    productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />
-</ToastProvider></QueryClientProvider>;
-const client = new QueryClient();
+let props: Props;
+const open = (sale: TelegramAdSale) => {
+  props.sale = sale;
+  const client = new QueryClient();
+  const tree = () => <AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}><I18nProvider initialLocale="en">
+    <QueryClientProvider client={client}><ToastProvider><SaleDetailsModal {...props} /></ToastProvider></QueryClientProvider></I18nProvider></AppearanceProvider>;
+  const view = render(tree());
+  return { ...view, update: (next: Partial<Props>) => { Object.assign(props, next); view.rerender(tree()); } };
+};
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-const openPlacementAndReturn = () => { press("Edit placement Alpha"); press("Back to deal"); };
-const clientRow = () => screen.getByRole("button", { name: /^Client:/ });
+const back = () => press("Back");
+const card = () => screen.getByRole("region", { name: "Client" });
+/** With one placement «When» opens it at once. */
+const openPlacementAndReturn = () => { press("Edit: When"); expect(screen.getByLabelText("Time")).toBeInTheDocument(); back(); };
+const pickBobAndSam = async () => {
+  press("Edit: Client");
+  fireEvent.click(await screen.findByRole("radio", { name: /Bob/ }));
+  fireEvent.change(screen.getByLabelText("Seller"), { target: { value: "m2" } });
+};
+
+beforeEach(() => {
+  vi.spyOn(telegramAdSalesApi, "listAdvertisers").mockResolvedValue({ items: [{ id: "b", displayName: "Bob", telegramUsername: null, totalSalesCount: 0 }] } as never);
+  props = { open: true, sale: deal(), onClose: vi.fn(), accounts: [], channels: [{ id: "c", title: "Alpha" }] as never, productsByChannelId: {},
+    settings: undefined, rates: undefined, onSave: vi.fn(async () => undefined), onAction: vi.fn(async () => undefined), onSearchAdvertisers: vi.fn(async () => []) };
+});
+afterEach(async () => {
+  cleanup();
+  await waitFor(() => expect((window.history.state as { nxUnsavedDeal?: boolean } | null)?.nxUnsavedDeal).toBeUndefined());
+});
 
 describe("v2 deal draft", () => {
-  beforeEach(() => {
-    onSave.mockClear();
-    vi.spyOn(workspaceMembersApi, "select").mockResolvedValue([{ id: "m2", user: { name: "Sam" } }] as never);
-  });
-
   it("keeps the picked client and seller across a visit to a placement", async () => {
-    render(modal(deal()));
-    press(/^Client: Ann/);
-    press("Pick Bob");
-    press("Pick Sam");
-    press("Back to the deal");
+    open(deal());
+    await pickBobAndSam();
+    back();
     openPlacementAndReturn();
-    expect(screen.getByRole("heading", { level: 3, name: "Bob" })).toBeInTheDocument();
-    await waitFor(() => expect(clientRow()).toHaveTextContent("Sam"));
-    fireEvent.click(clientRow());
-    expect(screen.getByTestId("field-client")).toHaveTextContent("Bob");
+    expect(card()).toHaveTextContent("Bob");
+    expect(card()).not.toHaveTextContent("Ann");
+    await waitFor(() => expect(card()).toHaveTextContent("Sam"));
+    press("Edit: Client");
+    expect(screen.getByRole("textbox", { name: "Client" })).toHaveValue("Bob");
+    expect(screen.getByLabelText("Seller")).toHaveValue("m2");
     press("Save changes");
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.anything(),
-      expect.objectContaining({ advertiserId: "b", sellerMemberId: "m2" })));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ advertiserId: "b", sellerMemberId: "m2" })));
   });
 
   it("says there is no client once it is cleared, also after a placement", () => {
-    render(modal(deal()));
-    press(/^Client: Ann/);
-    press("Clear client");
-    press("Back to the deal");
+    open(deal());
+    press("Edit: Client");
+    fireEvent.change(screen.getByRole("textbox", { name: "Client" }), { target: { value: "" } });
+    back();
     openPlacementAndReturn();
-    expect(screen.getByRole("heading", { level: 3, name: "No client" })).toBeInTheDocument();
+    expect(card()).toHaveTextContent("Direct sale");
+    expect(card()).not.toHaveTextContent("Ann");
   });
 
-  it("shows the saved client and seller when the saved deal is opened again", async () => {
-    const view = render(modal(deal()));
-    press(/^Client: Ann/);
-    press("Pick Bob");
-    press("Pick Sam");
+  it("shows the saved client and seller after the save and when the deal is opened again", async () => {
+    const view = open(deal());
+    // The dialog hands over the saved deal as soon as the save is through.
+    props.onSave = vi.fn(async () => view.update({ sale: saved }));
+    view.update({});
+    await pickBobAndSam();
     press("Save changes");
-    await waitFor(() => expect(onSave).toHaveBeenCalled());
-    view.unmount(); // the dialog closes after a save; the deal is then opened anew
-    render(modal(deal({ advertiserId: "b", advertiserName: "Bob", updatedAt: "2026-03-02",
-      sellerMemberId: "m2", sellerMember: { id: "m2", name: "Sam" } })));
-    await waitFor(() => expect(screen.getByRole("heading", { level: 3, name: "Bob" })).toBeInTheDocument());
-    expect(clientRow()).toHaveTextContent("Sam");
+    await waitFor(() => expect(props.onSave).toHaveBeenCalled());
+    await waitFor(() => expect(card()).toHaveTextContent(/Bob.*Sam/));
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    view.unmount();
+    open(saved);
+    await waitFor(() => expect(card()).toHaveTextContent(/Bob.*Sam/));
+    expect(card()).not.toHaveTextContent("Ann");
   });
 });

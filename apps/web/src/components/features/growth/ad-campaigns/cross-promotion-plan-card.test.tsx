@@ -116,6 +116,20 @@ const plan: CrossPromotionPlan = {
 };
 
 describe("CrossPromotionPlanCard", () => {
+  it("shows how many publications are still owed by each side", () => {
+    const pendingPlacements = [
+      { id: "mine", side: "MINE" as const, placements: [], createdAt: plan.createdAt },
+      { id: "partner-1", side: "PARTNER" as const, placements: [], createdAt: plan.createdAt },
+      { id: "partner-2", side: "PARTNER" as const, placements: [], createdAt: plan.createdAt },
+    ];
+    render(<CrossPromotionPlanCard plan={{ ...plan, pendingPlacements }} onEdit={vi.fn()} onDelete={vi.fn()} v2 />);
+    expect(screen.getByText("Remaining: mine 1, partner 2")).toBeInTheDocument();
+  });
+
+  it("does not show remaining publications for a plan without debts", () => {
+    render(<CrossPromotionPlanCard plan={plan} onEdit={vi.fn()} onDelete={vi.fn()} v2 />);
+    expect(screen.queryByText(/Remaining:/)).not.toBeInTheDocument();
+  });
   it("labels direct exchanges as VP", () => {
     render(<CrossPromotionPlanCard plan={plan} onEdit={vi.fn()} onDelete={vi.fn()} />);
     expect(screen.getByText("VP")).toBeInTheDocument();
@@ -130,13 +144,13 @@ describe("CrossPromotionPlanCard", () => {
   });
 
   it.each(["DIRECT_MUTUAL", "OWN_CHANNELS"] as const)(
-    "keeps the date beside the title and the channel, metrics and promo in one row for %s",
+    "keeps the date in the card heading and the channel, metrics and promo in one row for %s",
     (kind) => {
       render(<CrossPromotionPlanCard plan={{ ...plan, kind }} onEdit={vi.fn()} onDelete={vi.fn()} />);
       if (kind === "OWN_CHANNELS") {
         const heading = screen.getByRole("heading", { name: plan.title });
         const date = screen.getByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"));
-        expect(heading.parentElement?.nextElementSibling).toBe(date);
+        expect(heading.parentElement).toContainElement(date);
         expect(date).toHaveAttribute("datetime", plan.scheduledAt);
       } else {
         expect(screen.getByRole("heading", { name: "15/9//partner" })).toBeInTheDocument();
@@ -487,6 +501,21 @@ describe("CrossPromotionPlanCard", () => {
   describe("R258 partner card", () => {
     const auto: CrossPromotionPlan = { ...plan, title: "Partner · 15/9" };
 
+    it("places publishing channels in the heading in the standard card", () => {
+      render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} />);
+      const heading = screen.getByRole("heading", { name: "15/9//partner" });
+      expect(heading.parentElement).toContainElement(screen.getByRole("button", { name: "My channels: 1" }));
+      expect(screen.queryByRole("button", { name: "My channels: 1" })?.parentElement?.parentElement).toHaveClass("order-2", "sm:order-none");
+      expect(heading).toHaveClass("min-w-16", "flex-1");
+    });
+
+    it("places the publishing channels in the heading and leaves the results unshaded in v2", () => {
+      render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} v2 />);
+      const heading = screen.getByRole("heading", { name: "15/9//partner" });
+      expect(heading.parentElement).toContainElement(screen.getByLabelText("Channels: 1"));
+      expect(screen.getByText("Mentor").closest("[data-promotion-results]")).toHaveStyle({ background: "transparent", border: "0px" });
+    });
+
     it.each([["auto title", auto], ["legacy title", plan]] as const)(
       "shows the partner avatar and «d/m//nick» without nick or date rows for a %s",
       (_name, value) => {
@@ -503,18 +532,27 @@ describe("CrossPromotionPlanCard", () => {
       const noPhoto = { ...plan, advertiser: { ...plan.advertiser!, photoUrl: null, telegramUsername: null }, partnerTelegramUsername: null };
       render(<CrossPromotionPlanCard plan={noPhoto} onEdit={vi.fn()} onDelete={vi.fn()} />);
       const heading = screen.getByRole("heading", { name: "15/9//Partner Client" });
-      expect(heading.parentElement?.querySelector("img")).toBeNull();
-      expect(heading.parentElement).toHaveTextContent("P");
-      expect(heading.parentElement).not.toHaveTextContent("USER");
+      expect(heading.previousElementSibling?.querySelector("img")).toBeNull();
+      expect(heading.previousElementSibling).toHaveTextContent("P");
+      expect(heading.previousElementSibling).not.toHaveTextContent("USER");
     });
 
     it("falls back to the nick initial when the photo fails to load", () => {
       render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} />);
       const heading = screen.getByRole("heading", { name: "15/9//partner" });
-      fireEvent.error(heading.parentElement!.querySelector("img")!);
-      expect(heading.parentElement?.querySelector("img")).toBeNull();
-      expect(heading.parentElement).toHaveTextContent("P");
-      expect(heading.parentElement).not.toHaveTextContent("USER");
+      fireEvent.error(heading.previousElementSibling!.querySelector("img")!);
+      expect(heading.previousElementSibling?.querySelector("img")).toBeNull();
+      expect(heading.previousElementSibling).toHaveTextContent(/^p$/);
+      expect(heading.previousElementSibling).not.toHaveTextContent("USER");
+    });
+
+    it.each([false, true])("gives an own-channel title the first row and puts the badge, date and channels below it (v2: %s)", (v2) => {
+      render(<CrossPromotionPlanCard plan={{ ...auto, kind: "OWN_CHANNELS" }} onEdit={vi.fn()} onDelete={vi.fn()} v2={v2} />);
+      const heading = screen.getByRole("heading", { name: "Partner · 15/9" });
+      expect(heading).toHaveClass("flex-1", "min-w-16");
+      const below = [...heading.parentElement!.children].filter((element) => element.classList.contains("order-2"));
+      expect(below).toHaveLength(3);
+      expect(below[2]).toContainElement(screen.getByRole("button", { name: v2 ? "Channels: 1" : "My channels: 1" }));
     });
 
     it("keeps the stored title and the date for own-channel promotions", () => {

@@ -1,5 +1,7 @@
 import type { CurrencySettings, ExchangeRate } from '@/lib/api';
 import { getMoneyPreview } from '@/lib/features/finance/money';
+import { uiCopy } from '@/lib/ui-i18n';
+import { useOptionalI18n } from '@/providers/i18n-provider';
 
 type MoneyStackProps = {
   amount: number | string | null | undefined;
@@ -24,6 +26,7 @@ export function MoneyStack({
   subClassName = 'text-sm text-neutral-400',
   approximate = true,
 }: MoneyStackProps) {
+  const rateMissing = uiCopy(useOptionalI18n()?.locale).rateMissing;
   const preview = getMoneyPreview({
     amount,
     currency,
@@ -34,11 +37,11 @@ export function MoneyStack({
   const [primary, secondary, tertiary] = preview;
   const firstLine = [primary, secondary]
     .filter((item): item is NonNullable<typeof item> => Boolean(item))
-    .map((item) => item.amount == null ? 'Rate missing' : item.label)
+    .map((item) => item.amount == null ? rateMissing : item.label)
     .join(' / ');
   const secondLine = tertiary?.amount == null
     ? tertiary
-      ? 'Rate missing'
+      ? rateMissing
       : ''
     : `${approximate ? '≈ ' : ''}${tertiary.label}`;
 

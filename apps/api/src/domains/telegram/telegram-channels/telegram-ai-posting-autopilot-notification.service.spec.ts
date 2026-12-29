@@ -103,9 +103,9 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
     const [report] = notify.mock.calls[0] as [DeliveredReport];
     for (const line of [
       'В расписании · +5 · смешанно (Bot API + MTProto)',
-      '+3 в расписании · Bot API (локально)',
-      '+2 в расписании · MTProto (нативно)',
-      '+0 в расписании · уточняется',
+      'В расписании · +3 · Bot API (локально)',
+      'В расписании · +2 · MTProto (нативно)',
+      'Расходы · уточняется',
     ]) {
       expect(report.body).toContain(line);
       expect(report.metadata.telegramHtml).toContain(line);

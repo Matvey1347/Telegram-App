@@ -8,7 +8,6 @@ import type {
   MeResponse,
   Transaction,
   WorkspaceInfo,
-  WorkspaceInvestorSummary,
   WorkspaceMember,
   WorkspaceMemberSelectOption,
   MemberFinanceDetails,
@@ -193,8 +192,6 @@ export function createWorkspaceApi({
           { params: { displayCurrency } },
         )
       ).data,
-    investmentsSummary: async () =>
-      (await api.get<WorkspaceInvestorSummary[]>("/workspace-members/investments/summary")).data,
   };
 
   const memberFinanceApi = {

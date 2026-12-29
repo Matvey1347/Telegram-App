@@ -23,6 +23,7 @@ describe('readInviteMembershipEvents', () => {
     expect(read.events.map((event) => event.eventId)).toEqual(['3', '4', '5']);
     expect(read.newestEventId).toBe('5');
     expect(read.truncated).toBe(false);
+    expect(read.diagnostics).toEqual({ pages: 2, events: 3, actions: { ChannelAdminLogEventActionParticipantLeave: 3 } });
     expect(String(requests[1].maxId)).toBe('4');
   });
 
@@ -31,6 +32,7 @@ describe('readInviteMembershipEvents', () => {
     await readInviteMembershipEvents(invoke as never, {} as never, { minEventId: '42' });
     const request = invoke.mock.calls[0] as unknown as [Api.channels.GetAdminLog];
     expect(String(request[0].minId)).toBe('42');
+    expect(request[0].eventsFilter).toMatchObject({ join: true, leave: true, invite: true });
   });
 
   it('reads the whole backlog after a long gap before reporting the newest id', async () => {

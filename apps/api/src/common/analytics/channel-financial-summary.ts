@@ -35,6 +35,7 @@ export function effectiveCampaignPendingSubscribers(campaign: {
     { joinedCount?: unknown; requestedCount?: unknown } | null | undefined
   > | null;
   requestedCount?: unknown;
+  botRequests?: unknown;
 }) {
   const linkedAttributed = sumInviteLinkAttributedSubscribers(
     Array.isArray(campaign.inviteLinks) ? campaign.inviteLinks : [],
@@ -43,8 +44,8 @@ export function effectiveCampaignPendingSubscribers(campaign: {
     Array.isArray(campaign.inviteLinks) ? campaign.inviteLinks : [],
   );
   const linkedPending = Math.max(0, linkedAttributed - linkedJoined);
-  if (linkedAttributed > 0) return linkedPending;
-  return Number(campaign.requestedCount ?? 0);
+  const own = linkedAttributed > 0 ? linkedPending : Number(campaign.requestedCount ?? 0);
+  return own + Number(campaign.botRequests ?? 0);
 }
 
 export function effectiveCampaignAttributedSubscribers(campaign: {
@@ -53,6 +54,7 @@ export function effectiveCampaignAttributedSubscribers(campaign: {
   > | null;
   joinedCount?: unknown;
   requestedCount?: unknown;
+  botRequests?: unknown;
   newSubscribers?: unknown;
 }) {
   return (

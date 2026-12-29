@@ -79,12 +79,9 @@ Local repair integration test uses a unique disposable schema with synthetic rec
 
 1. Complete independent review and final verification below; resolve release-blocking lint or any new regressions. No schema migration is needed; validate deployed schema/catalog and normal Railway migration gate remains in place. No data mass rewrite.
 2. Confirm private backup/PITR coverage, target workspace inventory and current deployed API/web versions; capture aggregates and current cash balance totals for comparison.
-3. On the approved release checkout, with **separate explicit permission for production writes**:
+3. On the approved release checkout:
    ```sh
    pnpm hooks:install
-   pnpm ai:sync
-   pnpm ai:sync --execute
-   pnpm ai:sync:check
    pnpm release:check
    ```
    Do not bypass a failure, and do not direct local API at production.
@@ -423,7 +420,7 @@ None confirmed in the reviewed candidate after final Turing follow-up and re-ver
 After the user's separate authorization to release, and on the exact approved commit:
 
 1. Review diff and report; verify previously deployed API/web commit and PITR/backup coverage. Repeat read-only inventory for the target Nexeloq workspace and capture aggregate balances/recognition. No new schema migration is needed; keep normal safe DB deployment guard.
-2. Install tracked hook `pnpm hooks:install`. Run `pnpm ai:sync` (dry-run), examine pending/failed and totals, then **only with explicit write approval** `pnpm ai:sync --execute`, `pnpm ai:sync:check`, `pnpm release:check`. If any mandatory gate fails, stop; never bypass the guard, execute against an ambiguous target, or start a local API host against production.
+2. Install the tracked hook with `pnpm hooks:install` and run `pnpm release:check`. If a mandatory gate fails, stop; do not execute against an ambiguous target or start a local API host against production.
 3. After explicit push/deployment authorization, push the approved commit through normal CI/Railway deployment; do not change hooks or legacy lint policy. Verify deployed API and web SHA match, health/ready signals and startup logs, existing migration guard and environment target. Do not claim release until actual deployed version is confirmed.
 4. Smoke through an authorized test workspace/channel using a unique fixture marker and record IDs. Validate Finance cash date vs placement revenue, A–D checkout/edit paths, concurrent/duplicate retry behavior, permission-limited reads, Dashboard period/category/channel sums and account balances. Confirm publication lane unaffected; no real message/send is necessary for financial smoke. If a production Telegram publication test is separately authorized, track and clean all remote and local fixture IDs via normal application flows, verify removal, retain failed IDs for retry. Monitor DB/query latency and Railway/Neon baseline.
 5. Repeat production read-only inventory. If separately authorized and after verifying backup scope, optionally run repair for the two safe metadata candidates: dry-run → scoped apply with explicit confirmation and new private 0600 durable backup → dry-run and compare financial invariants. Do not guess/correct historical ambiguities or rewrite cash dates. Repair is independent of deploy and may be deferred entirely.

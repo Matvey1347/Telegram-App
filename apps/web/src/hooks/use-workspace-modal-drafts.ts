@@ -47,6 +47,7 @@ type DraftOptions<T> = {
   legacyKeys?: string[];
   onRestore: (value: T, draft?: WorkspaceFormDraft<T>) => void;
   isMeaningful: (value: T) => boolean;
+  mergeStored?: (value: T, stored: T) => T;
   preview?: WorkspaceDraftPreview;
   previewFor?: (value: T) => WorkspaceDraftPreview | undefined;
 };
@@ -129,6 +130,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     legacyKeys,
     onRestore,
     isMeaningful,
+    mergeStored,
     preview,
     previewFor,
   } = options;
@@ -139,6 +141,10 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     useState<WorkspaceFormDraft<T> | null>(null);
   const [currentGeneration, setCurrentGeneration] = useState(0);
   const readyRef = useRef(false);
+  const currentRef = useRef(currentDraft);
+  useLayoutEffect(() => { currentRef.current = currentDraft; }, [currentDraft]);
+  /** What a draft on the screen became when it was renamed: a call that began before that still means the same draft. */
+  const renamedRef = useRef(new WeakMap<WorkspaceFormDraft<T>, WorkspaceFormDraft<T>>());
   const generationRef = useRef(0);
   const latestRef = useRef({
     createInitialValue,
@@ -212,13 +218,15 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
       currentGeneration !== generationRef.current
     )
       return;
+    const stored = mergeStored && readWorkspaceModalDrafts(window.localStorage, config).find(draft => draft.id === currentDraft.id);
+    const merged = stored ? mergeStored!(value, stored.form) : value;
     const candidate = {
       ...currentDraft,
       schemaVersion,
-      form: value,
+      form: merged,
       preview: resolvedPreview,
     };
-    if (latestRef.current.isMeaningful(value)) {
+    if (latestRef.current.isMeaningful(merged)) {
       writeWorkspaceModalDraft(window.localStorage, config, candidate);
     } else {
       removeWorkspaceModalDraft(window.localStorage, config, currentDraft.id);
@@ -228,6 +236,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     currentDraft,
     currentGeneration,
     enabled,
+    mergeStored,
     open,
     resolvedPreview,
     schemaVersion,
@@ -269,10 +278,62 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
 
   const clearCurrentDraft = useCallback(() => {
     if (!enabled || !currentDraft) return;
-    removeWorkspaceModalDraft(window.localStorage, config, currentDraft.id);
+    // A rename just before this call has not rendered yet.
+    let draft = currentDraft;
+    for (let next = renamedRef.current.get(draft); next; next = renamedRef.current.get(draft)) draft = next;
+    removeWorkspaceModalDraft(window.localStorage, config, draft.id);
+    // Another draft may have been opened since then, and it stays.
+    if (currentRef.current && currentRef.current !== draft) return;
     readyRef.current = false;
     setCurrentDraft(null);
   }, [config, currentDraft, enabled]);
+
+  /**
+   * The draft `from` got its id elsewhere, on the server: its copy in this browser goes on under that id. The answer
+   * may come late, so the draft is found by its id, on the screen or not. A copy of another draft that already has the
+   * id `to` (the server saved over that draft) keeps what was typed in it, under an id of its own.
+   * Tells what happened to the draft on the screen, and the id that other copy has now.
+   */
+  const renameDraft = useCallback((from: string, to: string, linked: (form: T) => T, unlinked: (form: T) => T, retain?: (form: T) => boolean, persistCurrent = false) => {
+    if (!enabled) return undefined;
+    const current = currentRef.current;
+    const find = (id: string) => readWorkspaceModalDrafts(window.localStorage, config).find((draft) => draft.id === id);
+    const move = (draft: WorkspaceFormDraft<T>, id: string, form: T) => {
+      removeWorkspaceModalDraft(window.localStorage, config, draft.id);
+      const moved = writeWorkspaceModalDraft(window.localStorage, config, { ...draft, id, form });
+      setPendingDrafts((list) => list.map((item) => (item.id === draft.id ? moved : item)));
+    };
+    const rename = (draft: WorkspaceFormDraft<T>, id: string) => {
+      const next = { ...draft, id };
+      renamedRef.current.set(draft, next);
+      setCurrentDraft(currentRef.current = next);
+    };
+    let onScreen: "renamed" | "unlinked" | undefined, freed: string | undefined;
+    const other = from === to ? undefined : find(to);
+    if (from !== to && (other || current?.id === to)) {
+      const free = freed = crypto.randomUUID();
+      if (other) move(other, free, unlinked(other.form));
+      if (current?.id === to) {
+        rename(current, free);
+        onScreen = "unlinked";
+      }
+    }
+    const stored = find(from);
+    if (stored) {
+      const form = linked(stored.form);
+      if (retain && !retain(form)) {
+        removeWorkspaceModalDraft(window.localStorage, config, stored.id);
+        setPendingDrafts(list => list.filter(item => item.id !== stored.id));
+      } else move(stored, to, form);
+    } else if (persistCurrent && current?.id === from) {
+      writeWorkspaceModalDraft(window.localStorage, config, { ...current, id: to, form: linked(latestRef.current.value) });
+    }
+    if (current?.id === from) {
+      if (from !== to) rename(current, to);
+      onScreen = "renamed";
+    }
+    return { onScreen, freed };
+  }, [config, enabled]);
 
   const storageKey = workspaceModalDraftStorageKey(namespace, workspaceId);
   useLayoutEffect(() => {
@@ -295,24 +356,28 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
 
   const showDraftPicker = useCallback(() => {
     if (!enabled || !currentDraft) return;
-    if (latestRef.current.isMeaningful(value)) {
+    const stored = mergeStored && readWorkspaceModalDrafts(window.localStorage, config).find(draft => draft.id === currentDraft.id);
+    const merged = stored ? mergeStored!(value, stored.form) : value;
+    if (latestRef.current.isMeaningful(merged)) {
       writeWorkspaceModalDraft(window.localStorage, config, {
         ...currentDraft,
-        form: value,
+        form: merged,
         preview: latestRef.current.previewFor?.(value) ?? preview,
       });
     }
     readyRef.current = false;
     setPendingDrafts(readWorkspaceModalDrafts(window.localStorage, config));
-  }, [config, currentDraft, enabled, preview, value]);
+  }, [config, currentDraft, enabled, mergeStored, preview, value]);
 
   return {
     pendingDrafts,
     currentDraft,
+    storedDraft: (id: string) => readWorkspaceModalDrafts(window.localStorage, config).find(draft => draft.id === id),
     continueDraft,
     deleteDraft,
     createNewDraft: startCleanDraft,
     clearCurrentDraft,
+    renameDraft,
     clearMatchingSingleDraft,
     showDraftPicker,
   };

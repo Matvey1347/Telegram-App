@@ -137,7 +137,7 @@ describe('CrossPromotionPlanBotNotificationService', () => {
         workspaceId: 'workspace-1',
         userId: 'user-1',
         parseMode: 'HTML',
-        text: expect.stringContaining(`${nexeloqIconHtml('successful')} <b>Пост заплановано</b>`),
+        text: expect.stringContaining(`${nexeloqIconHtml('days')} <b>Заплановано в каналах:`),
       }),
     );
     const text = notifications.sendToWorkspaceUser.mock.calls[0][0].text;
@@ -271,7 +271,7 @@ describe('CrossPromotionPlanBotNotificationService', () => {
 
     const preview = await service.preview('user-1', 'plan-1');
 
-    expect(preview.text).toContain(`${nexeloqIconHtml('successful')} <b>Пости опубліковано</b>`);
+    expect(preview.text).toContain(`${nexeloqIconHtml('successful')} <b>Опубліковано в каналах:`);
     expect(preview.text).toContain('<b>Пост «Готовий пост»:</b>');
     expect(preview.text).toContain(
       '— <a href="https://t.me/women_power/123">Пост</a>',

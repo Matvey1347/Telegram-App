@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CircleCheck, CircleX, Info, LoaderCircle, X } from "lucide-react";
 import { createPortal } from "react-dom";
+import { uiCopy } from "@/lib/ui-i18n";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export type ToastItem = {
@@ -32,7 +33,9 @@ export function ToastStack({
   items: ToastItem[];
   onClose: (id: number | string) => void;
 }) {
-  const t = useOptionalI18n()?.t;
+  const i18n = useOptionalI18n();
+  const t = i18n?.t;
+  const ui = uiCopy(i18n?.locale);
   const [host, setHost] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -97,8 +100,8 @@ export function ToastStack({
               </p>
               {item.progressSummary ? (
                 <p className="flex gap-2 text-[11px] font-medium tabular-nums">
-                  <span className="text-emerald-300">{item.progressSummary.successful} successful</span>
-                  <span className="text-rose-300">{item.progressSummary.failed} failed</span>
+                  <span className="text-emerald-300">{item.progressSummary.successful} {ui.successful}</span>
+                  <span className="text-rose-300">{item.progressSummary.failed} {ui.failed}</span>
                 </p>
               ) : null}
               {item.details ? (

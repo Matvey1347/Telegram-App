@@ -24,9 +24,13 @@ import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-pu
 import { CrossPromotionPlacementReplacement } from './cross-promotion-placement-replacement';
 import { restoreSlots, unsentRemovals, type UnsentRemoval } from './cross-promotion-unsent-removal';
 import { unsentChanges, restoreUnapplied } from './cross-promotion-unsent-changes';
-import { applyUnsentChanges } from './cross-promotion-unsent-changes-apply';
-import { TelegramManagedPostMoveRequestService } from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
+import { applyUnsentChanges, MoveLimitRefused } from './cross-promotion-unsent-changes-apply';
+import {
+  MANAGED_POST_MOVE_LIMIT_MESSAGE,
+  TelegramManagedPostMoveRequestService,
+} from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
 import { rollbackPlacements } from './cross-promotion-placement-rollback';
+import { publicScheduleFailure } from './cross-promotion-save-refusal';
 import { StructuredHttpException } from '../../../common/http/structured-http-error';
 
 const removalUnconfirmed = () =>
@@ -184,19 +188,7 @@ export class CrossPromotionPlanSchedulingService {
           `Posts of an unrecorded partner post could not be removed: ${retained.map((post) => post.managedPostId).join(', ')}`,
         );
       await this.plans.releaseAddition(userId, id, claim).catch(() => undefined);
-      if (error instanceof HttpException) {
-        const response = error.getResponse();
-        if (
-          typeof response === 'object' &&
-          'code' in response &&
-          response.code === 'TELEGRAM_POST_PUBLISH_FAILED'
-        )
-          throw new BadRequestException({
-            code: 'TELEGRAM_POST_PUBLISH_FAILED',
-            message: 'Telegram could not schedule this post. Check its status before trying again.',
-          });
-      }
-      throw error;
+      throw publicScheduleFailure(error);
     }
   }
 
@@ -212,8 +204,17 @@ export class CrossPromotionPlanSchedulingService {
     const next = publisherPublications(dto);
     return applyUnsentChanges(changes, {
       held: async () => Boolean(await this.plans.claimedSnapshot(userId, id, revision)),
+      log: (line) => this.logger.warn(line),
       move: async ({ managedPostId, from, to }) => {
-        await this.moves.request({ workspaceId, postId: managedPostId, from, to });
+        try {
+          await this.moves.request({ workspaceId, postId: managedPostId, from, to });
+        } catch (error) {
+          const limited =
+            error instanceof HttpException &&
+            (error.getResponse() as { message?: unknown }).message === MANAGED_POST_MOVE_LIMIT_MESSAGE;
+          if (limited) throw new MoveLimitRefused();
+          throw error;
+        }
       },
       edit: async ({ publicationId, telegramChannelId, managedPostId }) => {
         const publication = next.find((item) => item.id === publicationId)!;
@@ -271,6 +272,8 @@ export class CrossPromotionPlanSchedulingService {
 
   async remove(userId: string, id: string) {
     const context = await this.plans.removalContext(userId, id);
+    // A post added later whose request stopped halfway would outlive the plan.
+    if (context.halfAdded) throw removalUnconfirmed();
     for (const post of context.overdueNativePosts ?? []) {
       try {
         await this.telegramChannels.verifyManagedPostTelegramId(
@@ -312,6 +315,14 @@ export class CrossPromotionPlanSchedulingService {
       throw new BadRequestException(
         'Partner post has no Telegram publications',
       );
+    await this.plans.assertReplaceable(
+      userId,
+      previous.map((item) => item.managedPostId),
+      publication.placements.map((placement) => ({
+        telegramChannelId: placement.telegramChannelId,
+        post: managedPostPayload(dto, publication.post, placement),
+      })),
+    );
     const context = await this.plans.removalContext(userId, id);
     const previousIds = new Set(previous.map((item) => item.managedPostId));
     const remotePostIds = context.remotePostIds.filter((item) =>
@@ -457,6 +468,18 @@ export class CrossPromotionPlanSchedulingService {
       [Date.parse(nextPlacement.scheduledAt)],
       REPLACEMENT_LEAD_MS,
     );
+    // Before the claim: a refusal leaves the plan and the old post as they are.
+    await this.plans.assertReplaceable(
+      userId,
+      [previous.managedPostId],
+      [
+        {
+          telegramChannelId: channelId,
+          scheduledAt: new Date(nextPlacement.scheduledAt),
+          post: managedPostPayload(dto, publication.post, nextPlacement),
+        },
+      ],
+    );
     const token = await this.plans.claimChannelRescheduling(userId, id);
     let created: ScheduledPost | undefined;
     try {
@@ -483,6 +506,7 @@ export class CrossPromotionPlanSchedulingService {
         userId,
         channelId,
         previous.managedPostId,
+        { onlySettled: true },
       );
       const group = await this.systemPostGroups.ensureMutualPromotionGroup(
         userId,

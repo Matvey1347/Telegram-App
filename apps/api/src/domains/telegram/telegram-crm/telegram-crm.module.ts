@@ -15,7 +15,10 @@ import { TelegramCrmChatOperations } from './telegram-crm-chat-operations.servic
 import { TelegramCrmChatMedia } from './telegram-crm-chat-media.service';
 import { TelegramCrmChatTransferGuard } from './telegram-crm-chat-transfer.guard';
 import { TelegramCrmVideoController } from './telegram-crm-video.controller';
-import { TelegramCrmChatController } from './telegram-crm-chat.controller';
+import {
+  TelegramCrmBlockedChatsController,
+  TelegramCrmChatController,
+} from './telegram-crm-chat.controller';
 import { TelegramLeadPreparationController } from './lead-discovery/lead-preparation.controller';
 import { TelegramLeadPreparationQueueService } from './lead-discovery/lead-preparation-queue.service';
 import { TelegramLeadPreparationReadService } from './lead-discovery/lead-preparation-read.service';
@@ -94,6 +97,7 @@ import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writ
 import { TelegramCrmReadService } from './telegram-crm-read.service';
 import { TelegramCrmRecoveryService } from './telegram-crm-recovery.service';
 import { TelegramCrmRuntimeController } from './telegram-crm-runtime.controller';
+import { TelegramAdvertiserPhotoService } from './telegram-advertiser-photo.service';
 import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
 import { OperationsNotificationsModule } from '../../operations/notifications/operations-notifications.module';
 import { TelegramCrmNotificationRecipientService } from './telegram-crm-notification-recipient.service';
@@ -113,6 +117,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
   imports: [OperationsNotificationsModule, AiModule],
   controllers: [
     TelegramCrmChatController,
+    TelegramCrmBlockedChatsController,
     TelegramCrmVideoController,
     TelegramLeadPreparationController,
     TelegramLeadDiscoveryController,
@@ -216,6 +221,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmReadService,
     TelegramCrmRecoveryService,
     TelegramCrmRuntimeManager,
+    TelegramAdvertiserPhotoService,
     TelegramCrmNotificationRecipientService,
     TelegramCrmNotificationEligibilityService,
     TelegramCrmNotificationDeliveryPolicy,
@@ -228,6 +234,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmRuntimeLeaseService,
   ],
   exports: [
+    TelegramAdvertiserPhotoService,
     TelegramLeadRetentionService,
     TelegramCrmAiDraftRetentionService,
     TelegramAdSalesCrmTasksService,

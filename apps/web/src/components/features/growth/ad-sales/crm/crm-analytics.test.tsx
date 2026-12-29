@@ -50,7 +50,7 @@ describe("CrmAnalytics", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
     }
-    expect(screen.getByText("449.45 UAH")).toBeVisible();
+    expect(screen.getByText("449.45грн")).toBeVisible();
     expect(
       screen.getByText("Recorded payments divided by paid orders"),
     ).toBeVisible();
@@ -60,8 +60,8 @@ describe("CrmAnalytics", () => {
     analytics.data.displayAveragePaidOrderValue = { amount: "10", currency: "USD" };
     render(<CrmAnalytics />);
 
-    expect(screen.getByText("10.00 $")).toBeVisible();
-    expect(screen.queryByText("449.45 UAH")).not.toBeInTheDocument();
+    expect(screen.getByText("10 $")).toBeVisible();
+    expect(screen.queryByText("449.45грн")).not.toBeInTheDocument();
     delete analytics.data.displayAveragePaidOrderValue;
   });
 });

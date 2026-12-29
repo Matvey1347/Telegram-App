@@ -1,5 +1,6 @@
 import type { MutualPromotionFolderStatus } from "@telegram-system/shared";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 const statusPresentation: Record<
   MutualPromotionFolderStatus,
@@ -42,6 +43,7 @@ export function MutualPromotionFolderStatusBadge({
 }: {
   status: MutualPromotionFolderStatus;
 }) {
+  const tx = useUiText();
   const presentation = statusPresentation[status];
   const i18n = useOptionalI18n();
   return (
@@ -52,7 +54,7 @@ export function MutualPromotionFolderStatusBadge({
         data-testid="folder-status-dot"
         className={`h-1.5 w-1.5 rounded-full ${presentation.dot}`}
       />
-      {i18n?.t(`ads.status_${status.toLowerCase()}` as "ads.status_draft") ?? presentation.label}
+      {i18n?.t(`ads.status_${status.toLowerCase()}` as "ads.status_draft") ?? tx(presentation.label)}
     </span>
   );
 }

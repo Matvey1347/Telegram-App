@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { TelegramChannel } from "@/lib/api";
+import type { TelegramChannel, TelegramInviteLinkOption } from "@/lib/api";
 import { telegramChannelsApi } from "@/lib/api";
 import { ChannelAvatarEmojiControl } from "./channel-avatar-emoji-control";
 import {
@@ -61,6 +61,7 @@ export function ChannelPresentationSettingsModal({
     mutualPromotionInviteLinkIds: channel.mutualPromotionInviteLinkIds ?? [],
   });
   const [refreshLinksOpen, setRefreshLinksOpen] = useState(false);
+  const [createdLinks, setCreatedLinks] = useState<TelegramInviteLinkOption[]>([]);
   const values = draft ?? localDraft;
   const update = (patch: Partial<ChannelSettingsDraft>) => {
     if (onDraftChange) onDraftChange(patch);
@@ -68,6 +69,7 @@ export function ChannelPresentationSettingsModal({
   };
   const linkOptions = useTelegramInviteLinkOptions({
     channelId: channel.id,
+    seedLinks: createdLinks,
     selectedId: values.defaultInviteLinkId,
     selectedIds: [
       values.defaultInviteLinkId,
@@ -309,6 +311,8 @@ export function ChannelPresentationSettingsModal({
       </div>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <ChannelInviteLinkSelectField
+          channelId={channel.id}
+          onLinkCreated={(link) => setCreatedLinks((current) => [...current, link])}
           label={say("channelWindows.publicLink")}
           required
           value={values.publicInviteLinkId}
@@ -322,6 +326,8 @@ export function ChannelPresentationSettingsModal({
           onCreate={(url) => registerAndSelect(url, "public")}
         />
         <ChannelInviteLinkSelectField
+          channelId={channel.id}
+          onLinkCreated={(link) => setCreatedLinks((current) => [...current, link])}
           label={say("channelWindows.mainLink")}
           required
           value={selectedInviteLinkId}
@@ -334,6 +340,8 @@ export function ChannelPresentationSettingsModal({
           onCreate={(url) => registerAndSelect(url, "default")}
         />
         <ChannelInviteLinkSelectField
+          channelId={channel.id}
+          onLinkCreated={(link) => setCreatedLinks((current) => [...current, link])}
           label={say("channelWindows.vpLink")}
           required
           value={values.mutualPromotionInviteLinkIds[0] || ""}
@@ -358,6 +366,8 @@ export function ChannelPresentationSettingsModal({
           onCreate={(url) => registerAndSelect(url, "vp")}
         />
         <ChannelInviteLinkSelectField
+          channelId={channel.id}
+          onLinkCreated={(link) => setCreatedLinks((current) => [...current, link])}
           label={say("channelWindows.foldersLink")}
           value={values.folderDefaultInviteLinkIds[0] || ""}
           links={links}
@@ -381,6 +391,8 @@ export function ChannelPresentationSettingsModal({
           onCreate={(url) => registerAndSelect(url, "folders")}
         />
         <ChannelInviteLinkSelectField
+          channelId={channel.id}
+          onLinkCreated={(link) => setCreatedLinks((current) => [...current, link])}
           label={say("channelWindows.botLink")}
           required
           value={values.botInviteLinkId}
@@ -394,6 +406,8 @@ export function ChannelPresentationSettingsModal({
           onCreate={(url) => registerAndSelect(url, "bot")}
         />
         <ChannelInviteLinkSelectField
+          channelId={channel.id}
+          onLinkCreated={(link) => setCreatedLinks((current) => [...current, link])}
           label={say("channelWindows.newsletterLink")}
           required
           value={values.broadcastInviteLinkId}
@@ -409,6 +423,8 @@ export function ChannelPresentationSettingsModal({
           onCreate={(url) => registerAndSelect(url, "broadcast")}
         />
         <ChannelInviteLinkSelectField
+          channelId={channel.id}
+          onLinkCreated={(link) => setCreatedLinks((current) => [...current, link])}
           label={say("channelWindows.transferLink")}
           required
           value={values.audienceTransferInviteLinkId}

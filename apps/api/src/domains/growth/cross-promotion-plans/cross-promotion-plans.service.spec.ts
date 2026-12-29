@@ -163,6 +163,7 @@ function setup() {
       ]),
     },
     $executeRaw: jest.fn().mockResolvedValue(1),
+    crossPromotionPendingPlacement: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
     workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
     crossPromotionPlan: {
       findMany: jest.fn().mockResolvedValue([]),

@@ -80,6 +80,7 @@ export class CrossPromotionPlacementReplacement {
           userId,
           placement.telegramChannelId,
           placement.managedPostId,
+          { onlySettled: true },
         )
         // A retry after a partial run: the row is already gone.
         .catch((error: unknown) => {

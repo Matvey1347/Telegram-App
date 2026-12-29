@@ -539,10 +539,11 @@ describe("PromoFormModal", () => {
     );
   });
 
-  it("puts the first emoji into the picker when a post is imported from the bot", async () => {
+  it("uses the imported emoji and replaces post content when another post is forwarded", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
+    const onSubmit = vi.fn();
     render(
       <QueryClientProvider client={client}>
         <PromoFormModal
@@ -550,7 +551,7 @@ describe("PromoFormModal", () => {
           title="Create Promo"
           channels={[{ id: "channel-1", title: "Channel" } as never]}
           onClose={vi.fn()}
-          onSubmit={vi.fn()}
+          onSubmit={onSubmit}
         />
       </QueryClientProvider>,
     );
@@ -580,6 +581,27 @@ describe("PromoFormModal", () => {
     expect(
       screen.queryByDisplayValue("🔷 Imported promo"),
     ).not.toBeInTheDocument();
+
+    const replacement = {
+      title: "Replacement title",
+      text: "Replacement body",
+      imageUrls: ["https://example.com/replacement.jpg"],
+      buttonRows: [[{ text: "Open", url: "https://example.com" }]],
+    };
+    mocks.startPostImport.mockResolvedValueOnce({ workflowId: "workflow-2", mode: "single" });
+    mocks.readPostImport.mockResolvedValue({
+      ready: true, mode: "single", status: "COMPLETED", drafts: [replacement],
+    });
+    await userEvent.click(screen.getByRole("button", { name: /Imported from bot/ }));
+    await waitFor(() => {
+      window.dispatchEvent(new Event("focus"));
+      expect(screen.getByRole("button", { name: /Imported from bot/ })).toBeEnabled();
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Send promo to bot" }));
+    const expected = expect.objectContaining({ ...replacement, title: "Imported promo" });
+    expect(mocks.sendPostPreview).toHaveBeenCalledWith(expected);
+    await userEvent.click(screen.getByRole("button", { name: "Create promo" }));
+    expect(onSubmit).toHaveBeenCalledWith(expected);
   });
 
   it("shows the body loader with a disabled create button while saving, and keeps the typed title after a failed save", async () => {

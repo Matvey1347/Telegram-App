@@ -21,6 +21,7 @@ import { Button, FormError, FormField, Modal } from "@/components/ui/primitives"
 import { featureModalIcon } from "@/components/ui/feature-modal-icons";
 import { hasPromoPostContent, postFromPromo } from "./promo-form-model";
 import { renderPromoInviteLink } from "./promo-invite-template";
+import { useUiText } from "@/i18n/ui-text";
 
 export function PromoQuickSendModal({
   promo,
@@ -31,6 +32,7 @@ export function PromoQuickSendModal({
   draft?: boolean;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   // Promo cards contain a compact list read model, not the post itself.
   const detail = useQuery({
     queryKey: ["promos", "detail", promo.id],
@@ -99,7 +101,7 @@ export function PromoQuickSendModal({
           formattedHtml: sendPost.formattedHtml ?? undefined,
         }
       : null,
-    errorCopy: { preview: "Could not send the promo to the system bot." },
+    errorCopy: { preview: tx("Could not send the promo to the system bot.") },
   });
   const sent = flow.sendStatus === "done";
   useEffect(() => {
@@ -118,7 +120,7 @@ export function PromoQuickSendModal({
     <Modal
       open
       onClose={onClose}
-      title="Send promo to bot"
+      title={tx("Send promo to bot")}
       titleIcon={featureModalIcon("promo")}
       size="sm"
       loading={flow.sendStatus === "working"}
@@ -154,7 +156,7 @@ export function PromoQuickSendModal({
             />
           ) : (
             <div className="min-w-0 space-y-2">
-              <FormField label="Link">
+              <FormField label={tx("Link")}>
                 <TelegramInviteLinkSelect
                   value={inviteLinkId}
                   onChange={setInviteLinkId}
@@ -165,8 +167,8 @@ export function PromoQuickSendModal({
                   onSearchChange={setInviteLinkSearch}
                   disabled={registerLink.isPending}
                   loading={inviteOptions.loading}
-                  loadingLabel="Loading invite links…"
-                  placeholder="Keep the post links as they are"
+                  loadingLabel={tx("Loading invite links…")}
+                  placeholder={tx("Keep the post links as they are")}
                   links={inviteOptions.links}
                   onCreate={async (url) => {
                     await registerLink.mutateAsync(url);
@@ -175,7 +177,7 @@ export function PromoQuickSendModal({
               </FormField>
               {selectedUrl ? (
                 <p className="break-all text-xs text-sky-300">
-                  All links of the post will be replaced with {selectedUrl}
+                  {tx("All links of the post will be replaced with {url}", { url: selectedUrl })}
                 </p>
               ) : null}
               <Button
@@ -184,30 +186,30 @@ export function PromoQuickSendModal({
                 className="w-full"
                 onClick={() => setCreating(true)}
               >
-                Create a new invite link
+                {tx("Create a new invite link")}
               </Button>
             </div>
           )
         ) : null}
         {inviteOptions.error ? (
-          <FormError message="Could not load invite links." />
+          <FormError message={tx("Could not load invite links.")} />
         ) : null}
         {detail.isLoading ? (
-          <p className="text-xs text-neutral-400">Loading promo post…</p>
+          <p className="text-xs text-neutral-400">{tx("Loading promo post…")}</p>
         ) : null}
         {detail.isError ? (
-          <FormError message="Could not load the promo post." />
+          <FormError message={tx("Could not load the promo post.")} />
         ) : null}
         {connection.isError ? (
-          <FormError message="Could not check the system bot connection." />
+          <FormError message={tx("Could not check the system bot connection.")} />
         ) : !connection.isLoading && !connection.data?.connected ? (
           <p className="text-xs text-amber-300">
-            Connect the workspace system bot to send this promo.
+            {tx("Connect the workspace system bot to send this promo.")}
           </p>
         ) : null}
         {currentPromo && !hasPromoPostContent(post) ? (
           <p className="text-xs text-amber-300">
-            Add promo post content before sending it.
+            {tx("Add promo post content before sending it.")}
           </p>
         ) : null}
         {flow.error ? <FormError message={flow.error} /> : null}
@@ -218,7 +220,7 @@ export function PromoQuickSendModal({
             className="w-full sm:w-auto"
             onClick={onClose}
           >
-            Cancel
+            {tx("Cancel")}
           </Button>
           <Button
             type="button"
@@ -228,7 +230,7 @@ export function PromoQuickSendModal({
             onClick={() => void flow.send()}
           >
             <Send size={15} />
-            Send to bot
+            {tx("Send to bot")}
           </Button>
         </div>
       </div>

@@ -37,7 +37,8 @@ describe('clearFinanceDataForReplacement', () => {
     for (const value of Object.values(tx)) {
       if (
         'deleteMany' in value &&
-        value.deleteMany !== tx.financeInvestmentValuation.deleteMany
+        value.deleteMany !== tx.financeInvestmentValuation.deleteMany &&
+        value.deleteMany !== tx.financeMerchantMapping.deleteMany
       ) {
         expect(value.deleteMany).toHaveBeenCalledWith({
           where: { profileId: 'profile-1' },
@@ -63,6 +64,7 @@ describe('clearFinanceDataForReplacement', () => {
     ).toBeLessThan(
       tx.financeTransaction.deleteMany.mock.invocationCallOrder[0],
     );
+    expect(tx.financeMerchantMapping.deleteMany).not.toHaveBeenCalled();
     expect(tx).not.toHaveProperty('financeDataImportReceipt');
   });
 });

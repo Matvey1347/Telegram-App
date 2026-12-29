@@ -24,6 +24,7 @@ import {
 } from "@/lib/tab-identity";
 import { SYSTEM_BRAND, systemBrandForHost } from "@/lib/app-brand";
 import { useAppearance } from "./appearance-provider";
+import { useOptionalI18n } from "./i18n-provider";
 
 type TabIdentityEntry = {
   order: number;
@@ -245,6 +246,7 @@ export function TabIdentityProvider({ children }: PropsWithChildren) {
   const [entriesSnapshot, setEntriesSnapshot] = useState<TabIdentityEntry[]>([]);
   const [resolvedIconUrls, setResolvedIconUrls] = useState<Record<string, string | null>>({});
   const { appearance } = useAppearance();
+  const locale = useOptionalI18n()?.locale ?? "en";
   const classicFavicon = useSyncExternalStore(
     () => () => undefined,
     () => systemBrandForHost(window.location.hostname).favicon,
@@ -253,13 +255,16 @@ export function TabIdentityProvider({ children }: PropsWithChildren) {
   const hostFavicon = appearance.design === "v2" ? SYSTEM_BRAND.v2Mark : classicFavicon;
 
   const routeIdentity = useMemo(
-    () => resolveRouteTabIdentity({ pathname, searchParams }),
-    [pathname, searchParams],
+    () => resolveRouteTabIdentity({ pathname, searchParams, locale }),
+    [locale, pathname, searchParams],
   );
 
   const routeCacheKey = useMemo(
-    () => buildRouteTabIdentityCacheKey({ pathname, searchParams }),
-    [pathname, searchParams],
+    () => {
+      const key = buildRouteTabIdentityCacheKey({ pathname, searchParams });
+      return locale === "en" ? key : `${locale}:${key}`;
+    },
+    [locale, pathname, searchParams],
   );
 
   const activeOverride = useMemo(

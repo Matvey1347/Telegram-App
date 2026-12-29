@@ -1,3 +1,4 @@
+import { FinanceDisplayProvider } from "@/providers/finance-display-provider";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
@@ -35,6 +36,17 @@ describe("Finance overview modal layout", () => {
 
     expect(name).toHaveValue("Travel");
     expect(screen.getByRole("button", { name: /EUR/ })).toBeInTheDocument();
+  });
+
+  it("starts a new account in the display currency", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FinanceDisplayProvider workspaceId="w" primaryCurrency="UAH" canChoose={false} loadRates={false}>
+          <AccountModal open currencies={["USD", "UAH"]} onClose={vi.fn()} onSubmit={vi.fn()} />
+        </FinanceDisplayProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: /UAH/ })).toBeInTheDocument();
   });
 
   it("allows an opening investment to be added while editing an account", () => {

@@ -11,6 +11,8 @@ import {
   Modal,
   TooltipBubble,
 } from "@/components/ui/primitives";
+import { useWindowText, type WindowText } from "./use-window-text";
+import { useUiText, type UiText } from "@/i18n/ui-text";
 
 export function TelegramSourceChannelAccessList({
   sourceId,
@@ -21,6 +23,7 @@ export function TelegramSourceChannelAccessList({
   sourceType: "BOT" | "MTPROTO";
   queryFn: () => Promise<TelegramSourceChannelAccess[]>;
 }) {
+  const { say } = useWindowText();
   const [modalOpen, setModalOpen] = useState(false);
   const [selected, setSelected] = useState<TelegramSourceChannelAccess | null>(
     null,
@@ -45,14 +48,14 @@ export function TelegramSourceChannelAccessList({
         className="flex w-full items-center justify-between gap-2 rounded-md px-0 py-1 text-left transition hover:text-blue-300"
       >
         <span className="text-sm font-semibold text-slate-200">
-          Channel access
+          {say("channelWindows.channelAccess")}
         </span>
         <span className="text-xs text-slate-400">
           {isLoading
-            ? "Loading..."
+            ? say("channelWindows.loading")
             : dataUpdatedAt
-              ? `${data.length} channels`
-              : "View channels"}
+              ? say("channelWindows.channelsCount", { count: data.length })
+              : say("channelWindows.viewChannels")}
         </span>
       </button>
       <SourceChannelsModal
@@ -87,12 +90,18 @@ function SourceChannelsModal({
   error: unknown;
   onSelect: (channel: TelegramSourceChannelAccess) => void;
 }) {
+  const tx = useUiText();
+  const { say } = useWindowText();
   return (
-    <Modal open={open} onClose={onClose} title="Channel access">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={say("channelWindows.channelAccess")}
+    >
       <div className="space-y-3">
         {isLoading && !channels.length ? <LoadingState /> : null}
         {!isLoading && !error && !channels.length ? (
-          <EmptyState text="No synced channel access yet." />
+          <EmptyState text={say("channelWindows.noChannelAccess")} />
         ) : null}
         {channels.map((channel) => (
           <button
@@ -119,8 +128,8 @@ function SourceChannelsModal({
                 </p>
               </div>
               <AccessBadge
-                label={accessLabel(channel)}
-                tip={accessTip(channel)}
+                label={accessLabel(channel, tx, say)}
+                tip={accessTip(channel, tx)}
               />
             </div>
             <div
@@ -128,8 +137,8 @@ function SourceChannelsModal({
             >
               <span>
                 {channel.canBeUsedForAnalytics
-                  ? "Can be used for analytics"
-                  : "Not enough access for analytics"}
+                  ? tx("Can be used for analytics")
+                  : tx("Not enough access for analytics")}
               </span>
               <PermissionSummaryBadges
                 permissions={channel.permissions}
@@ -153,6 +162,8 @@ function ChannelAccessModal({
   sourceType: "BOT" | "MTPROTO";
   onClose: () => void;
 }) {
+  const tx = useUiText();
+  const { say } = useWindowText();
   if (!access) return null;
   const permissions = [
     ["Can create/publish posts", access.permissions.canPostMessages],
@@ -164,7 +175,7 @@ function ChannelAccessModal({
   ] as const;
 
   return (
-    <Modal open={!!access} onClose={onClose} title="Channel access">
+    <Modal open={!!access} onClose={onClose} title={tx("Channel access")}>
       <div className="space-y-4 text-sm">
         <ChannelPreview
           channel={{
@@ -177,33 +188,33 @@ function ChannelAccessModal({
           }}
         />
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-          <AccessField label="Source type" value={sourceType} />
+          <AccessField label={tx("Source type")} value={sourceType} />
           <div className="rounded-md border border-slate-800 bg-slate-900/40 p-2">
-            <p className="text-xs text-slate-400">Role</p>
+            <p className="text-xs text-slate-400">{tx("Role")}</p>
             <div className="mt-1">
               <AccessBadge
-                label={accessLabel(access)}
-                tip={accessTip(access)}
+                label={accessLabel(access, tx, say)}
+                tip={accessTip(access, tx)}
               />
             </div>
           </div>
           <AccessField
-            label="Channel ID"
+            label={tx("Channel ID")}
             value={access.telegramChannelId || access.channelId}
           />
           <AccessField
-            label="Analytics"
+            label={tx("Analytics")}
             value={
               access.canBeUsedForAnalytics
-                ? "Can be used for analytics"
-                : "Not enough access for analytics"
+                ? tx("Can be used for analytics")
+                : tx("Not enough access for analytics")
             }
           />
         </div>
         <div className="rounded-md border border-slate-800 bg-slate-900/40 p-3">
-          <p className="mb-2 font-medium text-slate-200">Permissions</p>
+          <p className="mb-2 font-medium text-slate-200">{tx("Permissions")}</p>
           <p className="mb-3 text-xs text-slate-400">
-            {inviteLinksVisibility(access.role, sourceType)}
+            {inviteLinksVisibility(access.role, sourceType, tx)}
           </p>
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
             {permissions.map(([label, enabled]) => (
@@ -211,7 +222,7 @@ function ChannelAccessModal({
                 key={label}
                 className={enabled ? "text-emerald-300" : "text-slate-500"}
               >
-                {enabled ? "Yes" : "No"} · {label}
+                {enabled ? tx("Yes") : tx("No")} · {tx(label)}
               </p>
             ))}
           </div>
@@ -236,18 +247,21 @@ function noAdminAccess(access: TelegramSourceChannelAccess) {
     raw && typeof raw === "object" && "noAdminAccess" in raw && raw.noAdminAccess === true;
 }
 
-function accessLabel(access: TelegramSourceChannelAccess) {
-  return noAdminAccess(access) ? "No admin access" : formatRole(access.role);
+function accessLabel(access: TelegramSourceChannelAccess, tx: UiText, say: WindowText["say"]) {
+  return noAdminAccess(access) ? tx("No admin access") : formatRole(access.role, say);
 }
 
-function accessTip(access: TelegramSourceChannelAccess) {
+function accessTip(access: TelegramSourceChannelAccess, tx: UiText) {
   return noAdminAccess(access)
-    ? "Telegram did not list this account as a channel administrator."
-    : roleTooltip(access.role, access.sourceType);
+    ? tx("Telegram did not list this account as a channel administrator.")
+    : roleTooltip(access.role, access.sourceType, tx);
 }
 
-export function formatRole(role: string) {
-  return role.charAt(0) + role.slice(1).toLowerCase();
+export function formatRole(role: string, say: WindowText["say"]) {
+  if (role === "OWNER") return say("channelWindows.roleOwner");
+  if (role === "ADMIN") return say("channelWindows.roleAdmin");
+  if (role === "MEMBER") return say("channelWindows.roleMember");
+  return say("channelWindows.roleUnknown");
 }
 
 function PermissionSummaryBadges({
@@ -259,37 +273,38 @@ function PermissionSummaryBadges({
   role: string;
   sourceType: string;
 }) {
+  const tx = useUiText();
   const fullAccess = hasFullAccess(permissions, role);
   if (fullAccess) {
     return (
       <>
         <span className="text-slate-500">·</span>
         <AccessBadge
-          label="Full access"
-          tip={fullAccessTooltip(role, sourceType)}
+          label={tx("Full access")}
+          tip={fullAccessTooltip(role, sourceType, tx)}
           tone="success"
         />
         <AccessBadge
-          label={inviteLinksBadgeLabel(role, sourceType)}
-          tip={inviteLinksVisibility(role, sourceType)}
+          label={inviteLinksBadgeLabel(role, sourceType, tx)}
+          tip={inviteLinksVisibility(role, sourceType, tx)}
           tone="info"
         />
       </>
     );
   }
   const labels = [
-    permissions.canPostMessages ? "post" : null,
-    permissions.canEditMessages ? "edit" : null,
-    permissions.canDeleteMessages ? "delete" : null,
+    permissions.canPostMessages ? tx("post") : null,
+    permissions.canEditMessages ? tx("edit") : null,
+    permissions.canDeleteMessages ? tx("delete") : null,
     permissions.canManageInviteLinks
-      ? inviteLinksBadgeLabel(role, sourceType)
+      ? inviteLinksBadgeLabel(role, sourceType, tx)
       : null,
-    permissions.canViewStats ? "stats" : null,
+    permissions.canViewStats ? tx("stats") : null,
   ].filter(Boolean);
 
   return (
     <span>
-      {labels.length ? `· ${labels.join(", ")}` : "· unknown permissions"}
+      {labels.length ? `· ${labels.join(", ")}` : tx("· unknown permissions")}
     </span>
   );
 }
@@ -341,33 +356,35 @@ function hasFullAccess(
   );
 }
 
-export function roleTooltip(role: string, sourceType: string) {
+export function roleTooltip(role: string, sourceType: string, tx: UiText) {
   if (role === "OWNER")
-    return "Owner has the highest channel access: can manage posts, admins, stats, and all invite links when Telegram returns these permissions.";
+    return tx("Owner has the highest channel access: can manage posts, admins, stats, and all invite links when Telegram returns these permissions.");
   if (role === "ADMIN")
-    return `Admin access depends on granted Telegram rights. This ${sourceType === "BOT" ? "bot" : "account"} may publish, edit, delete, invite, or view stats only if those rights are enabled.`;
+    return sourceType === "BOT"
+      ? tx("Admin access depends on granted Telegram rights. This bot may publish, edit, delete, invite, or view stats only if those rights are enabled.")
+      : tx("Admin access depends on granted Telegram rights. This account may publish, edit, delete, invite, or view stats only if those rights are enabled.");
   if (role === "MEMBER")
-    return "Member access is not enough for analytics unless Telegram grants specific admin-level rights.";
-  return "Unknown means Telegram did not return a clear channel role for this source.";
+    return tx("Member access is not enough for analytics unless Telegram grants specific admin-level rights.");
+  return tx("Unknown means Telegram did not return a clear channel role for this source.");
 }
 
-function fullAccessTooltip(role: string, sourceType: string) {
-  const inviteLinks = inviteLinksVisibility(role, sourceType);
-  return `Full access means this source has all meaningful analytics permissions currently tracked: publish, edit, delete, invite links, and stats. ${inviteLinks}`;
+function fullAccessTooltip(role: string, sourceType: string, tx: UiText) {
+  const inviteLinks = inviteLinksVisibility(role, sourceType, tx);
+  return `${tx("Full access means this source has all meaningful analytics permissions currently tracked: publish, edit, delete, invite links, and stats.")} ${inviteLinks}`;
 }
 
-function inviteLinksBadgeLabel(role: string, sourceType: string) {
-  if (role === "OWNER") return "All invite links";
-  if (sourceType === "BOT") return "Own bot links only";
-  return "Own admin links only";
+function inviteLinksBadgeLabel(role: string, sourceType: string, tx: UiText) {
+  if (role === "OWNER") return tx("All invite links");
+  if (sourceType === "BOT") return tx("Own bot links only");
+  return tx("Own admin links only");
 }
 
-function inviteLinksVisibility(role: string, sourceType: string) {
+function inviteLinksVisibility(role: string, sourceType: string, tx: UiText) {
   if (sourceType === "MTPROTO" && role !== "OWNER" && role !== "ADMIN")
-    return "No verified permission to manage invite links.";
+    return tx("No verified permission to manage invite links.");
   if (role === "OWNER")
-    return "Invite links: owner access can see all channel invite links.";
+    return tx("Invite links: owner access can see all channel invite links.");
   if (sourceType === "BOT")
-    return "Invite links: bots can see only invite links created by this bot.";
-  return "Invite links: admins can see only invite links created by this admin account.";
+    return tx("Invite links: bots can see only invite links created by this bot.");
+  return tx("Invite links: admins can see only invite links created by this admin account.");
 }

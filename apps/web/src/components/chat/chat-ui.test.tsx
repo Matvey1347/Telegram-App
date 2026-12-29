@@ -49,7 +49,7 @@ describe("shared Chat UI adapters", () => {
     const menu = screen.getByRole("menu", { name: "Message actions" });
     expect(menu).toHaveStyle({ position: "fixed", left: "274px", top: "161px" });
     expect(bubble).not.toContainElement(menu);
-    expect(within(menu).getByRole("button", { name: "Реакция 🥰" })).toBeVisible();
+    expect(within(menu).getByRole("button", { name: "Reaction 🥰" })).toBeVisible();
     const button = within(menu).getByRole("button", { name: "Choose reaction" });
     const bounds = new DOMRect(294, 178, 32, 32);
     vi.spyOn(button, "getBoundingClientRect").mockReturnValue(bounds);

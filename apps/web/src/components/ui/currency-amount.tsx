@@ -45,8 +45,8 @@ export function CurrencyAmount({
     ? amountInDisplayCurrency(native, source, target, rateList)
     : null;
   const nativeText = shown.rateUnavailable
-    ? `${formatMoney(shown.amount, shown.currency, "code")} · ${unavailable}`
-    : formatFinanceAmount(shown.amount, shown.currency, signDisplay);
+    ? `${formatMoney(shown.amount, shown.currency, "code", locale)} · ${unavailable}`
+    : formatFinanceAmount(shown.amount, shown.currency, signDisplay, locale);
 
   if (displayOnly && target) {
     const value = target === shown.currency ? shown.amount : equivalent;
@@ -55,7 +55,7 @@ export function CurrencyAmount({
     }
     return (
       <span className={className} title={value === null ? unavailable : undefined}>
-        {value === null ? "—" : formatFinanceAmount(value, target, signDisplay)}
+        {value === null ? "—" : formatFinanceAmount(value, target, signDisplay, locale)}
       </span>
     );
   }
@@ -65,7 +65,7 @@ export function CurrencyAmount({
       {nativeText}
       {showEquivalent ? (
         <span className={`block ${conversionClassName}`} title={equivalent === null ? unavailable : undefined}>
-          {equivalent === null ? "—" : `≈ ${formatFinanceAmount(equivalent, target, signDisplay)}`}
+          {equivalent === null ? "—" : `≈ ${formatFinanceAmount(equivalent, target, signDisplay, locale)}`}
         </span>
       ) : null}
     </span>

@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Tooltip } from "@/components/ui/primitives";
+import { SwitchTrack } from "@/components/ui/buttons";
 import { telegramChannelsApi } from "@/lib/api";
 import {
   cancelTelegramChannelCacheUpdates,
@@ -10,6 +11,7 @@ import {
   restoreTelegramChannelCacheSnapshots,
 } from "@/lib/features/telegram/telegram-channel-cache";
 import { useAppToast } from "@/providers/toast-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export function ChannelAutoSyncToggle({
   channelId,
@@ -20,6 +22,7 @@ export function ChannelAutoSyncToggle({
   enabled: boolean;
   disabled?: boolean;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const mutation = useMutation({
@@ -42,7 +45,7 @@ export function ChannelAutoSyncToggle({
         restoreTelegramChannelCacheSnapshots(queryClient, context.snapshots);
       }
       pushToast(
-        error?.response?.data?.message || "Failed to update auto sync.",
+        error?.response?.data?.message || tx("Failed to update auto sync."),
         "error",
       );
     },
@@ -50,28 +53,20 @@ export function ChannelAutoSyncToggle({
 
   return (
     <span className="inline-flex items-center gap-2">
-      <span className="text-xs font-medium text-slate-300">Auto sync</span>
+      <span className="text-xs font-medium text-slate-300">{tx("Auto sync")}</span>
       <Tooltip
         className="max-w-72 text-center"
-        content="Automatic analytics and data sync. Manual sync remains available."
+        content={tx("Automatic analytics and data sync. Manual sync remains available.")}
       >
         <button
           type="button"
-          aria-label="Auto sync"
+          aria-label={tx("Auto sync")}
           aria-pressed={enabled}
           disabled={disabled || mutation.isPending}
           onClick={() => mutation.mutate(!enabled)}
-          className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border transition disabled:opacity-50 ${
-            enabled
-              ? "border-emerald-500/70 bg-emerald-500/20"
-              : "border-neutral-700 bg-neutral-900"
-          }`}
+          className="relative inline-flex shrink-0 rounded-full disabled:opacity-50"
         >
-          <span
-            className={`absolute inset-y-0.5 aspect-square rounded-full bg-white transition ${
-              enabled ? "right-0.5" : "left-0.5"
-            }`}
-          />
+          <SwitchTrack checked={enabled} />
         </button>
       </Tooltip>
     </span>

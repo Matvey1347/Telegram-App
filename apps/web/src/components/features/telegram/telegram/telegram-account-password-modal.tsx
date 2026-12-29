@@ -6,12 +6,13 @@ import { useForm } from "react-hook-form";
 import type { TelegramUserAccount } from "@/lib/api";
 import { telegramUserAccountsApi } from "@/lib/api";
 import { Button, FormField, Input, Modal } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 type ToastTone = "success" | "error" | "info" | "loading";
 
-function errorMessage(error: unknown) {
+function errorMessage(error: unknown, fallback: string) {
   const responseError = error as { response?: { data?: { message?: string } } };
-  return responseError.response?.data?.message || "Failed to confirm password.";
+  return responseError.response?.data?.message || fallback;
 }
 
 export function TelegramAccountPasswordModal({
@@ -27,6 +28,7 @@ export function TelegramAccountPasswordModal({
   onDone: () => void;
   pushToast: (message: string, tone?: ToastTone) => void;
 }) {
+  const tx = useUiText();
   const {
     register,
     handleSubmit,
@@ -37,10 +39,10 @@ export function TelegramAccountPasswordModal({
     mutationFn: (password: string) =>
       telegramUserAccountsApi.confirmPassword(String(account?.id), password),
     onSuccess: () => {
-      pushToast("Account connected.", "success");
+      pushToast(tx("Account connected."), "success");
       onDone();
     },
-    onError: (error: unknown) => pushToast(errorMessage(error), "error"),
+    onError: (error: unknown) => pushToast(errorMessage(error, tx("Failed to confirm password.")), "error"),
   });
   if (!account) return null;
 
@@ -48,15 +50,15 @@ export function TelegramAccountPasswordModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={`2FA password: ${account.label}`}
+      title={tx("2FA password: {label}", { label: account.label })}
       loading={mutation.isPending}
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
+            {tx("Cancel")}
           </Button>
           <Button type="submit" form={formId} loading={mutation.isPending}>
-            Confirm
+            {tx("Confirm")}
           </Button>
         </div>
       }
@@ -67,9 +69,9 @@ export function TelegramAccountPasswordModal({
         onSubmit={handleSubmit((values) => mutation.mutate(values.password))}
       >
         <FormField
-          label="Password"
+          label={tx("Password")}
           required
-          error={errors.password ? "Required field" : undefined}
+          error={errors.password ? tx("Required field") : undefined}
         >
           <Input
             type="password"

@@ -1,8 +1,8 @@
 // Development only. Read quotas without starting a model turn or changing login.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 
 export const CODEX_READ_SOURCE = "codex-app-server-read";
@@ -11,6 +11,14 @@ export const isProPlan = (plan) => plan === "pro" || plan === "prolite";
 
 export function profileFingerprint(profile) {
   return createHash("sha256").update(JSON.stringify(profile)).digest("hex");
+}
+
+// LaunchAgents start with a bare PATH; without this every read under the
+// dispatcher failed and the watchdog stopped runs for want of a reading (#215).
+export function codexBinary(env = process.env, exists = existsSync) {
+  if (env.NEXELOQ_CODEX_BIN) return env.NEXELOQ_CODEX_BIN;
+  const dirs = [...(env.PATH ?? "").split(delimiter), join(env.HOME ?? "", ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  return dirs.filter(isAbsolute).map((dir) => join(dir, "codex")).find(exists) ?? "codex";
 }
 
 function quotaReadResult(result, accountId) {
@@ -36,8 +44,10 @@ export function readCodexQuota({ profile, binding, accountId }, { start = spawn,
   }
 
   return new Promise((resolve) => {
-    const server = start("codex", ["app-server", "--listen", "stdio://"], {
-      env: { HOME: process.env.HOME, PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, CODEX_HOME: binding.codexHome },
+    const binary = codexBinary();
+    const path = isAbsolute(binary) ? `${process.env.PATH}${delimiter}${dirname(binary)}` : process.env.PATH;
+    const server = start(binary, ["app-server", "--listen", "stdio://"], {
+      env: { HOME: process.env.HOME, PATH: path, TMPDIR: process.env.TMPDIR, CODEX_HOME: binding.codexHome },
       stdio: ["pipe", "pipe", "ignore"],
     });
     let finished = false;

@@ -9,7 +9,7 @@ import type {
  * fewest unsubscribes of the admitted. A tie has no leader. The overall leader
  * has the most metric wins; equal wins go to more views.
  */
-export type IntakeWindowKey = "day1" | "week";
+export type IntakeWindowKey = "day1" | "day2" | "day3" | "week";
 export type IntakeLeaders = {
   views: string | null;
   reactions: string | null;
