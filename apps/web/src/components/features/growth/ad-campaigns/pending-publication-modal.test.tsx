@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { CrossPromotionPendingPlacement, CrossPromotionPlan } from "@telegram-system/shared";
 import "@/components/ui/v2/dialog-test";
 import { renderWithI18n } from "@/test/render-with-i18n";
@@ -15,6 +15,7 @@ vi.mock("@/lib/api", async (original) => {
 });
 vi.mock("@/components/features/telegram/telegram/telegram-text-editor", () => ({ TelegramTextEditor: ({ value, onChange, placeholder }: { value: string; onChange: (text: string) => void; placeholder: string }) =>
   <textarea value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} /> }));
+beforeEach(() => localStorage.clear());
 
 const post = { title: "Ready post", text: "A real post", imageUrls: [], buttonRows: [] };
 const plan = { title: "Exchange", publicationPost: { publisherPublications: [{ id: "ready", post, placements: [] }] }, publisherResults: [], targetResults: [] } as unknown as CrossPromotionPlan;
@@ -51,6 +52,43 @@ it("writes a new post for the debt and schedules it in every channel", async () 
   ] }));
 });
 
+it("restores a written post and its time after a failed submission and reopening", async () => {
+  const submit = vi.fn().mockRejectedValue(new Error("unconfirmed"));
+  const window = () => <QueryClientProvider client={new QueryClient()}><PendingPublicationModal plan={plan} pending={pending} timezone="UTC" onClose={vi.fn()} onSubmit={submit} /></QueryClientProvider>;
+  const first = renderWithI18n(window());
+  await userEvent.click(screen.getByRole("radio", { name: /Write here/ }));
+  await userEvent.type(screen.getByPlaceholderText("Post text"), "Keep this post");
+  fireEvent.change(screen.getByRole("textbox", { name: "Time: Alpha" }), { target: { value: "12:30" } });
+  await userEvent.click(screen.getByRole("button", { name: "Schedule publication" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  first.unmount();
+  renderWithI18n(window());
+  expect(await screen.findByDisplayValue("Keep this post")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Time: Alpha" })).toHaveValue("12:30");
+});
+
+it("keeps drafts isolated by workspace and clears the matching draft after success", async () => {
+  const submit = vi.fn().mockResolvedValue(undefined);
+  const window = () => <QueryClientProvider client={new QueryClient()}><PendingPublicationModal plan={plan} pending={pending} timezone="UTC" onClose={vi.fn()} onSubmit={submit} /></QueryClientProvider>;
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  const first = renderWithI18n(window());
+  await userEvent.click(screen.getByRole("radio", { name: /Write here/ }));
+  await userEvent.type(screen.getByPlaceholderText("Post text"), "Workspace A post");
+  first.unmount();
+  localStorage.setItem("selected-workspace-id", "workspace-b");
+  const other = renderWithI18n(window());
+  expect(screen.queryByDisplayValue("Workspace A post")).not.toBeInTheDocument();
+  other.unmount();
+  localStorage.setItem("selected-workspace-id", "workspace-a");
+  const restored = renderWithI18n(window());
+  expect(await screen.findByDisplayValue("Workspace A post")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Schedule publication" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  restored.unmount();
+  renderWithI18n(window());
+  expect(screen.queryByDisplayValue("Workspace A post")).not.toBeInTheDocument();
+});
+
 it("waits for the new post's media to upload before scheduling", async () => {
   let finish!: (item: { kind: "PHOTO"; url: string }) => void;
   uploads.send.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
@@ -79,7 +117,7 @@ it("does not submit a past time or send the same publication twice", async () =>
   expect(screen.getByRole("alert")).toHaveTextContent("Choose a future date and time for every channel.");
   expect(submit).not.toHaveBeenCalled();
   unmount();
-  renderWithI18n(<PendingPublicationModal plan={plan} pending={pending} timezone="UTC" onClose={vi.fn()} onSubmit={submit} />);
+  renderWithI18n(<PendingPublicationModal plan={plan} pending={{ ...pending, id: "other-debt" }} timezone="UTC" onClose={vi.fn()} onSubmit={submit} />);
   await userEvent.click(screen.getByRole("button", { name: "Choose a post" }));
   await userEvent.click(screen.getByRole("option", { name: /Ready post/ }));
   const button = screen.getByRole("button", { name: "Schedule publication" });

@@ -9,9 +9,25 @@ import { Button, Modal, Select } from "@/components/ui/v2/primitives";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { channelLocalDateKey, channelLocalTime, isValidZonedDateTimeInput, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { useUiText } from "@/i18n/ui-text";
+import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
+import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { emptyCrossPromotionPost } from "./cross-promotion-plan-draft";
 
 type SlotTime = { date: string; time: string };
+type PendingDraft = { selected: string; choice: PostValue; times: Record<string, SlotTime> };
+const validPost = (value: unknown) => value == null || typeof value === "object"
+  && typeof (value as { title?: unknown }).title === "string" && typeof (value as { text?: unknown }).text === "string"
+  && Array.isArray((value as { imageUrls?: unknown }).imageUrls) && (value as { imageUrls: unknown[] }).imageUrls.every((item) => typeof item === "string")
+  && Array.isArray((value as { buttonRows?: unknown }).buttonRows);
+const normalizePendingDraft = (value: unknown): PendingDraft | null => {
+  if (!value || typeof value !== "object") return null;
+  const draft = value as PendingDraft;
+  if (typeof draft.selected !== "string" || !draft.choice || !["published", "write"].includes(draft.choice.source)
+    || !validPost(draft.choice.draft) || !draft.times || typeof draft.times !== "object"
+    || Object.values(draft.times).some((time) => !time || typeof time.date !== "string" || typeof time.time !== "string")) return null;
+  if (draft.choice.kept && Object.values(draft.choice.kept).some((item) => item && !validPost(item.draft))) return null;
+  return draft;
+};
 const noBot: PostChoiceBot = { connected: false, username: null, waitingFor: "", take: async () => undefined,
   cancel: () => undefined, status: () => ({ state: "idle", failed: false, notListening: false }) };
 
@@ -38,6 +54,16 @@ export function PendingPublicationModal({ plan, pending, timezone, onClose, onSu
   const firstChannelId = pending.placements[0]?.telegramChannelId;
   const firstChannel = plan.publisherResults.find((channel) => channel.telegramChannelId === firstChannelId);
   const [choice, setChoice] = useState<PostValue>(() => ({ source: posts.length ? "published" : "write", draft: null }));
+  const [draftWorkspace] = useState(selectedWorkspaceDraftScope);
+  const initialDraft = useRef<PendingDraft>({ selected: "", choice: { source: posts.length ? "published" : "write", draft: null }, times });
+  const drafts = useWorkspaceModalDrafts<PendingDraft>({
+    namespace: `mutual-promotion:pending:${pending.id}:draft`, workspaceId: draftWorkspace, open: true, enabled: true,
+    schemaVersion: 1, singleDraft: true, value: { selected, choice, times }, normalize: normalizePendingDraft,
+    createInitialValue: () => initialDraft.current,
+    isMeaningful: (value) => Boolean(value.selected || hasPost(value.choice.draft) || hasPost(value.choice.kept?.write?.draft)
+      || JSON.stringify(value.times) !== JSON.stringify(initialDraft.current.times)),
+    onRestore: (value) => { setSelected(value.selected); setChoice(value.choice); setTimes(value.times); },
+  });
   const channelName = (id: string) => pending.channelTitles?.[id] ?? plan.publisherResults.find((channel) => channel.telegramChannelId === id)?.title ?? tx("Channel {id}", { id });
   const build = (): AddCrossPromotionPendingPublicationPayload | null => {
     if (!hasPost(choice.draft) || !choice.draft || !pending.placements.length) return null;
@@ -60,7 +86,7 @@ export function PendingPublicationModal({ plan, pending, timezone, onClose, onSu
     if (!payload) { setInvalid(true); return; }
     if (inFlight.current) return;
     inFlight.current = true; setBusy(true);
-    try { await onSubmit(payload); onClose(); } catch { setUncertain(true); }
+    try { await onSubmit(payload); drafts.clearCurrentDraft(); onClose(); } catch { setUncertain(true); }
     finally { inFlight.current = false; setBusy(false); }
   };
   return <Modal open loading={busy || uploading} title={tx("Add the pending publication")} onClose={onClose} footer={
