@@ -21,7 +21,7 @@ export function TodayV2() {
   const ru = useOptionalI18n()?.locale === "ru";
   const displayCurrency = useFinanceValuationCurrency();
   const [selected, setSelected] = useState<string | null>(null);
-  const calendar = useDayCalendar(0, selected);
+  const calendar = useDayCalendar(0, selected, { includePastDays: true });
   const { now, timezone: timeZone, days } = calendar;
   const [saleId, setSaleId] = useState<string | null>(null);
   const date = new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { weekday: "long", day: "numeric", month: "long", timeZone });

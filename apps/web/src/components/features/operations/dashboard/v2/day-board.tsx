@@ -43,8 +43,8 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
   const { networks = [], days, timezone, now, refreshNow, channels, postableChannels, items, slots, carriedTops } = calendar;
   const stripDays = calendar.stripDays ?? days;
   const today = channelLocalDateKey(now, timezone);
-  const [picked, setPicked] = useState(() => calendar.stripDays && stripDays.includes(today) ? today : days[0]);
-  const day = stripDays.includes(picked) ? picked : days[0];
+  const [picked, setPicked] = useState<string | null>(null);
+  const day = picked && stripDays.includes(picked) ? picked : calendar.stripDays && stripDays.includes(today) ? today : days[0];
   const [mode, setMode] = useState<BoardMode>("all");
   const [week, setWeek] = useState(false);
   const [place, setPlace] = useState<ExactSlot | null>(null);
@@ -88,7 +88,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
     const strip = stripRef.current;
     const selected = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (strip && selected) strip.scrollLeft = Math.max(0, selected.offsetLeft - selected.offsetWidth * 2 - 12);
-  }, [day, stripDays]);
+  }, [day, stripDays, calendar.loading, calendar.failed]);
 
   const actions = dayAction ? [] : createActionsFor(workspace?.access).filter(({ kind }) => PLACE_KINDS.includes(kind));
   // Posts and sales need the right to post in this very channel; their own windows leave such channels out.
@@ -100,7 +100,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
   const dayName = (key: string) => key === today
     ? (ru ? "Сегодня" : "Today")
     : `${dateText(key, { weekday: "short" }).replace(/^./, (letter) => letter.toUpperCase())} ${Number(key.slice(8))}`;
-  const navigate = (key: string) => { setPicked(key); onNavigate?.(key); };
+  const navigate = (key: string) => { setPicked(key === today ? null : key); onNavigate?.(key); };
   const previous = new Date(`${day}T12:00:00Z`);
   previous.setUTCDate(previous.getUTCDate() - 1);
   const freeText = ru
@@ -157,7 +157,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
       {calendar.failed ? <ErrorState text={ru ? "Не удалось загрузить календарь дня" : "Could not load the day calendar"} onRetry={calendar.retry} />
         : calendar.loading ? <Skeleton className={styles.calendarLoading} /> : <>
       <div ref={stripRef} className={styles.days}>
-        {stripDays.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => setPicked(key)}>{dayName(key)}</button>)}
+        {stripDays.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => navigate(key)}>{dayName(key)}</button>)}
       </div>
       {expired && <p role="alert" className={styles.warning}>
         {ru ? `Время ${channelLocalTime(expired, timezone)} уже прошло. Выберите другое.` : `${channelLocalTime(expired, timezone)} has already passed. Pick another time.`}

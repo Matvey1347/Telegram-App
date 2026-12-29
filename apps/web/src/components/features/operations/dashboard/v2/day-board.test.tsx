@@ -82,6 +82,20 @@ describe("day board", () => {
     expect(navigate).toHaveBeenCalledWith("2026-12-22");
   });
 
+  it("moves the default selection to the new today after midnight", () => {
+    const client = new QueryClient();
+    const calendar = { refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"],
+      stripDays: ["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"],
+      channels: [], postableChannels: [], items: [] } as unknown as DayCalendar;
+    const board = (now: Date, stripDays: string[]) => <QueryClientProvider client={client}>
+      <DayBoard calendar={{ ...calendar, now, stripDays }} />
+    </QueryClientProvider>;
+    const { rerender } = render(board(new Date(at("23:59", 22)), calendar.stripDays!));
+    expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+    rerender(board(new Date(at("00:01", 23)), ["2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]));
+    expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("keeps navigation available when a date fails to load", () => {
     const navigate = vi.fn();
     vi.setSystemTime(new Date(at("11:20")));
@@ -136,12 +150,15 @@ describe("day board", () => {
     const offset = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockReturnValue(500);
     try {
       const calendar = { now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
+        stripDays: ["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"],
         channels: [{ id: "city", title: "City" }], postableChannels: [], items: [], slots: { city: [slot("12:00")] } } as unknown as DayCalendar;
       const client = new QueryClient();
       const board = (loading: boolean) => <QueryClientProvider client={client}><DayBoard calendar={{ ...calendar, loading }} /></QueryClientProvider>;
       const { rerender, container } = render(board(true));
       rerender(board(false));
       expect(container.querySelector("[data-mode]")!.scrollLeft).toBe(450);
+      expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Today" }).parentElement?.scrollLeft).toBe(488);
     } finally { offset.mockRestore(); }
   });
 

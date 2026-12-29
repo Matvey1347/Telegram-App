@@ -91,20 +91,34 @@ describe("day calendar", () => {
 });
 
 describe("board channels", () => {
-  const board = (skip?: number) => renderHook(() => useDayCalendar(skip), {
+  const board = (skip?: number, selected?: string | null, includePastDays = false) => renderHook(() => useDayCalendar(skip, selected, { includePastDays }), {
     wrapper: ({ children }: { children: ReactNode }) =>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>,
   });
   beforeEach(() => { listOptions.mockReset(); read.mockClear(); owned.channels = CHANNELS; });
 
-  it("loads past days with today and the next four days", () => {
+  it("reads the days further on, without a gap or a repeat", () => {
+    const [first, second] = [board().result.current.days, board(5).result.current.days];
+    expect(new Set([...first, ...second]).size).toBe(10);
+    expect(Date.parse(second[0]) - Date.parse(first.at(-1)!)).toBe(86_400_000);
+  });
+
+  it("adds a past strip only when the day board asks, and fetches five days for the selection", () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2026-12-29T11:00:00Z"));
-      const first = board().result.current;
+      const defaultWindow = board().result.current;
+      expect(defaultWindow.stripDays).toEqual(defaultWindow.days);
+      expect(read.mock.calls.at(-1)?.[2]).toEqual({ from: "2026-12-29T00:00:00.000Z", to: "2027-01-03T00:00:00.000Z" });
+
+      const first = board(undefined, null, true).result.current;
       expect(first.days).toHaveLength(5);
       expect(first.stripDays).toEqual(boardStripDays("UTC", first.now));
-      expect(read.mock.calls.at(-1)?.[2]).toEqual({ from: "2026-12-24T00:00:00.000Z", to: "2027-01-03T00:00:00.000Z" });
+      expect(read.mock.calls.at(-1)?.[2]).toEqual({ from: "2026-12-29T00:00:00.000Z", to: "2027-01-03T00:00:00.000Z" });
+
+      const past = board(undefined, "2026-12-28", true).result.current;
+      expect(past.stripDays).toEqual(first.stripDays);
+      expect(read.mock.calls.at(-1)?.[2]).toEqual({ from: "2026-12-28T00:00:00.000Z", to: "2027-01-02T00:00:00.000Z" });
     } finally { vi.useRealTimers(); }
   });
 

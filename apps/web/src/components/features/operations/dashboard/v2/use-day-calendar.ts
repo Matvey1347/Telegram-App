@@ -11,7 +11,7 @@ import { useChannelOrder } from "./use-channel-order";
 import { useWakeAt } from "./use-wake-at";
 
 /** One read for the whole screen: ad slots, publications and format checks of today and the next days, or of the days `skip` later. */
-export function useDayCalendar(skip = 0, selected?: string | null) {
+export function useDayCalendar(skip = 0, selected?: string | null, options: { includePastDays?: boolean } = {}) {
   const { workspace } = useAuth();
   const timezone = useWorkspaceTimezone();
   const [now, setNow] = useState(() => new Date());
@@ -25,12 +25,16 @@ export function useDayCalendar(skip = 0, selected?: string | null) {
   const today = boardDays(timezone, now)[0];
   const tomorrow = boardDays(timezone, now)[1];
   const anchor = useMemo(() => {
-    const anchor = new Date(Date.parse(`${selected ?? today}T12:00:00Z`) + skip * 86_400_000);
-    return anchor;
+    return new Date(Date.parse(`${selected ?? today}T12:00:00Z`) + skip * 86_400_000);
   }, [today, skip, selected]);
   const days = useMemo(() => boardDays("UTC", anchor), [anchor]);
-  const stripDays = useMemo(() => boardStripDays("UTC", anchor, anchor.toISOString().slice(0, 10)), [anchor]);
-  const range = useMemo(() => boardRange(stripDays, timezone), [stripDays, timezone]);
+  const todayStrip = useMemo(() => boardStripDays(timezone, now), [today, timezone]);
+  const stripDays = useMemo(() => {
+    if (!options.includePastDays) return days;
+    if (selected && !todayStrip.includes(selected)) return boardStripDays("UTC", anchor, anchor.toISOString().slice(0, 10));
+    return todayStrip;
+  }, [anchor, days, options.includePastDays, selected, todayStrip]);
+  const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
   const { query: channelsQuery, channels: owned, saleableChannels } = useAdSalesChannels(true);
   // Nobody sells a place in a test channel, so the board neither shows nor counts it.
   const sold = useMemo(() => owned.filter((channel) => !channel.isTest), [owned]);
