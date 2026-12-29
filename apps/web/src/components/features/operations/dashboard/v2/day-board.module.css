@@ -52,12 +52,14 @@
 .more { display: none; }
 .entry[data-tall] { align-content: center; gap: 4px; }
 .entry[data-tall] :is(.face, .more) { display: block; }
-.advertisedAvatar { position: absolute; top: 2px; left: 14px; }
-.advertisedAvatar > span { width: 12px; height: 12px; }
-.entry:not([data-tall]):has(.advertisedAvatar) { grid-template-columns: 20px minmax(0, 1fr); gap: 2px; }
-.entry:not([data-tall]):has(.advertisedAvatar) .face { display: block; }
-.entry:not([data-tall]):has(.advertisedAvatar) .face > span { width: 18px; height: 18px; }
-.entry[data-tall] .advertisedAvatar { position: static; }
+.advertisedAvatar { display: none; }
+.miniAdvertised { position: absolute; right: -4px; bottom: -2px; }
+.miniAdvertised > span { width: 9px; height: 9px; }
+.entry:not([data-tall]):has(.miniAdvertised) { grid-template-columns: minmax(0, 1fr); }
+.entry:not([data-tall]):has(.miniAdvertised) .face { display: block; position: relative; }
+.entry:not([data-tall]):has(.miniAdvertised) .face > span:first-child { width: 14px; height: 14px; }
+.entry[data-tall] .miniAdvertised { display: none; }
+.entry[data-tall] .advertisedAvatar { display: block; }
 .entry[data-tall] .advertisedAvatar > span { width: 24px; height: 24px; }
 .entry[data-bad="true"] { padding-inline: 4px; }
 .facts > .closes { white-space: normal; text-align: center; }
@@ -114,6 +116,7 @@
 .week td:empty { background: color-mix(in srgb, var(--soft) 50%, transparent); border-radius: 10px; }
 .week th[aria-current] { background: var(--color-blue-950); color: var(--color-blue-300); border-radius: 9px; }
 .week .entry, .week .past { min-height: 46px; font-size: 11px; }
+.week .entry:has(.miniAdvertised) .more { display: block; }
 .week .past { display: grid; place-items: center; color: var(--color-neutral-500); }
 .week [data-bad="true"] { background: var(--color-rose-950); color: var(--color-rose-300); }
 /* The date field is a full-width button: it gives way, the time keeps room for "16:17" at the 16px phone font. */

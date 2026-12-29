@@ -152,7 +152,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
           {`${format(props.freeDeal ? "0" : payment.amount, payment.currency)} · ${paidAt(payment)}`}</SummaryValue>))] as const] : []),
     ]} />
     {/* Without a post the card is its name and «Add»: that there is none needs no words. */}
-    {shown.length > 0 && (withPost.length > 0 || withoutPost || onView) && <ReviewCard title={t("newSale.card.post")} action={withPost.length || withoutPost ? edit : d("dealCard.summary.add")} onOpen={opens("post")} rows={[
+    {shown.length > 0 && (withPost.length > 0 || withoutPost || onView || leads) && <ReviewCard title={t("newSale.card.post")} action={withPost.length || withoutPost ? edit : d("dealCard.summary.add")} onOpen={opens("post")} rows={[
       ...(withoutPost ? [[t("newSale.post"), withIcon(FileText, t("postChoice.none"))] as const] : !withPost.length ? [] : [[t("newSale.post"), <DealPosts key="posts" shown={shown} />] as const]),
       ...(leads ? [[d("dealCard.summary.advertises"), advertised.length ? <AdvertisedChannels key="advertised" channels={advertised} /> : d("dealCard.summary.channelUnknown")] as const] : [])]} />}
     {published && <DealActivity sale={sale} />}

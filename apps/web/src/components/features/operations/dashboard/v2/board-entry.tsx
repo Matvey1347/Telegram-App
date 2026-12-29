@@ -101,20 +101,21 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
 
   const label = [
     ...(network ? [network.name] : titles), time, [kindName, name].filter(Boolean).join(" "), format, [check?.text, closes].filter(Boolean).join(": "), leads ? t("заявки", "requests") : null, paid, money,
-    views && `≈ ${shortCount(views, ru)} ${t("просм.", "views")}`, covers && t("перекрывает топ рекламы", "covers ad"),
+    views && `≈ ${shortCount(views, ru)} ${t("просм.", "views")}`, advertisedChannels.length && `${t("Рекламируем", "Advertises")}: ${advertisedChannels.map(({ title }) => title).join(", ")}`, covers && t("перекрывает топ рекламы", "covers ad"),
   ].filter(Boolean).join(", ");
   const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
-  const small = kind === "CONTENT" || (covers !== undefined && kind !== "AD");
+  const small = kind === "CONTENT" || (covers !== undefined && (kind !== "AD" || !advertisedAvatar));
   const props = {
     className: styles.entry, "data-tone": tone, "data-bad": bad, "data-tall": items.length > 1 || undefined,
     "aria-label": label,
   };
   const content = small ? <>
     {showTime && <small>{time}</small>}
-    <b>{kindName}</b>
+    <b>{kind === "AD" ? t("Рекл.", "Ad") : kindName}</b>
     {ad && shortFormat(ad, ru).map((text, index) => text && <small key={index} data-check={index ? check!.state : undefined}>{text}</small>)}
   </> : <>
-    {(who || (kind === "AD" && advertisedAvatar)) && <span className={styles.face}><NameAvatar name={who?.name ?? name} photoUrl={who?.photoUrl} channel /></span>}
+    {(who || (kind === "AD" && advertisedAvatar)) && <span className={styles.face}><NameAvatar name={who?.name ?? name} photoUrl={who?.photoUrl} channel />
+      {advertisedAvatar && <span className={styles.miniAdvertised} data-advertised-avatar><NameAvatar name={advertisedAvatar.title} photoUrl={advertisedAvatar.photoUrl} channel /></span>}</span>}
     <span className={styles.facts}>
       {showTime && <small>{time}</small>}
       <b>{kind === "VP" && !who ? kindName : name || kindName}</b>
@@ -130,7 +131,7 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
         </small>
       </> : ad && check?.state === "bad" && <small data-check="bad">{shortFormat(ad, ru)[1]}</small>}
     </span>
-    {advertisedAvatar && <span className={styles.advertisedAvatar} data-advertised-avatar><NameAvatar name={advertisedAvatar.title} photoUrl={advertisedAvatar.photoUrl} channel /></span>}
+    {advertisedAvatar && <span className={styles.advertisedAvatar}><NameAvatar name={advertisedAvatar.title} photoUrl={advertisedAvatar.photoUrl} channel /></span>}
   </>;
 
   const body = ad?.paid != null && onOpenSale ? <button type="button" {...props} onClick={() => onOpenSale(ad.adSaleId)}>{content}</button>

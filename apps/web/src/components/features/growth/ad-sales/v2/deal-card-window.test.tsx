@@ -382,6 +382,13 @@ describe("v2 deal: rights", () => {
     expect(screen.getByRole("link", { name: /campaign/i })).toBeInTheDocument();
   });
 
+  it("shows the advertised channel to a read-only member even without a post", () => {
+    can();
+    const leads = { ...deal, dealKind: "LEADS", placements: [{ ...deal.placements[0], advertisedChannel: "Mirror" }] } as TelegramAdSale;
+    render(card(leads));
+    expect(screen.getByRole("region", { name: "Post" })).toHaveTextContent("Mirror");
+  });
+
   it("does not offer payments to a member who may edit but not record them", () => {
     can("adSales.sales.editAny");
     render(card(paid, { onChangeCurrency: vi.fn(), onDeleteSale: vi.fn() }));
