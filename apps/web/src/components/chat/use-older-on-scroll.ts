@@ -71,6 +71,18 @@ export function useOlderOnScroll({ enabled, element: ref, nearBottom, hasOlder, 
   const first = useRef({ threadId, id: "", top: 0 });
   const added = useRef(0);
   const places = useRef<{ node: HTMLElement; top: number }[]>([]);
+  /** Moves the thread by as much as the first message in view has moved since its place was saved. */
+  const hold = useCallback((element: HTMLElement) => {
+    // When the thread gets shorter at its end, the browser cuts the scroll before we look.
+    const cut = element.scrollTop >= element.scrollHeight - element.clientHeight - 1;
+    const from = cut ? Math.max(element.scrollTop, lastTop.current) : element.scrollTop;
+    const saved = places.current.filter((item) => item.node.isConnected);
+    const seen = saved.find((item) => item.top >= from) ?? saved.at(-1);
+    const moved = seen ? place(element, seen.node) - seen.top : 0;
+    if (!moved) return;
+    element.scrollTop = from + moved;
+    lastTop.current = element.scrollTop;
+  }, []);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!enabled || !element) return;
@@ -82,6 +94,8 @@ export function useOlderOnScroll({ enabled, element: ref, nearBottom, hasOlder, 
     // Drawing a portion may hold the wheel events back: that gap is not a pause of the hand.
     if (known && known !== node) portionAt.current = performance.now();
     first.current = { threadId, id: node?.dataset.messageId ?? "", top: node ? place(element, node) : 0 };
+    // The same portion, redrawn: a reaction or an edit may have changed the height above the reader.
+    if (known && known === node) hold(element);
     lastTop.current = element.scrollTop;
     byPerson.current = false;
     const savePlaces = () => { places.current = nodes.map((item) => ({ node: item, top: place(element, item) })); };
@@ -91,22 +105,14 @@ export function useOlderOnScroll({ enabled, element: ref, nearBottom, hasOlder, 
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
       // The thread itself resized at its end: it is pinned to the last message instead.
-      if (!nearBottom.current || entries.every((entry) => entry.target !== element)) {
-        const { scrollTop } = element;
-        const seen = places.current.find((item) => item.top >= scrollTop) ?? places.current.at(-1);
-        const moved = seen ? place(element, seen.node) - seen.top : 0;
-        if (moved) {
-          element.scrollTop += moved;
-          lastTop.current = element.scrollTop;
-        }
-      }
+      if (!nearBottom.current || entries.every((entry) => entry.target !== element)) hold(element);
       savePlaces();
       measure();
     });
     observer.observe(element);
     for (const child of element.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [enabled, ref, nearBottom, messages, threadId]);
+  }, [enabled, ref, nearBottom, hold, messages, threadId]);
 
   /** How far the message that used to be first has moved down, whatever else has changed its height since. */
   const addedAbove = useCallback(() => added.current, []);
