@@ -49,9 +49,15 @@ vi.mock("./campaigns-table", () => ({
   ),
 }));
 
+vi.mock("./ads-workspace-hypotheses", async (original) => ({ ...await original<object>(),
+  HypothesesSection: (props: { onEdit?: unknown; onDelete?: unknown; onToggleExclude?: unknown }) => (
+    <span>{`hypothesis ${[props.onEdit && "edit", props.onDelete && "delete", props.onToggleExclude && "exclude"].filter(Boolean).join(",") || "read-only"}`}</span>
+  ),
+}));
+
 import { AdCampaignsPage } from "./ads-workspace";
 
-const renderPage = (topSection: "campaigns" | "promo" = "campaigns") =>
+const renderPage = (topSection: "campaigns" | "promo" | "hypotheses" = "campaigns") =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <AdCampaignsPage sectionTabs={null} topSection={topSection} filtersOpen={false} filterPresentation={{} as never} />
@@ -88,6 +94,16 @@ describe("AdCampaignsPage write permissions", () => {
     renderPage("promo");
     expect(screen.queryByRole("button", { name: /create_promo/i })).toBeNull();
     expect(screen.queryByText("Promo editor open")).toBeNull();
+  });
+
+  it.each([
+    [{ isOwner: false, permissionKeys: ["advertising.view"] }, "hypothesis read-only", 0],
+    [{ isOwner: true, permissionKeys: [] }, "hypothesis edit,delete,exclude", 1],
+  ])("gives hypothesis actions by right (%o)", (access, actions, createButtons) => {
+    state.access = access;
+    renderPage("hypotheses");
+    expect(screen.getByText(actions)).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: /hypothes/i })).toHaveLength(createButtons);
   });
 
   it("opens a deep-linked promo for an editor without granting creation", () => {

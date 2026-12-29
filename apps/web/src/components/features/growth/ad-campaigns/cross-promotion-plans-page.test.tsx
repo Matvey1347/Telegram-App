@@ -15,6 +15,8 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => address.params,
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
+const auth = vi.hoisted(() => ({ access: null as null | { isOwner: boolean; permissionKeys: string[] } }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: auth.access } }) }));
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -124,6 +126,7 @@ vi.mock("./pending-publication-modal", () => ({
 describe("CrossPromotionPlansPage query loading", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.access = { isOwner: true, permissionKeys: [] };
     address.params = new URLSearchParams();
     localStorage.clear();
     vi.spyOn(mutualPromotionFoldersApi, "list").mockResolvedValue({
@@ -235,6 +238,18 @@ describe("CrossPromotionPlansPage query loading", () => {
     await userEvent.click(screen.getByRole("button", { name: "Back to promotion types" }));
     expect(modal).toHaveAttribute("data-open", "false");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it.each(["planId=scheduled-plan", "create-new=own-channels", "mode=folders&create=1"])("opens no form for an investor from ?%s", async (search) => {
+    auth.access = { isOwner: false, permissionKeys: ["advertising.view"] };
+    address.params = new URLSearchParams(search);
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([{ id: "scheduled-plan", title: "Spring", kind: "DIRECT_MUTUAL", status: "SCHEDULED" } as CrossPromotionPlan]);
+    render(<QueryClientProvider client={new QueryClient()}><CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} /></QueryClientProvider>);
+    await userEvent.click(screen.getByRole("tab", { name: /Scheduled/i }));
+    expect(await screen.findByText("Spring")).toBeInTheDocument();
+    expect(screen.getByTestId("plan-modal")).toHaveAttribute("data-open", "false");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: /promotion/i })).toBeNull();
   });
 
   it("sends the confirmation from the card action without opening a preview", async () => {

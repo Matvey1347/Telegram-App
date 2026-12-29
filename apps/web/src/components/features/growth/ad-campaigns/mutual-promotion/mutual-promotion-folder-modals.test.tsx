@@ -40,6 +40,8 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }) }));
+
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));

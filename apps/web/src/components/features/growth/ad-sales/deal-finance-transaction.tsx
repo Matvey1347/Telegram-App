@@ -52,7 +52,8 @@ export function DealFinanceTransaction({
   payments: PaymentDraft[];
   accounts: Account[];
   open: boolean;
-  onToggle: () => void;
+  /** Left out for a member who may change nothing here: the received sums are only shown. */
+  onToggle?: () => void;
   /** The open block shows a new receipt for the debt instead of the recorded ones. */
   adding: boolean;
   onAdding: (adding: boolean) => void;
@@ -87,7 +88,7 @@ export function DealFinanceTransaction({
   const showNew = open && canAdd && adding;
   const toggle = () => {
     onAdding(false);
-    onToggle();
+    onToggle?.();
   };
   const freeToggle = onFreeDeal ? (
     <ToggleRow
@@ -124,20 +125,20 @@ export function DealFinanceTransaction({
             <Trash2 size={16} />
           </button>
         ) : null}
-        <IconButton
+        {onToggle ? <IconButton
           type="button"
           aria-label={
             payments.length ? t("dealCard.finance.edit") : t("dealCard.finance.create")
           }
           disabled={sending}
           onClick={showNew ? () => onAdding(false) : toggle}
-        />
+        /> : null}
         </div>
       </div>
       {canAdd && !showNew ? (
         <Button type="button" className="mt-4 w-full" onClick={() => {
           onAdding(true);
-          if (!open) onToggle();
+          if (!open) onToggle?.();
         }}>{t("dealCard.finance.add")}</Button>
       ) : null}
       {open && payments.length && !showNew ? (

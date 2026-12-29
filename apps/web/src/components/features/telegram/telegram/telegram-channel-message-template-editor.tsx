@@ -25,7 +25,7 @@ import {
   FormField,
   Input,
 } from "@/components/ui/primitives";
-import { IconPicker } from "@/components/icons/icon-picker";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import { TelegramPostPreview } from "./telegram-post-preview";
 import {
   readTelegramChannelMessageTemplateLayout,
@@ -111,6 +111,7 @@ export function TelegramChannelMessageTemplateEditor({
     : null;
   const [title, setTitle] = useState(sourceForm.title || "");
   const [iconId, setIconId] = useState(sourceForm.iconId || "");
+  const [iconPending, setIconPending] = useState(false);
   const [iconPresentation, setIconPresentation] =
     useState<ResolvedEmoji | null>(
       initial
@@ -468,7 +469,7 @@ export function TelegramChannelMessageTemplateEditor({
       </Button>
       <Button
         type="button"
-        disabled={!canUse || save.isPending}
+        disabled={!canUse || iconPending || save.isPending}
         onClick={() => save.mutate()}
       >
         <Save size={16} />
@@ -485,33 +486,31 @@ export function TelegramChannelMessageTemplateEditor({
     <div className="min-w-0 space-y-4">
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(300px,.75fr)]">
         <Card className="min-w-0 space-y-4">
-          <div
-            className={`grid items-end gap-2 ${look.nameRowClassName}`}
-          >
-            <FormField label={say("messageTemplates.editor.emoji")}>
-              <IconPicker
-                compact
-                iconId={iconId || null}
-                icon={
-                  iconPresentation ?? DEFAULT_TELEGRAM_MESSAGE_TEMPLATE_ICON
-                }
-                onChange={(value, presentation) => {
-                  setIconId(value || "");
-                  setIconPresentation(presentation ?? null);
-                }}
-                allowImages={false}
-                buttonLabel={say("messageTemplates.editor.chooseEmoji")}
-                iconOnly
-              />
-            </FormField>
-            <FormField label={say("messageTemplates.editor.name")}>
-              <Input
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder={say("messageTemplates.editor.namePlaceholder")}
-              />
-            </FormField>
-          </div>
+          <IconNameField
+            label={say("messageTemplates.editor.name")}
+            picker={{
+              compact: true, iconOnly: true, allowImages: false,
+              iconId: iconId || null,
+              icon: iconPresentation ?? DEFAULT_TELEGRAM_MESSAGE_TEMPLATE_ICON,
+              buttonLabel: say("messageTemplates.editor.chooseEmoji"),
+              onPendingChange: setIconPending,
+              onChange: (value, presentation) => {
+                setIconId(value || "");
+                setIconPresentation(presentation ?? null);
+              },
+            }}
+            input={{
+              value: title,
+              onChange: (event) => setTitle(event.target.value),
+              placeholder: say("messageTemplates.editor.namePlaceholder"),
+            }}
+            classic={(picker, input) => (
+              <div className="grid items-end gap-2 sm:grid-cols-[40px_minmax(0,1fr)]">
+                <FormField label={say("messageTemplates.editor.emoji")}>{picker}</FormField>
+                <FormField label={say("messageTemplates.editor.name")}>{input}</FormField>
+              </div>
+            )}
+          />
           <TelegramChannelMessageTemplateEditorTabs
             value={activeSection}
             onChange={setActiveSection}

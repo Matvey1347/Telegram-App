@@ -9,6 +9,7 @@ import type {
 } from "@telegram-system/shared";
 import type { Account } from "@/lib/api";
 import { formatDateTime } from "@/lib/date-format";
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import {
   Button,
@@ -126,17 +127,18 @@ export function MutualPromotionFolderDetailModal({
   mutating: boolean;
   actionError: string | null;
   onClose: () => void;
-  onEdit: () => void;
-  onEditInviteLinks: () => void;
-  onActivate: () => Promise<void>;
-  onCancel: () => Promise<void>;
-  onAddPost: Parameters<typeof MutualPromotionPostImport>[0]["onAddPost"];
-  onUpdatePost: (
+  /** Actions left out are not allowed to this reader: the window then only shows figures. */
+  onEdit?: () => void;
+  onEditInviteLinks?: () => void;
+  onActivate?: () => Promise<void>;
+  onCancel?: () => Promise<void>;
+  onAddPost?: Parameters<typeof MutualPromotionPostImport>[0]["onAddPost"];
+  onUpdatePost?: (
     postId: string,
     payload: UpdateMutualPromotionPostPayload,
   ) => Promise<void>;
-  onRemovePost: (postId: string) => Promise<void>;
-  onSaveExpense: (
+  onRemovePost?: (postId: string) => Promise<void>;
+  onSaveExpense?: (
     participantId: string,
     payload: MutualPromotionExpensePayload,
   ) => Promise<void>;
@@ -177,12 +179,12 @@ export function MutualPromotionFolderDetailModal({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {editable ? (
+            {editable && onEdit ? (
               <Button type="button" variant="secondary" onClick={onEdit}>
                 <Pencil size={16} /> {folder.status === "DRAFT" ? tx("Edit setup") : tx("Rename folder")}
               </Button>
             ) : null}
-            {["SCHEDULED", "ACTIVE"].includes(folder.status) ? (
+            {onEditInviteLinks && ["SCHEDULED", "ACTIVE"].includes(folder.status) ? (
               <Button
                 type="button"
                 variant="secondary"
@@ -192,7 +194,7 @@ export function MutualPromotionFolderDetailModal({
                 <Pencil size={16} /> {tx("Edit invite links")}
               </Button>
             ) : null}
-            {["SCHEDULED", "ACTIVE"].includes(folder.status) ? (
+            {onCancel && ["SCHEDULED", "ACTIVE"].includes(folder.status) ? (
               <Button
                 type="button"
                 variant="danger"
@@ -205,14 +207,14 @@ export function MutualPromotionFolderDetailModal({
           </div>
         </div>
 
-        {editable && folder.publisherCount > 0 && !canActivate ? (
+        {onActivate && editable && folder.publisherCount > 0 && !canActivate ? (
           <p className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-200">
             {tx("Activation requires at least five publications and one publishing channel.")}
           </p>
         ) : null}
         <FormError message={actionError ?? undefined} />
 
-        {editable && folder.publisherCount > 0 ? (
+        {onAddPost && editable && folder.publisherCount > 0 ? (
           <MutualPromotionPostImport
             folderId={folder.id}
             timezone={timezone}
@@ -298,7 +300,7 @@ export function MutualPromotionFolderDetailModal({
                   history={participant.attributionHistory}
                   showUnsubscribed={participant.role === "PUBLISHER"}
                 />
-                {participant.role === "PAID" ? (
+                {onSaveExpense && participant.role === "PAID" ? (
                   <ExpenseEditor
                     key={`${participant.id}:${participant.expense?.transactionId ?? "new"}`}
                     participantId={participant.id}
@@ -308,6 +310,10 @@ export function MutualPromotionFolderDetailModal({
                     saving={mutating}
                     onSave={onSaveExpense}
                   />
+                ) : participant.expense ? (
+                  <p className="mt-2 text-sm text-neutral-300">
+                    {tx("Expense")}: {moneyLabel(participant.expense.amount, participant.expense.currency)}
+                  </p>
                 ) : null}
               </div>
             ))}
@@ -334,8 +340,8 @@ export function MutualPromotionFolderDetailModal({
                 key={post.id}
                 post={post}
                 index={index}
-                editable={editable}
-                removable={removable}
+                editable={editable && Boolean(onUpdatePost)}
+                removable={removable && Boolean(onRemovePost)}
                 timezone={timezone}
                 startsAt={folder.startsAt}
                 endsAt={folder.endsAt}
@@ -349,7 +355,7 @@ export function MutualPromotionFolderDetailModal({
           </section>
         ) : null}
 
-        {editable && folder.publisherCount > 0 ? (
+        {onActivate && editable && folder.publisherCount > 0 ? (
           <section className="rounded-xl border border-blue-900/70 bg-blue-950/20 p-4">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 items-start gap-3">

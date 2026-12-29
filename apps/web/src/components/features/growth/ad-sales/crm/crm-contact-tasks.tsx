@@ -15,7 +15,7 @@ import {
   isValidTimeInputValue,
   localDateTimeInputToIso,
 } from "@/components/ui/primitives";
-import { IconPicker } from "@/components/icons/icon-picker";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import { telegramAdSalesApi } from "@/lib/api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { formatDateTime } from "@/lib/date-format";
@@ -145,23 +145,18 @@ export function CrmContactTasks({
         }
       >
         <form id="crm-reminder-form" onSubmit={submit} className="space-y-3">
-          <div className="flex items-center gap-2">
-            <IconPicker
-              compact
-              ariaLabel={tx("Reminder emoji")}
-              icon={{ type: "unicode", value: emoji }}
-              onChange={() => undefined}
-              onEmojiChange={(value) => setEmoji(value ?? "⏰")}
-            />
-            <Input
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder={tx("Reminder text")}
-              aria-label={tx("Reminder text")}
-              required
-              autoFocus
-            />
-          </div>
+          <IconNameField
+            label={tx("Reminder text")}
+            picker={{
+              compact: true, ariaLabel: tx("Reminder emoji"), icon: { type: "unicode", value: emoji },
+              onChange: () => undefined, onEmojiChange: (value) => setEmoji(value ?? "⏰"),
+            }}
+            input={{
+              value: title, onChange: (event) => setTitle(event.target.value),
+              placeholder: tx("Reminder text"), "aria-label": tx("Reminder text"), required: true, autoFocus: true,
+            }}
+            classic={(picker, input) => <div className="flex items-center gap-2">{picker}{input}</div>}
+          />
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <FormField label={tx("Reminder owner")}>
