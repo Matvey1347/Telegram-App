@@ -15,6 +15,7 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 import { TelegramChannelGptContextExporter } from './telegram-channel-gpt-context-exporter.service';
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
 import { TelegramChannelPostJobsController } from './telegram-channel-post-jobs.controller';
+import { TelegramChannelRescheduleAdmissionService } from './telegram-channel-reschedule-admission.service';
 import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelsService } from './telegram-channels.service';
@@ -127,8 +128,9 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
           apply: spy('apply', () => a),
           rerollDay: spy('reroll', () => a),
         })),
-        scoped(TelegramManagedPostScheduledResetService, (a) => ({
-          rescheduleChannelScheduledPosts: spy('rescheduleAll', () => a),
+        { provide: TelegramManagedPostScheduledResetService, useValue: {} },
+        scoped(TelegramChannelRescheduleAdmissionService, (a) => ({
+          admit: spy('rescheduleJob', () => a),
         })),
         scoped(TelegramPostScheduleBatchAdmissionService, (a) => ({
           admit: spy('batchJob', () => a),
@@ -180,14 +182,9 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       'sequence',
     ],
     [
-      'reschedule-all',
-      '/telegram-channels/c1/managed-posts/reschedule-all',
-      'rescheduleAll',
-    ],
-    [
-      'reschedule-all-stream',
-      '/telegram-channels/c1/managed-posts/reschedule-all-stream',
-      'rescheduleAll',
+      'reschedule-job',
+      '/telegram-channels/c1/managed-posts/reschedule-jobs',
+      'rescheduleJob',
     ],
     [
       'planner-apply',
@@ -239,17 +236,19 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
   );
 
   it.each([
-    ['c1/managed-posts/schedule-batch', 'BATCH'],
-    ['c1/managed-posts/schedule-batch-stream', 'BATCH'],
-    ['post-groups/g1/schedule-sequence', 'SEQUENCE'],
-    ['post-groups/g1/schedule-sequence-stream', 'SEQUENCE'],
+    ['c1/managed-posts/schedule-batch', 'SCHEDULE_BATCH'],
+    ['c1/managed-posts/schedule-batch-stream', 'SCHEDULE_BATCH'],
+    ['post-groups/g1/schedule-sequence', 'SCHEDULE_SEQUENCE'],
+    ['post-groups/g1/schedule-sequence-stream', 'SCHEDULE_SEQUENCE'],
+    ['c1/managed-posts/reschedule-all', 'RESCHEDULE'],
+    ['c1/managed-posts/reschedule-all-stream', 'RESCHEDULE'],
   ])(
     '%s tells an out of date page to refresh and schedules nothing',
     async (route, name) => {
       const res = await post(`/telegram-channels/${route}`, 'scheduler');
       expect(res.status).toBe(410);
       expect(res.body).toMatchObject({
-        code: `TELEGRAM_POST_SCHEDULE_${name}_RETIRED`,
+        code: `TELEGRAM_POST_${name}_RETIRED`,
       });
       expect(calls).toEqual([]);
     },

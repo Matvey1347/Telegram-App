@@ -193,11 +193,11 @@ function harness(options?: {
     revisions as never,
     groups as never,
     cancellation as never,
-    rescheduler,
   );
   return {
     cancellation,
     service,
+    rescheduler,
     access,
     recoveryPublisherIds,
     prisma,
@@ -226,7 +226,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       scheduledAt: new Date(Date.now() - 60_000),
       origin: 'MANUAL',
     };
-    const { service, publication, findManyInputs, mtproto } = harness({
+    const { rescheduler, publication, findManyInputs, mtproto } = harness({
       posts: [future, overdue],
     });
     const progress: string[] = [];
@@ -239,7 +239,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
         return Promise.resolve({ id: 'rescheduled' });
       },
     );
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
       (item, current, total) => {
@@ -289,7 +289,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
   });
 
   it('does not cancel or draft an overdue post when published history is incomplete', async () => {
-    const { service, mtproto, publication } = harness({
+    const { rescheduler, mtproto, publication } = harness({
       posts: [scheduledPost()],
     });
     mtproto.getManagedPostMessages.mockResolvedValue({
@@ -298,7 +298,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       recentPublished: [],
       recentPublishedComplete: false,
     });
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -313,9 +313,10 @@ describe('TelegramManagedPostScheduledResetService', () => {
       scheduledAt: new Date(Date.now() - 60_000),
       origin: 'MANUAL',
     };
-    const { service, identity, mtproto, publication, updateInputs } = harness({
-      posts: [overdue],
-    });
+    const { rescheduler, identity, mtproto, publication, updateInputs } =
+      harness({
+        posts: [overdue],
+      });
     mtproto.getScheduledHistory.mockResolvedValue([]);
     mtproto.getManagedPostMessages.mockResolvedValue({
       published: [
@@ -330,7 +331,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       messageIds: ['501'],
       matchedMessage: { date: new Date().toISOString() },
     } as never);
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -355,10 +356,10 @@ describe('TelegramManagedPostScheduledResetService', () => {
       scheduleMode: 'LOCAL',
       scheduledAt: new Date(Date.now() + 60_000),
     };
-    const { service, publication, mtproto } = harness({ posts: [local] });
+    const { rescheduler, publication, mtproto } = harness({ posts: [local] });
     const progress: string[] = [];
 
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
       (item) => progress.push(item.stage),
@@ -376,9 +377,9 @@ describe('TelegramManagedPostScheduledResetService', () => {
       scheduledAt: new Date(Date.now() + 60_000),
       telegramScheduledMessageIds: [],
     };
-    const { service, publication } = harness({ posts: [missingIds] });
+    const { rescheduler, publication } = harness({ posts: [missingIds] });
 
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -396,11 +397,11 @@ describe('TelegramManagedPostScheduledResetService', () => {
       scheduledAt: new Date(Date.now() + 60_000),
       origin: 'MANUAL',
     };
-    const { service, publication } = harness({ posts: [future] });
+    const { rescheduler, publication } = harness({ posts: [future] });
     publication.publishManagedPost.mockRejectedValueOnce(
       new Error('Telegram unavailable'),
     );
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -424,7 +425,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       scheduledAt: new Date(Date.now() + 120_000),
       telegramScheduledMessageIds: ['101'],
     };
-    const { service, mtproto, publication, access } = harness({
+    const { rescheduler, mtproto, publication, access } = harness({
       posts: [unavailableSenderPost, availableSenderPost],
     });
     access.connectedAccount.mockImplementation(
@@ -442,7 +443,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       new Error('Sender session unavailable'),
     );
 
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -470,13 +471,13 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ...scheduledPost(),
       scheduledAt: new Date(Date.now() + 120_000),
     };
-    const { service, prisma, publication, mtproto } = harness({
+    const { rescheduler, prisma, publication, mtproto } = harness({
       posts: [future],
     });
     prisma.telegramManagedPost.findMany
       .mockResolvedValueOnce([future])
       .mockResolvedValueOnce([{ ...future, id: 'protected-advertisement' }]);
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -487,13 +488,13 @@ describe('TelegramManagedPostScheduledResetService', () => {
   });
 
   it('blocks concurrent recovery before any Telegram write', async () => {
-    const { service, prisma, publication } = harness({
+    const { rescheduler, prisma, publication } = harness({
       posts: [
         { ...scheduledPost(), scheduledAt: new Date(Date.now() + 60_000) },
       ],
     });
     prisma.telegramManagedPost.updateMany.mockResolvedValue({ count: 0 });
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -503,8 +504,8 @@ describe('TelegramManagedPostScheduledResetService', () => {
   });
 
   it('does not draft an overdue post which is still in the sender queue', async () => {
-    const { service, publication, updateInputs } = harness();
-    const result = await service.rescheduleChannelScheduledPosts(
+    const { service, rescheduler, publication, updateInputs } = harness();
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -532,10 +533,15 @@ describe('TelegramManagedPostScheduledResetService', () => {
             }
           : {}),
       };
-      const { service, mtproto, updateInputs, publication, findManyInputs } =
-        harness({ posts: [post] });
+      const {
+        rescheduler,
+        mtproto,
+        updateInputs,
+        publication,
+        findManyInputs,
+      } = harness({ posts: [post] });
       mtproto.getScheduledHistory.mockResolvedValue([]);
-      const plan = await service.listChannelRescheduleCandidates(
+      const plan = await rescheduler.listChannelRescheduleCandidates(
         'user-1',
         'channel-1',
       );
@@ -553,7 +559,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
           ],
         },
       });
-      const result = await service.rescheduleChannelScheduledPosts(
+      const result = await rescheduler.rescheduleChannelScheduledPosts(
         'user-1',
         'channel-1',
         undefined,
@@ -580,9 +586,9 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ...scheduledPost(),
       scheduledAt: new Date(Date.now() - 60_000),
     };
-    const { service, mtproto, updateInputs } = harness({ posts: [post] });
+    const { rescheduler, mtproto, updateInputs } = harness({ posts: [post] });
     mtproto.getScheduledHistory.mockResolvedValue([]);
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -595,7 +601,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ...scheduledPost(),
       imageUrls: ['https://example.invalid/fixture.jpg'],
     };
-    const { service, mtproto, updateInputs } = harness({ posts: [post] });
+    const { rescheduler, mtproto, updateInputs } = harness({ posts: [post] });
     mtproto.getScheduledHistory.mockResolvedValue([]);
     mtproto.getManagedPostMessages.mockResolvedValue({
       published: [],
@@ -610,7 +616,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
         },
       ],
     } as never);
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -621,7 +627,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
   });
 
   it('keeps an uncertain native reschedule claimed so a repeat cannot blindly resend', async () => {
-    const { service, prisma, publication } = harness({
+    const { rescheduler, prisma, publication } = harness({
       posts: [
         { ...scheduledPost(), scheduledAt: new Date(Date.now() + 60_000) },
       ],
@@ -629,7 +635,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
     publication.publishManagedPost.mockRejectedValue(
       new Error('connection lost'),
     );
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -638,7 +644,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
   });
 
   it('reports blocked original sender instead of treating another account queue as cancellation proof', async () => {
-    const { service, mtproto, publication } = harness({
+    const { rescheduler, mtproto, publication } = harness({
       posts: [
         { ...scheduledPost(), scheduledAt: new Date(Date.now() + 60_000) },
       ],
@@ -646,7 +652,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
     mtproto.getScheduledHistory.mockRejectedValue(
       new Error('AUTH_KEY_UNREGISTERED'),
     );
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -656,18 +662,18 @@ describe('TelegramManagedPostScheduledResetService', () => {
   });
 
   it('rechecks the native queue before restoring a subsequently missing future schedule', async () => {
-    const { service, mtproto, publication } = harness({
+    const { rescheduler, mtproto, publication } = harness({
       posts: [
         { ...scheduledPost(), scheduledAt: new Date(Date.now() + 60_000) },
       ],
     });
     expect(
-      (await service.rescheduleChannelScheduledPosts('user-1', 'channel-1'))
+      (await rescheduler.rescheduleChannelScheduledPosts('user-1', 'channel-1'))
         .rescheduledCount,
     ).toBe(1);
     mtproto.getScheduledHistory.mockResolvedValue([]);
     expect(
-      (await service.rescheduleChannelScheduledPosts('user-1', 'channel-1'))
+      (await rescheduler.rescheduleChannelScheduledPosts('user-1', 'channel-1'))
         .rescheduledCount,
     ).toBe(1);
     expect(publication.publishManagedPost).toHaveBeenCalledTimes(2);
@@ -680,7 +686,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       scheduledAt: new Date(Date.now() + 120_000),
       imageUrls: ['https://images.example.invalid/expired-original.jpg'],
     };
-    const { service, mtproto, publication } = harness({ posts: [future] });
+    const { rescheduler, mtproto, publication } = harness({ posts: [future] });
     mtproto.getScheduledHistory.mockResolvedValue([
       {
         id: '101',
@@ -696,7 +702,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ).toBeUndefined();
       return { id: future.id };
     });
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -717,8 +723,13 @@ describe('TelegramManagedPostScheduledResetService', () => {
         ...scheduledPost(),
         scheduledAt: new Date(Date.now() + 120_000),
       };
-      const { access, mtproto, publication, recoveryPublisherIds, service } =
-        harness({ posts: [post] });
+      const {
+        access,
+        mtproto,
+        publication,
+        recoveryPublisherIds,
+        rescheduler,
+      } = harness({ posts: [post] });
       recoveryPublisherIds.mockResolvedValue(['alternate']);
       access.connectedAccount
         .mockResolvedValueOnce({ id: 'alternate' })
@@ -739,7 +750,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
         );
         return { id: post.id };
       });
-      const result = await service.rescheduleChannelScheduledPosts(
+      const result = await rescheduler.rescheduleChannelScheduledPosts(
         'user-1',
         'channel-1',
       );
@@ -756,14 +767,14 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ...scheduledPost(),
       scheduledAt: new Date(Date.now() + 120_000),
     };
-    const { publication, prisma, service } = harness({ posts: [post] });
+    const { publication, prisma, rescheduler } = harness({ posts: [post] });
     publication.publishManagedPost.mockRejectedValue(
       telegramPostsBadRequest(
         'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
         'No connected source has posting permission',
       ),
     );
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -782,7 +793,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ...scheduledPost(),
       scheduledAt: new Date(Date.now() + 120_000),
     };
-    const { service, mtproto, publication } = harness({ posts: [future] });
+    const { rescheduler, mtproto, publication } = harness({ posts: [future] });
     mtproto.getScheduledHistory.mockResolvedValue([
       {
         id: '101',
@@ -797,7 +808,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ).toBeUndefined();
       return { id: 'rescheduled' };
     });
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -814,7 +825,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       scheduledAt: new Date(Date.now() + 120_000),
       telegramScheduledMessageIds: ['101', '103'],
     };
-    const { service, mtproto, publication } = harness({ posts: [future] });
+    const { rescheduler, mtproto, publication } = harness({ posts: [future] });
     mtproto.getScheduledHistory.mockResolvedValue([
       {
         id: '101',
@@ -823,7 +834,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
         hasMedia: true,
       },
     ] as never);
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -837,7 +848,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ...scheduledPost(),
       scheduledAt: new Date(Date.now() + 120_000),
     };
-    const { service, mtproto, publication, prisma } = harness({
+    const { rescheduler, mtproto, publication, prisma } = harness({
       posts: [future],
     });
     mtproto.getScheduledHistory.mockResolvedValue([]);
@@ -847,7 +858,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       );
       return { id: 'rescheduled' };
     });
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -870,7 +881,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ...scheduledPost(),
       scheduledAt: new Date(Date.now() + 10 * 86_400_000),
     };
-    const { service, mtproto, publication } = harness({ posts: [future] });
+    const { rescheduler, mtproto, publication } = harness({ posts: [future] });
     mtproto.getScheduledHistory.mockResolvedValue([]);
     mtproto.getManagedPostMessages.mockResolvedValue({
       published: [],
@@ -885,7 +896,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
         },
       ],
     } as never);
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -899,7 +910,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       scheduledAt: new Date(Date.now() + 120_000),
       text: '**Invoice** №___: [details](https://example.com/invoice)',
     };
-    const { service, mtproto, publication, identity } = harness({
+    const { rescheduler, mtproto, publication, identity } = harness({
       posts: [future],
     });
     identity.normalizedPlainText = normalizeManagedPostMarkup;
@@ -917,7 +928,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
         },
       ],
     } as never);
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -930,7 +941,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ...scheduledPost(),
       scheduledAt: new Date(Date.now() + 120_000),
     };
-    const { service, mtproto, publication } = harness({ posts: [future] });
+    const { rescheduler, mtproto, publication } = harness({ posts: [future] });
     mtproto.getScheduledHistory.mockResolvedValue([]);
     mtproto.getManagedPostMessages.mockResolvedValue({
       published: [],
@@ -938,7 +949,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       recentPublished: [],
       recentPublishedComplete: false,
     } as never);
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -952,10 +963,10 @@ describe('TelegramManagedPostScheduledResetService', () => {
       scheduledAt: new Date(Date.now() + 120_000),
     };
     const second = { ...future, id: 'second' };
-    const { service, publication, prisma } = harness({
+    const { rescheduler, publication, prisma } = harness({
       posts: [future, second],
     });
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -974,10 +985,10 @@ describe('TelegramManagedPostScheduledResetService', () => {
       scheduledAt: new Date(Date.now() + 120_000),
     };
     const second = { ...future, id: 'source-b', sourceId: 'account-b' };
-    const { service, publication, prisma } = harness({
+    const { rescheduler, publication, prisma } = harness({
       posts: [future, second],
     });
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -995,9 +1006,9 @@ describe('TelegramManagedPostScheduledResetService', () => {
       sourceId: null as unknown as string,
       scheduledAt: new Date(Date.now() + 120_000),
     };
-    const { service, mtproto, publication } = harness({ posts: [future] });
+    const { rescheduler, mtproto, publication } = harness({ posts: [future] });
     mtproto.getScheduledHistory.mockResolvedValue([]);
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -1011,8 +1022,8 @@ describe('TelegramManagedPostScheduledResetService', () => {
       scheduledAt: new Date(Date.now() + 120_000),
       telegramScheduledMessageIds: ['101', '103'],
     };
-    const { service, publication, mtproto } = harness({ posts: [future] });
-    const result = await service.rescheduleChannelScheduledPosts(
+    const { rescheduler, publication, mtproto } = harness({ posts: [future] });
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -1026,11 +1037,11 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ...scheduledPost(),
       scheduledAt: new Date(Date.now() + 120_000),
     };
-    const { service, mtproto, publication } = harness({ posts: [future] });
+    const { rescheduler, mtproto, publication } = harness({ posts: [future] });
     mtproto.getScheduledHistory.mockResolvedValue([
       { id: '999', text: ' Body ' },
     ] as never);
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
@@ -1047,13 +1058,13 @@ describe('TelegramManagedPostScheduledResetService', () => {
         ...(evidence === 'published-id' ? { telegramMessageIds: ['999'] } : {}),
         ...(evidence === 'attempt' ? { deliveryAttemptCount: 1 } : {}),
       };
-      const { service, mtproto, publication, prisma } = harness({
+      const { rescheduler, mtproto, publication, prisma } = harness({
         posts: [future],
       });
       mtproto.getScheduledHistory.mockResolvedValue([]);
       if (evidence === 'journal')
         prisma.telegramManagedPostSendOperation.count.mockResolvedValue(1);
-      const result = await service.rescheduleChannelScheduledPosts(
+      const result = await rescheduler.rescheduleChannelScheduledPosts(
         'user-1',
         'channel-1',
       );
@@ -1069,7 +1080,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
         ...scheduledPost(),
         scheduledAt: new Date(Date.now() + 1_000),
       };
-      const { service, mtproto, publication, prisma } = harness({
+      const { rescheduler, mtproto, publication, prisma } = harness({
         posts: [future],
       });
       mtproto.getScheduledHistory.mockResolvedValue([]);
@@ -1079,7 +1090,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
           return 0;
         },
       );
-      const result = await service.rescheduleChannelScheduledPosts(
+      const result = await rescheduler.rescheduleChannelScheduledPosts(
         'user-1',
         'channel-1',
       );
@@ -1095,19 +1106,19 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ...scheduledPost(),
       scheduledAt: new Date(Date.now() + 120_000),
     };
-    const { service, prisma, publication } = harness({ posts: [future] });
+    const { rescheduler, prisma, publication } = harness({ posts: [future] });
     publication.publishManagedPost.mockImplementation(async () => {
       prisma.telegramManagedPost.findMany.mockResolvedValue([]);
       throw new Error('Telegram scheduling failed after native cancellation');
     });
-    const initial = await service.rescheduleChannelScheduledPosts(
+    const initial = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
       undefined,
       [future.id],
     );
     expect(initial.failedPostIds).toEqual([future.id]);
-    const retry = await service.rescheduleChannelScheduledPosts(
+    const retry = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
       undefined,
@@ -1134,11 +1145,11 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ...scheduledPost(),
       scheduledAt: new Date(Date.now() + 120_000),
     };
-    const { service, publication, findManyInputs } = harness({
+    const { rescheduler, publication, findManyInputs } = harness({
       posts: [future],
     });
     const progress = jest.fn();
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
       progress,
@@ -1169,7 +1180,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
   });
 
   it('retains completed publication and draft outcomes when retrying a disconnected stream', async () => {
-    const { service, prisma, publication } = harness({ posts: [] });
+    const { rescheduler, prisma, publication } = harness({ posts: [] });
     prisma.telegramManagedPost.findMany
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
@@ -1186,7 +1197,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
           telegramIdVerificationStatus: 'UNKNOWN',
         },
       ]);
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
       undefined,
@@ -1226,7 +1237,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
   });
 
   it('keeps unverified published statuses actionable rather than claiming confirmed delivery', async () => {
-    const { service, prisma } = harness({ posts: [] });
+    const { rescheduler, prisma } = harness({ posts: [] });
     prisma.telegramManagedPost.findMany
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
@@ -1237,7 +1248,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
           telegramIdVerificationStatus: 'UNKNOWN',
         },
       ]);
-    const result = await service.rescheduleChannelScheduledPosts(
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
       undefined,
@@ -1251,8 +1262,8 @@ describe('TelegramManagedPostScheduledResetService', () => {
   });
 
   it('does not invent missing-ID errors for the default current scheduled plan', async () => {
-    const { service } = harness({ posts: [] });
-    const result = await service.rescheduleChannelScheduledPosts(
+    const { rescheduler } = harness({ posts: [] });
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );

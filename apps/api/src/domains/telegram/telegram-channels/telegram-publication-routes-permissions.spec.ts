@@ -123,7 +123,6 @@ describe('telegram publication routes: reset-scheduled-to-drafts', () => {
     const controller = new TelegramManagedPostRecoveryController(
       scheduledReset as never,
       {} as never,
-      {} as never,
       authorization(granted) as never,
     );
     return { controller, scheduledReset };

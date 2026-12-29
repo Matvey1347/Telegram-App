@@ -60,6 +60,8 @@ export class TelegramManagedPostReschedulerService {
       total: number,
     ) => void,
     postIds?: string[],
+    /** Runs before each post and may end the operation by throwing. */
+    beforePost?: () => Promise<void>,
   ): Promise<RescheduleChannelScheduledPostsResult> {
     postIds = postIds ? [...new Set(postIds)] : undefined;
     const workspaceId = await this.support.workspace(userId);
@@ -227,6 +229,10 @@ export class TelegramManagedPostReschedulerService {
       );
     for (const [index, post] of posts.entries()) {
       const current = index + 1;
+      await beforePost?.().catch((error: unknown) => {
+        this.support.invalidateTelegramChannelReadCache(userId, workspaceId);
+        throw error;
+      });
       progressFor(index, post, 'RECONCILING_TELEGRAM');
       const scheduledAt = post.scheduledAt;
       const scheduledIds = post.telegramScheduledMessageIds ?? [];
@@ -547,17 +553,22 @@ export class TelegramManagedPostReschedulerService {
   }
 
   async listChannelRescheduleCandidates(userId: string, channelId: string) {
+    const { posts } = await this.planChannelReschedule(userId, channelId);
+    return { channelId, postIds: posts.map(({ id }) => id) };
+  }
+
+  async planChannelReschedule(userId: string, channelId: string) {
     const workspaceId = await this.support.workspace(userId);
     const channel = await this.prisma.telegramChannel.findFirst({
       where: { id: channelId, workspaceId, isActive: true },
-      select: { id: true },
+      select: { id: true, title: true },
     });
     if (!channel) throw telegramChannelNotFound();
     const posts = await this.prisma.telegramManagedPost.findMany({
       where: channelReschedulePostWhere(workspaceId, channelId),
       orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
-      select: { id: true },
+      select: { id: true, title: true, telegramScheduledMessageIds: true },
     });
-    return { channelId, postIds: posts.map(({ id }) => id) };
+    return { channel, posts };
   }
 }

@@ -118,6 +118,7 @@ export const workspaceJobKinds: Partial<
   "ad_sale.cancel_publications": adSaleCancellation,
   "ad_sale.edit": adSaleEdit,
   "posts.schedule_batch": channelPosts("workspaceJobs.kind.posts.schedule_batch"),
+  "posts.reschedule_channel": channelPosts("workspaceJobs.kind.posts.reschedule_channel"),
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,

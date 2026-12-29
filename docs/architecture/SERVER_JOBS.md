@@ -458,6 +458,7 @@ export type WorkspaceJobKind =
   | "ad_sale.edit"
   | "ad_sale.cancel_publications"
   | "posts.schedule_batch"
+  | "posts.reschedule_channel"
   // только после журнала шагов живой отправки (раздел 2):
   | "cross_promotion.publish_now"
   | "cross_promotion.publication_update";
@@ -1130,6 +1131,20 @@ guard: после проверки входа, до проверки тела з
       пропущенные по условиям посты в задание не попадают. Окно закрывается после
       приёма. Старые маршруты отвечают `410`
       `TELEGRAM_POST_SCHEDULE_SEQUENCE_RETIRED`.
+    - 15г (сделано): «Перепланировать все» —
+      `POST /telegram-channels/:id/managed-posts/reschedule-jobs` (202, право
+      `posts.schedule`), вид `posts.reschedule_channel`. Список постов составляет
+      сервер при приёме; в `payload` лежат их номера в очереди Telegram. Пост,
+      чьи номера сменились, уже перепланирован и после обрыва не берётся.
+      Захваты, журнал и поиск уже вышедшей публикации остаются в
+      `TelegramManagedPostReschedulerService`, очередь Telegram читается один раз
+      на 100 постов. Пост, чьё время прошло, возвращается в черновики и назван в
+      итоге. Повтор в открытом окне берёт то же задание и только оставшиеся
+      посты; если повторять нечего или окно открыто заново, канал проверяется
+      сначала. `deadlineAt` не ставится: это проверка канала, а не публикация, и
+      прошедший срок одного поста запретил бы автоповтор остальным. Старые
+      `reschedule-all`, `reschedule-all-stream` и `reschedule-managed-posts-plan`
+      отвечают `410` `TELEGRAM_POST_RESCHEDULE_RETIRED`.
 
 ## 6. Приёмка первого этапа
 

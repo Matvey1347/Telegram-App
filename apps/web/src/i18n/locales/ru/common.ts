@@ -594,6 +594,7 @@ const common = {
   "workspaceJobs.kind.cross_promotion.schedule": "Планирование взаимопиара",
   "workspaceJobs.kind.cross_promotion.remove": "Удаление взаимопиара",
   "workspaceJobs.kind.posts.schedule_batch": "Планирование публикаций",
+  "workspaceJobs.kind.posts.reschedule_channel": "Проверка и перепланирование постов",
   "workspaceJobs.queued": "Ждёт в очереди…",
   "workspaceJobs.stopping": "Останавливаю…",
   "workspaceJobs.phase.VALIDATING": "Проверяю данные",
@@ -639,6 +640,8 @@ const common = {
     "Добавьте текст для Telegram или хотя бы одно изображение.",
   "telegramPosts.errors.invalidSchedule":
     "Укажите корректные дату и время публикации.",
+  "telegramPosts.errors.nothingToReschedule": "В канале нет запланированных постов.",
+  "telegramPosts.errors.returnedToDraft": "Время публикации прошло, пост снова в черновиках.",
   "telegramPosts.errors.scheduleInPast":
     "Время публикации должно быть в будущем.",
   "telegramPosts.errors.scheduleDuplicate":
