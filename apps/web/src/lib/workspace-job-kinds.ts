@@ -9,8 +9,10 @@ import {
   dashboardKeys,
   memberFinanceKeys,
   networkKeys,
+  telegramAiPostingKeys,
   telegramAdSalesKeys as channelAdSaleKeys,
   telegramChannelKeys,
+  telegramContentHypothesisKeys,
   telegramPostKeys,
   telegramPublicationScheduleKeys,
 } from "@/lib/query-keys";
@@ -111,6 +113,21 @@ const channelPosts = (title: TranslationKey): WorkspaceJobKindPresentation => ({
   ],
 });
 
+/** An import file also brings groups, hypotheses, spheres and rubrics. */
+const unifiedImport: WorkspaceJobKindPresentation = {
+  title: "workspaceJobs.kind.posts.unified_import",
+  refresh: (job) => [
+    ...channelPosts("workspaceJobs.kind.posts.unified_import").refresh(job),
+    ...(job.subject
+      ? [
+          telegramContentHypothesisKeys.list(job.subject.id),
+          telegramContentHypothesisKeys.postOptions(job.subject.id),
+          telegramAiPostingKeys.settings(job.subject.id),
+        ]
+      : []),
+  ],
+};
+
 export const workspaceJobKinds: Partial<
   Record<WorkspaceJobKind, WorkspaceJobKindPresentation>
 > = {
@@ -119,6 +136,7 @@ export const workspaceJobKinds: Partial<
   "ad_sale.edit": adSaleEdit,
   "posts.schedule_batch": channelPosts("workspaceJobs.kind.posts.schedule_batch"),
   "posts.reschedule_channel": channelPosts("workspaceJobs.kind.posts.reschedule_channel"),
+  "posts.unified_import": unifiedImport,
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,

@@ -290,7 +290,8 @@ export class TelegramPostGroupsService {
     );
   }
 
-  async createPostGroup(userId: string, dto: CreatePostGroupDto) {
+  /** With `id`, a repeated call returns the group made the first time. */
+  async createPostGroup(userId: string, dto: CreatePostGroupDto, id?: string) {
     await this.telegramChannelSchemaCompatibilityService.ensurePostGroupSystemColumnsAvailable();
     const membership =
       await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
@@ -303,6 +304,16 @@ export class TelegramPostGroupsService {
       select: { id: true },
     });
     if (!channel) throw telegramChannelNotFound();
+    if (
+      id &&
+      (await this.prisma.postGroup.count({
+        where: { id, workspaceId: membership.workspaceId },
+      }))
+    )
+      return this.telegramPostGroupStore.postGroupForWorkspace(
+        membership.workspaceId,
+        id,
+      );
     const title = dto.title.trim();
     if (!title)
       throw telegramPostsBadRequest(
@@ -357,6 +368,7 @@ export class TelegramPostGroupsService {
       }
       const group = await tx.postGroup.create({
         data: {
+          id,
           workspaceId: membership.workspaceId,
           telegramChannelId: channel.id,
           title,

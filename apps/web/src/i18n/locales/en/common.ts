@@ -536,6 +536,7 @@ const common = {
   "workspaceJobs.kind.cross_promotion.remove": "Deleting mutual promotion",
   "workspaceJobs.kind.posts.schedule_batch": "Scheduling posts",
   "workspaceJobs.kind.posts.reschedule_channel": "Checking and rescheduling posts",
+  "workspaceJobs.kind.posts.unified_import": "Importing groups and posts",
   "workspaceJobs.queued": "Waiting in the queue…",
   "workspaceJobs.stopping": "Stopping…",
   "workspaceJobs.phase.VALIDATING": "Checking the data",
@@ -602,6 +603,9 @@ const common = {
     "The image could not be downloaded. Check the image link or upload it again, then retry.",
   "telegramPosts.errors.importRowInvalid":
     "An import row contains invalid data.",
+  "telegramPosts.errors.importRowFailed": "The import row was not carried out.",
+  "telegramPosts.errors.importDependencyFailed":
+    "A row this one depends on was not carried out.",
   "telegramPosts.errors.notEditable": "This post cannot be edited.",
   "telegramPosts.errors.notScheduled": "This post is not scheduled.",
   "telegramPosts.errors.batchLimitExceeded":

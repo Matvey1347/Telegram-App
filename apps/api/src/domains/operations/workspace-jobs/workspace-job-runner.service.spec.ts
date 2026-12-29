@@ -15,7 +15,7 @@ import {
   WorkspaceJobRegistry,
   WorkspaceJobStop,
   type WorkspaceJobKindDefinition,
-  type WorkspaceJobRunContext,
+  type WorkspaceJobKeepingContext,
   type WorkspaceJobRunResult,
 } from './workspace-job-registry.service';
 import { WORKSPACE_JOB_LEASE_MS } from './workspace-job-run-session';
@@ -25,7 +25,7 @@ import { WORKSPACE_JOB_RETENTION_MS } from './workspace-job.mapper';
 type Row = Record<string, unknown> & { id: string };
 type Where = Record<string, unknown>;
 type Handler = (
-  context: WorkspaceJobRunContext,
+  context: WorkspaceJobKeepingContext,
 ) => Promise<WorkspaceJobRunResult>;
 
 const HOUR = 3_600_000;
@@ -363,6 +363,26 @@ describe('WorkspaceJobRunner', () => {
       expect(job).toMatchObject({ status, result: { a: 'DONE' } });
     },
   );
+
+  it('works the results out from the payload the last run kept', async () => {
+    const table = jobTable();
+    table.add();
+    const result = jest.fn().mockResolvedValue({});
+    startProcess(
+      table,
+      ({ keep }) => {
+        keep({ drafts: 2 });
+        return Promise.resolve({ status: 'SUCCEEDED' });
+      },
+      undefined,
+      result,
+    ).wake();
+    await settle();
+    expect(result).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: { drafts: 2 } }),
+      [],
+    );
+  });
 
   it('ends a job whose results cannot be read, without an older one', async () => {
     const table = jobTable();
