@@ -7,10 +7,10 @@ import type {
   WorkspaceJob,
   WorkspaceJobAdmission,
 } from "@telegram-system/shared";
-import { useJobAdmission } from "@/hooks/use-job-admission";
+import { answerLost, useJobAdmission } from "@/hooks/use-job-admission";
 import { safeApiErrorMessage } from "@/i18n/error-localization";
 import type { TranslationKey } from "@/i18n/catalog";
-import { telegramChannelsApi } from "@/lib/api";
+import { telegramChannelsApi, workspaceJobsApi } from "@/lib/api";
 import { workspaceJobEnd } from "@/lib/workspace-job-end";
 import { useI18n } from "@/providers/i18n-provider";
 import { useWorkspaceJobs } from "@/providers/workspace-jobs-provider";
@@ -28,7 +28,8 @@ export type FileImportEnd = {
 type Sent = {
   /** The rows as they would be sent again: their text names the request. */
   file: string;
-  job: WorkspaceJob;
+  /** No job means that the answer to the request did not come. */
+  job: { id: string; canRetry: boolean } | null;
   /** Where each of these rows was in the file of the job. */
   places: number[];
   /** Without its outcome nobody knows which rows are done. */
@@ -37,9 +38,10 @@ type Sent = {
 
 /**
  * Imports a file of rows as a server job, so the window and the page may be
- * closed. While they are open the answer says which rows are done. The same
- * rows are never sent as another job as long as the first one may have done
- * them: a lost outcome is read again, and what is left goes on in that job.
+ * closed. While they are open the answer says which rows are done. As long as
+ * nobody knows that, the window keeps the rows from being edited (`isUnread`)
+ * and the next run only reads the outcome: a changed file would create the
+ * finished rows again. What is left then goes on in the same job.
  */
 export function useFileImportJob<Row>(
   channelId: string,
@@ -51,12 +53,12 @@ export function useFileImportJob<Row>(
 ) {
   const client = useQueryClient();
   const admit = useJobAdmission();
-  const { retry } = useWorkspaceJobs();
+  const { retry, track } = useWorkspaceJobs();
   const { locale, t } = useI18n();
   const [asking, setAsking] = useState(false);
   const [running, setRunning] = useState<WorkspaceJob | null>(null);
   const [error, setError] = useState("");
-  const sent = useRef<Sent | null>(null);
+  const [sent, setSent] = useState<Sent | null>(null);
   const left = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -64,27 +66,38 @@ export function useFileImportJob<Row>(
     return () => controller.abort();
   }, [channelId]);
 
+  const fileOf = (rows: Row[], scope: unknown = null) =>
+    JSON.stringify([channelId, scope, rows]);
+  const isUnread = (rows: Row[], scope?: unknown) =>
+    Boolean(sent && !sent.read && sent.file === fileOf(rows, scope));
+
   /** `scope` is what else decides how the rows are imported. */
   const run = async (
     rows: Row[],
     scope: unknown = null,
   ): Promise<FileImportEnd | null> => {
     const signal = left.current?.signal;
-    const fileOf = (left: Row[]) => JSON.stringify([channelId, scope, left]);
-    const file = fileOf(rows);
-    const known = sent.current?.file === file ? sent.current : null;
-    let begun = Boolean(known && !known.read);
+    const file = fileOf(rows, scope);
+    const known = sent?.file === file ? sent : null;
+    const unread = known && !known.read ? known : null;
+    const again = known?.read && known.job?.canRetry ? known : null;
+    const places =
+      (unread ?? again)?.places ?? rows.map((_, index) => index);
+    let begun = Boolean(unread?.job);
     setAsking(true);
     setError("");
+    const wait = (job: Sent["job"]) =>
+      setSent({ file, job, places, read: false });
+    wait((unread ?? again)?.job ?? null);
     try {
       let job: WorkspaceJob;
-      let places = rows.map((_, index) => index);
-      if (known && (!known.read || known.job.canRetry)) {
-        job = known.read ? await retry(known.job.id) : known.job;
-        places = known.places;
-      } else job = await admit(file, (key) => admitRows(rows, key));
+      if (unread?.job) {
+        job = await workspaceJobsApi.get(unread.job.id);
+        track(job);
+      } else if (again?.job) job = await retry(again.job.id);
+      else job = await admit(file, (key) => admitRows(rows, key));
       begun = true;
-      sent.current = { file, job, places, read: false };
+      wait(job);
       setAsking(false);
       setRunning(job);
       const end = await workspaceJobEnd(client, job, signal);
@@ -99,12 +112,12 @@ export function useFileImportJob<Row>(
       if (signal?.aborted) return null;
       const isLeft = (_: unknown, index: number) =>
         !finished.has(places[index]);
-      sent.current = {
-        file: fileOf(rows.filter(isLeft)),
+      setSent({
+        file: fileOf(rows.filter(isLeft), scope),
         job: end,
         places: places.filter(isLeft),
         read: true,
-      };
+      });
       return {
         status: end.status,
         done: new Set(
@@ -119,8 +132,10 @@ export function useFileImportJob<Row>(
       };
     } catch (thrown) {
       if (signal?.aborted) return null;
+      const lost = begun || answerLost(thrown);
+      if (!lost) setSent(null);
       setError(
-        begun
+        lost
           ? t("telegram.posts.import.unifiedUnread")
           : safeApiErrorMessage(
               (thrown as Error | null)?.cause ?? thrown,
@@ -138,6 +153,7 @@ export function useFileImportJob<Row>(
 
   return {
     run,
+    isUnread,
     asking,
     running,
     busy: asking || Boolean(running),

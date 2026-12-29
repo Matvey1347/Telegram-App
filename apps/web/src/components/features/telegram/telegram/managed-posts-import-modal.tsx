@@ -81,6 +81,7 @@ export function ManagedPostsImportModal({
   const [fileName, setFileName] = useState<string | null>(null);
   const {
     run: importOnServer,
+    isUnread,
     busy: importing,
     asking,
     running,
@@ -176,6 +177,14 @@ export function ManagedPostsImportModal({
     }),
     [editableRows],
   );
+  const locked = isUnread(
+    importableRowIndices.map((index) => importRows[index]),
+    importGroupId,
+  );
+  // Also when the window comes back to a channel it left during an import.
+  const shownError =
+    localError ||
+    (locked && !importing ? t("telegram.posts.import.unifiedUnread") : "");
   const canImport = Boolean(channelId) && importableRowIndices.length > 0;
 
   const selectTab = (tab: ImportRowTab) => {
@@ -408,6 +417,7 @@ export function ManagedPostsImportModal({
           content={content}
           fileName={fileName}
           disabled={importing}
+          locked={locked}
           onContent={(nextContent) => applyImportContent(nextContent, null)}
           onFile={(file) => void handleFile(file)}
           onClear={() => applyImportContent("", null)}
@@ -419,7 +429,7 @@ export function ManagedPostsImportModal({
             value={postGroupId}
             options={groupOptions}
             loading={postGroups.isLoading}
-            disabled={importing}
+            disabled={importing || locked}
             error={Boolean(postGroups.error)}
             onChange={setPendingGroupId}
           />
@@ -440,7 +450,7 @@ export function ManagedPostsImportModal({
             selectedRowIndex={selectedRowIndex}
             activeTab={activeTab}
             tabCounts={tabCounts}
-            disabled={importing}
+            disabled={importing || locked}
             channelId={channelId}
             channelTitle={channelTitle}
             channelPhotoUrl={channelPhotoUrl}
@@ -461,12 +471,12 @@ export function ManagedPostsImportModal({
         />
         <FileImportProgress job={running} />
 
-        {localError ? (
+        {shownError ? (
           <p
             role="alert"
             className="rounded-lg border border-rose-800/70 bg-rose-950/25 p-3 text-sm text-rose-200"
           >
-            {localError}
+            {shownError}
           </p>
         ) : null}
       </div>

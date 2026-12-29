@@ -1,3 +1,4 @@
+import { AxiosError } from "axios";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -12,10 +13,12 @@ const mocks = vi.hoisted(() => ({
   outcome: vi.fn(),
   track: vi.fn(),
   retry: vi.fn(),
+  get: vi.fn(),
 }));
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
   telegramChannelsApi: { fileImportOutcome: mocks.outcome },
+  workspaceJobsApi: { get: mocks.get },
 }));
 vi.mock("@/providers/workspace-jobs-provider", () => ({
   useWorkspaceJobs: () => ({ track: mocks.track, retry: mocks.retry }),
@@ -126,13 +129,42 @@ describe("useFileImportJob", () => {
 
   it("reads a lost outcome again instead of sending the rows twice", async () => {
     const { result, send } = mount();
+    mocks.get.mockResolvedValue(partial);
     mocks.outcome.mockRejectedValueOnce(new Error("Network Error"));
     expect(await send(rows, partial)).toBeNull();
     expect(result.current.error).toMatch(/nothing is imported twice/);
+    // The window lets nobody edit these rows; another file may replace them.
+    expect(result.current.isUnread(rows)).toBe(true);
+    expect(result.current.isUnread(["another"])).toBe(false);
     expect(await send(rows)).toMatchObject({ done: new Set([0, 2]) });
     expect(mocks.ask).toHaveBeenCalledTimes(1);
     expect(mocks.retry).not.toHaveBeenCalled();
     expect(result.current.error).toBe("");
+    expect(result.current.isUnread(["b"])).toBe(false);
+  });
+
+  it("asks again with the same key when the answer was lost", async () => {
+    const { result, send } = mount();
+    mocks.ask.mockRejectedValueOnce(new AxiosError("Network Error"));
+    expect(await send(rows)).toBeNull();
+    expect(result.current.isUnread(rows)).toBe(true);
+    await send(rows, partial);
+    const [[, first], [, second]] = mocks.ask.mock.calls;
+    expect(second).toBe(first);
+    expect(result.current.isUnread(rows)).toBe(false);
+  });
+
+  it("frees the rows when the server refused them", async () => {
+    const { result, send } = mount();
+    mocks.ask.mockRejectedValueOnce(
+      new AxiosError("failed", undefined, undefined, undefined, {
+        status: 409,
+        data: { message: "Busy" },
+      } as never),
+    );
+    expect(await send(rows)).toBeNull();
+    expect(result.current.isUnread(rows)).toBe(false);
+    expect(result.current.error).not.toMatch(/nothing is imported twice/);
   });
 
   it("stops waiting when another channel is opened", async () => {
@@ -146,5 +178,8 @@ describe("useFileImportJob", () => {
     expect(await act(() => answer)).toBeNull();
     expect(result.current.busy).toBe(false);
     expect(result.current.error).toBe("");
+    // Back in the first channel the same rows may already be there.
+    rerender({ channelId: "c1" });
+    expect(result.current.isUnread(rows)).toBe(true);
   });
 });

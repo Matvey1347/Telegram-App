@@ -44,6 +44,7 @@ export function PostGroupsImportModal({
   const [error, setError] = useState("");
   const {
     run,
+    isUnread,
     busy: importing,
     asking,
     running,
@@ -78,6 +79,11 @@ export function PostGroupsImportModal({
       };
     }
   }, [content, t]);
+  const locked = isUnread(parsed.rows);
+  // Also when the window comes back to a channel it left during an import.
+  const shownError =
+    importError ||
+    (locked && !importing ? t("telegram.posts.import.unifiedUnread") : "");
   const knownMemberIds = new Set(
     (members.data || []).map((member) => member.id),
   );
@@ -164,7 +170,9 @@ export function PostGroupsImportModal({
           <Button
             type="button"
             loading={importing}
-            disabled={!parsed.rows.length || Boolean(validationError)}
+            disabled={
+              !locked && (!parsed.rows.length || Boolean(validationError))
+            }
             onClick={() => void importGroups()}
           >
             <Upload size={15} />
@@ -206,6 +214,7 @@ export function PostGroupsImportModal({
           content={content}
           fileName={fileName}
           disabled={importing}
+          locked={locked}
           onContent={(value) => {
             setContent(value);
             setFileName(null);
@@ -221,12 +230,12 @@ export function PostGroupsImportModal({
           </p>
         ) : null}
         <FileImportProgress job={running} />
-        {importError ? (
+        {shownError ? (
           <p
             role="alert"
             className="rounded-lg border border-rose-800/70 bg-rose-950/30 px-3 py-2 text-sm text-rose-200"
           >
-            {importError}
+            {shownError}
           </p>
         ) : null}
         {parsed.rows.length && !validationError ? (

@@ -72,8 +72,9 @@ describe("group import modal", () => {
     expect(onClose).not.toHaveBeenCalled();
     await act(async () => reject(new Error("Import unavailable")));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not import groups.",
+      "nothing is imported twice",
     );
+    expect(screen.getByRole("textbox")).toHaveAttribute("readonly");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("textbox")).toHaveValue(json);
     expect(
