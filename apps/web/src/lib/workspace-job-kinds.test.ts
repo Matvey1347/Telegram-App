@@ -5,7 +5,12 @@ import enCommon from "@/i18n/locales/en/common";
 import ruCommon from "@/i18n/locales/ru/common";
 import { crossPromotionPlanKeys } from "@/lib/features/growth/cross-promotion-plans-api";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import {
+  accountKeys,
+  dashboardKeys,
+  networkKeys,
+  telegramAdSalesKeys as channelAdSaleKeys,
   telegramChannelKeys,
   telegramPostKeys,
   telegramPublicationScheduleKeys,
@@ -52,6 +57,33 @@ describe("workspaceJobKinds", () => {
     const stale = (key: readonly unknown[]) => client.getQueryState(key)?.isInvalidated;
     expect(changed.map(stale)).toEqual(changed.map(() => true));
     expect(untouched.map(stale)).toEqual(untouched.map(() => false));
+  });
+
+  it("refreshes the income a cancelled publication no longer brings, which a scheduled one leaves alone", async () => {
+    const money = [
+      dashboardKeys.summary(),
+      accountKeys.transactions(),
+      networkKeys.list(),
+      telegramChannelKeys.financialSummary("c1", "UAH"),
+      telegramChannelKeys.analytics("c1"),
+      telegramCrmKeys.purchases("client", "UAH"),
+      telegramCrmKeys.contactLists(),
+      telegramCrmKeys.analytics("UAH"),
+      channelAdSaleKeys.campaignTracking("sale-1", "w1"),
+    ];
+    const deal = [telegramAdSalesKeys.list(), telegramAdSalesKeys.detail("sale-1", "UAH"), telegramPostKeys.managedList("c1", {})];
+    const untouched = [telegramAdSalesKeys.detail("sale-2"), channelAdSaleKeys.campaignTracking("sale-2", "w1"), telegramChannelKeys.audience("c1")];
+    const job = { subject: { type: "TELEGRAM_AD_SALE", id: "sale-1", title: "" } } as WorkspaceJob;
+    const staleAfter = async (kind: "ad_sale.cancel_publications" | "ad_sale.checkout") => {
+      const client = new QueryClient();
+      for (const key of [...money, ...deal, ...untouched]) client.setQueryData(key, []);
+      for (const queryKey of workspaceJobKinds[kind]?.refresh(job) ?? []) await client.invalidateQueries({ queryKey });
+      return (keys: (readonly unknown[])[]) => keys.map((key) => client.getQueryState(key)?.isInvalidated);
+    };
+    const cancelled = await staleAfter("ad_sale.cancel_publications");
+    expect(cancelled([...money, ...deal])).toEqual([...money, ...deal].map(() => true));
+    expect(cancelled(untouched)).toEqual(untouched.map(() => false));
+    expect((await staleAfter("ad_sale.checkout"))(money)).toEqual(money.map(() => false));
   });
 
   it("refreshes what a scheduled mutual promotion changes: plans, channels and the calendar", async () => {
