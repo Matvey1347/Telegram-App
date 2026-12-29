@@ -18,7 +18,9 @@ describe('workspace role presets', () => {
 
   it('investor holds read-only permissions on numbers and charts', () => {
     const keys = preset('investor').permissionKeys;
-    expect(keys).toEqual(expect.arrayContaining(['dashboard.view', 'finance.view']));
+    expect(keys).toEqual(
+      expect.arrayContaining(['dashboard.view', 'finance.view']),
+    );
     for (const key of keys) {
       expect(['view', 'viewOwn', 'viewAny']).toContain(
         workspacePermission(key)!.capability,
@@ -26,12 +28,18 @@ describe('workspace role presets', () => {
     }
   });
 
-  it('seller sells ads but cannot touch finance, members or posts', () => {
+  it('seller sells ads and schedules promotions but cannot touch finance, members or post content', () => {
     const keys = preset('seller').permissionKeys;
     expect(keys).toEqual(expect.arrayContaining(['adSales.sales.create']));
     expect(keys.some((k) => k.startsWith('finance.'))).toBe(false);
     expect(keys.some((k) => k.startsWith('members.'))).toBe(false);
-    expect(keys.some((k) => k.startsWith('posts.'))).toBe(false);
+    // Scheduling a promotion needs `posts.schedule` on the API, and nothing more of posts.
+    expect(keys.filter((k) => k.startsWith('posts.'))).toEqual([
+      'posts.schedule',
+    ]);
+    expect(keys).toEqual(
+      expect.arrayContaining(['advertising.create', 'advertising.editOwn']),
+    );
   });
 
   it('content manager covers content only', () => {

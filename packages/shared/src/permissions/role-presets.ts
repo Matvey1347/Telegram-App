@@ -54,6 +54,8 @@ export const WORKSPACE_ROLE_PRESETS: readonly WorkspaceRolePreset[] = [
       ),
       "dashboard.view",
       "channels.view",
+      // A promotion is put into the channels' schedule; without it a seller only keeps drafts.
+      "posts.schedule",
     ],
   },
   {
