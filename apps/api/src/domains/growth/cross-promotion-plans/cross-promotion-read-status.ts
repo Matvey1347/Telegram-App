@@ -8,6 +8,7 @@ export function readPromotionStatus(input: {
   liveOwn: boolean;
   hasPartnerPlacements: boolean;
   activePlacement: boolean;
+  partnerOnlyActive?: boolean;
 }): CrossPromotionPlan['status'] {
   const {
     status,
@@ -16,9 +17,11 @@ export function readPromotionStatus(input: {
     liveOwn,
     hasPartnerPlacements,
     activePlacement,
+    partnerOnlyActive,
   } = input;
   if (interrupted) return 'DRAFT';
   if (ended) return 'COMPLETED';
+  if (status === 'ACTIVE' && partnerOnlyActive) return 'ACTIVE';
   if (status === 'ACTIVE' && !liveOwn && !hasPartnerPlacements) return 'DRAFT';
   if (status === 'ACTIVE' || status === 'SCHEDULED')
     return activePlacement ? 'ACTIVE' : 'SCHEDULED';

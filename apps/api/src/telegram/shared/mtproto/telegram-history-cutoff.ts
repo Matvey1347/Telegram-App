@@ -33,6 +33,7 @@ export async function readTelegramHistoryFromCutoff<
   let previousOldestId: number | null = null;
   const accepted: T[] = [];
   let complete = false;
+  let unusableMessage = false;
   while (processed < hardCap) {
     const requested = Math.min(pageSize, hardCap - processed);
     const page = await readPage({
@@ -43,15 +44,23 @@ export async function readTelegramHistoryFromCutoff<
         : {}),
     });
     if (!page.length) {
-      complete = true;
+      complete = !unusableMessage;
       break;
     }
     processed += page.length;
+    if (
+      page.some((message) => {
+        if (!message?.id || !message?.date) return true;
+        const date = options.toTelegramDate(message.date);
+        return !date || !Number.isFinite(date.getTime());
+      })
+    )
+      unusableMessage = true;
     let reachedCutoff = false;
     for (const message of page) {
       if (!message?.id || !message?.date) continue;
       const postDate = options.toTelegramDate(message.date);
-      if (!postDate) continue;
+      if (!postDate || !Number.isFinite(postDate.getTime())) continue;
       if (postDate.getTime() < params.postsFrom.getTime()) {
         reachedCutoff = true;
         break;
@@ -59,7 +68,7 @@ export async function readTelegramHistoryFromCutoff<
       accepted.push(message);
     }
     if (reachedCutoff || page.length < requested) {
-      complete = true;
+      complete = !unusableMessage;
       break;
     }
     const pageIds = page

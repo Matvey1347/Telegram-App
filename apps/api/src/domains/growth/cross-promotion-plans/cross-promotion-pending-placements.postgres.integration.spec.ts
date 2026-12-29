@@ -10,6 +10,7 @@ import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedu
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
 import { combineHistoricalPlans } from './cross-promotion-plan-merge';
 import { CrossPromotionPlanLifecycleService } from './cross-promotion-plan-lifecycle.service';
+import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 
 const connection = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connection ? describe : describe.skip;
@@ -481,6 +482,135 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     expect((await plan(planId)).pendingPlacements[0].resolvedAt).not.toBeNull();
     expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(1);
     expect(await posts()).toHaveLength(2);
+  });
+
+  it('activates and reads a debt-only promotion without a partner time', async () => {
+    const { service, plans } = setup();
+    const { planId, pendingId } = await seed({ start: -1 });
+    expect((await plan(planId)).deferredOwnOnly).toBe(false);
+    const target = {
+      telegramChannelId: channels[2],
+      promoId: null,
+      inviteLinkId: linkId,
+    };
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: {
+        deferredOwnOnly: true,
+        targets: [target],
+        placementPostIds: [],
+        nextDueAt: new Date(at(-1)),
+        publicationPost: {
+          ...post(''),
+          publisherPublications: [],
+          publisherPlacements: [],
+          partnerPostSource: 'CUSTOM',
+          partnerPublications: [
+            { id: 'partner', target, post: post('Ready'), placements: [] },
+          ],
+        },
+      },
+    });
+    await new CrossPromotionPlanLifecycleService(
+      db as never,
+      {} as never,
+      {} as never,
+    ).processDueActions(new Date());
+    const read = new CrossPromotionPlanReadService(db as never);
+    const row = await plan(planId);
+    expect(row.status).toBe('ACTIVE');
+    expect(row.nextDueAt).toBeNull();
+    expect((await read.shape(workspaceId, row)).status).toBe('ACTIVE');
+    expect(await posts()).toHaveLength(0);
+    await plans.updateDetails('user', planId, { title: 'Edited' });
+    expect((await plan(planId)).deferredOwnOnly).toBe(true);
+    expect((await plan(planId)).pendingPlacements[0].resolvedAt).toBeNull();
+    await service.dismiss('user', planId, pendingId);
+    expect((await read.shape(workspaceId, await plan(planId))).status).toBe(
+      'ACTIVE',
+    );
+  });
+
+  it('keeps an active debt-only promotion active and wakes for its newly scheduled own post', async () => {
+    const { planId, pendingId } = await seed({
+      start: -1,
+      status: 'ACTIVE',
+      owed: [channels[0]],
+    });
+    const target = {
+      telegramChannelId: channels[2],
+      promoId: null,
+      inviteLinkId: linkId,
+    };
+    const future = new Date(at(30));
+    const scheduled = await db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channels[0],
+        assignedMemberId,
+        title: 'Own',
+        text: 'Own',
+        status: 'SCHEDULED',
+        scheduledAt: future,
+      },
+    });
+    await db.crossPromotionPendingPlacement.update({
+      where: { id: pendingId },
+      data: { resolvedAt: new Date() },
+    });
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: {
+        deferredOwnOnly: true,
+        targets: [target],
+        nextDueAt: new Date(at(-1)),
+        placementPostIds: [
+          {
+            managedPostId: scheduled.id,
+            telegramChannelId: channels[0],
+            publicationId: pendingId,
+          },
+        ],
+        publicationPost: {
+          ...post('Own'),
+          publisherPlacements: [],
+          partnerPostSource: 'CUSTOM',
+          publisherPublications: [
+            {
+              id: pendingId,
+              post: post('Own'),
+              placements: [
+                {
+                  telegramChannelId: channels[0],
+                  scheduledAt: future.toISOString(),
+                  deleteAt: at(54),
+                },
+              ],
+            },
+          ],
+          partnerPublications: [
+            { id: 'partner', target, post: post('Ready'), placements: [] },
+          ],
+        },
+      },
+    });
+    await new CrossPromotionPlanLifecycleService(
+      db as never,
+      {} as never,
+      {} as never,
+    ).processDueActions(new Date());
+    const row = await plan(planId);
+    expect(row.status).toBe('ACTIVE');
+    expect(row.nextDueAt?.getTime()).toBe(future.getTime());
+    expect(
+      (
+        await new CrossPromotionPlanReadService(db as never).shape(
+          workspaceId,
+          row,
+        )
+      ).status,
+    ).toBe('ACTIVE');
+    expect(await posts()).toHaveLength(1);
   });
 
   it('closes the first own debt after the partner publication starts', async () => {
