@@ -34,7 +34,7 @@ describe('TrashService.list', () => {
     const workspace = {
       requireWorkspaceRole: jest.fn().mockResolvedValue({ workspaceId: 'w1' }),
     } as unknown as WorkspaceService;
-    const service = new TrashService(prisma, workspace);
+    const service = new TrashService(prisma, workspace, {} as never);
 
     const result = await service.list('u1', 2, 1);
 

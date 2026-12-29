@@ -17,7 +17,7 @@ it("lists deleted records as rows and restores one", async () => {
       deletedAt: "2026-11-01T00:00:00.000Z", expiresAt: "2027-01-30T00:00:00.000Z", daysRemaining: 3 }],
     pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
   });
-  vi.mocked(trashApi.restore).mockResolvedValue(undefined as never);
+  vi.mocked(trashApi.restore).mockResolvedValue({ count: 1 });
   render(<QueryClientProvider client={new QueryClient()}><TrashPage /></QueryClientProvider>);
 
   expect(await screen.findByText("Old category")).toBeInTheDocument();
@@ -26,6 +26,7 @@ it("lists deleted records as rows and restores one", async () => {
   expect(screen.getByText(new RegExp(`until ${new Date("2027-01-30T00:00:00.000Z").toLocaleDateString()}`))).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Old category.*Restore/ }));
   await waitFor(() => expect(trashApi.restore).toHaveBeenCalledWith("transaction_category", "a1"));
+  await waitFor(() => expect(operation.succeed).toHaveBeenCalled());
 
   vi.mocked(trashApi.restore).mockRejectedValue(new Error("Name is taken"));
   fireEvent.click(screen.getByRole("button", { name: /Old category.*Restore/ }));
