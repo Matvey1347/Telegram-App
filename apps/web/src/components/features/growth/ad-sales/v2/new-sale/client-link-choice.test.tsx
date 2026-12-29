@@ -38,9 +38,10 @@ describe("the client's link of a leads deal", () => {
     api.createAdvertiserLink.mockResolvedValue(link("new", "News"));
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Add link" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Client's channel" }));
-    fireEvent.click(await screen.findByRole("option", { name: "News" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Link" }), { target: { value: "t.me/new" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Client's channel" }));
+    fireEvent.click(await screen.findByRole("option", { name: /News/ }));
+    expect(screen.getByRole("textbox", { name: "Link" })).toHaveValue("t.me/new");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.createAdvertiserLink).toHaveBeenCalledWith("client-1", { channelId: "channel-1", url: "t.me/new" }));
   });

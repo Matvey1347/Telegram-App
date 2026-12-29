@@ -63,10 +63,10 @@ export function ClientLinkChoice({ sale, channels, timezone, onEdit }:
       {Boolean(clientChannels.data?.length) && <StepField label={t("crmClients.links.channel")} plain>
         <Select aria-label={t("crmClients.links.channel")} value={channelId} onChange={event => setChannelId(event.target.value)}>
           <option value="">{t("newSale.link.otherChannel")}</option>
-          {clientChannels.data?.map(channel => <option key={channel.id} value={channel.id}>{channelName(channel.title)}</option>)}
+          {clientChannels.data?.map(channel => <option key={channel.id} value={channel.id} data-icon-url={channel.photoUrl ?? undefined} data-icon-fallback={channel.title}>{channelName(channel.title)}</option>)}
         </Select>
       </StepField>}
-      <AddLinkForm key={`${advertiserId}:${channelId}`} advertiserId={advertiserId} channelId={channelId || undefined}
+      <AddLinkForm key={advertiserId} advertiserId={advertiserId} channelId={channelId || undefined}
         onCreated={link => change({ linkId: link.id, label: link.channelName })} onDone={() => { setAdding(false); setChannelId(""); }} />
     </> :
       <Button variant="secondary" onClick={() => setAdding(true)}>{t("crmClients.links.add")}</Button>}</div>
