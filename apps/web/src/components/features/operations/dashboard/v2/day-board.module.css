@@ -76,7 +76,7 @@
 .tipHead { display: flex; align-items: center; gap: 8px; padding-bottom: 3px; font-size: 14px; }
 .tipHead > span:first-child:not(:only-child) { flex: none; width: 30px; height: 30px; font-size: 13px; }
 .tipHead small { display: block; color: var(--color-neutral-400); font-size: 12px; }
-.tipRow { display: grid; grid-template-columns: minmax(max-content, auto) minmax(0, 1fr); gap: 8px; }
+.tipRow { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; }
 .tipRow > span { color: var(--color-neutral-400); }
 .tipRow b { min-width: 0; font-weight: 560; }
 .tipIdentity { display: flex; align-items: center; gap: 5px; min-width: 0; }

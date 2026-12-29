@@ -1,7 +1,4 @@
-import {
-  readAdvertisedChannels,
-  readDealAdvertisedChannels,
-} from './telegram-advertised-channel';
+import { readDealAdvertisedChannels } from './telegram-advertised-channel';
 
 const link = (
   id: string,
@@ -34,9 +31,10 @@ function read(row: object, links = [link('1', 't.me/+AbC_1-x', 'Mirror')]) {
   const db = {
     telegramAdSalePlacement: { findMany: () => Promise.resolve([row]) },
     telegramAdvertiserLink: { findMany: () => Promise.resolve(links) },
+    telegramAdvertiserChannel: { findMany: () => Promise.resolve([]) },
   };
-  return readAdvertisedChannels(db as never, 'ws', ['p']).then((map) =>
-    map.get('p'),
+  return readDealAdvertisedChannels(db as never, 'ws', ['p']).then(
+    (channels) => channels.map(({ title }) => title).join(', ') || undefined,
   );
 }
 
@@ -100,6 +98,45 @@ describe('the channel a deal per request advertises (#228)', () => {
 });
 
 describe('the pictures of the channels a deal advertises (nexeloq-tasks#237)', () => {
+  it('keeps same-named channels of different clients separate', async () => {
+    const db = {
+      telegramAdSalePlacement: {
+        findMany: () =>
+          Promise.resolve([
+            placement({
+              id: 'p1',
+              advertiserLinkId: '1',
+              sale: { advertiserId: 'client' },
+            }),
+            placement({
+              id: 'p2',
+              advertiserLinkId: '2',
+              sale: { advertiserId: 'other' },
+            }),
+          ]),
+      },
+      telegramAdvertiserLink: {
+        findMany: () =>
+          Promise.resolve([
+            link('1', 't.me/one', 'News'),
+            link('2', 't.me/two', 'News', 'other'),
+          ]),
+      },
+      telegramAdvertiserChannel: {
+        findMany: () =>
+          Promise.resolve([
+            { id: 'channel-1', photoUrl: 'first', telegramChannel: null },
+            { id: 'channel-2', photoUrl: 'second', telegramChannel: null },
+          ]),
+      },
+    };
+    expect(
+      await readDealAdvertisedChannels(db as never, 'ws', ['p1', 'p2']),
+    ).toEqual([
+      { title: 'News', photoUrl: 'first', placementIds: ['p1'] },
+      { title: 'News', photoUrl: 'second', placementIds: ['p2'] },
+    ]);
+  });
   const list = (
     photo: object,
     links = [link('1', 't.me/+AbC_1-x', 'Mirror')],

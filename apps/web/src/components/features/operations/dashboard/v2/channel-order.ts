@@ -1,5 +1,5 @@
 import type { TelegramChannelNetworkOption } from "@telegram-system/shared";
-import { ALL_CHANNELS, exactNetwork } from "@/lib/features/telegram/exact-network";
+import { ALL_CHANNELS } from "@/lib/features/telegram/exact-network";
 
 
 type Sized = { id: string; currentSubscribersCount?: number | null };
@@ -26,10 +26,3 @@ export function orderChannels<T extends Sized>(channels: T[], networks: Pick<Tel
   }
   return [...[...groups.values()].flat(), ...alone];
 }
-
-/** The name of the network made of exactly these channels, counting only the channels on the board. */
-export const networkName = (
-  channelIds: string[],
-  boardIds: string[],
-  networks: Pick<TelegramChannelNetworkOption, "id" | "name" | "channels">[],
-) => exactNetwork(channelIds, boardIds, networks)?.name;

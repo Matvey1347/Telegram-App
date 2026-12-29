@@ -59,7 +59,11 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   const paid = ad?.paid == null || (leads && ad.paid) ? null : ad.paid ? t("оплачено", "paid") : t("ждёт оплату", "unpaid");
   const money = entryMoney(items, ru);
   const advertised = [...new Set(items.flatMap((row) => row.ad?.leads?.channel ?? []))].join(", ");
-  const advertisedChannels = [...new Map(items.flatMap((row) => row.advertisedChannels ?? []).map((channel) => [channel.title, channel])).values()];
+  const advertisedByTitle = new Map<string, { title: string; photoUrl: string | null }>();
+  for (const channel of items.flatMap((row) => row.advertisedChannels ?? [])) {
+    if (!advertisedByTitle.get(channel.title)?.photoUrl) advertisedByTitle.set(channel.title, channel);
+  }
+  const advertisedChannels = [...advertisedByTitle.values()];
   if (!advertisedChannels.length && advertised) advertisedChannels.push({ title: advertised, photoUrl: null });
   const perRequest = leads?.unitPrice && Number(leads.unitPrice) > 0
     ? new Intl.NumberFormat(ru ? "ru-RU" : "en-US", { style: "currency", currency: leads.currency, currencyDisplay: "narrowSymbol", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(leads.unitPrice))

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { networkName, orderChannels } from "./channel-order";
+import { orderChannels } from "./channel-order";
+import { exactNetwork } from "@/lib/features/telegram/exact-network";
 
 const channel = (id: string, currentSubscribersCount?: number) => ({ id, currentSubscribersCount });
 const network = (id: string, ...ids: string[]) => ({ id, channels: ids.map((channelId) => ({ id: channelId })) });
@@ -39,7 +40,7 @@ describe("board channel order", () => {
 it("names the network made of exactly the channels of a deal", () => {
   const net = (id: string, name: string, ids: string[]) => ({ id, name, channels: ids.map((channel) => ({ id: channel, title: channel })) });
   const networks = [net("system-all", "All", ["a", "b"]), net("n1", "Залив", ["a", "b", "test"]), net("n2", "Small", ["a"])];
-  expect(networkName(["b", "a"], ["a", "b", "c"], networks)).toBe("Залив");
-  expect(networkName(["a", "c"], ["a", "b", "c"], networks)).toBeUndefined();
-  expect(networkName(["a"], ["a", "b"], networks)).toBeUndefined();
+  expect(exactNetwork(["b", "a"], ["a", "b", "c"], networks)?.name).toBe("Залив");
+  expect(exactNetwork(["a", "c"], ["a", "b", "c"], networks)).toBeUndefined();
+  expect(exactNetwork(["a"], ["a", "b"], networks)).toBeUndefined();
 });

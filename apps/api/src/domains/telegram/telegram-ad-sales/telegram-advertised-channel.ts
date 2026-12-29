@@ -23,6 +23,7 @@ function linksIn(value: unknown, found: string[] = []): string[] {
 }
 
 type AdvertisedLink = {
+  advertiserId: string;
   channelName: string;
   channel: { id: string; title: string } | null;
 };
@@ -98,24 +99,9 @@ async function readAdvertisedLinks(
   return channels;
 }
 
-/** The names of the advertised channels, by placement. */
-export async function readAdvertisedChannels(
-  db: PrismaService,
-  workspaceId: string,
-  placementIds: string[],
-): Promise<Map<string, string>> {
-  const links = await readAdvertisedLinks(db, workspaceId, placementIds);
-  return new Map(
-    [...links].map(([id, matched]) => [
-      id,
-      [...new Set(matched.map(titleOf))].join(', '),
-    ]),
-  );
-}
-
 /**
- * The same channels of one deal with their pictures. Each is listed once: a picture may be stored
- * as a whole data URL, too heavy to repeat for every placement.
+ * Advertised channels with their pictures, grouped within each client. Each is listed once:
+ * a picture may be stored as a whole data URL, too heavy to repeat for every placement.
  */
 export async function readDealAdvertisedChannels(
   db: PrismaService,
@@ -128,7 +114,8 @@ export async function readDealAdvertisedChannels(
     for (const link of matched) {
       // An older link has only the name: it is the same channel as a newer link names.
       const title = titleOf(link);
-      const channel = found.get(title) ?? {
+      const key = `${link.advertiserId}\u0000${title}`;
+      const channel = found.get(key) ?? {
         title,
         photoUrl: null,
         placementIds: [],
@@ -136,7 +123,7 @@ export async function readDealAdvertisedChannels(
       if (!channel.placementIds.includes(placementId))
         channel.placementIds.push(placementId);
       channel.id ??= link.channel?.id;
-      found.set(title, channel);
+      found.set(key, channel);
     }
   const ids = [...found.values()].flatMap((channel) => channel.id ?? []);
   const photos = ids.length

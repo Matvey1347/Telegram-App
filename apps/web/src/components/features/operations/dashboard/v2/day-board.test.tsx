@@ -922,6 +922,16 @@ describe("a deal hint on the board", () => {
     expect(within(row).getByText("A very long advertised channel name")).toBeVisible();
   });
 
+  it("keeps a channel photo when another placement has only its name", () => {
+    const items = calendarItems({ placements: deal, publications: [], advertisedChannels: [
+      { title: "Mirror", photoUrl: "https://example.test/channel.jpg", placementIds: ["city"] },
+      { title: "Mirror", photoUrl: null, placementIds: ["town"] },
+    ] });
+    show({ items, channels: two as never }, [], []);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /Ad @Dimaa0022/ }).parentElement!);
+    expect(screen.getByText("Advertises").parentElement!.querySelector('img[src="https://example.test/channel.jpg"]')).toBeInTheDocument();
+  });
+
   it("names the network, says requests, counts the time on top and shows one name once", () => {
     show({ channels: two, postableChannels: two, networks: [{ id: "n", name: "Залив", channels: two }] } as unknown as Partial<DayCalendar>, deal, []);
     const cell = screen.getByRole("button", { name: /^Залив,/ });
