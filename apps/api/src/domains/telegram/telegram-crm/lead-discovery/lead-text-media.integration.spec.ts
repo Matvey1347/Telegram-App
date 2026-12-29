@@ -1,5 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../../prisma/prisma.service';
 import {
   claimLeadAnalysis,
@@ -14,7 +14,7 @@ const url = process.env.LEAD_METADATA_TEST_DATABASE_URL;
   'text and media routing with PostgreSQL',
   () => {
     it('keeps positive text, uncertain media, missing entities, and workspace isolation distinct', async () => {
-      const prisma = new PrismaClient({
+      const prisma = testPrismaClient({
         adapter: new PrismaPg({ connectionString: url! }),
       });
       const db = prisma as unknown as PrismaService;

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
 import { attachManagedPost, updatePlacement } from './telegram-ad-sales-placement-editing';
@@ -21,7 +22,7 @@ integration('The plan of a placement without a post in PostgreSQL (#9938)', () =
     const url = new URL(connectionString!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || !/^\/ad_sales_qa_[a-zA-Z0-9_]+$/.test(url.pathname))
       throw new Error('This suite requires an explicitly named localhost ad_sales_qa_* scratch database');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
     const name = `ZZ-9938-${randomUUID()}`;
     workspaceId = (await db.workspace.create({ data: { name, primaryCurrency: 'USD', timezone: 'UTC' } })).id;
     userId = (await db.user.create({ data: { email: `${randomUUID()}@example.invalid`, passwordHash: 'fixture', name } })).id;

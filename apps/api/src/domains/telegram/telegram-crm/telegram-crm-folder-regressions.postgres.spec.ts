@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
 import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
 import { TelegramCrmInboxCommandService } from './telegram-crm-inbox-command.service';
@@ -19,7 +20,7 @@ if (
 )
   throw new Error('Disposable local database required');
 const db = database
-  ? new PrismaClient({ adapter: new PrismaPg({ connectionString: database }) })
+  ? testPrismaClient({ adapter: new PrismaPg({ connectionString: database }) })
   : (null as unknown as PrismaClient);
 (database ? describe : describe.skip)('folder status regressions', () => {
   const w = randomUUID(),

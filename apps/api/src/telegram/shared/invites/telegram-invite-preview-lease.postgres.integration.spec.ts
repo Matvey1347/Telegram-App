@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { ScheduledTaskLockService } from '../../../domains/operations/scheduled-tasks/scheduled-task-lock.service';
 import { TelegramInvitePreviewLease } from './telegram-invite-preview-lease';
@@ -17,7 +17,7 @@ const url = process.env.INVITE_PREVIEW_TEST_DATABASE_URL;
       throw new Error('A disposable localhost test database is required');
     const clients = [0, 1].map(
       () =>
-        new PrismaClient({ adapter: new PrismaPg({ connectionString: url! }) }),
+        testPrismaClient({ adapter: new PrismaPg({ connectionString: url! }) }),
     );
     const owners = clients.map(
       (client) =>

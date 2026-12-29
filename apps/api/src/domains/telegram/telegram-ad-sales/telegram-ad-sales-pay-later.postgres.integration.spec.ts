@@ -5,6 +5,7 @@ import {
 } from '@telegram-system/shared';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, TelegramAdPricingMode } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { CreateTelegramAdSaleCheckoutDto } from './dto';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import { createPayment } from './telegram-ad-sales-payments';
@@ -25,7 +26,7 @@ integration('«Оплата будет позже» in PostgreSQL (#9888)', () =
       throw new Error(
         'Pay-later integration requires an explicitly named localhost ad_sales_qa_* scratch database',
       );
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
   afterAll(() => db?.$disconnect());
 

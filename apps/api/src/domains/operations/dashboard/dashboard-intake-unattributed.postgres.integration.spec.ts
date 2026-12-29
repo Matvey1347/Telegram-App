@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { readIntakeTest } from './dashboard-intake-test';
 
@@ -13,7 +13,7 @@ integration('intake with an unattributed admission in PostgreSQL', () => {
         'Requires an explicitly configured localhost test database',
       );
     }
-    const db = new PrismaClient({
+    const db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
     const workspace = await db.workspace.create({

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { Client } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { TelegramAdSalesDraftsService } from './telegram-ad-sales-drafts.service';
 
 /**
@@ -33,7 +34,7 @@ run('ad sale drafts uniqueness (real Postgres)', () => {
       ('d-other','w1','u2','other','{"v":3}','2026-01-02','2026-01-03')`);
     await admin.query(sql('20261220130000_ad_sale_draft_unique_author'));
     const adapter = new PrismaPg({ connectionString: url }, { schema });
-    prisma = new PrismaClient({ adapter });
+    prisma = testPrismaClient({ adapter });
   });
 
   afterAll(async () => {

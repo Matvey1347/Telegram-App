@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { ContextIdFactory } from '@nestjs/core';
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -40,7 +41,7 @@ suite('Operator publish with independent local, Railway and worker DB clients', 
     const target = new URL(connection!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) || !target.pathname.includes('_qa_'))
       throw new Error('Use a disposable localhost QA database for operator integration');
-    const client = () => new PrismaClient({ adapter: new PrismaPg({ connectionString: connection! }) });
+    const client = () => testPrismaClient({ adapter: new PrismaPg({ connectionString: connection! }) });
     db = client();
     cloudDb = client();
     workerDb = client();
