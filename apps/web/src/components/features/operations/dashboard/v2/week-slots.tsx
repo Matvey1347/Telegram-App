@@ -45,7 +45,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
   // Dashboard slots are ads only. Regular post times come from the channel schedule.
   const schedule = useQuery({
     queryKey: [...telegramPublicationScheduleKeys.occurrences(id, range), workspace?.id ?? "", user?.id ?? ""],
-    queryFn: () => telegramPublicationSchedulesApi.occurrences(id, range, true),
+    queryFn: () => telegramPublicationSchedulesApi.occurrences(id, range, workspace?.id),
     placeholderData: () => undefined,
     staleTime: 0,
     refetchOnMount: "always",

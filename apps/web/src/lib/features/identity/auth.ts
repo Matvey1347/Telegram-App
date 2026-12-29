@@ -103,7 +103,9 @@ async function revokeServerSession(): Promise<void> {
 }
 
 export async function logout({ redirect = true }: { redirect?: boolean } = {}): Promise<void> {
-  await revokeServerSession();
+  const revocation = revokeServerSession();
+  markSession('signed-out');
+  await revocation;
   if (redirect && typeof window !== 'undefined') leaveForLogin(keepDesign('/login'));
   else markSession('signed-out');
 }

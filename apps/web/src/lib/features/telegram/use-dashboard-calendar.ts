@@ -11,9 +11,9 @@ const CHANNELS_PER_READ = 100;
 const CHANNELS_PER_PART = 50;
 
 /** One failed part fails the whole read: a calendar with silently missing channels would look free. */
-async function readCalendar(ids: string[], range: { from: string; to: string }, fresh = false): Promise<TelegramDashboardCalendar> {
-  const read = (batch: string[]) => fresh
-    ? telegramPublicationSchedulesApi.dashboardCalendar(batch, range, true)
+async function readCalendar(ids: string[], range: { from: string; to: string }, workspaceId?: string): Promise<TelegramDashboardCalendar> {
+  const read = (batch: string[]) => workspaceId
+    ? telegramPublicationSchedulesApi.dashboardCalendar(batch, range, workspaceId)
     : telegramPublicationSchedulesApi.dashboardCalendar(batch, range);
   if (ids.length <= CHANNELS_PER_READ) {
     try {
@@ -43,7 +43,7 @@ const calendarQuery = (workspaceId: string, channelIds: string[], range: Calenda
   const ids = [...new Set(channelIds)];
   return queryOptions({
     queryKey: [...telegramPublicationScheduleKeys.dashboard(workspaceId, ids, range), ...(userId ? [userId] : [])],
-    queryFn: () => readCalendar(ids, range, Boolean(userId)),
+    queryFn: () => readCalendar(ids, range, userId ? workspaceId : undefined),
     enabled: Boolean(workspaceId && ids.length),
     placeholderData: () => undefined,
     ...(userId ? { staleTime: 0, refetchOnMount: "always" as const, refetchOnWindowFocus: true } : {}),

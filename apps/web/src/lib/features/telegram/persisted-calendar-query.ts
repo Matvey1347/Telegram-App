@@ -22,3 +22,15 @@ export function isPersistedDashboardRead(key: readonly unknown[]): boolean | nul
   }
   return null;
 }
+
+export function isDashboardQuery(key: readonly unknown[]) {
+  if (key[0] === "telegram-channels") return key[1] === "select" && key.length === 6;
+  return key[0] === "telegram-publication-schedules" &&
+    ((key[1] === "calendar" && key[2] === "dashboard" && key.length === 7) ||
+     (key[1] === "occurrences" && key.length === 6));
+}
+
+export function accessDenied(error: unknown) {
+  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  return status === 401 || status === 403;
+}

@@ -2,11 +2,12 @@
 
 import {
   keepPreviousData,
+  QueryCache,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
+import { createQueryStorage } from "./query-storage";
 import { PropsWithChildren, useEffect, useState } from "react";
 import {
   queryRetryDelay,
@@ -15,7 +16,7 @@ import {
 import { publicWebEnvironment } from "@/config/public-env";
 import { AUTH_TOKEN_KEY, QUERY_PERSIST_STORAGE_KEY, SESSION_HINT, sessionHint } from "@/lib/features/identity/auth";
 import { accountKeys, workspaceKeys } from "@/lib/query-keys";
-import { isCurrentCalendarRange, isPersistedDashboardRead } from "@/lib/features/telegram/persisted-calendar-query";
+import { accessDenied, isDashboardQuery, isCurrentCalendarRange, isPersistedDashboardRead } from "@/lib/features/telegram/persisted-calendar-query";
 
 const PERSISTED_QUERY_KEYS = [
   "account-me",
@@ -255,8 +256,25 @@ export function isPersistedQuery(queryKey: readonly unknown[]) {
   );
 }
 
+function discardDashboardData(cache: QueryCache, error: Error) {
+  for (const query of cache.getAll()) {
+    if (!isDashboardQuery(query.queryKey)) continue;
+    if (query.state.fetchStatus !== "idle") void query.cancel({ silent: true });
+    // Removing a query alone leaves mounted observers showing their previous result.
+    query.setState({ data: undefined, dataUpdatedAt: 0, status: "error", error, fetchStatus: "idle" });
+  }
+}
+
 export function createAppQueryClient() {
+  const cache = new QueryCache({
+    onError(error, failed) {
+      if (!accessDenied(error) || !(isDashboardQuery(failed.queryKey) || failed.queryKey[0] === "auth")) return;
+      clearPersistedQueryCache();
+      discardDashboardData(cache, error);
+    },
+  });
   const client = new QueryClient({
+    queryCache: cache,
     defaultOptions: {
       queries: {
         staleTime: 4 * 60_000,
@@ -264,7 +282,7 @@ export function createAppQueryClient() {
         placeholderData: keepPreviousData,
         refetchOnWindowFocus: false,
         refetchOnReconnect: true,
-        retry: shouldRetryQuery,
+        retry: (count, error) => !accessDenied(error) && shouldRetryQuery(count, error),
         retryDelay: queryRetryDelay,
       },
     },
@@ -325,18 +343,22 @@ export function QueryProvider({ children }: PropsWithChildren) {
     const reset = (event: StorageEvent) => {
       if (event.key === SESSION_HINT) window.location.reload();
     };
+    const clearSignedOut = () => {
+      if (sessionHint() !== "signed-out") return;
+      discardDashboardData(queryClient.getQueryCache(), new Error("Session ended"));
+      queryClient.clear();
+    };
+    window.addEventListener(SESSION_HINT, clearSignedOut);
     window.addEventListener("storage", reset);
-    return () => window.removeEventListener("storage", reset);
-  }, []);
-  const [persister] = useState(() =>
-    typeof window === "undefined" || publicWebEnvironment.liveMode
-      ? null
-      : createSyncStoragePersister({
-          storage: sessionGatedStorage(window.localStorage),
-          key: QUERY_PERSIST_STORAGE_KEY,
-          throttleTime: 1_000,
-        }),
-  );
+    return () => {
+      window.removeEventListener(SESSION_HINT, clearSignedOut);
+      window.removeEventListener("storage", reset);
+    };
+  }, [queryClient]);
+  const [persister] = useState(() => {
+    if (typeof window === "undefined" || publicWebEnvironment.liveMode) return null;
+    return createQueryStorage(queryClient, sessionGatedStorage(window.localStorage));
+  });
   const [buster] = useState(() => {
     if (typeof window === "undefined") return "server";
     // Never restore an old authenticated identity before the cookie is verified.
@@ -362,7 +384,9 @@ export function QueryProvider({ children }: PropsWithChildren) {
         dehydrateOptions: {
           shouldDehydrateMutation: () => false,
           shouldDehydrateQuery: (query) => {
-            if (query.state.status !== "success") return false;
+            if (query.state.status !== "success" && (
+              !isDashboardQuery(query.queryKey) || query.state.data === undefined || accessDenied(query.state.error)
+            )) return false;
             return isPersistedQuery(query.queryKey);
           },
         },
