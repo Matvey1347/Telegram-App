@@ -6,6 +6,8 @@ import {
   TransactionType,
 } from '@prisma/client';
 import { PAYMENT_KEY_TAKEN } from '@telegram-system/shared';
+import { isPrismaWriteConflict as isWriteConflict } from '../../../common/prisma-write-conflict';
+export { isPrismaWriteConflict as isWriteConflict } from '../../../common/prisma-write-conflict';
 import {
   MONEY_FRACTION_DIGITS,
   MONEY_INTEGER_LIMIT,
@@ -112,24 +114,6 @@ export function paymentVersionWhere(payment: PaymentVersion) {
 /** The version must advance even for two writes admitted in the same millisecond. */
 export function nextPaymentVersion(payment: PaymentVersion): Date {
   return new Date(Math.max(Date.now(), payment.updatedAt.getTime() + 1));
-}
-
-/** PostgreSQL stops one of the transactions that wait for each other. */
-const DEADLOCK = '40P01';
-
-/** A transaction lost to a concurrent one, in a query or at commit. */
-export function isWriteConflict(error: unknown) {
-  const known = error instanceof Prisma.PrismaClientKnownRequestError;
-  if (known && error.code === 'P2034') return true;
-  // A raw query wraps the driver's error, and a commit leaves it as it is.
-  const failure = known ? error.meta?.driverAdapterError : error;
-  const { cause } = (failure ?? {}) as {
-    cause?: { kind?: string; originalCode?: string };
-  };
-  return (
-    cause?.kind === 'TransactionWriteConflict' ||
-    cause?.originalCode === DEADLOCK
-  );
 }
 
 export function rethrowPaymentWriteConflict(error: unknown): never {

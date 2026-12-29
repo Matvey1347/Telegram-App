@@ -19,6 +19,7 @@ import {
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
+import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
@@ -44,6 +45,7 @@ export class TelegramManagedPostGroupBulkService {
     private readonly telegramChannelsSupportService: TelegramChannelsSupportService,
     private readonly telegramPostGroupsService: TelegramPostGroupsService,
     private readonly telegramManagedPostPublicationService: TelegramManagedPostPublicationService,
+    private readonly revisions: TelegramManagedPostRevisionStore,
   ) {}
 
   async publishPostGroup(
@@ -301,39 +303,47 @@ export class TelegramManagedPostGroupBulkService {
               post.id,
             );
         }
-        await this.prisma.telegramManagedPost.update({
-          where: {
-            id: post.id,
-            workspaceId,
-            telegramChannelId: group.telegramChannelId,
-            groupId,
-            status: previousStatus,
-            scheduledAt: post.scheduledAt,
-            sourceId: post.sourceId,
-            telegramScheduledMessageIds: {
-              equals: post.telegramScheduledMessageIds,
+        await this.prisma.$transaction(async (tx) => {
+          await this.revisions.createManagedPostRevision(
+            tx,
+            post,
+            'before_return_to_draft',
+            userId,
+          );
+          await tx.telegramManagedPost.update({
+            where: {
+              id: post.id,
+              workspaceId,
+              telegramChannelId: group.telegramChannelId,
+              groupId,
+              status: previousStatus,
+              scheduledAt: post.scheduledAt,
+              sourceId: post.sourceId,
+              telegramScheduledMessageIds: {
+                equals: post.telegramScheduledMessageIds,
+              },
+              ...(cancellation ? {} : { updatedAt: post.updatedAt }),
+              deliveryClaimOwner: cancellation ?? null,
             },
-            ...(cancellation ? {} : { updatedAt: post.updatedAt }),
-            deliveryClaimOwner: cancellation ?? null,
-          },
-          data: {
-            status: TelegramManagedPostStatus.DRAFT,
-            deliveryClaimOwner: null,
-            deliveryClaimExpiresAt: null,
-            telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
-            scheduledAt: null,
-            ...noScheduleIntent,
-            scheduleMode: null,
-            publicationSlotId: null,
-            publishedAt: null,
-            telegramScheduledMessageIds: [],
-            telegramMessageIds: [],
-            telegramMessageUrls: [],
-            sourceType: null,
-            sourceId: null,
-            publishMode: null,
-            lastError: null,
-          },
+            data: {
+              status: TelegramManagedPostStatus.DRAFT,
+              deliveryClaimOwner: null,
+              deliveryClaimExpiresAt: null,
+              telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
+              scheduledAt: null,
+              ...noScheduleIntent,
+              scheduleMode: null,
+              publicationSlotId: null,
+              publishedAt: null,
+              telegramScheduledMessageIds: [],
+              telegramMessageIds: [],
+              telegramMessageUrls: [],
+              sourceType: null,
+              sourceId: null,
+              publishMode: null,
+              lastError: null,
+            },
+          });
         });
         completed.add(post.id);
         await this.appendBulkResult(
