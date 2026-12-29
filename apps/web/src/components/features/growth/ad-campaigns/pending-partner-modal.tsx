@@ -27,8 +27,9 @@ export function PendingPartnerModal({ plan, pending, channels, onClose, onSubmit
   const promo = useQuery({ queryKey: ["promos", "pending-promo", workspaceId, channelId, promoId],
     queryFn: () => promosApi.get(promoId), enabled: Boolean(channelId && promoId), staleTime: 30_000 });
   const links = useTelegramInviteLinkOptions({ channelId, selectedId: linkId, loadAllInitially: true });
-  const selectedLink = links.links.find((link) => link.id === linkId);
-  const activePromos = (choices.data ?? []).filter((item) => !item.archivedAt && item.status !== "archived" && isOwnPromo(item));
+  const channelLinks = links.links.filter((link) => link.telegramChannelId === channelId);
+  const selectedLink = channelLinks.find((link) => link.id === linkId);
+  const activePromos = (choices.isPlaceholderData ? [] : choices.data ?? []).filter((item) => !item.archivedAt && item.status !== "archived" && isOwnPromo(item));
   const selectedPromo = activePromos.find((item) => item.id === promoId);
   const post = selectedPromo && promo.data?.id === promoId && !promo.isPlaceholderData && selectedLink ? renderSelectedPromoDraft(promo.data, selectedLink.url) : null;
   const containsLink = post && selectedLink && ([post.text, post.plainText, post.formattedHtml].some((text) => text?.includes(selectedLink.url))
@@ -49,11 +50,11 @@ export function PendingPartnerModal({ plan, pending, channels, onClose, onSubmit
       : <Select aria-label={tx("Choose a channel")} value={channelId} onChange={(event) => { setChannelId(event.target.value); setPromoId(""); setLinkId(""); }}>
         <option value="" hidden>{tx("Choose a channel")}</option>{channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.title}</option>)}
       </Select>}
-    <div className="mt-3"><PromoPicker ariaLabel={tx("Choose a promo")} placeholder={tx("Choose a promo")} disabled={!channelId || choices.isLoading} value={promoId} onChange={setPromoId} promos={activePromos} /></div>
+    <div className="mt-3"><PromoPicker ariaLabel={tx("Choose a promo")} placeholder={tx("Choose a promo")} disabled={!channelId || choices.isLoading || choices.isPlaceholderData} value={promoId} onChange={setPromoId} promos={activePromos} /></div>
     <div className="mt-3"><Select aria-label={tx("Choose an invite link")} disabled={!channelId || links.loading} value={linkId} onChange={(event) => setLinkId(event.target.value)}>
-      <option value="" hidden>{tx("Choose an invite link")}</option>{links.links.map((link) => <option key={link.id} value={link.id}>{link.name || link.url}</option>)}
+      <option value="" hidden>{tx("Choose an invite link")}</option>{channelLinks.map((link) => <option key={link.id} value={link.id}>{link.name || link.url}</option>)}
     </Select></div>
-    {channelId && (choices.isLoading || links.loading) && <p role="status" className="mt-3 text-sm text-neutral-300">{tx("Loading promos and links…")}</p>}
+    {channelId && (choices.isLoading || choices.isPlaceholderData || links.loading) && <p role="status" className="mt-3 text-sm text-neutral-300">{tx("Loading promos and links…")}</p>}
     {(choices.isError || promo.isError || links.error) && <p role="alert" className="mt-3 text-sm text-rose-300">{tx("Could not load the promo or invite link. Try again.")}</p>}
     {post && !containsLink && <p role="alert" className="mt-3 text-sm text-amber-200">{tx("The promo must contain the selected invite link.")}</p>}
     {post && <div className="mt-3"><PromotionPostEntry mode="preview" draft={post} channelTitle={pending.channelTitles?.[channelId] ?? channels.find((item) => item.id === channelId)?.title ?? plan.title} /></div>}
