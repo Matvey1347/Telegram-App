@@ -64,10 +64,10 @@ it("puts the client's link instead of the only link of the creative, and remembe
   await waitFor(() => expect(post()).toBe("food|Join https://t.me/+client"));
 });
 
-it("replaces only the sole invite among other creative links", async () => {
+it("replaces all creative destinations", async () => {
   renderWithI18n(<Picker />);
   await choose("Sport");
-  expect(post()).toBe("sport|Run https://t.me/+client or https://t.me/two");
+  expect(post()).toBe("sport|Run https://t.me/+client or https://t.me/+client");
 });
 
 it("copies no creative into a post shared by placements with different links", async () => {
@@ -114,9 +114,9 @@ it("reads every page, so a creative pinned to the client is never left out", asy
   expect(options()).toContain("Dima late");
 });
 
-it.each([["text", { text: "Go https://example.com/offer" }, "site|Go https://example.com/offer"],
+it.each([["text", { text: "Go https://example.com/offer" }, "site|Go https://t.me/+client"],
   ["button", { text: "Go", buttonRows: [[{ text: "Open", url: "https://example.com/offer" }]] }, "site|Go"]])(
-  "leaves another site alone in the %s", async (_, more, after) => {
+  "replaces another site in the %s", async (_, more, after) => {
     api.list.mockResolvedValue({ items: [promo("site", "Site", "", more)] });
     renderWithI18n(<Picker />);
     await choose("Site");
