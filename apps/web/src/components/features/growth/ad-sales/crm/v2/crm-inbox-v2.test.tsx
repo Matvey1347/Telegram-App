@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CrmInboxConversationItem } from "@telegram-system/shared";
+import { authApi } from "@/lib/api";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getCrmInboxFacets, listCrmInboxConversations, setCrmConversationArchive } from "@/lib/features/growth/crm-inbox-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
@@ -52,6 +53,8 @@ describe("CrmInbox in the v2 design", () => {
   });
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(authApi.me).mockResolvedValue({ workspace: { id: "workspace-one", access: { isOwner: true, permissionKeys: [] } } } as unknown as Awaited<ReturnType<typeof authApi.me>>);
+    window.localStorage.clear();
     window.history.replaceState(null, "", "/new/ad-sales/inbox");
     vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([]);
     vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 534, archived: 9, unread: 21,
@@ -106,6 +109,50 @@ describe("CrmInbox in the v2 design", () => {
     expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "UNCLASSIFIED" });
     // One page only: the rest loads on scroll instead of pulling every chat into the browser.
     expect(listCrmInboxConversations).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores the saved folder for this workspace on the next visit", async () => {
+    window.localStorage.setItem("crm-inbox-view:workspace-one", JSON.stringify({
+      status: "VP", tagId: "", unread: false, archived: false, search: "",
+    }));
+    mount();
+    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "VP" }));
+    expect(await within(screen.getByRole("navigation", { name: "Статусы чатов" })).findByRole("button", { name: "ВП 12" }))
+      .toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("saves the selected folder to that workspace", async () => {
+    mount();
+    await screen.findByRole("option", { name: /Anna/ });
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Статусы чатов" })).getByRole("button", { name: "ВП 12" }));
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem("crm-inbox-view:workspace-one") ?? "null").status).toBe("VP"));
+  });
+
+  it("lets an explicit status in the URL override the saved folder", async () => {
+    window.localStorage.setItem("crm-inbox-view:workspace-one", JSON.stringify({
+      status: "VP", tagId: "", unread: false, archived: false, search: "",
+    }));
+    window.history.replaceState(null, "", "/new/ad-sales/inbox?status=INTERESTED");
+    mount();
+    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "INTERESTED" }));
+  });
+
+  it("falls back to All when a remembered status no longer exists", async () => {
+    window.localStorage.setItem("crm-inbox-view:workspace-one", JSON.stringify({
+      status: "REMOVED_STATUS", tagId: "", unread: false, archived: false, search: "",
+    }));
+    mount();
+    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "UNCLASSIFIED" }));
+  });
+
+  it("keeps remembered folders separate between workspaces", async () => {
+    window.localStorage.setItem("crm-inbox-view:workspace-one", JSON.stringify({
+      status: "VP", tagId: "", unread: false, archived: false, search: "",
+    }));
+    vi.mocked(authApi.me).mockResolvedValue({ workspace: { id: "workspace-two", access: { isOwner: true, permissionKeys: [] } } } as unknown as Awaited<ReturnType<typeof authApi.me>>);
+    mount();
+    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "UNCLASSIFIED" }));
+    expect(window.localStorage.getItem("crm-inbox-view:workspace-two")).toContain("UNCLASSIFIED");
   });
 
   it("speaks the chosen language on the empty right side", () => {
