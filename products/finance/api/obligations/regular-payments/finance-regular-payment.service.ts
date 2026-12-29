@@ -35,6 +35,7 @@ import {
   type FinanceRegularPaymentRow,
 } from '@consumer-finance/api/obligations/regular-payments/finance-regular-payment-write';
 import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
+import { lockFinancePreferencesAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 
 type RegularValues = {
   name: string;
@@ -90,6 +91,7 @@ export class FinanceRegularPaymentService {
 
   async create(profileId: string, input: FinanceRegularPaymentInputDto) {
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       const profile = await financeObligationProfile(tx, profileId);
       const values = await this.values(tx, profile, input);
       const row = await tx.financeRecurringPayment.create({
@@ -118,6 +120,7 @@ export class FinanceRegularPaymentService {
     input: FinanceRegularPaymentInputDto,
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       const existing = await tx.financeRecurringPayment.findFirst({
         where: { id, profileId },
         select: financeRegularPaymentSelect,
@@ -163,6 +166,7 @@ export class FinanceRegularPaymentService {
     nextStatus: FinanceRecurringPaymentStatus,
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       const existing = await tx.financeRecurringPayment.findFirst({
         where: { id, profileId },
         select: financeRegularPaymentSelect,

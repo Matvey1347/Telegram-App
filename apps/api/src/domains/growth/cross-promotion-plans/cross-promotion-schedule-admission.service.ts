@@ -12,7 +12,10 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { stableJson } from '../../operations/workspace-jobs/workspace-job-fingerprint';
 import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
-import { withImmediatePublisherTimes } from './cross-promotion-placement-input';
+import {
+  onlyPublication,
+  withImmediatePublisherTimes,
+} from './cross-promotion-placement-input';
 import {
   preparePublicationUpdate,
   storedPublications,
@@ -238,6 +241,68 @@ export class CrossPromotionScheduleAdmissionService {
       deadlineAt: this.nearest(
         crossPromotionScheduleSteps(dto).filter((step) => keys.has(step.key)),
       ),
+    });
+  }
+
+  /**
+   * Starts the job that removes one partner post from its channels and
+   * publishes the new copy there at once. The other partner posts stay.
+   */
+  async publishPublicationNow(
+    userId: string,
+    id: string,
+    publicationId: string,
+    requested: CreateCrossPromotionPlanDto,
+    idempotencyKey: string | undefined,
+  ): Promise<WorkspaceJobAdmission> {
+    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const plain = JSON.parse(
+      JSON.stringify(requested),
+    ) as CreateCrossPromotionPlanDto;
+    const request = {
+      workspaceId,
+      actorUserId: userId,
+      kind: 'cross_promotion.publish_publication_now',
+      idempotencyKey,
+      fingerprint: { planId: id, publicationId, dto: plain },
+    } as const;
+    const replay = await this.jobs.findReplay(request);
+    if (replay) return replay;
+    const dto = onlyPublication(
+      withImmediatePublisherTimes(plain, new Date().toISOString()),
+      publicationId,
+    );
+    const stored = (
+      await storedPublications(this.prisma, workspaceId, id)
+    ).find((item) => item.id === publicationId);
+    const previous = (
+      await this.plans.placementsForReschedule(userId, id)
+    ).filter((item) => item.publicationId === publicationId);
+    const steps = dto ? crossPromotionScheduleSteps(dto) : [];
+    if (!dto || !steps.length || !stored || !previous.length) {
+      throw new BadRequestException('Partner post not found');
+    }
+    // Before the job: a refusal leaves the plan and the old posts as they are.
+    await this.plans.assertReplaceable(
+      userId,
+      previous.map((item) => item.managedPostId),
+      steps.map((step) => ({
+        telegramChannelId: step.channelId,
+        post: step.payload,
+      })),
+    );
+    return this.jobs.admit({
+      ...request,
+      subject: { type: SUBJECT, id, title: dto.title },
+      payload: {
+        publicationId,
+        // A repeated form must not carry `undefined` into the stored payload.
+        dto: JSON.parse(JSON.stringify(dto)) as unknown,
+        base: { [publicationId]: stableJson(stored) },
+        previousPostIds: previous.map((item) => item.managedPostId),
+      } as unknown as Prisma.InputJsonValue,
+      total: steps.length,
+      phase: 'VALIDATING',
     });
   }
 
