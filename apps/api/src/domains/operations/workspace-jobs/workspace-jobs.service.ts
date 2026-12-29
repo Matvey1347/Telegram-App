@@ -26,6 +26,7 @@ import {
 } from './workspace-job-retry';
 import { WorkspaceJobRunner } from './workspace-job-runner.service';
 import { conflict } from './workspace-job-conflict';
+import { finalResult } from './workspace-job-result';
 import { stableJson } from './workspace-job-fingerprint';
 import {
   isActiveWorkspaceJob,
@@ -165,6 +166,15 @@ export class WorkspaceJobsService {
     }
   }
 
+  /** The kept outcome of each step; `null` until the job has finished. */
+  async result(workspaceId: string, id: string) {
+    const row = await this.prisma.workspaceJob.findFirst({
+      where: { id, workspaceId, status: { notIn: ACTIVE } },
+      select: { result: true },
+    });
+    return row?.result ?? null;
+  }
+
   /**
    * Refuses while the item has an unfinished job. For the routes that change
    * an item outside a job: the job owns the item until it ends.
@@ -285,11 +295,25 @@ export class WorkspaceJobsService {
   private async endWithoutExecutor(
     job: Pick<
       WorkspaceJobRow,
-      'id' | 'workspaceId' | 'kind' | 'status' | 'cancelRequestedAt'
+      | 'id'
+      | 'workspaceId'
+      | 'kind'
+      | 'status'
+      | 'subjectId'
+      | 'cancelRequestedAt'
     >,
     now: Date,
   ) {
     const { id, workspaceId } = job;
+    const stored =
+      this.registry.get(job.kind)?.result &&
+      (await this.prisma.workspaceJob.findFirst({
+        where: { id, workspaceId },
+        select: { payload: true },
+      }));
+    const result = stored
+      ? await finalResult(this.registry, { ...job, ...stored }, null)
+      : {};
     const { count } = await this.prisma.workspaceJob.updateMany({
       where: {
         id,
@@ -301,6 +325,7 @@ export class WorkspaceJobsService {
       },
       data: {
         status: 'CANCELLED',
+        ...result,
         cancelRequestedAt: job.cancelRequestedAt ?? now,
         finishedAt: now,
         expiresAt: new Date(now.getTime() + WORKSPACE_JOB_RETENTION_MS),

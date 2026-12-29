@@ -6,6 +6,7 @@ import {
   allocateTelegramAdSalesTotalPrice,
 } from '@telegram-system/shared';
 import { decimal } from './domain/decimal';
+import { loadActiveJobSummaries } from '../../operations/workspace-jobs/workspace-job-subject-summaries';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { CreateTelegramAdSaleCheckoutDto } from './dto';
 
@@ -150,6 +151,13 @@ export async function findCheckoutAttempt(
     },
   });
   if (!sale) return null;
+  // An unfinished job is still making the posts: none of them is missing yet.
+  const job = await loadActiveJobSummaries(
+    prisma,
+    workspaceId,
+    'TELEGRAM_AD_SALE',
+    [sale.id],
+  );
   return {
     saleId: sale.id,
     createdByUserId: sale.createdByUserId,
@@ -157,8 +165,10 @@ export async function findCheckoutAttempt(
       channelId: item.telegramChannelId,
       scheduledAt: item.scheduledAt.toISOString(),
       postReady:
-        item.managedPostId !== null &&
-        ['SCHEDULED', 'PUBLISHED', 'COMPLETED'].includes(item.status),
+        item.status !== 'CANCELLED' &&
+        (job.has(sale.id) ||
+          (item.managedPostId !== null &&
+            ['SCHEDULED', 'PUBLISHED', 'COMPLETED'].includes(item.status))),
     })),
   };
 }

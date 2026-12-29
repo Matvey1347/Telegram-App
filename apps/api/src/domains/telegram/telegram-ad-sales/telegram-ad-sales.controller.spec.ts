@@ -32,10 +32,12 @@ function controller({
   workspaceId = 'workspace-1',
   create = true,
   view = () => Promise.resolve(),
+  jobs = [],
 }: {
   workspaceId?: string;
   create?: boolean;
   view?: () => Promise<void>;
+  jobs?: object[];
 } = {}) {
   const findFirst = jest.fn(({ where }: Where) =>
     Promise.resolve(
@@ -54,6 +56,7 @@ function controller({
     {
       telegramAdSale: { findFirst },
       telegramAdSalePayment: { findFirst: findPayment },
+      workspaceJob: { findMany: () => Promise.resolve(jobs) },
     } as never,
     none,
     none,
@@ -86,6 +89,7 @@ function controller({
         none,
         access,
         none,
+        none,
       ).checkoutAttempt({ sub: userId } as never, key),
   };
 }
@@ -106,6 +110,19 @@ describe('checkout attempt lookup (#9854)', () => {
       ],
     });
     expect(requireSale).toHaveBeenCalledWith('author', 'sale-1', 'view');
+  });
+
+  it('misses no post while the job of the deal is still making them', async () => {
+    const { find } = controller({ jobs: [{ subjectId: 'sale-1' }] });
+    const { placements } = await find('checkout-1', 'author');
+    expect(placements?.map((item) => [item.channelId, item.postReady])).toEqual(
+      [
+        ['with-post', true],
+        ['not-scheduled', true],
+        ['no-post', true],
+        ['cancelled', false],
+      ],
+    );
   });
 
   it('gives a member who may open somebody else’s deal the link, not the state of its posts', async () => {

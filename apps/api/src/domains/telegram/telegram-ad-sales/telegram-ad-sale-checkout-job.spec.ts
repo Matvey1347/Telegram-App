@@ -318,4 +318,58 @@ describe('TelegramAdSaleCheckoutJob', () => {
       errorCode: 'AD_SALE_CHECKOUT_FAILED',
     });
   });
+
+  describe('the kept result', () => {
+    const saved = [
+      { id: 'done', status: 'SCHEDULED', managedPostId: 'm1' },
+      { id: 'refused', status: 'RESERVED', managedPostId: null },
+      { id: 'unsure', status: 'RESERVED', managedPostId: 'm2' },
+    ];
+    const failure = (stepKey: string, code: string) => ({
+      stepKey,
+      channel: null,
+      error: { code: `AD_SALE_CHECKOUT_${code}`, message: '' },
+      retryable: false,
+    });
+    const result = (failures: ReturnType<typeof failure>[] | null) => {
+      const findMany = jest.fn().mockResolvedValue(saved);
+      const job = new TelegramAdSaleCheckoutJob(
+        { telegramAdSalePlacement: { findMany } } as never,
+        {} as never,
+        {} as never,
+      );
+      return job.result(
+        {
+          workspaceId: 'w1',
+          subjectId: 's1',
+          payload: { drafts: { done: {}, refused: {}, unsure: {}, gone: {} } },
+        },
+        failures,
+      );
+    };
+
+    it('takes what is done from the records and the rest from the failures', async () => {
+      await expect(
+        result([
+          failure('refused:post', 'POST_FAILED'),
+          failure('unsure:schedule', 'NEEDS_CHECK'),
+        ]),
+      ).resolves.toEqual({
+        done: { post: 'DONE', schedule: 'DONE' },
+        refused: { post: 'FAILED', schedule: 'NOT_STARTED' },
+        // Its sending journal decides, not this checkout.
+        unsure: { post: 'DONE', schedule: 'UNKNOWN' },
+        gone: { post: 'UNKNOWN', schedule: 'UNKNOWN' },
+      });
+    });
+
+    it('calls nothing failed or unstarted after a cancel or a crash', async () => {
+      await expect(result(null)).resolves.toEqual({
+        done: { post: 'DONE', schedule: 'DONE' },
+        refused: { post: 'UNKNOWN', schedule: 'UNKNOWN' },
+        unsure: { post: 'DONE', schedule: 'UNKNOWN' },
+        gone: { post: 'UNKNOWN', schedule: 'UNKNOWN' },
+      });
+    });
+  });
 });

@@ -8,6 +8,7 @@ export type {
   TelegramAdChannelBaseline,
 } from "./telegram-ad-sales-pricing";
 
+import type { WorkspaceJobSummary } from "./workspace-jobs";
 import type {
   TelegramAdPricingMode,
   TelegramAdProduct,
@@ -283,6 +284,8 @@ export type TelegramAdSaleChannelBreakdown = {
 export type TelegramAdSaleReturnType = "UNSPECIFIED" | "GOOD" | "POOR";
 
 export type TelegramAdSale = {
+  /** The unfinished job of the deal, if any. */
+  activeJob?: WorkspaceJobSummary | null;
   /** Only in one deal's own read. */
   advertisedChannels?: TelegramAdvertisedChannel[];
   returnType?: TelegramAdSaleReturnType;

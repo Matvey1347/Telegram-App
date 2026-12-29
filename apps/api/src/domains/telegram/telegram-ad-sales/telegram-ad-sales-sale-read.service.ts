@@ -15,6 +15,7 @@ import { CurrencyConversionService } from '../../../common/currency-conversion.s
 import { sumDisplayMoney, valueDatedMoney } from '../../../common/value-dated-money';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { loadActiveJobSummaries } from '../../operations/workspace-jobs/workspace-job-subject-summaries';
 import { buildStableTelegramPostUrl } from '@api/telegram/shared/imports/telegram-post-url';
 import { decimal, decimalToString, exactSum } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
@@ -270,8 +271,9 @@ export class TelegramAdSalesSaleReadService {
         })
       : [];
     const display = query.displayCurrency;
-    const [managedMetrics, valuedPayments] = await Promise.all([
+    const [managedMetrics, activeJobs, valuedPayments] = await Promise.all([
       this.managedPostMetrics(workspaceId, sales),
+      loadActiveJobSummaries(this.prisma, workspaceId, 'TELEGRAM_AD_SALE', saleIds),
       display ? valueDatedMoney(this.conversion, workspaceId, display,
         payments.filter((payment) => payment.status !== TelegramAdSalePaymentStatus.VOIDED)
           .map(({ id, amount, currency, paidAt }) => ({ id, amount: amount.toString(), currency, date: paidAt })),
@@ -286,7 +288,10 @@ export class TelegramAdSalesSaleReadService {
     return createPaginatedResponse(
       sales.map((sale) => {
         const payments = paymentsBySale.get(sale.id) ?? [];
-        const row = this.mapSale(sale, payments, managedMetrics);
+        const row = {
+          ...this.mapSale(sale, payments, managedMetrics),
+          activeJob: activeJobs.get(sale.id) ?? null,
+        };
         if (!display || !valuedPayments) return row;
         const received = sumDisplayMoney(payments.flatMap<DisplayMoney>(({ id }) => {
           const value = valuedPayments.get(id);

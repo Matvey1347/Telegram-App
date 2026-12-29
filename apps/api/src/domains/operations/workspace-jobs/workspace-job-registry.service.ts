@@ -12,6 +12,12 @@ export type WorkspaceJobAccessTarget = {
   subjectId: string | null;
 };
 
+/** What the results of the steps are worked out from. */
+export type WorkspaceJobResultTarget = Pick<
+  WorkspaceJobAccessTarget,
+  'workspaceId' | 'subjectId'
+> & { payload: unknown };
+
 /**
  * What a handler reads from its job. There is no progress here on purpose:
  * a resumed handler works out the remaining steps from domain records.
@@ -96,6 +102,16 @@ export type WorkspaceJobKindDefinition = {
    * a step makes the job run again after a pause.
    */
   run(context: WorkspaceJobRunContext): Promise<WorkspaceJobRunResult>;
+  /**
+   * Outcome of each step, read from domain records and kept with the final
+   * status. `failures` is what `run` reported, or `null` when the job ended
+   * without its answer (a cancel, a crash): a step the records do not confirm
+   * may then have happened all the same.
+   */
+  result?(
+    job: WorkspaceJobResultTarget,
+    failures: WorkspaceJobStepFailure[] | null,
+  ): Promise<Prisma.InputJsonValue>;
   /**
    * For a kind whose item is also changed by requests outside a job. Runs
    * `activate` — the one write that makes a job of the item active — inside
