@@ -446,7 +446,7 @@ describe('TelegramSystemBotPostImportService', () => {
         chat_id: '42',
         photo: 'https://cdn.test/photo.jpg',
         caption: 'Formatted post',
-        parse_mode: 'HTML',
+        caption_entities: [],
       }),
     );
     expect(test.api.deleteMessage).toHaveBeenCalledWith('token', {

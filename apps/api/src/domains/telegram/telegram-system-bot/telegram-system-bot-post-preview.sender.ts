@@ -2,6 +2,9 @@ import { ConflictException } from '@nestjs/common';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { readLocalObject } from '@api/common/object-storage/local-object-storage';
+import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
+import { telegramHtmlToMtprotoHtml } from '@api/telegram/shared/markup/telegram-markup';
+import type { BotMessageEntity } from '../telegram-channels/telegram-channels.internal';
 import {
   normalizeTelegramPostButtonRows,
   normalizeTelegramButtonUrl,
@@ -22,7 +25,7 @@ export async function sendTelegramSystemBotPostPreview(input: {
   storage?: { get(name: string): string | undefined };
   presentation: Pick<
     TelegramManagedPostPresentationService,
-    'renderManagedPostText'
+    'renderManagedPostText' | 'toBotMessageEntity'
   >;
 }) {
   const { api, token, scope, draft, storage } = input;
@@ -60,6 +63,17 @@ export async function sendTelegramSystemBotPostPreview(input: {
   ) ?? { inline_keyboard: [] };
   const messageIds: number[] = [];
   const rendered = input.presentation.renderManagedPostText(text, mediaItems);
+  const formatted = (html: string) => {
+    const [plain, entities] = parseTelegramHtml(
+      telegramHtmlToMtprotoHtml(html),
+    );
+    return {
+      text: plain,
+      entities: entities
+        .map((entity) => input.presentation.toBotMessageEntity(entity))
+        .filter((entity): entity is BotMessageEntity => Boolean(entity)),
+    };
+  };
   if (rendered.richHtml) {
     const sent = await api.call<{ message_id: number }>(
       token,
@@ -87,11 +101,12 @@ export async function sendTelegramSystemBotPostPreview(input: {
         : media.kind === 'ANIMATION'
           ? 'animation'
           : 'photo';
+    const caption = formatted(rendered.captionHtml);
     const commonBody = {
       chat_id: scope.chatId,
-      caption: rendered.captionHtml || undefined,
-      parse_mode: 'HTML',
-      reply_markup: rendered.followupHtmlParts.length ? undefined : replyMarkup,
+      caption: caption.text,
+      caption_entities: caption.entities,
+      reply_markup: replyMarkup,
     };
     const localPhoto =
       media.kind === 'PHOTO' && storage
@@ -108,13 +123,14 @@ export async function sendTelegramSystemBotPostPreview(input: {
             });
     messageIds.push(sent.message_id);
   } else if (mediaItems.length) {
+    const caption = formatted(rendered.captionHtml);
     const sent = await api.sendMediaGroup(token, {
       chat_id: scope.chatId,
       media: mediaItems.map((media, index) => ({
         type: media.kind === 'VIDEO' ? 'video' : 'photo',
         media: media.url,
-        ...(index === 0 && rendered.captionHtml
-          ? { caption: rendered.captionHtml, parse_mode: 'HTML' }
+        ...(index === 0 && caption.text
+          ? { caption: caption.text, caption_entities: caption.entities }
           : {}),
       })),
     });
@@ -136,9 +152,10 @@ export async function sendTelegramSystemBotPostPreview(input: {
   for (const [index, part] of parts.entries()) {
     const sent = await api.call<{ message_id: number }>(token, 'sendMessage', {
       chat_id: scope.chatId,
-      text: part,
-      parse_mode: 'HTML',
-      ...(index === parts.length - 1 ? { reply_markup: replyMarkup } : {}),
+      ...formatted(part),
+      ...(mediaItems.length !== 1 && index === parts.length - 1
+        ? { reply_markup: replyMarkup }
+        : {}),
     });
     messageIds.push(sent.message_id);
   }

@@ -37,11 +37,12 @@ describe('sendTelegramSystemBotPostPreview', () => {
   });
   it('splits a long text into Telegram-sized messages', async () => {
     const api = {
-      call: jest.fn(
-        async (_token: string, _method: string, _body: { text: string }) => ({
-          message_id: 7,
-        }),
-      ),
+      call: jest
+        .fn<
+          Promise<{ message_id: number }>,
+          [string, string, { text: string }]
+        >()
+        .mockResolvedValue({ message_id: 7 }),
       sendMediaGroup: jest.fn(),
       sendPhoto: jest.fn(),
     };
@@ -88,12 +89,58 @@ describe('sendTelegramSystemBotPostPreview', () => {
         draft: {
           text: 'a'.repeat(1025),
           imageUrls: ['https://cdn.test/photo.jpg'],
-          buttonRows: [],
+          buttonRows: [
+            [{ text: 'Join', url: 'https://t.me/+client', style: 'default' }],
+          ],
         },
       }),
     ).resolves.toEqual({ status: 'SENT', messageIds: [11, 12] });
-    expect(api.sendPhoto).toHaveBeenCalled();
+    expect(api.sendPhoto).toHaveBeenCalledWith(
+      'bot-token',
+      expect.objectContaining({
+        reply_markup: {
+          inline_keyboard: [[{ text: 'Join', url: 'https://t.me/+client' }]],
+        },
+      }),
+    );
+    expect(api.call).toHaveBeenCalledWith(
+      'bot-token',
+      'sendMessage',
+      expect.not.objectContaining({ reply_markup: expect.anything() }),
+    );
     expect(api.sendMediaGroup).not.toHaveBeenCalled();
+  });
+  it('sends multiline quotes as Telegram entities with real line breaks', async () => {
+    const api = {
+      call: jest.fn().mockResolvedValue({ message_id: 7 }),
+      sendMediaGroup: jest.fn(),
+      sendPhoto: jest.fn(),
+    };
+    await sendTelegramSystemBotPostPreview({
+      api: api as never,
+      token: 'bot-token',
+      scope: {
+        connectionId: 'connection',
+        workspaceId: 'workspace',
+        userId: 'user',
+        telegramUserId: 'tg-user',
+        chatId: 'chat',
+        timezone: 'UTC',
+      },
+      draft: {
+        text: ':::quote\nFirst line\nSecond line\n:::',
+        imageUrls: [],
+        buttonRows: [],
+      },
+    });
+    expect(api.call).toHaveBeenCalledWith(
+      'bot-token',
+      'sendMessage',
+      expect.objectContaining({
+        text: 'First line\nSecond line',
+        entities: [expect.objectContaining({ type: 'blockquote' })],
+      }),
+    );
   });
   it('attaches album buttons to the last photo instead of sending a separate message', async () => {
     const api = {
@@ -178,8 +225,8 @@ describe('sendTelegramSystemBotPostPreview', () => {
         {
           type: 'photo',
           media: 'https://cdn.test/first.jpg',
-          caption: '<b>Album caption</b>',
-          parse_mode: 'HTML',
+          caption: 'Album caption',
+          caption_entities: [{ type: 'bold', offset: 0, length: 13 }],
         },
         { type: 'photo', media: 'https://cdn.test/second.jpg' },
       ],
@@ -337,7 +384,12 @@ describe('sendTelegramSystemBotPostPreview', () => {
       'sendVideo',
       expect.objectContaining({
         chat_id: 'chat-1',
-        caption: expect.stringContaining('<tg-emoji'),
+        caption_entities: expect.arrayContaining([
+          expect.objectContaining({
+            type: 'custom_emoji',
+            custom_emoji_id: '5368324170671202286',
+          }),
+        ]),
       }),
     );
     expect(api.sendMessage).not.toHaveBeenCalled();
@@ -387,7 +439,11 @@ describe('sendTelegramSystemBotPostPreview', () => {
       expect(api.sendPhoto).not.toHaveBeenCalled();
       expect(api.sendPhotoFile).toHaveBeenCalledWith(
         'bot-token',
-        expect.objectContaining({ chat_id: 'chat-1', parse_mode: 'HTML' }),
+        expect.objectContaining({
+          chat_id: 'chat-1',
+          caption: 'Hello',
+          caption_entities: [],
+        }),
         Buffer.from('jpeg-bytes'),
       );
       // A public URL is still sent as a URL.

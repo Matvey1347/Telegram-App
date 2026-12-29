@@ -10,7 +10,7 @@ vi.mock("@/providers/telegram-system-bot-import-conflict-provider", () => ({ use
 it("sends each placement's current post and substituted client link to the bot", async () => {
   api.sendPostPreview.mockResolvedValue({ status: "SENT" });
   const placements = ["one", "two"].map((key, index) => ({
-    key, channelId: key, inviteLinkUrl: `https://t.me/+client${index}`,
+    key, channelId: key, date: "2099-06-15", time: "12:00", timezone: "UTC", inviteLinkUrl: `https://t.me/+client${index}`,
     managedPostDraft: { title: key, text: "Join {{invite_link}}", imageUrls: [`https://cdn.test/${key}.jpg`], buttonRows: [[{ text: "Join", url: "{{invite_link}}" }]] },
   }));
   renderWithI18n(<SaleReviewPosts placements={placements as never} channels={[{ id: "one", title: "First" }, { id: "two", title: "Second" }] as never} connected username="bot" />);

@@ -302,7 +302,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   ];
 
   return <StepWindow<AdSaleModalDraft> open={open} hidden={background ? !background.visible : false} title={t("newSale.title")} steps={steps} drafts={drafts}
-    reviewEnd={<SaleReviewPosts placements={sale.placements} channels={channels} connected={askingBot.connected} username={askingBot.username} />}
+    reviewEnd={!sale.externalSale && <SaleReviewPosts placements={sale.placements} channels={channels} connected={askingBot.connected} username={askingBot.username} />}
     dirty={dirty} onClose={close} startAt={startAt} onSubmit={submit} submitLabel={t(sale.submissionError ? "newSale.retry" : "newSale.submit")}
     submitDisabled={sellerState === "loading" || !sale.financeSkipped && !sale.externalSale && !saleProblem(sale, "when") && !sale.quotePreview.hasResolvedQuote && !sale.quotePreview.errors.length}
     loading={busy} allowCloseWhileLoading={Boolean(background?.pending)}

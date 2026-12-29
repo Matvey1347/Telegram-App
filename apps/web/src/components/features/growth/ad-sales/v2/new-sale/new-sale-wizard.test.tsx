@@ -728,6 +728,21 @@ const toPost = async (amount = "400") => {
   await question("Where is the post?");
 };
 
+it("does not offer a retained post when the sale switches to someone else's channel", async () => {
+  const user = userEvent.setup();
+  renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements: [savedPlacement("channel-1", "a-24", "Own post")] }) });
+  await openSaved();
+  fireEvent.click(screen.getByRole("button", { name: "Step 1" }));
+  await question("Who bought it?");
+  await sellExternal(user);
+  await next();
+  fireEvent.change(screen.getByRole("textbox", { name: "Channel owner" }), { target: { value: "@publisher" } });
+  await next();
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount received" }), { target: { value: "100" } });
+  await next();
+  expect(screen.queryByRole("button", { name: /send.*bot/i })).toBeNull();
+});
+
 it("names a draft kept in the workspace by its client and channels, without the English title of the classic window", async () => {
   const [empty] = savedSale({ advertiserContact: "", placements: [] }) as object[], [full] = savedSale({ advertiserContact: "@anna", selectedChannelIds: ["channel-1", "channel-2"], placements: [] }) as object[];
   renderSale({ savedDrafts: [{ ...empty, title: "Unfinished ad sale" }, { ...full, id: "draft-2", title: "@anna" }] as never });
