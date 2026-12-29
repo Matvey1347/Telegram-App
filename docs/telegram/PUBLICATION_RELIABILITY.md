@@ -870,3 +870,8 @@ history finishes the cancellation, but only when the queue was read at least 15 
 planned time (later it may be going out); anything else leaves the mark, tells the user, and the next
 attempt settles it. Regressions: `telegram-ad-placement-cancellation.postgres.integration.spec.ts`
 and `telegram-managed-post-cancellation-outcome.spec.ts`.
+
+Deleting a sale also settles an interrupted native cancellation before retrying it.
+An unconfirmed outcome keeps the sale and returns 409. An acknowledged cancellation
+can be consumed even after the scheduled time; an unacknowledged past schedule
+still requires the ordinary publication reconciliation.
