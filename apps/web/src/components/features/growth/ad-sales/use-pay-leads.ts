@@ -10,7 +10,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { accountKeys } from "@/lib/query-keys";
 import { accountsApi, apiErrorMessage, telegramAdSalesApi } from "@/lib/api";
 import { invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
-import { buildPayLeadsPayload, localDateKey, localTimeKey, payLeadsFingerprint, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
+import { automaticLeadsPrice, buildPayLeadsPayload, localDateKey, localTimeKey, payLeadsFingerprint, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
 
 type Form = {
   accountId: string;
@@ -176,13 +176,16 @@ export function usePayLeads(onClose: () => void) {
   const setCount = (saleId: string, count: string) => {
     const nextCounts = { ...counts, [saleId]: count };
     const automatic = !unitPrice || unitPrice === form.automaticPrice;
-    const selected = deals.filter((sale) => nextCounts[sale.id]?.trim());
-    const prices = selected.map((sale) => sale.leadUnitPrice ? String(Number(sale.leadUnitPrice)) : "");
-    const price = prices.length && prices[0] && prices.every((value) => value === prices[0]) ? prices[0] : "";
+    const price = automaticLeadsPrice(sales, currency, nextCounts);
     setForm((f) => ({ ...f, counts: { ...f.counts, [saleId]: count }, ...(automatic ? { unitPrice: price, automaticPrice: price } : {}) }));
   };
   const patch = (next: Partial<Omit<Form, "counts" | "attempts">>) => {
-    setForm((f) => ({ ...f, ...next, ...(next.unitPrice !== undefined ? { automaticPrice: "" } : {}) }));
+    setForm((f) => {
+      const newCurrency = active.find((account) => account.id === next.accountId)?.currency ?? "";
+      const price = next.accountId !== undefined && (!f.unitPrice || f.unitPrice === f.automaticPrice)
+        ? automaticLeadsPrice(sales, newCurrency, f.counts) : null;
+      return { ...f, ...next, ...(price !== null ? { unitPrice: price, automaticPrice: price } : {}), ...(next.unitPrice !== undefined ? { automaticPrice: "" } : {}) };
+    });
   };
   return {
     form, patch, setCount, accountId, currency, active, deals, summary, paidAt, drafts, submit,

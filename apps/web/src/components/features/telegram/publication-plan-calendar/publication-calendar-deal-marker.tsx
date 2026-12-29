@@ -5,10 +5,12 @@ import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { dealGroupAmount } from "./publication-calendar-deal-groups";
 import { AdvertiserAvatar, EventMarker } from "./publication-calendar-slot-modal";
 import { useUiText } from "@/i18n/ui-text";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 /** Compact marker of one deal tile: the buyer avatar, channel count and the deal amount. */
 export function DealGroupMarker({ group }: { group: TelegramPublicationPlanCalendarEvent[] }) {
   const tx = useUiText();
+  const i18n = useOptionalI18n();
   if (group.length === 1) return <EventMarker event={group[0]} />;
   const amount = dealGroupAmount(group);
   return (
@@ -24,6 +26,7 @@ export function DealGroupMarker({ group }: { group: TelegramPublicationPlanCalen
           {amount.partial ? <span className="ml-0.5 font-normal text-neutral-400" title={tx("Part of the deal in this slot")}>{tx("(part)")}</span> : null}
         </span>
       ) : null}
+      {!amount && group[0].amountUnspecified ? <span>{i18n?.t("dealCard.noSum") ?? "Amount not specified"}</span> : null}
     </span>
   );
 }

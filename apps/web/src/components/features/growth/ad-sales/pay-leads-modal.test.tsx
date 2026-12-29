@@ -140,6 +140,27 @@ describe("PayLeadsModal", () => {
     expect(api.payLeads.mock.calls[0][0]).toMatchObject({ unitPrice: 6.57, sales: [{ saleId: "s1", count: 3 }] });
   });
 
+  it("recalculates the automatic price when changing accounts, but keeps a manually entered price", async () => {
+    api.accounts.mockResolvedValue([...accounts, { id: "usd", name: "Dollars", currency: "USD", isActive: true }]);
+    api.listSalesPage.mockResolvedValue({ items: [
+      { id: "s1", advertiserName: "Ann", settlementCurrency: "EUR", leadUnitPrice: "6.5" },
+      { id: "s2", advertiserName: "Bob", settlementCurrency: "USD", leadUnitPrice: "8" },
+    ] });
+    render(<QueryClientProvider client={new QueryClient()}><PayLeadsModal channels={[]} onClose={vi.fn()} /></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Ann" }));
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByText("Dollars (USD)"));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Bob" }));
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("8");
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByText("Main (EUR)"));
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("6.5");
+    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByText("Dollars (USD)"));
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("9");
+  });
+
   it("replaces an automatic price after restoring a payment draft and choosing another deal", async () => {
     api.listSalesPage.mockReset();
     api.listSalesPage.mockResolvedValue({ items: [

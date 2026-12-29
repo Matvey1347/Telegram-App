@@ -2,6 +2,12 @@ import { localDateTimeInputToIso } from "@/components/ui/time-input";
 
 export type PayLeadsCounts = Record<string, string>;
 
+export function automaticLeadsPrice(sales: Array<{ id: string; settlementCurrency?: string | null; leadUnitPrice?: string | null }>, currency: string, counts: PayLeadsCounts) {
+  const prices = sales.filter((sale) => sale.settlementCurrency === currency && counts[sale.id]?.trim())
+    .map((sale) => sale.leadUnitPrice ? String(Number(sale.leadUnitPrice)) : "");
+  return prices.length && prices[0] && prices.every((price) => price === prices[0]) ? prices[0] : "";
+}
+
 export function payLeadsSummary(unitPrice: string, counts: PayLeadsCounts) {
   const price = Number(unitPrice.replace(",", "."));
   const priceCents = Math.round(price * 100);

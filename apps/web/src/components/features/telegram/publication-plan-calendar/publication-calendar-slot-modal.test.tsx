@@ -17,6 +17,10 @@ const baseEvent: TelegramPublicationPlanCalendarEvent = {
 };
 
 describe("EventMarker test-channel flag", () => {
+  it("shows that an unpaid leads deal has no specified amount", () => {
+    render(<EventMarker event={{ ...baseEvent, amountUnspecified: true }} />, russian);
+    expect(screen.getByText("сумма не указана")).toBeInTheDocument();
+  });
   it("shows the native amount with a warning when the historical rate is missing", () => {
     render(<EventMarker event={{ ...baseEvent, dealAmount: {
       amount: "18", currency: "USD", rateUnavailable: true,

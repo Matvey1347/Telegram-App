@@ -103,6 +103,7 @@ export type TelegramPublicationPlanCalendarEvent = {
   placementUpdatedAt?: string;
   /** Agreed deal total when available in the workspace primary currency. */
   dealAmount?: DisplayMoney;
+  amountUnspecified?: boolean;
   /** This placement's own agreed price in the workspace primary currency; a multi-channel deal has one per tile. */
   placementAmount?: DisplayMoney;
   /** Channel photo, used to stack the channels of one deal on a single tile. */

@@ -24,6 +24,10 @@ const paymentToneLabel: Record<TelegramAdSaleComputedPaymentStatus | "UNPAID", s
   OVERPAID: "Overpaid",
 };
 
+export function isUnspecifiedLeadsAmount(placement: TelegramAdCalendarSlot["existingPlacement"]) {
+  return placement?.dealKind === "LEADS" && placement.leadCount === null && Number(placement.saleReceivedAmount ?? 0) === 0 && Number(placement.saleAgreedAmount ?? 0) === 0 && Number(placement.agreedPrice ?? 0) === 0;
+}
+
 function OpportunityIcon({ tone }: { tone: TelegramAdCalendarSlot["tone"] }) {
   if (tone === "AVAILABLE") return <CheckCircle2 size={14} />;
   if (tone === "PAST") return <Clock3 size={14} />;
@@ -57,9 +61,11 @@ export function CalendarSlotCard({
   onClick?: () => void;
 }) {
   const tx = useUiText();
-  const leadsLabel = useOptionalI18n()?.t("adSale.leads") ?? tx("Leads");
+  const i18n = useOptionalI18n();
+  const leadsLabel = i18n?.t("adSale.leads") ?? tx("Leads");
   const interactive = Boolean(onClick);
   const displayPrice = slot.existingPlacement?.displayAgreedPrice;
+  const amountUnknown = isUnspecifiedLeadsAmount(slot.existingPlacement);
   return (
     <button
       type="button"
@@ -92,11 +98,12 @@ export function CalendarSlotCard({
               </span>
             ) : null}
           </div>
-          {(displayPrice || agreedPrice) && !financeSkipped ? (
+          {(displayPrice || agreedPrice) && !financeSkipped && !amountUnknown ? (
             <p className="pt-1 text-xs opacity-90">
               {tx("Agreed")}{" "}{displayPrice ? <DisplayMoneyAmount money={displayPrice} /> : moneyLabel(agreedPrice, agreedCurrency || slot.currency)}
             </p>
           ) : null}
+          {amountUnknown && !financeSkipped ? <p className="pt-1 text-xs opacity-90">{i18n?.t("dealCard.noSum") ?? "Amount not specified"}</p> : null}
           {slot.existingPlacement.status !== "RESERVED" ? (
             <p className="text-xs opacity-70">
               {tx("Assigned time:")}{" "}{channelLocalTime(slot.scheduledAt, slot.timezone)}

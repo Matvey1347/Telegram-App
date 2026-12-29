@@ -41,6 +41,7 @@ export type TelegramAdAvailabilitySlot = {
     advertiserName?: string | null;
     saleStatus?: TelegramAdSaleStatus | null;
     dealKind?: "PLACEMENT" | "LEADS";
+    leadCount?: number | null;
     financeSkipped?: boolean;
     paymentStatus?: TelegramAdSaleComputedPaymentStatus | null;
     agreedPrice?: string;

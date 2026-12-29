@@ -8,6 +8,7 @@ import { Button, Modal } from "@/components/ui/primitives";
 import { formatObservedCount, formatViewsInThousands } from "./publication-calendar-metrics";
 import { calendarDisplayTime, conflictingSlotEvents } from "./publication-calendar-index";
 import { useUiLocale, useUiText } from "@/i18n/ui-text";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 /** Buyer (AD) or partner (VP) avatar of a calendar tile; falls back to the icon avatar. */
 export function AdvertiserAvatar({
@@ -33,6 +34,7 @@ export function EventMarker({
 }) {
   const tx = useUiText();
   const locale = useUiLocale();
+  const i18n = useOptionalI18n();
   const dealAmount = showDealAmount && event.kind === "AD" ? event.placementAmount ?? event.dealAmount : undefined;
   const label = event.kind === "AD" ? tx("Advertising") : tx("VP");
   return (
@@ -50,6 +52,7 @@ export function EventMarker({
           <DisplayMoneyAmount money={dealAmount} />
         </span>
       ) : null}
+      {showDealAmount && event.amountUnspecified ? <span>{i18n?.t("dealCard.noSum") ?? "Amount not specified"}</span> : null}
       {event.kind === "VP" && event.observedViews != null ? (
         <span className="whitespace-nowrap tabular-nums" aria-label={tx("Latest synced views")} title={tx("Views in the first 72 hours, summed over all placements of this VP")}>
           {formatViewsInThousands(event.observedViews, locale)}
