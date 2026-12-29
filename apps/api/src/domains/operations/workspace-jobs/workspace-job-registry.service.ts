@@ -10,6 +10,8 @@ export type WorkspaceJobAccessTarget = {
   /** For a section whose rights depend on what the job holds. */
   id: string;
   workspaceId: string;
+  /** For a section that lets the author do more than other members. */
+  actorUserId: string;
   subjectType: string | null;
   subjectId: string | null;
 };
@@ -25,7 +27,6 @@ export type WorkspaceJobResultTarget = Pick<
  * a resumed handler works out the remaining steps from domain records.
  */
 export type WorkspaceJobRunTarget = WorkspaceJobAccessTarget & {
-  actorUserId: string;
   payload: unknown;
   progressTotal: number;
   deadlineAt: Date | null;
@@ -101,7 +102,7 @@ export type WorkspaceJobKindDefinition = {
    * one place, so they never hold back jobs that schedule publications.
    */
   background?: true;
-  /** Section-level access for members other than the job author. */
+  /** Section-level access. The author is asked about `manage` only. */
   authorize(
     userId: string,
     job: WorkspaceJobAccessTarget,
