@@ -48,11 +48,11 @@ export function MutualPromotionSavedPostCard({
   channelTitle: string;
   channelPhotoUrl?: string | null;
   saving: boolean;
-  onSave: (
+  onSave?: (
     postId: string,
     payload: UpdateMutualPromotionPostPayload,
   ) => Promise<void>;
-  onRemove: (postId: string) => Promise<void>;
+  onRemove?: (postId: string) => Promise<void>;
 }) {
   const tx = useUiText();
   const [editing, setEditing] = useState(false);
@@ -94,7 +94,7 @@ export function MutualPromotionSavedPostCard({
     }
     setError(null);
     try {
-      await onSave(post.id, {
+      await onSave?.(post.id, {
         ...draft,
         scheduledAt: scheduledAt.toISOString(),
       });
@@ -128,7 +128,7 @@ export function MutualPromotionSavedPostCard({
                 kind="delete"
                 size="sm"
                 aria-label={tx("Remove publication {index}", { index: index + 1 })}
-                onClick={() => void onRemove(post.id).catch(() => undefined)}
+                onClick={() => void onRemove?.(post.id).catch(() => undefined)}
                 disabled={saving}
               />
             ) : null}

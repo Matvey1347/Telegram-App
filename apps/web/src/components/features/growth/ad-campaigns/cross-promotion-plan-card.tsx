@@ -29,8 +29,9 @@ export function CrossPromotionPlanCard({
   v2 = false,
 }: {
   plan: CrossPromotionPlan;
-  onEdit: (plan: CrossPromotionPlan) => void;
-  onDelete: () => void;
+  /** Left out for a reader without the right; the card then only shows figures. */
+  onEdit?: (plan: CrossPromotionPlan) => void;
+  onDelete?: () => void;
   onResume?: (plan: CrossPromotionPlan) => void;
   onSendToBot?: (plan: CrossPromotionPlan) => void;
   sendingToBot?: boolean;
@@ -50,7 +51,8 @@ export function CrossPromotionPlanCard({
     title: channel.title,
     photoUrl: channel.photoUrl,
   }));
-  const canEdit = plan.status !== "CANCELLED";
+  const edit = plan.status !== "CANCELLED" ? onEdit : undefined;
+  const hasActions = Boolean(edit || onDelete || onResume || onSendToBot);
   const pending = plan.pendingPlacements ?? [];
   const mine = pending.filter((item) => item.side === "MINE").length;
   const partner = pending.filter((item) => item.side === "PARTNER").length;
@@ -92,12 +94,12 @@ export function CrossPromotionPlanCard({
 
   return (
     <article className="group relative min-w-0 max-w-full break-inside-avoid rounded-2xl border border-neutral-800 bg-neutral-950/80 pb-3 transition duration-200 hover:border-neutral-700">
-      {canEdit ? (
+      {edit ? (
         <button
           type="button"
           aria-label={tx("Open promotion {title}", { title: plan.title })}
           className="absolute inset-0 rounded-2xl focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
-          onClick={() => onEdit(plan)}
+          onClick={() => edit(plan)}
         />
       ) : null}
       <div className="pointer-events-none relative px-3 pt-3">
@@ -127,11 +129,11 @@ export function CrossPromotionPlanCard({
           </div>
           <div className={`order-1 flex shrink-0 items-center gap-1 ${ownPromotion ? "" : "sm:order-none"}`}>
             {!plan.additionInterrupted && <MutualPromotionFolderStatusBadge status={plan.status} />}
-            <div className="pointer-events-auto">
+            {hasActions ? <div className="pointer-events-auto">
               <CardActionsMenu
                 label={tx("Actions for {title}", { title: plan.title })}
                 editLabel={plan.status === "DRAFT" && !plan.lastError ? tx("Continue draft") : tx("Edit promotion")}
-                onEdit={canEdit ? () => onEdit(plan) : undefined}
+                onEdit={edit ? () => edit(plan) : undefined}
                 onDelete={onDelete}
               >
               {plan.status === "DRAFT" && plan.lastError && onResume && !plan.activeJob && !plan.additionInterrupted ? (
@@ -150,7 +152,7 @@ export function CrossPromotionPlanCard({
                 />
               ) : null}
             </CardActionsMenu>
-            </div>
+            </div> : null}
           </div>
           <span aria-hidden="true" className={`order-1 basis-full ${ownPromotion ? "" : "sm:hidden"}`} />
         </div>
@@ -165,7 +167,7 @@ export function CrossPromotionPlanCard({
         <div className="pointer-events-none relative mx-4 mt-3 text-xs text-amber-200">
           <p className="pointer-events-none">{tx("Remaining: mine {mine}, partner {partner}", { mine, partner })}</p>
           {pending.some((item) => item.placements.length > 0) ? <p className="pointer-events-none mt-1 text-neutral-400">{tx("The suggested time is not reserved.")}</p> : null}
-          {onDismissPending && canEdit ? pending.map((item) => {
+          {onDismissPending && plan.status !== "CANCELLED" ? pending.map((item) => {
             const label = pendingPlacementLabel(plan, item, tx, workspaceTimezone);
             return <div key={item.id} className="mt-1 flex flex-wrap items-center justify-between gap-2 text-neutral-300">
               <span>{label}</span>

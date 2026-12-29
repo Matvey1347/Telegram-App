@@ -125,11 +125,11 @@ function CompactHypothesesSection({
   loading: boolean;
   error: unknown;
   moneySettings: CampaignMoneySettings;
-  onEdit: (hypothesis: AdHypothesis) => void;
-  onDelete: (hypothesis: AdHypothesis) => void;
+  onEdit?: (hypothesis: AdHypothesis) => void;
+  onDelete?: (hypothesis: AdHypothesis) => void;
   onOpenCampaigns: (hypothesis: AdHypothesis) => void;
   onOpenHistory: (hypothesis: AdHypothesis) => void;
-  onToggleExclude: (
+  onToggleExclude?: (
     hypothesis: AdHypothesis,
     excludeFromAnalytics: boolean,
   ) => void;
@@ -216,11 +216,11 @@ export function HypothesesSection({
   loading: boolean;
   error: unknown;
   moneySettings: CampaignMoneySettings;
-  onEdit: (hypothesis: AdHypothesis) => void;
-  onDelete: (hypothesis: AdHypothesis) => void;
+  onEdit?: (hypothesis: AdHypothesis) => void;
+  onDelete?: (hypothesis: AdHypothesis) => void;
   onOpenCampaigns: (hypothesis: AdHypothesis) => void;
   onOpenHistory: (hypothesis: AdHypothesis) => void;
-  onToggleExclude: (
+  onToggleExclude?: (
     hypothesis: AdHypothesis,
     excludeFromAnalytics: boolean,
   ) => void;

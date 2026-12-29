@@ -23,6 +23,7 @@ import { Button, ErrorState, FormError, FormField, Input, Modal } from "@/compon
 import { MutualPromotionFolderFormModal } from "./mutual-promotion-folder-form-modal";
 import { FolderWizard } from "./v2/folder-wizard";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { usePromotionAccess } from "../use-promotion-access";
 import type { PromotionKind } from "../cross-promotion-create-steps";
 import { MutualPromotionFolderDetailSkeletonModal } from "./mutual-promotion-folder-detail-skeleton-modal";
 import { MutualPromotionInviteLinksEditor } from "./mutual-promotion-invite-links-editor";
@@ -60,6 +61,7 @@ export function MutualPromotionFolderModals({
   onClose: () => void;
 }) {
   const tx = useUiText();
+  const access = usePromotionAccess();
   const queryClient = useQueryClient();
   const v2 = useIsV2();
   const { setProgress } = useAppToast();
@@ -362,7 +364,7 @@ export function MutualPromotionFolderModals({
           setInviteLinksEditorOpen(false);
           onClose();
         }}
-        onEdit={() => {
+        onEdit={!access.edit ? undefined : () => {
           if (!folder) return;
           if (folder.status !== "DRAFT") {
             setRenameFolder({ id: folder.id, title: folder.title });
@@ -373,10 +375,10 @@ export function MutualPromotionFolderModals({
           setSelectedFolderId(null);
           setFormOpen(true);
         }}
-        onEditInviteLinks={() => {
+        onEditInviteLinks={!access.edit ? undefined : () => {
           setInviteLinksEditorOpen(true);
         }}
-        onActivate={() =>
+        onActivate={!access.schedule ? undefined : () =>
           activateMutation
             .mutateAsync({
               folderId: folder!.id,
@@ -384,17 +386,17 @@ export function MutualPromotionFolderModals({
             })
             .then(() => undefined)
         }
-        onCancel={() => cancelMutation.mutateAsync(folder!.id).then(() => undefined)}
-        onAddPost={(payload) =>
+        onCancel={!access.schedule ? undefined : () => cancelMutation.mutateAsync(folder!.id).then(() => undefined)}
+        onAddPost={!access.edit ? undefined : (payload) =>
           addPostMutation.mutateAsync({ folderId: folder!.id, payload }).then(() => undefined)
         }
-        onUpdatePost={(postId, payload) =>
+        onUpdatePost={!access.edit ? undefined : (postId, payload) =>
           updatePostMutation.mutateAsync({ folderId: folder!.id, postId, payload }).then(() => undefined)
         }
-        onRemovePost={(postId) =>
+        onRemovePost={!access.edit ? undefined : (postId) =>
           removePostMutation.mutateAsync({ folderId: folder!.id, postId }).then(() => undefined)
         }
-        onSaveExpense={(participantId, payload) =>
+        onSaveExpense={!access.expense ? undefined : (participantId, payload) =>
           expenseMutation.mutateAsync({ folderId: folder!.id, participantId, payload }).then(() => undefined)
         }
       />
