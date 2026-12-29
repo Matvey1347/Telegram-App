@@ -30,7 +30,7 @@ function show(root: HTMLElement | null, part: "text" | "media") {
  * Where the post of one row comes from, and the post itself: the same everywhere a post is asked for. It writes nothing
  * to the server. `onChange` takes a change of the value as it is then: an upload ends later, also after the row was closed.
  */
-export function PostChoice({ owner, bot, sources, value, onChange, channel, workspaceId, creatives, published, hints, preview, channelId, underPreview, below }: {
+export function PostChoice({ owner, bot, sources, value, onChange, channel, workspaceId, creatives, published, hints, titles, preview, channelId, underPreview, below, onMediaUploading }: {
   owner: string; bot: PostChoiceBot;
   /** In the order they are shown; the ones that make no sense here are left out. */
   sources: readonly PostSource[];
@@ -44,11 +44,13 @@ export function PostChoice({ owner, bot, sources, value, onChange, channel, work
   published?: ReactNode;
   /** The caption of a source, where the usual one does not say what happens here. */
   hints?: Partial<Record<PostSource, string>>;
+  titles?: Partial<Record<PostSource, string>>;
   /** How the post looks where that differs from what is edited. */
   preview?: TelegramSystemBotPostDraft;
   /** The channel whose emoji the editor offers. */
   channelId?: string;
   underPreview?: ReactNode; below?: ReactNode;
+  onMediaUploading?: (uploading: boolean) => void;
 }) {
   const { t } = useI18n();
   const { source, draft } = value;
@@ -69,12 +71,13 @@ export function PostChoice({ owner, bot, sources, value, onChange, channel, work
   };
   const upload = (active: boolean) => {
     uploads.current = active; setUploading(active);
+    onMediaUploading?.(active);
     if (active) bot.cancel(owner);
   };
   const text = source === "write" || editing;
   return <div ref={root} className="min-w-0">
     <StepChoice label={t("postChoice.from")} value={source} onChange={next => { if (next !== source) { setEditing(false); setMedia(false); answer(current => withSource(current, next)); } }}
-      options={sources.map(item => ({ value: item, title: t(`postChoice.${item}`), caption: hints?.[item] ?? t(`postChoice.${item}Hint`), Icon: ICONS[item],
+      options={sources.map(item => ({ value: item, title: titles?.[item] ?? t(`postChoice.${item}`), caption: hints?.[item] ?? t(`postChoice.${item}Hint`), Icon: ICONS[item],
         tone: item === "later" || item === "none" ? "plain" as const : "sky" as const }))} />
     {source === "creative" && <div className="pt-3">{creatives ?? <CreativeSelect workspaceId={workspaceId} value={value.creativeId}
       onChoose={(creativeId, post) => answer(current => withPost({ ...current, creativeId }, post))} />}</div>}
