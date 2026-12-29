@@ -1,7 +1,7 @@
 import { normalizeClientLink } from '@telegram-system/shared';
 
-const LINK =
-  /(?<![\w./-])(__)?((?:https?:\/\/|tg:\/\/|(?:t\.me|telegram\.me|telegram\.dog)\/)[^\s"'<>()[\]*|`\\]+)/gi;
+const LINK_OR_ITALIC =
+  /__|(?:https?:\/\/|tg:\/\/|(?:(?<![\w./-])|(?<=__))(?:t\.me|telegram\.me|telegram\.dog)\/)[^\s"'<>()[\]*|`\\]+/gi;
 
 export function postLink(value: string) {
   const url = value.trim();
@@ -13,10 +13,18 @@ export function postLink(value: string) {
 /** Every link written anywhere in a post: its text, its buttons, its text links. */
 export function linksIn(value: unknown, found: string[] = []): string[] {
   if (typeof value === 'string') {
-    for (const [, italic, raw] of value.matchAll(LINK)) {
+    let italic = false;
+    for (const [raw] of value.matchAll(LINK_OR_ITALIC)) {
+      if (raw === '__') {
+        italic = !italic;
+        continue;
+      }
       let url = raw.replace(/(?:~~|[.,!?;:»”…])+$/, '');
       // Only a paired italic marker is formatting. Invite hashes can end in underscores.
-      if (italic && url.endsWith('__')) url = url.slice(0, -2);
+      if (italic && url.endsWith('__')) {
+        url = url.slice(0, -2);
+        italic = false;
+      }
       const link = postLink(url);
       if (link) found.push(link);
     }
