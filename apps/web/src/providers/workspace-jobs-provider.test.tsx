@@ -23,6 +23,7 @@ const server = vi.hoisted(() => ({
   retry: vi.fn(),
   acknowledge: vi.fn(),
   user: "author" as string | null,
+  workspace: "workspace",
 }));
 
 vi.mock("@/lib/api", async (original) => ({
@@ -33,7 +34,7 @@ vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({
     isAuthenticated: Boolean(server.user),
     user: server.user ? { id: server.user } : undefined,
-    workspace: { id: "workspace" },
+    workspace: { id: server.workspace },
   }),
 }));
 
@@ -145,6 +146,7 @@ describe("WorkspaceJobsProvider", () => {
     vi.useFakeTimers();
     sequence = 0;
     server.user = "author";
+    server.workspace = "workspace";
     server.active.mockResolvedValue([]);
     server.acknowledge.mockResolvedValue(undefined);
   });
@@ -351,6 +353,42 @@ describe("WorkspaceJobsProvider", () => {
       return null;
     }
     await open(<Plans />);
+    await away(60_000);
+    answer(later(ended(running, "SUCCEEDED"), { acknowledgedAt: "seen" }));
+    await wait(0);
+
+    expect(plans).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("workspaceJobs.result.SUCCEEDED")).toBeNull();
+    expect(server.acknowledge).not.toHaveBeenCalled();
+  });
+
+  it("keeps following a job restored during a workspace switch", async () => {
+    const running = job();
+    server.active
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([running])
+      .mockResolvedValue([]);
+    let answer: (value: WorkspaceJob) => void = () => undefined;
+    server.get.mockReturnValue(
+      new Promise<WorkspaceJob>((resolve) => (answer = resolve)),
+    );
+    const plans = vi.fn().mockResolvedValue("plans");
+    workspaceJobKinds["cross_promotion.schedule"] = {
+      title: "workspaceJobs.title",
+      refresh: () => [["plans"]],
+    };
+    function Plans() {
+      useQuery({ queryKey: ["plans"], queryFn: plans });
+      return null;
+    }
+    const view = await open(<Plans />);
+    await act(() =>
+      view.client.resetQueries({ queryKey: workspaceJobKeys.active() }),
+    );
+    await wait(0);
+    server.workspace = "other";
+    view.rerender(<Plans />);
+    await wait(0);
     await away(60_000);
     answer(later(ended(running, "SUCCEEDED"), { acknowledgedAt: "seen" }));
     await wait(0);

@@ -109,23 +109,28 @@ export function WorkspaceJobsProvider({ children }: PropsWithChildren) {
     queryFn: async ({ signal }) => {
       const jobs = await workspaceJobsApi.active(signal);
       jobs.forEach(adopt);
-      // Keep following restored jobs until their own outcome is handled: a
-      // different tab may acknowledge one before this list is read again.
-      setAdmitted((current) => ({
-        scope,
-        ids: [
-          ...new Set([
-            ...(current.scope === scope ? current.ids : []),
-            ...jobs.map((job) => job.id),
-          ]),
-        ],
-      }));
       return jobs.map((job) => job.id);
     },
     enabled: Boolean(scope) && visible,
     staleTime: LIST_FRESH_MS,
     retry: false,
   });
+  // Keep restored jobs until handled, even if another tab acknowledges them.
+  // The list can arrive before the workspace switch updates the auth scope.
+  useEffect(() => {
+    if (!scope || !listed?.length) return;
+    // Persist the observation across later list reads and scope updates.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAdmitted((current) => ({
+      scope,
+      ids: [
+        ...new Set([
+          ...(current.scope === scope ? current.ids : []),
+          ...listed,
+        ]),
+      ],
+    }));
+  }, [listed, scope]);
 
   const track = useCallback(
     (job: WorkspaceJob) => {
