@@ -34,6 +34,258 @@ const whereUnchanged = {
 describe('CrossPromotionPlanLifecycleService', () => {
   afterEach(() => jest.restoreAllMocks());
 
+  it('starts a promotion with explicit own debt and no partner time without polling forever', async () => {
+    const target = {
+      telegramChannelId: 'target',
+      promoId: 'promo',
+      inviteLinkId: 'link',
+    };
+    const plan = {
+      ...duePlan,
+      kind: 'DIRECT_MUTUAL',
+      deferredOwnOnly: true,
+      targets: [target],
+      scheduledAt: new Date('2026-09-16T10:00:00Z'),
+      placementPostIds: [],
+      publicationPost: {
+        text: '',
+        publisherPublications: [],
+        publisherPlacements: [],
+        partnerPostSource: 'PROMO',
+        partnerPublications: [
+          { id: 'partner', target, post: { text: 'Ready' }, placements: [] },
+        ],
+      },
+    };
+    const prisma = {
+      crossPromotionPlan: {
+        findMany: jest.fn().mockResolvedValue([plan]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      crossPromotionPendingPlacement: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: 'debt', planId: 'plan-1' }]),
+      },
+    };
+    const service = new CrossPromotionPlanLifecycleService(
+      prisma as never,
+      {} as never,
+      {} as never,
+    );
+    await service.processDueActions(new Date('2026-09-16T10:01:00Z'));
+    expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+      where: whereUnchanged,
+      data: { status: 'ACTIVE', nextDueAt: null, lastError: null },
+    });
+    prisma.crossPromotionPlan.updateMany.mockClear();
+    plan.deferredOwnOnly = false;
+    await service.processDueActions(new Date('2026-09-16T10:01:00Z'));
+    expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+      where: whereUnchanged,
+      data: {
+        status: 'SCHEDULED',
+        nextDueAt: new Date('2026-09-16T10:02:00Z'),
+        lastError: null,
+      },
+    });
+  });
+
+  it('keeps an active promotion and its next publication time when a debt closes during a lifecycle pass', async () => {
+    const now = new Date('2026-09-16T10:01:00Z');
+    const future = new Date('2026-09-17T16:00:00Z');
+    const target = {
+      telegramChannelId: 'target',
+      promoId: 'promo',
+      inviteLinkId: 'link',
+    };
+    const old = {
+      ...duePlan,
+      status: 'ACTIVE',
+      kind: 'DIRECT_MUTUAL',
+      deferredOwnOnly: true,
+      targets: [target],
+      scheduledAt: new Date('2026-09-16T10:00:00Z'),
+      placementPostIds: [],
+      publicationPost: {
+        text: '',
+        publisherPublications: [],
+        publisherPlacements: [],
+        partnerPostSource: 'PROMO',
+        partnerPublications: [
+          { id: 'partner', target, post: { text: 'Ready' }, placements: [] },
+        ],
+      },
+    };
+    const updated = {
+      ...old,
+      revision: 8,
+      placementPostIds: [
+        {
+          managedPostId: 'post',
+          telegramChannelId: 'own',
+          publicationId: 'debt',
+        },
+      ],
+      publicationPost: {
+        ...old.publicationPost,
+        text: 'Own',
+        publisherPublications: [
+          {
+            id: 'debt',
+            post: { text: 'Own' },
+            placements: [
+              {
+                telegramChannelId: 'own',
+                scheduledAt: future.toISOString(),
+                deleteAt: '2026-09-18T16:00:00Z',
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const prisma = {
+      crossPromotionPlan: {
+        findMany: jest.fn().mockResolvedValue([old]),
+        findFirst: jest.fn().mockResolvedValue(updated),
+        updateMany: jest
+          .fn()
+          .mockResolvedValueOnce({ count: 0 })
+          .mockResolvedValueOnce({ count: 1 }),
+      },
+      crossPromotionPendingPlacement: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'debt' }),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: 'debt', planId: 'plan-1' }]),
+      },
+      telegramManagedPost: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'post',
+            status: 'SCHEDULED',
+            telegramRemoteStatus: 'NONE',
+            scheduledAt: future,
+          },
+        ]),
+      },
+    };
+    const service = new CrossPromotionPlanLifecycleService(
+      prisma as never,
+      {} as never,
+      {} as never,
+    );
+    await service.processDueActions(now);
+    expect(prisma.crossPromotionPlan.updateMany).toHaveBeenLastCalledWith({
+      where: { ...whereUnchanged, revision: 8 },
+      data: { status: 'ACTIVE', nextDueAt: future, lastError: null },
+    });
+  });
+
+  it.each([
+    'moved own post',
+    'future partner time',
+    'failed retry',
+    'confirmation already sent',
+  ])(
+    'keeps the active promotion and the real next wake after %s',
+    async (scenario) => {
+      const now = new Date('2026-09-16T10:00:00Z');
+      const future = new Date('2026-09-16T15:00:00Z');
+      const retry = new Date('2026-09-16T14:00:00Z');
+      const failed = scenario === 'failed retry';
+      const target = {
+        telegramChannelId: 'target',
+        promoId: 'promo',
+        inviteLinkId: 'link',
+      };
+      const ownSlot = {
+        telegramChannelId: 'own',
+        scheduledAt: failed ? '2026-09-16T09:00:00Z' : future.toISOString(),
+        deleteAt: '2026-09-17T15:00:00Z',
+      };
+      const plan = {
+        ...duePlan,
+        status: 'ACTIVE',
+        kind: 'DIRECT_MUTUAL',
+        deferredOwnOnly: true,
+        targets: [target],
+        scheduledAt:
+          scenario === 'moved own post'
+            ? future
+            : new Date('2026-09-16T09:00:00Z'),
+        botPublicationConfirmedAt:
+          scenario === 'confirmation already sent'
+            ? new Date('2026-09-16T09:30:00Z')
+            : null,
+        placementPostIds: [
+          {
+            managedPostId: 'post',
+            telegramChannelId: 'own',
+            publicationId: 'debt',
+          },
+        ],
+        publicationPost: {
+          text: 'Own',
+          publisherPublications: [
+            { id: 'debt', post: { text: 'Own' }, placements: [ownSlot] },
+          ],
+          partnerPublications: [
+            {
+              id: 'partner',
+              target,
+              post: { text: 'Ready' },
+              placements:
+                scenario === 'future partner time'
+                  ? [
+                      {
+                        telegramChannelId: 'target',
+                        scheduledAt: future.toISOString(),
+                      },
+                    ]
+                  : [],
+            },
+          ],
+        },
+      };
+      const prisma = {
+        crossPromotionPlan: {
+          findMany: jest.fn().mockResolvedValue([plan]),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+        telegramManagedPost: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([
+              {
+                id: 'post',
+                status: failed ? 'FAILED' : 'SCHEDULED',
+                telegramRemoteStatus: 'NONE',
+                scheduledAt: new Date(ownSlot.scheduledAt),
+                deliveryNextAttemptAt: failed ? retry : null,
+                telegramIdLastCheckedAt: null,
+              },
+            ]),
+        },
+      };
+      const service = new CrossPromotionPlanLifecycleService(
+        prisma as never,
+        {} as never,
+        {} as never,
+      );
+      await service.processDueActions(now);
+      expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
+        where: whereUnchanged,
+        data: {
+          status: 'ACTIVE',
+          nextDueAt: failed ? retry : future,
+          lastError: null,
+        },
+      });
+    },
+  );
+
   it('signals the scheduler after lifecycle work so an external caller can rearm it', async () => {
     const notify = jest.spyOn(
       scheduledTaskWakeNotifier,

@@ -169,7 +169,12 @@ export class CrossPromotionPlanLifecycleService {
           return Number.isFinite(scheduledAt) && scheduledAt <= now.getTime();
         },
       );
-      const isActive = hasPublishedPost || hasPartnerPublicationStarted;
+      const partnerOnlyStarted =
+        plan.deferredOwnOnly &&
+        (plan.status === 'ACTIVE' ||
+          (!partnerPlacements.length && plan.scheduledAt <= now));
+      const isActive =
+        hasPublishedPost || hasPartnerPublicationStarted || partnerOnlyStarted;
       // A post with no record cannot be deleted by us or retried: the plan
       // names it for a manual check and finishes without it.
       const missingNote = await this.missingPostsNote(
@@ -223,7 +228,8 @@ export class CrossPromotionPlanLifecycleService {
         ? new Date(Math.min(...awaiting))
         : null;
       const pendingPublicationConfirmationAt =
-        !allPublished && !plan.botPublicationConfirmedAt
+        !allPublished &&
+        (!plan.botPublicationConfirmedAt || plan.deferredOwnOnly)
           ? nextPublicationConfirmationAt(managedPosts, now)
           : null;
       if (!dueIds.length && (!hasDueMissingPost || awaitingAt)) {
