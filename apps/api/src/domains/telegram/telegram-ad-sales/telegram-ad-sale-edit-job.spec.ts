@@ -93,11 +93,7 @@ const setup = (edit: Partial<SaleEdit>, placement: Partial<Placement> = {}) => {
   } as unknown as TelegramAdSale;
   const payload = JSON.parse(
     JSON.stringify(
-      saleEditPayload(
-        { placements: [], payments: [], ...edit } as SaleEdit,
-        sale,
-        NOW,
-      ),
+      saleEditPayload({ placements: [], payments: [], ...edit }, sale, NOW),
     ),
   ) as ReturnType<typeof saleEditPayload>;
   const [row] = sale.placements;
@@ -407,7 +403,7 @@ describe('saleEditSteps', () => {
   const steps = (edit: Partial<SaleEdit>) =>
     saleEditSteps(
       saleEditPayload(
-        { placements: [], payments: [], ...edit } as SaleEdit,
+        { placements: [], payments: [], ...edit },
         {
           placements: [savedPlacement()],
           payments: [savedPayment()],
@@ -468,7 +464,7 @@ describe('admission of the edits of a deal', () => {
       service.admit(
         'u1',
         's1',
-        { placements: [], payments: [], ...edit } as never,
+        { placements: [], payments: [], ...edit },
         'key',
       );
     return { admit, jobs, validate };
@@ -523,7 +519,7 @@ describe('admission of the edits of a deal', () => {
       controller.edit(
         { sub: 'u1' } as never,
         's1',
-        { placements: [], payments: [], ...body } as never,
+        { placements: [], payments: [], ...body },
         'key',
       );
     await expect(send({})).resolves.toBe('job');
@@ -540,7 +536,10 @@ describe('admission of the edits of a deal', () => {
   });
 
   it('answers 202 and leaves a busy deal to the admission', () => {
-    const { edit } = TelegramAdSaleJobsController.prototype;
+    const edit = Object.getOwnPropertyDescriptor(
+      TelegramAdSaleJobsController.prototype,
+      'edit',
+    )?.value as object;
     expect(Reflect.getMetadata(HTTP_CODE_METADATA, edit)).toBe(202);
     expect(
       Reflect.getMetadata(GUARDS_METADATA, TelegramAdSaleJobsController),
