@@ -60,7 +60,7 @@ export function applyAppearance({ design, theme }: Appearance) {
   }
   // iOS 26+ freezes the OS version in its UA. Home-screen apps can omit the
   // Safari version too, so use anchor positioning (added in Safari 26) there.
-  const ios = /iPhone OS/.test(navigator.userAgent);
+  const ios = /iPhone OS|iPad/.test(navigator.userAgent);
   const safariVersion = navigator.userAgent.match(/Version\/(\d+)/);
   const modernIos = Number(safariVersion?.[1] ?? 0) >= 26 || !!window.CSS?.supports?.("position-area", "top");
   const standalone = (navigator as Navigator & { standalone?: boolean }).standalone;

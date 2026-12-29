@@ -62,6 +62,9 @@ describe("appearance", () => {
     vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_7 like Mac OS X)", standalone: true });
     applyAppearance({ design: "v2", theme: "light" });
     expect(root.dataset.legacyIosStatusBar).toBe("true");
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPad; CPU OS 17_7 like Mac OS X)", standalone: true });
+    applyAppearance({ design: "v2", theme: "light" });
+    expect(root.dataset.legacyIosStatusBar).toBe("true");
     vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/27.2 Mobile Safari/604.1", standalone: true });
     new Function(appearanceScript({ design: "v2", theme: "light" }))();
     expect(root.dataset.legacyIosStatusBar).toBeUndefined();
