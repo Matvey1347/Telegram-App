@@ -16,8 +16,15 @@ export async function assertPlacementChoices(
     advertiserLinkId?: string | null;
     promoId?: string | null;
   }>,
+  ownerScope?: () => Promise<string | undefined>,
 ) {
-  await assertClientLinks(db, workspaceId, advertiserId, placements);
+  await assertClientLinks(
+    db,
+    workspaceId,
+    advertiserId,
+    placements,
+    ownerScope,
+  );
   const ids = [
     ...new Set(placements.flatMap((placement) => placement.promoId || [])),
   ];

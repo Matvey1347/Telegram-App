@@ -108,7 +108,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     placeholderData: undefined,
   });
   const channelRows = sale.selectedAdvertiserId && !clientChannels.isPlaceholderData ? clientChannels.data : undefined;
-  const clientChoice = sale.clientLink?.advertiserId === sale.selectedAdvertiserId ? sale.clientLink : null;
+  // A link picked after the price step cannot change the amount already reviewed.
+  const clientChoice = !sale.clientLink?.fromPost && sale.clientLink?.advertiserId === sale.selectedAdvertiserId ? sale.clientLink : null;
   const chosenIds = clientChoice ? (sale.placements.length ? sale.placements.map(placement => placementLinkId(clientChoice, sale.selectedAdvertiserId, placement.key, sale.placements.length)) : [clientChoice.linkId]).filter(Boolean) : [];
   const chosenChannelIds = [...new Set(chosenIds.map(id => channelRows?.find(channel => channel.links.some(link => link.id === id))?.id ?? ""))];
   const clientLead = useClientLeadPrice(sale.selectedAdvertiserId ?? "", suggests && sale.leads);

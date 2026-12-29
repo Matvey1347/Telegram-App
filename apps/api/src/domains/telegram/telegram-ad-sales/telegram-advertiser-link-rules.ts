@@ -75,6 +75,7 @@ export async function assertClientLinks(
   workspaceId: string,
   advertiserId: string | null,
   placements: Array<{ advertiserLinkId?: string | null }>,
+  ownerScope?: () => Promise<string | undefined>,
 ) {
   const ids = [
     ...new Set(
@@ -94,7 +95,12 @@ export async function assertClientLinks(
     : 0;
   if (found === ids.length) return;
   if (advertiserId) {
-    const cards = await saleCardIds(db, workspaceId, advertiserId);
+    const cards = await saleCardIds(
+      db,
+      workspaceId,
+      advertiserId,
+      await ownerScope?.(),
+    );
     if (
       cards.length > 1 &&
       (await db.telegramAdvertiserLink.count({

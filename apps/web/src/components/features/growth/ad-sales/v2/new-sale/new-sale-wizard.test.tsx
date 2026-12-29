@@ -384,6 +384,33 @@ it("keeps link selection off the lead price step", async () => {
   expect(screen.queryByText("A separate link for each publication")).toBeNull();
 });
 
+it.each([["30", "b"], ["50", "new"]])("keeps the accepted lead price %s after choosing a link and drops that link with its post", async (price, id) => {
+  api.getClientLeadPrice.mockResolvedValueOnce({ leadUnitPrice: id === "b" ? "30" : null, leadCurrency: "UAH" });
+  api.listAdvertiserChannels.mockResolvedValue([
+    { id: "a", leadUnitPrice: "50", leadCurrency: "UAH", links: [{ id: "a" }] },
+    ...(id === "b" ? [{ id, leadUnitPrice: "80", leadCurrency: "UAH", links: [{ id }] }] : []),
+  ]);
+  api.listAdvertiserLinks.mockResolvedValue([{ id, channelName: "Destination", url: "t.me/+new" }]);
+  const { props } = renderSale({ ...withBot, savedDrafts: savedSale({ leads: true, leadPrice: "", leadCount: "20", selectedAdvertiserId: "older", selectedChannelIds: ["channel-1"],
+    postMode: "shared", placements: [savedPlacement("channel-1", "a-24", "Join https://t.me/+own")] }) });
+  await openSaved();
+  await next(); await question("How much per lead?");
+  const field = () => screen.getByRole("textbox", { name: "Price per lead" });
+  await waitFor(() => expect(field()).toHaveValue(price));
+  await next(); await question("Where is the post?");
+  fireEvent.click(await screen.findByText("Destination"));
+  fireEvent.click(await screen.findByRole("radio", { name: /new/ }));
+  await next("Back"); await question("How much per lead?");
+  expect(field()).toHaveValue(price);
+  await next(); await question("Where is the post?");
+  fireEvent.click(screen.getByRole("radio", { name: /Write here/ }));
+  fireEvent.change(screen.getByPlaceholderText("Post text"), { target: { value: "Replacement t.me/+other" } });
+  await next(); await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(props)[0].advertiserLinkId).toBeUndefined();
+});
+
 it("updates the automatic price on review when the client is changed there", async () => {
   api.listAdvertiserChannels.mockImplementation(async (id: string) => [{ id: `${id}-channel`, leadUnitPrice: id === "latest" ? "10" : "20", leadCurrency: "UAH", links: [] }]);
   const user = userEvent.setup();

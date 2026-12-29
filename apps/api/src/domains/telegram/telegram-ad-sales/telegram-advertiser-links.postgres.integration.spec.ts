@@ -130,6 +130,15 @@ const placed = (...ids: Array<string | null>) =>
       }),
     ).toEqual([]);
     await assertClientLinks(db, workspaceId, buyer, placed(saved.id));
+    await expect(
+      assertClientLinks(
+        db,
+        workspaceId,
+        buyer,
+        placed(saved.id),
+        () => Promise.resolve('another'),
+      ),
+    ).rejects.toThrow();
     await db.telegramAdvertiserContact.updateMany({
       where: { advertiserId: buyer },
       data: { identityState: 'RELEASED' },
