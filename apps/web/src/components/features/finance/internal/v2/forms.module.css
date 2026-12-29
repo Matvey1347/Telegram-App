@@ -21,6 +21,3 @@
 @media (min-width: 768px) {
   :global([data-app-modal]):has(.sheet) { max-width: min(600px, calc(100vw - 2rem)) !important; border-radius: 22px; }
 }
-@media (max-width: 767px) {
-  :global([data-app-modal]):has(.sheet)::before { content: ""; position: absolute; left: 50%; top: 7px; width: 38px; height: 4px; border-radius: 4px; background: var(--color-neutral-700); translate: -50% 0; }
-}

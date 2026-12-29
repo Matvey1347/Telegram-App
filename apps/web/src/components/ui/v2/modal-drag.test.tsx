@@ -2,6 +2,7 @@ import "./dialog-test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { Modal } from "./modal";
+import { Modal as PortalModal } from "../modal";
 
 function gesture(handle: HTMLElement) {
   handle.setPointerCapture = vi.fn();
@@ -12,6 +13,22 @@ function gesture(handle: HTMLElement) {
     fireEvent(handle, event);
   };
 }
+
+it("dismisses only the nested portal sheet and keeps the parent edit", () => {
+  const parent = vi.fn(), child = vi.fn();
+  render(<Modal open title="Form" onClose={parent}>
+    <input aria-label="Draft" defaultValue="Unsent" />
+    <PortalModal open title="Picker" onClose={child}>Options</PortalModal>
+  </Modal>);
+  const picker = screen.getByRole("dialog", { name: "Picker" });
+  const pointer = gesture(picker.querySelector<HTMLElement>(".nx-menu-grab")!);
+  pointer("pointerdown", 10);
+  pointer("pointermove", 120);
+  pointer("pointerup", 120);
+  expect(child).toHaveBeenCalledOnce();
+  expect(parent).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Draft")).toHaveValue("Unsent");
+});
 
 it("lets a mobile sheet follow its handle and dismisses through onClose", () => {
   const onClose = vi.fn();

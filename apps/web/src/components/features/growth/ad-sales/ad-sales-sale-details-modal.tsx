@@ -29,7 +29,8 @@ import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement
 import { DealDetailsSkeleton, DealOverview, type DealOverviewProps } from "./ad-sales-deal-overview";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { channelName } from "@/lib/channel-name";
-import { DealCardLoading, DealCardWindow } from "./v2/deal-card-window";
+import { DealSheet } from "./v2/deal-sheet";
+import { DealCardWindow } from "./v2/deal-card-window";
 import type { DealView } from "./v2/deal-view";
 import { canCancelPlacement } from "./v2/placement-stage";
 import { withSharedTime } from "./v2/placement-draft";
@@ -133,12 +134,9 @@ export function SaleDetailsModal(props: SaleDetailsModalProps) {
   const { t } = useDealText();
   const v2 = useIsV2();
   if (!props.open) return null;
-  if (!props.sale) return v2 ? <DealCardLoading onClose={props.onClose} /> : (
-    <Modal open onClose={props.onClose} title={t("dealCard.title")} size="xl">
-      <DealDetailsSkeleton />
-    </Modal>
-  );
-  return <LoadedSaleDetailsModal key={props.sale.id} {...props} sale={props.sale} />;
+  const editor = props.sale && <LoadedSaleDetailsModal key={props.sale.id} {...props} sale={props.sale} />;
+  if (v2) return <DealSheet onClose={props.onClose}>{editor}</DealSheet>;
+  return editor ?? <Modal open onClose={props.onClose} title={t("dealCard.title")} size="xl"><DealDetailsSkeleton /></Modal>;
 }
 
 function saleRevision(sale: TelegramAdSale) {
@@ -205,9 +203,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     load: props.onLoadLeadPrice,
   });
   const [error, setError] = useState("");
-  const [initializedSaleId, setInitializedSaleId] = useState<string | null>(
-    null,
-  );
+  const [initializedSaleId, setInitializedSaleId] = useState<string | null>(null);
   const [sharedPostOpen, setSharedPostOpen] = useState(false);
   const [view, setView] = useState<DealView>("card");
   const [paymentToDelete, setPaymentToDelete] = useState<string | null>(null);
@@ -229,7 +225,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setSourceSale(props.sale);
   }, [savedInPart, props.sale, stale, placements, payments, sourceSale]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const drafts = kept.current;
     kept.current = null;
     // Initialize the form after the selected deal has loaded.
@@ -289,7 +285,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setInitializedSaleId(sourceSale.id);
   }, [sourceSale, sourceTimezone, resets, v2]);
   if (initializedSaleId !== sourceSale.id) {
-    return v2 ? <DealCardLoading onClose={props.onClose} /> : (
+    return v2 ? null : (
       <Modal open={props.open} onClose={props.onClose} title={t("dealCard.title")} size="xl">
         <DealDetailsSkeleton />
       </Modal>

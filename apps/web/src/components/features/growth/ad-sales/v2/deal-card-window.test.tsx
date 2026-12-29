@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { lazy } from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LazyDealSheet } from "./deal-sheet";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramAdSale } from "@telegram-system/shared";
@@ -47,6 +49,30 @@ beforeEach(() => {
 });
 
 describe("v2 deal window", () => {
+  it("keeps one open sheet while the dashboard editor and the deal load", async () => {
+    const bundle = Promise.withResolvers<{ default: (props: Pick<Props, "sale">) => React.ReactElement }>();
+    const Editor = lazy(() => bundle.promise);
+    const dashboard = (sale: Props["sale"]) => <LazyDealSheet onClose={props.onClose}>
+      <Editor sale={sale} />
+    </LazyDealSheet>;
+    const show = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+    try {
+      const view = render(dashboard(null));
+      const dialog = screen.getByRole("dialog");
+      const sheet = dialog.querySelector("section");
+      expect(within(dialog).getByRole("status")).toBeVisible();
+      await act(async () => bundle.resolve({ default: ({ sale }) => card(deal, { sale }) }));
+      expect(screen.getByRole("dialog")).toBe(dialog);
+      view.rerender(dashboard(deal));
+      expect(screen.getByText("Ann Lee")).toBeVisible();
+      expect(screen.getByRole("dialog")).toBe(dialog);
+      expect(dialog.querySelector("section")).toBe(sheet);
+      expect(show).toHaveBeenCalledTimes(1);
+    } finally {
+      show.mockRestore();
+    }
+  });
+
   it("says that the only placement did not go out, even when its post carries no error", () => {
     const missed = { ...deal, placements: [{ ...deal.placements[0], status: "MISSED", scheduledAt: "2020-03-01T10:00:00.000Z", managedPostId: "m" }] };
     render(card(missed as unknown as TelegramAdSale));
