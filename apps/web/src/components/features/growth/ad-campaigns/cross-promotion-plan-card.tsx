@@ -26,6 +26,7 @@ export function CrossPromotionPlanCard({
   onOpenPromo,
   onDismissPending,
   onCompletePending,
+  canSchedule = true,
   v2 = false,
 }: {
   plan: CrossPromotionPlan;
@@ -38,6 +39,7 @@ export function CrossPromotionPlanCard({
   onOpenPromo?: (promoId: string) => void;
   onDismissPending?: (pending: CrossPromotionPendingPlacement) => void;
   onCompletePending?: (pending: CrossPromotionPendingPlacement) => void;
+  canSchedule?: boolean;
   v2?: boolean;
 }) {
   const tx = useUiText();
@@ -172,7 +174,7 @@ export function CrossPromotionPlanCard({
             return <div key={item.id} className="mt-1 flex flex-wrap items-center justify-between gap-2 text-neutral-300">
               <span>{label}</span>
               <span className="pointer-events-auto flex flex-wrap gap-3">
-                {item.side === "MINE" && onCompletePending && <button type="button" disabled={Boolean(plan.activeJob || (plan.additionInterrupted && plan.recoveryPendingId !== item.id))} className="rounded text-sky-200 underline focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50" aria-label={`${tx("Add post")}: ${label}`} onClick={() => onCompletePending(item)}>{tx("Add post")}</button>}
+                {onCompletePending && (item.side === "PARTNER" || canSchedule) && <button type="button" disabled={Boolean(plan.activeJob || (plan.additionInterrupted && plan.recoveryPendingId !== item.id))} className="rounded text-sky-200 underline focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50" aria-label={`${tx("Add post")}: ${label}`} onClick={() => onCompletePending(item)}>{tx("Add post")}</button>}
                 {onDismissPending && <button type="button" disabled={Boolean(plan.activeJob)} className="rounded text-amber-200 underline focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50" aria-label={`${tx("No longer needed")}: ${label}`} onClick={() => onDismissPending(item)}>{tx("No longer needed")}</button>}
               </span>
             </div>;
