@@ -10,6 +10,9 @@ import type { SaleDetailsModal } from "../ad-sales-sale-details-modal";
 let act: React.ComponentProps<typeof SaleDetailsModal>["onAction"];
 vi.mock("../ad-sales-sale-details-modal", () => ({ SaleDetailsModal: ({ onAction }: { onAction: typeof act }) => { act = onAction; return null; } }));
 
+const track = vi.hoisted(() => vi.fn());
+vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJobs: () => ({ track }) }));
+
 const sale = { id: "sale", placements: [{ id: "p", telegramChannelId: "c", managedPostId: null }] } as unknown as TelegramAdSale;
 const refresh = vi.fn(async () => undefined);
 beforeEach(() => {
@@ -69,5 +72,31 @@ describe("cancelling one placement", () => {
     await expect(act(sale, "cancel", sale.placements[0])).rejects.toThrow();
     expect(telegramChannelsApi.deleteManagedPost).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalledOnce();
+  });
+});
+
+describe("cancelling the publications of a deal", () => {
+  const admitted = (id: string, status = "QUEUED", replayed = false) => ({ job: { id, status }, replayed }) as never;
+
+  it("starts a job, hands it to the job layer and reads the deal again", async () => {
+    track.mockClear();
+    const cancel = vi.spyOn(telegramAdSalesApi, "cancelPublicationsJob").mockResolvedValue(admitted("job"));
+    await act(sale, "delete-publications");
+    expect(cancel).toHaveBeenCalledExactlyOnceWith("sale", expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/));
+    expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job", status: "QUEUED" });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("repeats a request whose answer was lost under its key, and starts anew when that job has ended", async () => {
+    const cancel = vi.spyOn(telegramAdSalesApi, "cancelPublicationsJob")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(admitted("old", "PARTIAL", true))
+      .mockResolvedValueOnce(admitted("new"));
+    await expect(act(sale, "delete-publications")).rejects.toThrow();
+    await act(sale, "delete-publications");
+    const [first, second, third] = cancel.mock.calls.map(([, key]) => key);
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+    expect(track).toHaveBeenLastCalledWith({ id: "new", status: "QUEUED" });
   });
 });

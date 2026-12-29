@@ -2,14 +2,12 @@ import {
   Body,
   Controller,
   Get,
+  GoneException,
   Param,
   Patch,
   Post,
-  Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Response } from 'express';
-import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
@@ -37,7 +35,6 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
 export class TelegramAdSalesPlacementController {
   constructor(
     private readonly service: TelegramAdSalesService,
-    private readonly streamResponse: StreamResponseService,
     private readonly access: TelegramAdSalesHttpAuthorizationService,
   ) {}
 
@@ -235,23 +232,13 @@ export class TelegramAdSalesPlacementController {
     ) as unknown;
   }
 
+  /** Retired: a page opened before `cancel-publication-jobs` is told to refresh. */
   @Post(':saleId/cancel-publications')
-  async cancelSalePublications(
-    @CurrentUser() user: JwtUser,
-    @Param('saleId') saleId: string,
-    @Res() response: Response,
-  ) {
-    await this.access.requireSale(user.sub, saleId, 'edit');
-    return this.streamResponse.stream(response, {
-      eventPrefix: 'telegram_ad_sales.delete_publications',
-      persistLifecycleLogs: false,
-      action: (onProgress, signal) =>
-        this.service.cancelSalePublications(
-          user.sub,
-          saleId,
-          onProgress,
-          signal,
-        ),
+  retiredCancelPublicationsStream(): never {
+    throw new GoneException({
+      code: 'AD_SALE_CANCEL_PUBLICATIONS_STREAM_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'cancel-publication-jobs',
     });
   }
 

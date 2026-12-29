@@ -591,6 +591,7 @@ const common = {
   "workspaceJobs.title": "Фоновое задание",
   "workspaceJobs.kind.ad_sale.checkout": "Планирование постов сделки",
   "workspaceJobs.kind.ad_sale.edit": "Сохранение сделки",
+  "workspaceJobs.kind.ad_sale.cancel_publications": "Отмена публикаций сделки",
   "workspaceJobs.kind.cross_promotion.schedule": "Планирование взаимопиара",
   "workspaceJobs.kind.cross_promotion.remove": "Удаление взаимопиара",
   "workspaceJobs.queued": "Ждёт в очереди…",
