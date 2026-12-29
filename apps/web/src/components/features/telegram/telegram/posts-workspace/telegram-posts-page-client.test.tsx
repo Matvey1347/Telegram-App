@@ -10,6 +10,7 @@ const navigation = vi.hoisted(() => ({
   router: { replace: vi.fn(), push: vi.fn() },
 }));
 
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/telegram-posts/channel/ai-posting",
   useSearchParams: () => navigation.params,

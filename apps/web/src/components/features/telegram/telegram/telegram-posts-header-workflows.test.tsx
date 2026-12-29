@@ -5,6 +5,7 @@ import { TestI18nProvider } from "@/test/render-with-i18n";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { TelegramPostsHeaderWorkflows } from "./telegram-posts-header-workflows";
 
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("./telegram-time-posts-control", () => ({
   TimePostsControl: () => null,
 }));

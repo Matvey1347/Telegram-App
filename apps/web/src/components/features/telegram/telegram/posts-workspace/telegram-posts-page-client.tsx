@@ -26,6 +26,7 @@ import {
   type PostViewMode,
   lastSelectedTelegramPostsChannelKey,
 } from "./telegram-post-workspace-model";
+import { usePostsAccess } from "../use-posts-access";
 import { AutopilotReportDrafts } from "./autopilot-report-drafts";
 import { TelegramPostWorkspace } from "./telegram-post-workspace";
 
@@ -35,6 +36,7 @@ export function TelegramPostsPageClient({
 }: TelegramPostsPageProps = {}) {
   const { t, ensureNamespaces, hasNamespaces } = useI18n();
   const v2 = useIsV2();
+  const access = usePostsAccess();
   const workspaceTimezone = useWorkspaceTimezone();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -161,7 +163,7 @@ export function TelegramPostsPageClient({
     if (!slot?.channelId) return startNewPost();
     // The slot stays in the address: Next remounts this page when its query changes, which would drop state.
     router.replace(buildTelegramPostsUrl({ channelId, postView: "editor", extraParams: createSlotParams(slot) }));
-  }, Boolean(routeChannelIdValue && channel && !slotRejected));
+  }, Boolean(access.create && routeChannelIdValue && channel && !slotRejected));
 
   const navigateToChannel = (nextChannelId: string) => {
     if (typeof window !== "undefined") {

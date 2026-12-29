@@ -18,6 +18,7 @@ import {
   History,
 } from "lucide-react";
 import { ManagedPostReadOnlyPanel } from "@/components/features/telegram/telegram/managed-post-read-only-panel";
+import { usePostsAccess } from "../use-posts-access";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { ManagedPostTelegramLink } from "@/components/features/telegram/telegram/managed-post-telegram-link";
 import {
@@ -212,6 +213,7 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
     setRestorePreviewRevision,
     setRestoreConfirmationValue,
   } = model;
+  const access = usePostsAccess();
   return (
     <Card className="relative min-w-0 space-y-3 overflow-visible">
       {editorIsSaving ? (
@@ -422,19 +424,19 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
                 label: t("telegram.posts.editor.saveDraft"),
                 iconEmoji: "📝",
               },
-              {
+              ...(access.publish ? [{
                 value: "publish",
                 label: t("telegram.posts.editor.publishNow"),
                 iconEmoji: "🚀",
-              },
-              {
+              }] : []),
+              ...(access.schedule ? [{
                 value: "schedule",
                 label: managedPostScheduleUi({
                   hasInlineButtons: buttonRows.length > 0,
                   t,
                 }).label,
                 iconEmoji: "🕒",
-              },
+              }] : []),
             ]}
           />
         </FormField>

@@ -7,6 +7,7 @@ import { SectionTabs } from "./section-tabs";
 import { TelegramPostsViewNavigation } from "@/components/features/telegram/telegram/telegram-posts-workspace-navigation";
 
 const mocks = vi.hoisted(() => ({ design: "v2" }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-campaigns", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: mocks.design, theme: "light" } }) }));
 vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => key }), useOptionalI18n: () => ({ t: (key: string) => key }) }));
