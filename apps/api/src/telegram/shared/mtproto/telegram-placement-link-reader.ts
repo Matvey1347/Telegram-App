@@ -122,7 +122,7 @@ export function readTelegramPlacementPosts(
         let pages = 0;
         try {
           const { entity } = await context.withTimeout(
-            context.resolveStoredChannel(client, channel, true),
+            context.resolveStoredChannel(client, channel, true, true),
             CALL_MS,
             'Telegram placement channel lookup',
           );

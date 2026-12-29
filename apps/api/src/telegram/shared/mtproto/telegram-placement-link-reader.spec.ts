@@ -1,3 +1,4 @@
+import { TelegramMtprotoClient } from './telegram-mtproto.client';
 import {
   placementLinkKey,
   readTelegramPlacementPosts,
@@ -178,6 +179,29 @@ describe('readTelegramPlacementPosts', () => {
     ]);
     expect(results.map((result) => result.flooded)).toEqual([true, undefined]);
     expect(client.getMessages).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops after a flood wait while looking a channel up by its username', async () => {
+    const { read, client, context } = setup({});
+    const getEntity = jest
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error('A wait is required'), { seconds: 3600 }),
+      );
+    const mtproto = new TelegramMtprotoClient();
+    context.resolveStoredChannel.mockImplementation(((
+      ...[, ...args]: Parameters<typeof mtproto.resolveStoredChannel>
+    ) =>
+      mtproto.resolveStoredChannel(
+        { ...client, getEntity } as never,
+        ...args,
+      )) as never);
+    const results = await read(['first_channel', 'second_channel']);
+    expect(results.map((result) => [result.status, result.flooded])).toEqual([
+      ['UNAVAILABLE', true],
+      ['SKIPPED', undefined],
+    ]);
+    expect(getEntity).toHaveBeenCalledTimes(1);
   });
 
   it('counts a slow connection against the same budget, so the deadline never cuts a read', async () => {
