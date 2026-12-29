@@ -163,6 +163,7 @@ export const workspaceJobKinds: Partial<
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,
   "cross_promotion.update_publication": crossPromotionPosts,
+  "cross_promotion.publish_publication_now": crossPromotionPosts,
   "cross_promotion.remove": {
     ...crossPromotionPosts,
     title: "workspaceJobs.kind.cross_promotion.remove",

@@ -11,12 +11,13 @@ import {
   type WorkspaceJobRunContext,
   type WorkspaceJobRunResult,
 } from '../../operations/workspace-jobs/workspace-job-registry.service';
-import { stableJson } from '../../operations/workspace-jobs/workspace-job-fingerprint';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { activatePlanJob } from './cross-promotion-plan-lock';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 import {
+  laterPlanJob,
   preparePublicationUpdate,
+  publicationsChanged,
   storedPublications,
 } from './cross-promotion-publication-update';
 import { CrossPromotionScheduleJob } from './cross-promotion-schedule-job';
@@ -75,7 +76,7 @@ export class CrossPromotionPublicationUpdateJob implements OnModuleInit {
             TelegramChannelsService,
             context.job.workspaceId,
           ),
-          superseded: () => this.superseded(context.job.id),
+          superseded: () => laterPlanJob(this.prisma, context.job.id),
           storedPublications: () =>
             storedPublications(
               this.prisma,
@@ -109,23 +110,6 @@ export class CrossPromotionPublicationUpdateJob implements OnModuleInit {
     return plan?.createdByUserId === userId;
   }
 
-  private async superseded(jobId: string) {
-    const own = await this.prisma.workspaceJob.findUnique({
-      where: { id: jobId },
-      select: { workspaceId: true, subjectId: true, createdAt: true },
-    });
-    if (!own) return true;
-    const later = await this.prisma.workspaceJob.findFirst({
-      where: {
-        workspaceId: own.workspaceId,
-        subjectId: own.subjectId,
-        createdAt: { gt: own.createdAt },
-      },
-      select: { id: true },
-    });
-    return Boolean(later);
-  }
-
   async run(
     { job, checkpoint, progress }: WorkspaceJobRunContext,
     {
@@ -141,16 +125,12 @@ export class CrossPromotionPublicationUpdateJob implements OnModuleInit {
       job.payload as PublicationUpdatePayload;
     // A retry of an old job must not bring its content back over a newer one.
     // Stored as admitted, or as this job itself saved it: anything else is new.
-    const stored = await readStored();
-    const changed = publicationIds.some((publicationId) => {
-      const now = stableJson(stored.find(({ id }) => id === publicationId));
-      const own = stableJson(
-        dto.publicationPost.publisherPublications?.find(
-          ({ id }) => id === publicationId,
-        ),
-      );
-      return now !== base[publicationId] && now !== own;
-    });
+    const changed = publicationsChanged(
+      await readStored(),
+      publicationIds,
+      base,
+      dto,
+    );
     if (changed || (await superseded())) {
       return {
         status: 'FAILED',
