@@ -20,7 +20,7 @@ export function DesignViewLink({ design, pathname, className }: { design: AppDes
   const Icon = design === "v2" ? Sparkles : History;
   return (
     <a href={design === "v2" ? withNewDesign(page) : `/old${page.replace(/^\/(?=\?|$)/, "")}`} className={className} title={label}>
-      <Icon size={18} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
+      <Icon size={design === "v2" ? 18 : 20} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
       <span data-sidebar-expanded-only>{label}</span>
     </a>
   );
