@@ -143,7 +143,7 @@ async function shoot(fixtures, origins) {
         await context.addCookies([session]);
         await context.addInitScript((id) => localStorage.setItem('selected-workspace-id', id), fixtures.workspaceId);
       }
-      if (appearance) await context.addCookies([{ name: 'nexeloq-appearance', value: appearance, url: origin }]);
+      if (appearance) await context.addCookies([{ name: 'nexeloq-design-choice', value: appearance, url: origin }]);
       await guard.guardBrowserContext(context, { origins, apiOrigin: new URL(apiUrls[side]).origin, blocked: [] });
       const tab = await context.newPage();
       // Both sides see the same "now", so dates and relative times cannot differ.

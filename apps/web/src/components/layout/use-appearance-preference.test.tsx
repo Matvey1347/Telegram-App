@@ -4,7 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accountApi } from "@/lib/api";
-import { APPEARANCE_COOKIE, DESIGN_OVERRIDE_COOKIE } from "@/lib/appearance";
+import { type Appearance, APPEARANCE_COOKIE, DESIGN_OVERRIDE_COOKIE } from "@/lib/appearance";
 import { accountKeys } from "@/lib/query-keys";
 import { AppearanceProvider, useAppearance } from "@/providers/appearance-provider";
 import { useAccountAppearanceSync, useAppearancePreference } from "./use-appearance-preference";
@@ -12,14 +12,15 @@ import { useAccountAppearanceSync, useAppearancePreference } from "./use-appeara
 const pathname = vi.hoisted(() => ({ current: "/" }));
 vi.mock("next/navigation", () => ({ usePathname: () => pathname.current }));
 vi.mock("@/lib/api", () => ({ accountApi: { updateAppearance: vi.fn() } }));
+const CLASSIC: Appearance = { design: "classic", theme: "light" };
 const save = vi.mocked(accountApi.updateAppearance);
 
-function mount(saved: "v2.dark" | null, updatedAt = Date.now()) {
+function mount(saved: "v2.dark" | null, updatedAt = Date.now(), initial?: Appearance) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(accountKeys.shell(), { appearance: saved }, { updatedAt });
   const invalidate = vi.spyOn(client, "invalidateQueries");
   const wrapper = ({ children }: PropsWithChildren) => (
-    <AppearanceProvider>
+    <AppearanceProvider initialAppearance={initial}>
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     </AppearanceProvider>
   );
@@ -44,7 +45,7 @@ describe("appearance saved in the account", () => {
   it("on /new/... saves the theme and leaves the design of plain addresses alone", async () => {
     pathname.current = "/new/account";
     save.mockImplementation(async (appearance) => ({ appearance }));
-    const view = mount(null);
+    const view = mount(null, undefined, CLASSIC);
     expect(view.result.current.appearance).toEqual({ design: "v2", theme: "light" });
     act(() => view.result.current.choose({ design: "v2", theme: "dark" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith("classic.dark"));
@@ -70,9 +71,9 @@ describe("appearance saved in the account", () => {
     expect(document.cookie).not.toContain(DESIGN_OVERRIDE_COOKIE);
   });
 
-  it("keeps the current design for an account without a choice", () => {
+  it("shows the new design to an account without a choice", () => {
     const view = mount(null);
-    expect(view.result.current.appearance.design).toBe("classic");
+    expect(view.result.current.appearance).toEqual({ design: "v2", theme: "light" });
     expect(document.cookie).not.toContain(APPEARANCE_COOKIE);
   });
 
@@ -94,7 +95,7 @@ describe("appearance saved in the account", () => {
 
   it("rolls the choice back when saving fails", async () => {
     save.mockRejectedValue(new Error("offline"));
-    const view = mount(null);
+    const view = mount(null, undefined, CLASSIC);
     act(() => view.result.current.choose({ design: "v2", theme: "light" }));
     await waitFor(() => expect(view.result.current.appearance.design).toBe("classic"));
     expect(save).toHaveBeenCalledWith("v2.light");
@@ -118,7 +119,7 @@ describe("appearance saved in the account", () => {
 
   it("returns to what the server confirmed when several saves fail in a row", async () => {
     save.mockRejectedValue(new Error("offline"));
-    const view = mount(null);
+    const view = mount(null, undefined, CLASSIC);
     await act(async () => {
       view.result.current.choose({ design: "v2", theme: "dark" });
     });

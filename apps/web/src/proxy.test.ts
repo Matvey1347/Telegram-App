@@ -48,9 +48,26 @@ describe("the new design address", () => {
   });
 
   it("ends the visit that /old started and keeps the reset-password language", () => {
-    const response = visit("/new/reset-password?locale=ru", { cookie: "nexeloq-design-override=classic" });
-    expect(response.cookies.get("nexeloq-design-override")?.value).toBe("");
+    const response = visit("/new/reset-password?locale=ru", { cookie: "nexeloq-design-choice=classic.light; nexeloq-design-view=classic" });
+    expect(response.cookies.get("nexeloq-design-view")?.value).toBe("");
     expect(response.cookies.get("telegram-system-locale")?.value).toBe("ru");
+  });
+
+  it("returns from an /old visit to the plain address of a member whose own design is the new one", () => {
+    for (const choice of ["", "nexeloq-design-choice=v2.dark; ", "nexeloq-appearance=classic.dark; "]) {
+      const response = visit("/new/finance?tab=a", from("/finance", { cookie: `${choice}nexeloq-design-view=classic` }));
+      expect(response.headers.get("location")).toBe("https://app.example.test/finance?tab=a");
+      expect(response.cookies.get("nexeloq-design-view")?.value).toBe("");
+    }
+    expect(visit("/new/finance", { cookie: "nexeloq-design-choice=classic.dark; nexeloq-design-view=classic" }).headers.get("location")).toBeNull();
+  });
+
+  it("starts the installed app in the member's own design, not in a forgotten /old visit", () => {
+    const response = visit("/?source=pwa", { cookie: "nexeloq-design-view=classic" });
+    expect(response.headers.get("location")).toBe("https://app.example.test/");
+    expect(response.cookies.get("nexeloq-design-view")?.value).toBe("");
+    expect(visit("/?source=pwa").headers.get("location")).toBeNull();
+    expect(visit("/", { cookie: "nexeloq-design-view=classic" }).headers.get("location")).toBeNull();
   });
 
   it("brings back a request that lost the prefix on the way from a /new page", () => {
@@ -61,7 +78,7 @@ describe("the new design address", () => {
   it("leaves the old design, /old visits, data requests and Groshly alone", () => {
     expect(visit("/finance", from("/ai")).headers.get("location")).toBeNull();
     expect(visit("/finance", from("/newsletter")).headers.get("location")).toBeNull();
-    expect(visit("/finance", from("/new/ai", { cookie: "nexeloq-design-override=classic" })).headers.get("location")).toBeNull();
+    expect(visit("/finance", from("/new/ai", { cookie: "nexeloq-design-view=classic" })).headers.get("location")).toBeNull();
     expect(visit("/finance", from("/new/ai", { "sec-fetch-dest": "empty" })).headers.get("location")).toBeNull();
     expect(visit("/finance/bot-1", from("/new/ai")).headers.get("location")).toBeNull();
     expect(visit("/new/finance/bot-1").headers.get("location")).toBe("https://app.example.test/finance/bot-1");
@@ -72,6 +89,8 @@ describe("the new design address", () => {
     expect(runs("/new")).toBe(true);
     expect(runs("/new/finance")).toBe(true);
     expect(runs("/finance", from("/new/ai?x=1"))).toBe(true);
+    expect(runs("/?source=pwa")).toBe(true);
+    expect(runs("/")).toBe(false);
     expect(runs("/finance")).toBe(false);
     expect(runs("/finance", from("/ai"))).toBe(false);
     for (const url of ["/api/health", "/old/finance", "/sw.js", "/_next/static/a.js"]) expect(runs(url, from("/new"))).toBe(false);

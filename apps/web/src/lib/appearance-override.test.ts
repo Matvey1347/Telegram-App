@@ -22,7 +22,7 @@ describe("/old", () => {
 
   it("wins over the saved design until the profile picks one", () => {
     expect(resolveAppearance("v2.dark", "classic")).toEqual({ design: "classic", theme: "dark" });
-    expect(resolveAppearance(undefined, undefined)).toEqual({ design: "classic", theme: "light" });
+    expect(resolveAppearance(undefined, undefined)).toEqual({ design: "v2", theme: "light" });
     expect(resolveAppearance("v2.dark", "other")).toEqual({ design: "v2", theme: "dark" });
     document.cookie = `${DESIGN_OVERRIDE_COOKIE}=classic; Path=/`;
     clearDesignOverride();

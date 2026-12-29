@@ -1,5 +1,5 @@
 /** The two interface designs and their themes (docs/design-system/nexeloq-v2/SPEC.md). */
-export const APP_DESIGNS = ["classic", "v2"] as const;
+export const APP_DESIGNS = ["v2", "classic"] as const;
 export const APP_THEMES = ["light", "dark", "system"] as const;
 export type AppDesign = (typeof APP_DESIGNS)[number];
 export type AppTheme = (typeof APP_THEMES)[number];

@@ -24,7 +24,7 @@ function Page() {
 
 const open = (pathname: string) => render(
   <AppRouterContext.Provider value={router as unknown as ComponentProps<typeof AppRouterContext.Provider>["value"]}>
-    <PathnameContext.Provider value={pathname}><AppearanceProvider><Page /></AppearanceProvider></PathnameContext.Provider>
+    <PathnameContext.Provider value={pathname}><AppearanceProvider initialAppearance={{ design: "classic", theme: "light" }}><Page /></AppearanceProvider></PathnameContext.Provider>
   </AppRouterContext.Provider>,
 );
 
@@ -42,7 +42,7 @@ describe("navigation in the new design", () => {
     expect(router.replace).toHaveBeenCalledWith("/new", undefined);
   });
 
-  it("changes nothing on plain addresses", () => {
+  it("changes nothing on plain addresses of a member who chose the old design", () => {
     open("/ai/usage");
     expect(screen.getByRole("status")).toHaveTextContent("/ai/usage classic classic");
     expect(document.documentElement).not.toHaveAttribute("data-design");

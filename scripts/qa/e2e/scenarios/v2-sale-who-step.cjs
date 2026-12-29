@@ -20,7 +20,7 @@ module.exports = {
     } });
     await client('Recent Buyer', '@recent_buyer');
     await client('Known Buyer', '@known_buyer');
-    await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
+    await page.context().addCookies([{ name: 'nexeloq-design-choice', value: 'v2.light', url: ORIGIN }]);
     await page.goto(ORIGIN + '/ad-sales/sales?create-new=sale');
     const window = page.locator('dialog[open]').filter({ hasText: 'Ad sale' });
     const question = window.getByRole('heading', { name: 'Who bought it?', exact: true });

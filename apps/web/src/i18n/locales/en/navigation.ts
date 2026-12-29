@@ -90,7 +90,8 @@ const navigation = {
   "navigation.create.post": "Post",
   "navigation.create.promotion": "Mutual promotion",
   "navigation.create.finance": "Finance",
-  "navigation.oldDesign": "Open the old design",
+  "navigation.oldDesign": "Open in the old design",
+  "navigation.newDesign": "Back to the new design",
 } as const satisfies TranslationCatalog;
 
 export default navigation;

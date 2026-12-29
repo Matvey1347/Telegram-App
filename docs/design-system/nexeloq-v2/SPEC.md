@@ -2,7 +2,8 @@
 
 Owner decision, 2026-12-23: apply the new design to the whole Nexeloq site with a new
 green logo, and keep the current design one to one. Both live side by side; the user
-switches. **Classic stays the default** until the owner says otherwise. Groshly
+switches. **v2 is the default since 2026-12-29** (owner decision); classic stays as a spare
+to look things up and is not deleted. Groshly
 (`products/finance`) is not part of this.
 
 The source is the owner's private design repository (a clickable prototype and rules).
@@ -13,14 +14,15 @@ into this public repository. This file is the spec; executors should not need th
 
 | Piece | Where |
 |---|---|
-| Choice | saved in the account (`User.appearance`, `PATCH /account/appearance`); cookie `nexeloq-appearance` = `<classic\|v2>.<light\|dark\|system>` paints the first frame, `apps/web/src/lib/appearance.ts` |
+| Choice | saved in the account (`User.appearance`, `PATCH /account/appearance`); cookie `nexeloq-design-choice` = `<classic\|v2>.<light\|dark\|system>` paints the first frame, `apps/web/src/lib/appearance.ts`. Missing or unknown = v2. The cookie from before the switch, `nexeloq-appearance`, gives only its theme |
 | Before first paint | inline script from `apps/web/src/app/(internal)/layout.tsx` |
 | Runtime | `useAppearance()` from `apps/web/src/providers/appearance-provider.tsx` |
 | Scope | `<html data-design="v2" data-theme="light\|dark">`; classic sets **no** attribute |
 | Theme | `apps/web/src/app/(internal)/nexeloq-v2.css` |
 | Switch | Profile (`/account`) → "Appearance" |
 | By address | `/new/<page>` is that page in the new design whatever is saved, and the prefix stays on every link. `proxy.ts` serves the same route behind it (`lib/new-design-url.ts`); use `Link` from `components/navigation/link`, `useAppPathname`, `redirectKeepingDesign` and, outside React, `keepDesign`. On `/new` only the theme is saved, plain addresses keep their design |
-| Way back | `/old/<page>` opens the old design until the browser closes, the profile picks a design or a `/new` address is opened: session cookie `nexeloq-design-override` (`lib/appearance-override.ts`). The v2 phone menu has "Open the old design" |
+| Look at the old one | `/old/<page>` opens the old design until the browser closes, the installed app starts again (`/?source=pwa`), the profile picks a design or a `/new` address is opened: session cookie `nexeloq-design-view` (`lib/appearance-override.ts`). The saved choice stays. The v2 menu has "Open in the old design", the classic menu "Back to the new design" (`components/layout/design-view-link.tsx`); the way back drops `/new` for members whose own design is v2 |
+| Installed app | `/manifest.webmanifest` starts at `/` in the member's own design; an app installed from a `/new` address uses `/new.webmanifest` and always starts in v2 |
 | Bar colours | `lib/appearance-chrome.ts`: browser bar and Telegram header (Bot API 6.9+) follow the v2 theme |
 
 Rules for every redesign PR:

@@ -27,7 +27,7 @@ module.exports = {
     await post(stocked.id, { status: 'SCHEDULED', scheduleMode: 'TELEGRAM_NATIVE', sourceType: 'MTPROTO', scheduledAt: inHours(24 * 40) });
     for (const day of [20, 21]) await post(empty.id, { status: 'SCHEDULED', scheduledAt: inHours(day * 24) });
 
-    await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
+    await page.context().addCookies([{ name: 'nexeloq-design-choice', value: 'v2.light', url: ORIGIN }]);
     const rows = page.getByRole('listitem').filter({ hasText: 'Через бота' });
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });

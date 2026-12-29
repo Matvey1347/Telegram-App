@@ -1,13 +1,15 @@
 /**
  * Two interface designs live side by side (docs/design-system/nexeloq-v2/SPEC.md):
- * "classic" is the untouched default, "v2" is the green redesign with its own theme.
+ * "v2" is the default with its own theme, "classic" is kept as a spare to look things up.
  * Everything v2 is scoped to `html[data-design="v2"]`; classic sets no attribute.
  */
 import { APP_DESIGNS, APP_THEMES, type AppAppearanceKey, type AppDesign, type AppTheme } from "@telegram-system/shared";
 
-export const APPEARANCE_COOKIE = "nexeloq-appearance";
+export const APPEARANCE_COOKIE = "nexeloq-design-choice";
+/** Written before v2 became the default: only its theme still counts. */
+export const LEGACY_APPEARANCE_COOKIE = "nexeloq-appearance";
 /** Session cookie set by `/old`: wins over the saved design, not over the theme. `/new/...` needs none, see `new-design-url.ts`. */
-export const DESIGN_OVERRIDE_COOKIE = "nexeloq-design-override";
+export const DESIGN_OVERRIDE_COOKIE = "nexeloq-design-view";
 const ONE_YEAR_SECONDS = 31_536_000;
 
 export const DESIGNS = APP_DESIGNS;
@@ -15,9 +17,11 @@ export const THEMES = APP_THEMES;
 export type { AppDesign, AppTheme };
 export type Appearance = { design: AppDesign; theme: AppTheme };
 
-export const DEFAULT_APPEARANCE: Appearance = { design: "classic", theme: "light" };
+export const DEFAULT_APPEARANCE: Appearance = { design: "v2", theme: "light" };
+/** Groshly and other pages outside the internal app: no design attributes, whatever the member chose. */
+export const OUTSIDE_APPEARANCE: Appearance = { design: "classic", theme: "light" };
 
-/** Cookie format `<design>.<theme>`; anything unknown falls back to the current design. */
+/** Cookie format `<design>.<theme>`; anything unknown falls back to the default design. */
 export function parseAppearance(value: string | null | undefined): Appearance {
   const [design, theme] = (value ?? "").split(".");
   return {
@@ -30,6 +34,18 @@ export function parseAppearance(value: string | null | undefined): Appearance {
 export function resolveAppearance(saved: string | null | undefined, override: string | null | undefined): Appearance {
   const appearance = parseAppearance(saved);
   return { ...appearance, design: DESIGNS.find((item) => item === override) ?? appearance.design };
+}
+
+/** The choice this browser remembers, without the `/old` visit. */
+export function savedAppearance(cookie: (name: string) => string | undefined): Appearance {
+  const saved = cookie(APPEARANCE_COOKIE);
+  if (saved) return parseAppearance(saved);
+  return { ...DEFAULT_APPEARANCE, theme: parseAppearance(cookie(LEGACY_APPEARANCE_COOKIE)).theme };
+}
+
+/** What a page opened with these cookies shows. */
+export function appearanceFromCookies(cookie: (name: string) => string | undefined): Appearance {
+  return resolveAppearance(serializeAppearance(savedAppearance(cookie)), cookie(DESIGN_OVERRIDE_COOKIE));
 }
 
 export function serializeAppearance({ design, theme }: Appearance): AppAppearanceKey {

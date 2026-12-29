@@ -11,7 +11,7 @@ import type { AppDesign } from "@/lib/appearance";
 export function useDesignIcons(design: AppDesign) {
   const router = useRouter();
   useEffect(() => {
-    const manifest = document.head.querySelector('link[rel="manifest"]')?.getAttribute("href");
-    if (manifest && manifest.startsWith("/new.") !== (design === "v2")) router.refresh();
+    const icon = document.head.querySelector('link[rel="icon"]')?.getAttribute("href");
+    if (icon && icon.startsWith("/brand/v2/") !== (design === "v2")) router.refresh();
   }, [design, router]);
 }

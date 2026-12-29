@@ -1,8 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { AppProvider } from "@/providers/app-provider";
 import { APP_LOCALE_COOKIE, normalizeAppLocale } from "@/i18n/types";
 import { appearanceScript } from "@/lib/appearance";
+import { V2_CHROME } from "@/lib/appearance-chrome";
 import { serverAppearance } from "@/lib/server-appearance";
 import "./nexeloq-v2.css";
 import "./nexeloq-v2/charts.css";
@@ -15,10 +16,19 @@ const GREEN_ICONS: Metadata["icons"] = {
   apple: [{ url: "/brand/v2/app-icon-180.png", sizes: "180x180", type: "image/png" }],
 };
 
-/** The new design has the green icon, classic the blue one. An app installed from the new design starts in it. */
+/** The new design has the green icon, classic the blue one. An app installed from a `/new` address starts there. */
 export async function generateMetadata(): Promise<Metadata> {
+  const { shown, newDesign } = await serverAppearance();
+  if (shown.design !== "v2") return {};
+  return newDesign ? { manifest: "/new.webmanifest", icons: GREEN_ICONS } : { icons: GREEN_ICONS };
+}
+
+/** The browser bar of the first frame; `applyChromeColor` follows later theme changes. */
+export async function generateViewport(): Promise<Viewport> {
   const { shown } = await serverAppearance();
-  return shown.design === "v2" ? { manifest: "/new.webmanifest", icons: GREEN_ICONS } : {};
+  if (shown.design !== "v2") return {};
+  if (shown.theme !== "system") return { themeColor: V2_CHROME[shown.theme] };
+  return { themeColor: (["light", "dark"] as const).map((theme) => ({ media: `(prefers-color-scheme: ${theme})`, color: V2_CHROME[theme] })) };
 }
 
 export default async function InternalLayout({ children }: { children: React.ReactNode }) {

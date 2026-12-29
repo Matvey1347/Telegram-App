@@ -16,7 +16,7 @@ module.exports = {
   async run(ctx) {
     const { page, channels: [alpha, beta] } = ctx;
     await seedPosts(ctx);
-    await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
+    await page.context().addCookies([{ name: 'nexeloq-design-choice', value: 'v2.light', url: ORIGIN }]);
     const button = (name) => page.getByRole('button', { name, exact: true });
     // A new step ignores taps for a moment, so a double tap on "Next" never answers it.
     const tap = async (target) => { await page.waitForTimeout(400); await target.click(); };

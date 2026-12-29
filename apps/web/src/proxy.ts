@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAppLocale } from "@telegram-system/shared";
 import { APP_LOCALE_COOKIE } from "@/i18n/types";
-import { DESIGN_OVERRIDE_COOKIE } from "@/lib/appearance";
+import { DESIGN_OVERRIDE_COOKIE, savedAppearance } from "@/lib/appearance";
 import { isNewDesignPath, NEW_DESIGN_HEADER, NEW_DESIGN_SEARCH_HEADER, withNewDesign, withoutNewDesign } from "@/lib/new-design-url";
 
 /** Pages of the app only: the design prefix must not touch the API, assets or `/old`. */
@@ -23,6 +23,18 @@ export function proxy(request: NextRequest) {
     const target = samePlace(request, "/new");
     target.search = "";
     return NextResponse.redirect(target);
+  }
+
+  // The visit `/old` started is over: a member whose own design is the new one is back on plain addresses.
+  const oldVisit = request.cookies.has(DESIGN_OVERRIDE_COOKIE) && isPageRequest(request);
+  if (oldVisit && newDesign && savedAppearance((name) => request.cookies.get(name)?.value).design === "v2") {
+    return endOldVisit(samePlace(request, page));
+  }
+  // So is it when the installed app starts again: browsers may keep session cookies for weeks.
+  if (oldVisit && pathname === "/" && request.nextUrl.searchParams.get("source") === "pwa") {
+    const target = samePlace(request, "/");
+    target.searchParams.delete("source");
+    return endOldVisit(target);
   }
 
   // A link that forgot the prefix (a server redirect, a plain <a>) stays in the new design.
@@ -58,6 +70,12 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
+function endOldVisit(target: URL) {
+  const response = NextResponse.redirect(target);
+  response.cookies.delete(DESIGN_OVERRIDE_COOKIE);
+  return response;
+}
+
 function cameFromNewDesign(request: NextRequest) {
   try {
     return isNewDesignPath(new URL(request.headers.get("referer") ?? "").pathname);
@@ -71,6 +89,8 @@ export const config = {
     "/reset-password",
     "/new",
     "/new/:path*",
+    // The installed app starts here.
+    { source: "/", has: [{ type: "query", key: "source", value: "pwa" }] },
     // Requests from a `/new` page only, so the old design never pays for this. No API, assets or `/old`.
     {
       source: "/((?!api/|_next/|old(?:/|$)|.*\\.).*)",

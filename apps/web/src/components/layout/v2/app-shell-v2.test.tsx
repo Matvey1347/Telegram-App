@@ -104,8 +104,24 @@ describe("AppShell designs", () => {
     expect(oldDesign()).toHaveAttribute("href", "/old/ad-campaigns?section=promo&promoId=1");
     unmount();
     mocks.pathname = "/";
-    mocks.search = "";
+    mocks.search = "source=pwa";
     mount("v2");
+    // The launch mark of the installed app would end the visit at once.
     expect(oldDesign()).toHaveAttribute("href", "/old");
+    // On desktop too, not only in the phone part of the menu.
+    expect(oldDesign()?.closest(".phoneOnly")).toBeNull();
+  });
+
+  it("leads from the old design back to the same page in the new one", () => {
+    const newDesign = () => screen.getByText("navigation.newDesign").closest("a");
+    mocks.pathname = "/ad-campaigns";
+    mocks.search = "section=promo&promoId=1";
+    const { unmount } = mount("classic");
+    expect(newDesign()).toHaveAttribute("href", "/new/ad-campaigns?section=promo&promoId=1");
+    unmount();
+    mocks.pathname = "/";
+    mocks.search = "";
+    mount("classic");
+    expect(newDesign()).toHaveAttribute("href", "/new");
   });
 });

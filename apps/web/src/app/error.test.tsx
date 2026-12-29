@@ -8,12 +8,12 @@ vi.mock("@/lib/error-recovery", () => ({ reloadPage: vi.fn(), reportBoundaryErro
 afterEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
-  document.cookie = "nexeloq-appearance=; Max-Age=0; Path=/";
+  document.cookie = "nexeloq-design-choice=; Max-Age=0; Path=/";
   window.history.replaceState(null, "", "/");
 });
 
 it("offers recovery in Russian for the new design even outside the app providers", async () => {
-  document.cookie = "nexeloq-appearance=v2.dark; Path=/";
+  document.cookie = "nexeloq-design-choice=v2.dark; Path=/";
   window.history.pushState(null, "", "/new");
   const reset = vi.fn();
   const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
@@ -29,7 +29,13 @@ it("offers recovery in Russian for the new design even outside the app providers
   back.mockRestore();
 });
 
-it("keeps the classic error screen", () => {
+it("is in the new design for a browser that never chose one", async () => {
+  render(<AppError reset={vi.fn()} />);
+  expect(await screen.findByText("Что-то пошло не так")).toBeInTheDocument();
+});
+
+it("keeps the classic error screen for a member who chose the old design", () => {
+  document.cookie = "nexeloq-design-choice=classic.light; Path=/";
   render(<AppError reset={vi.fn()} />);
   expect(screen.getByText("Something went wrong.")).toBeInTheDocument();
 });
@@ -41,6 +47,7 @@ it("recognizes failed lazy chunks so retry can reload the page", () => {
 });
 
 it("automatically reloads a failed chunk only once in the session", async () => {
+  document.cookie = "nexeloq-design-choice=classic.light; Path=/";
   const error = new Error("Loading CSS chunk 42 failed");
   const first = render(<AppError error={error} reset={vi.fn()} />);
   await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1));
@@ -51,6 +58,7 @@ it("automatically reloads a failed chunk only once in the session", async () => 
 });
 
 it("does not consume the automatic retry while offline", async () => {
+  document.cookie = "nexeloq-design-choice=classic.light; Path=/";
   vi.spyOn(navigator, "onLine", "get").mockReturnValueOnce(false);
   render(<AppError error={new Error("Loading chunk 42 failed")} reset={vi.fn()} />);
   await waitFor(() => expect(screen.getByText("Something went wrong.")).toBeInTheDocument());
