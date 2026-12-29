@@ -426,6 +426,26 @@ describe('CrossPromotionPlansService', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
+  it('saves an edited custom partner post without changing placements', async () => {
+    const { service, prisma, row } = setup();
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce({ ...row, revision: 3, status: 'SCHEDULED' });
+    const partnerPublicationPost = { title: '', text: 'Changed', imageUrls: [], buttonRows: [] };
+    await service.updateDetails('user-1', row.id, { title: row.title, partnerPublicationPost });
+    const [update] = prisma.crossPromotionPlan.update.mock.calls[0];
+    expect(update.where).toMatchObject({ revision: 3 });
+    expect(update.data).toMatchObject({ publicationPost: { ...row.publicationPost, partnerPublicationPost } });
+    expect(update.data).not.toHaveProperty('placementPostIds');
+  });
+
+  it('refuses to erase a saved custom partner post', async () => {
+    const { service, prisma, row } = setup();
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce({ ...row, revision: 3, status: 'SCHEDULED' });
+    await expect(service.updateDetails('user-1', row.id, {
+      title: row.title, partnerPublicationPost: { title: '', text: '', imageUrls: [], buttonRows: [] },
+    })).rejects.toThrow('Partner post is empty');
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
   it('allows a direct exchange without partner channels or promo targets', async () => {
     const { service, prisma } = setup();
     prisma.telegramChannel.findMany.mockImplementation(

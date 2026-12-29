@@ -2,7 +2,7 @@
 
 import { channelName } from "@/lib/channel-name";
 import { Clock, Eye, Link2, Megaphone, Pencil, Plus } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { CrossPromotionTargetInput, TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { IconAvatar } from "@/components/icons/icon-avatar";
@@ -45,8 +45,11 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
   const [picking, setPicking] = useState("");
   const [writing, setWriting] = useState(false);
   const [writingKey, setWritingKey] = useState("");
-  const [writingValue, setWritingValue] = useState<PostValue>({ source: "bot", draft: null });
-  const [writingSeen, setWritingSeen] = useState<TelegramSystemBotPostDraft>();
+  const [writingValue, setWritingValue] = useState<{ value: PostValue; seen?: TelegramSystemBotPostDraft; session: number }>({ value: { source: "bot", draft: null }, session: 0 });
+  const writingSession = useRef(0);
+  const latestPost = useRef<TelegramSystemBotPostDraft | undefined>(undefined);
+  const writingTarget = targets.find((item) => (item.clientId ?? item.telegramChannelId) === writingKey);
+  useLayoutEffect(() => { latestPost.current = writingTarget?.customPost; }, [writingTarget?.customPost, writingKey]);
   const [preview, setPreview] = useState<{ post: TelegramSystemBotPostDraft; channel: TelegramChannel } | null>(null);
   const [creating, setCreating] = useState<{ channel: TelegramChannel; key: string }[]>([]);
   const channelOf = (id: string) => channels.find((channel) => channel.id === id);
@@ -104,8 +107,7 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
           const target = targets.find((item) => (item.clientId ?? item.telegramChannelId) === posting.key);
           const draft = target?.customPost ?? (own.on ? own.value.draft : null);
           setWritingKey(posting.key);
-          setWritingSeen(target?.customPost);
-          setWritingValue({ source: draft ? "write" : "bot", draft });
+          setWritingValue({ value: { source: draft ? "write" : "bot", draft }, seen: target?.customPost, session: ++writingSession.current });
           setPosting(null); setWriting(true);
         }} />
       <h4 className={styles.title}>{say("Из промо", "From a promo")}</h4>
@@ -121,13 +123,17 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
         caption={say("пост и ссылку выберем позже", "choose the post and link later")} onClick={() => { onLater(posting.key); setPosting(null); }} />}
     </Modal>}
     {writing && (() => {
-      const target = targets.find((item) => (item.clientId ?? item.telegramChannelId) === writingKey);
-      const incoming = writingValue.source === "bot" && target?.customPost !== writingSeen ? target?.customPost : undefined;
-      const value = incoming ? { ...writingValue, draft: incoming } : writingValue;
+      const target = writingTarget, session = writingValue.session;
+      const incoming = writingValue.value.source === "bot" && target?.customPost !== writingValue.seen ? target?.customPost : undefined;
+      const value = incoming ? { ...writingValue.value, draft: incoming } : writingValue.value;
       return <OwnPostDialog own={onCustom ? { on: Boolean(target?.customPost), value } : own} channel={channelOf(target?.telegramChannelId ?? "")} bot={bot}
         owner={onCustom ? `target:${writingKey}` : OWN_POST} onChange={onCustom ? (update) => {
-          setWritingValue((current) => update(incoming ? { ...current, draft: incoming } : current));
-          setWritingSeen(target?.customPost);
+          setWritingValue((current) => {
+            if (current.session !== session) return current;
+            const latest = latestPost.current;
+            const received = current.value.source === "bot" && latest !== current.seen ? latest : undefined;
+            return { ...current, seen: latest, value: update(received ? { ...current.value, draft: received } : current.value) };
+          });
         } : onOwnPost}
         onUse={onCustom ? () => { if (value.draft) onCustom(writingKey, value.draft); } : onOwn} onClose={() => setWriting(false)} />;
     })()}

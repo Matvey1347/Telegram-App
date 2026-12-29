@@ -64,4 +64,11 @@ describe('cross-promotion partner channels removal', () => {
       ),
     ).resolves.toMatchObject({ partnerPostSource: 'PROMO' });
   });
+
+  it('accepts an edited custom partner post', async () => {
+    const partnerPublicationPost = { title: '', text: 'Updated', imageUrls: [], buttonRows: [] };
+    await expect(pipe.transform({ title: 'Promotion', partnerPublicationPost }, {
+      type: 'body', metatype: UpdateCrossPromotionPlanDetailsDto,
+    })).resolves.toMatchObject({ partnerPublicationPost });
+  });
 });

@@ -41,6 +41,7 @@ import {
   validatePendingPlacements,
 } from './cross-promotion-pending-placement';
 import { crossPromotionTrackingPatch } from './cross-promotion-tracking-patch';
+import { hasPostContent } from './cross-promotion-post-content';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import { CrossPromotionPlanPlacementStore, type ReschedulingClaim } from './cross-promotion-plan-placement.store';
 import { saveCompletedPlan, type CompletedSaveAddition } from './cross-promotion-completed-save';
@@ -371,12 +372,14 @@ export class CrossPromotionPlansService {
     if (!existing)
       throw new NotFoundException('Cross-promotion plan not found');
     if (
-      details.partnerPostSource &&
-      (existing.kind !== 'DIRECT_MUTUAL' || !details.targets)
+      (details.partnerPostSource || details.partnerPublicationPost !== undefined) &&
+      (existing.kind !== 'DIRECT_MUTUAL' || (details.partnerPostSource && !details.targets))
     )
       throw new BadRequestException(
         'Partner post source requires direct-exchange targets',
       );
+    if (details.partnerPublicationPost !== undefined && !hasPostContent(details.partnerPublicationPost))
+      throw new BadRequestException('Partner post is empty');
     if (details.advertiserId) {
       const advertiser = await this.prisma.telegramAdvertiser.findFirst({
         where: { id: details.advertiserId, workspaceId },
@@ -393,15 +396,16 @@ export class CrossPromotionPlansService {
       where: {
         id,
         workspaceId,
-        ...(details.partnerPostSource ? { revision: existing.revision } : {}),
+        ...(details.partnerPostSource || details.partnerPublicationPost !== undefined ? { revision: existing.revision } : {}),
       },
       data: {
         ...await crossPromotionTrackingPatch(this.prisma, existing, details.targets),
-        ...(details.iconId !== undefined || details.partnerPostSource ? {
+        ...(details.iconId !== undefined || details.partnerPostSource || details.partnerPublicationPost !== undefined ? {
           publicationPost: {
             ...(existing.publicationPost as CrossPromotionPlacementPost),
             ...(details.iconId !== undefined ? { iconId: details.iconId } : {}),
             ...(details.partnerPostSource ? { partnerPostSource: details.partnerPostSource } : {}),
+            ...(details.partnerPublicationPost !== undefined ? { partnerPublicationPost: details.partnerPublicationPost } : {}),
           },
         } : {}),
         title: details.title.trim(),
@@ -411,7 +415,7 @@ export class CrossPromotionPlansService {
       },
     }).catch((error: unknown) => {
       if (
-        details.partnerPostSource &&
+        (details.partnerPostSource || details.partnerPublicationPost !== undefined) &&
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2025'
       )

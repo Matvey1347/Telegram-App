@@ -114,7 +114,7 @@ export type AddCrossPromotionPendingPublicationPayload = {
 export type UpdateCrossPromotionPlanDetails = Pick<
   CreateCrossPromotionPlanPayload,
   "title" | "advertiserId" | "partnerTelegramUsername"
-> & { targets?: CrossPromotionTargetInput[]; iconId?: string | null; partnerPostSource?: "PROMO" | "CUSTOM" };
+> & { targets?: CrossPromotionTargetInput[]; iconId?: string | null; partnerPostSource?: "PROMO" | "CUSTOM"; partnerPublicationPost?: TelegramSystemBotPostDraft | null };
 
 export type CrossPromotionSchedulingProgress = {
   phase: "VALIDATING" | "DELETING" | "SCHEDULING" | "SAVING" | "ROLLING_BACK";

@@ -28,7 +28,7 @@ import { placementAutoTitle, placementLinkName } from "./placement-link-name";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
 import { FORMATS_LOADING_FALLBACK, savePartialProblem, summarizeSaveReport } from "./cross-promotion-save-report";
-import { hasInlineButtons, postFingerprint, promotionScheduleChanged } from "./cross-promotion-edit-changes";
+import { hasInlineButtons, postFingerprint, promotionScheduleChanged, promotionTargetsChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import type { StepProblem } from "@/components/ui/v2/step-window";
@@ -556,14 +556,17 @@ export function CrossPromotionPlanModal({
     setSubmittingSchedule(true);
     try {
       setError("");
-      const comparableTargets = targets.map((target) => {
-        if (!target.clientId?.startsWith("legacy-") || initial?.targets.some((saved) => saved.clientId === target.clientId)) return target;
-        const { clientId: _temporaryId, ...persisted } = target;
-        return persisted;
-      });
       const trackingChanged = kind === "DIRECT_MUTUAL" &&
-        JSON.stringify(comparableTargets) !== JSON.stringify(initial?.targets ?? []);
-      if (trackingChanged && !promoReady && targets.length) {
+        promotionTargetsChanged(initial, targets);
+      const sourceChanged = kind === "DIRECT_MUTUAL" && outboundMode !== (initial?.publicationPost.partnerPostSource ?? "PROMO");
+      const customPostChanged = kind === "DIRECT_MUTUAL" && outboundMode === "CUSTOM" &&
+        postFingerprint(outboundPost) !== postFingerprint(initial?.publicationPost.partnerPublicationPost ?? undefined);
+      if (customPostChanged && !hasOutboundPost) {
+        const message = tx("Add a text or at least one picture.");
+        setError(message);
+        return { message };
+      }
+      if ((trackingChanged || sourceChanged) && !promoReady && targets.length) {
         const message = tx("Choose the promoted channel, promo and tracking invite link.");
         setError(message);
         return { message };
@@ -579,8 +582,9 @@ export function CrossPromotionPlanModal({
       if (advertiserId) setPartnerAdvertiserId(advertiserId);
       await onUpdateDetails({
         title: effectiveTitle,
-        ...(trackingChanged ? { targets } : {}),
-        ...(trackingChanged && outboundMode !== (initial?.publicationPost.partnerPostSource ?? "PROMO") ? { partnerPostSource: outboundMode } : {}),
+        ...(trackingChanged || sourceChanged ? { targets } : {}),
+        ...(sourceChanged ? { partnerPostSource: outboundMode } : {}),
+        ...(customPostChanged ? { partnerPublicationPost: outboundPost } : {}),
         ...(iconId !== (initial?.publicationPost.iconId ?? null) ? { iconId } : {}),
         advertiserId,
         partnerTelegramUsername:

@@ -1,13 +1,29 @@
 import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan, TelegramSystemBotPostDraft, UpdateCrossPromotionPlanDetails } from "@telegram-system/shared";
 
 export function publicationEditDetails(plan: CrossPromotionPlan, payload: CreateCrossPromotionPlanPayload): UpdateCrossPromotionPlanDetails {
+  const direct = payload.kind === "DIRECT_MUTUAL";
+  const mode = payload.publicationPost.partnerPostSource ?? "PROMO";
+  const sourceChanged = direct && mode !== (plan.publicationPost.partnerPostSource ?? "PROMO");
+  const postChanged = direct && mode === "CUSTOM" && postFingerprint(payload.publicationPost.partnerPublicationPost ?? undefined) !== postFingerprint(plan.publicationPost.partnerPublicationPost ?? undefined);
   return {
     title: payload.title,
     ...(payload.publicationPost.iconId !== plan.publicationPost.iconId ? { iconId: payload.publicationPost.iconId } : {}),
     advertiserId: payload.advertiserId,
     partnerTelegramUsername: payload.partnerTelegramUsername,
-    ...(payload.kind === "DIRECT_MUTUAL" && JSON.stringify(plan.targets) !== JSON.stringify(payload.targets) ? { targets: payload.targets } : {}),
+    ...(direct && (promotionTargetsChanged(plan, payload.targets) || sourceChanged) ? { targets: payload.targets } : {}),
+    ...(sourceChanged ? { partnerPostSource: mode } : {}),
+    ...(postChanged ? { partnerPublicationPost: payload.publicationPost.partnerPublicationPost } : {}),
   };
+}
+
+/** Local ids for old duplicate rows are not themselves a tracking edit. */
+export function promotionTargetsChanged(plan: CrossPromotionPlan | null | undefined, targets: CreateCrossPromotionPlanPayload["targets"]) {
+  const comparable = targets.map((target) => {
+    if (!target.clientId?.startsWith("legacy-") || plan?.targets.some((saved) => saved.clientId === target.clientId)) return target;
+    const { clientId: _temporaryId, ...persisted } = target;
+    return persisted;
+  });
+  return JSON.stringify(comparable) !== JSON.stringify(plan?.targets ?? []);
 }
 
 export const postFingerprint = (post: TelegramSystemBotPostDraft | undefined) => JSON.stringify({

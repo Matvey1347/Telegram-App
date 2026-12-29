@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { PostChoice } from "@/components/features/telegram/post-choice/post-choice";
@@ -26,11 +26,12 @@ export function OwnPostDialog({ own, channel, bot, onChange, onUse, onClose, own
   onClose: () => void;
 }) {
   const { say } = useCopy(), ready = hasPost(own.value.draft);
+  const [uploading, setUploading] = useState(false);
   // Only a given post replaces the chosen promos: opening the choice and going back changes nothing.
   return <Modal open stableHeight title={say("Свой пост", "Own post")} onClose={onClose} closeLabel={say("Назад", "Back")}
-    footer={<Button className="w-full" onClick={() => { if (ready) onUse(); onClose(); }}>{say("Готово", "Done")}</Button>}>
+    footer={<Button className="w-full" disabled={uploading} onClick={() => { if (ready) onUse(); onClose(); }}>{say("Готово", "Done")}</Button>}>
     <PostChoice owner={owner} bot={bot} sources={OWN_SOURCES} channel={channel ?? {}} channelId={channel?.id}
-      value={bot.waitingFor === owner ? withSource(own.value, "bot") : own.value} onChange={onChange}
+      value={bot.waitingFor === owner ? withSource(own.value, "bot") : own.value} onChange={onChange} onMediaUploading={setUploading}
       underPreview={ready && <SendPostButton connected={bot.connected === true} draft={own.value.draft!} />} />
   </Modal>;
 }

@@ -112,6 +112,7 @@ export class RenameCrossPromotionPlanDto {
 export class UpdateCrossPromotionPlanDetailsDto {
   @IsOptional() @IsString() iconId?: string | null;
   @IsOptional() @IsIn(['PROMO', 'CUSTOM']) partnerPostSource?: 'PROMO' | 'CUSTOM';
+  @IsOptional() @IsObject() partnerPublicationPost?: TelegramSystemBotPostDraft | null;
   @IsString() @Matches(/\S/, { message: 'title must not be blank' }) @MaxLength(160) title!: string;
   @IsOptional() @IsString() advertiserId?: string | null;
   @IsOptional() @IsString() @MaxLength(33) partnerTelegramUsername?:

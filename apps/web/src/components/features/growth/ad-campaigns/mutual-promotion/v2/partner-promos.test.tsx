@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -12,6 +12,10 @@ import type { PostChoiceBot } from "@/components/features/telegram/post-choice/u
 import type { TargetSource } from "./target-source";
 
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
+const media = vi.hoisted(() => ({ upload: vi.fn() }));
+vi.mock("@/lib/api", async (original) => ({
+  ...await original<object>(), telegramChannelsApi: { uploadManagedPostMedia: media.upload },
+}));
 const channels = ["a", "b", "c"].map((id) => ({ id, title: `Channel ${id}` }) as TelegramChannel);
 const bot: PostChoiceBot = { connected: true, username: "sys_bot", waitingFor: "", take: vi.fn(), cancel: vi.fn(), status: () => ({ state: "idle", failed: false, notListening: false }) };
 const source = (id: string): TargetSource => ({
@@ -145,4 +149,35 @@ it("keeps bot media when editing an imported post", async () => {
   await waitFor(() => expect(screen.getByPlaceholderText("Post text")).toHaveValue("Another bot post"));
   await user.click(screen.getAllByRole("button", { name: "Done" }).at(-1)!);
   expect(onCustom).toHaveBeenCalledWith("row", expect.objectContaining({ text: "Another bot post", imageUrls: ["https://example.test/other.jpg"] }));
+});
+
+it("waits for media upload and keeps text edited while it is running", async () => {
+  const user = userEvent.setup(), onCustom = vi.fn();
+  let finish!: (item: { kind: "PHOTO"; url: string }) => void;
+  media.upload.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const imported = { ...emptyCrossPromotionPost(), text: "From bot", imageUrls: ["https://example.test/old.jpg"] };
+  function Example() {
+    const [post, setPost] = useState<typeof imported>();
+    return <><button onClick={() => setPost(imported)}>Receive post</button>
+      <PartnerPromosStep targets={[{ clientId: "row", telegramChannelId: "a", promoId: null, inviteLinkId: "l-a", customPost: post }]}
+        channels={channels} sources={{ row: source("a") }} own={{ on: false, value: { source: "bot", draft: null } }} bot={bot}
+        linkTitle={() => "Link"} onAdd={vi.fn()} onRemove={vi.fn()} onTarget={vi.fn()} onPromo={vi.fn()} onLater={vi.fn()}
+        onOwn={vi.fn()} onOwnPost={vi.fn()} onCustom={onCustom} /></>;
+  }
+  renderWithI18n(<QueryClientProvider client={new QueryClient()}><Example /></QueryClientProvider>);
+  await user.click(screen.getByRole("button", { name: /No post chosen.*Change/ }));
+  await user.click(screen.getByRole("button", { name: /Create a post/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Receive post" }));
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await user.click(screen.getByRole("button", { name: "Edit media" }));
+  const fileInputs = screen.getByRole("dialog", { name: "Own post" }).querySelectorAll('input[type="file"]');
+  fireEvent.change(fileInputs[fileInputs.length - 1], { target: { files: [new File(["x"], "new.png", { type: "image/png" })] } });
+  await waitFor(() => expect(media.upload).toHaveBeenCalledOnce());
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Done" }).at(-1)).toBeDisabled());
+  await user.clear(screen.getByPlaceholderText("Post text"));
+  await user.type(screen.getByPlaceholderText("Post text"), "Edited during upload");
+  await act(async () => finish({ kind: "PHOTO", url: "https://example.test/new.png" }));
+  expect(screen.getByPlaceholderText("Post text")).toHaveValue("Edited during upload");
+  await user.click(screen.getAllByRole("button", { name: "Done" }).at(-1)!);
+  expect(onCustom).toHaveBeenCalledWith("row", expect.objectContaining({ text: "Edited during upload", imageUrls: expect.arrayContaining(["https://example.test/new.png"]) }));
 });
