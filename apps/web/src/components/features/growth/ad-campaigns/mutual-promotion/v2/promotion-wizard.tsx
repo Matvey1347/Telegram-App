@@ -15,7 +15,7 @@ import { channelLocalDateKey, zonedDateTimeToUtc } from "@/lib/features/growth/t
 import { canonicalTelegramUsername } from "../../../crm/crm-client-field";
 import type { PromotionKind } from "../../cross-promotion-create-steps";
 import { PlanPlacements } from "../../ad-campaign-placements-panel";
-import { hasCrossPromotionPostContent, isExplicitLater } from "../../cross-promotion-submit-validation";
+import { hasCrossPromotionPostContent, isExplicitLater, isExplicitPartnerLater } from "../../cross-promotion-submit-validation";
 import { placementLinkName } from "../../placement-link-name";
 import type { useCrossPromotionDraftState } from "../../use-cross-promotion-draft-state";
 import { ChannelPicker } from "./channel-picker";
@@ -205,7 +205,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
   const promos: WindowStep = {
     id: "creative", question: say("Что рекламирует партнёр?", "What does the partner advertise?"), review: review.creative,
     validate: () => targets.length ? null : say("Добавь хотя бы одно промо.", "Add at least one promo."),
-    content: <PartnerPromosStep targets={targets} channels={channels} sources={sources} bot={askingBot}
+    content: <PartnerPromosStep targets={targets} channels={channels} sources={sources} bot={askingBot} allowLater={!editingPlan}
       own={{ on: form.usesOwnPost, value: form.own }}
       linkTitle={() => placementLinkName({ date: exits.date, partner: form.username || form.contact })}
       onAdd={act(form.addTarget)} onRemove={act(form.removeTarget)} onTarget={act(onDefault)} onPromo={choosePromo}
@@ -229,9 +229,10 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
     // The wait belongs to this draft of the browser and would end with it: the post would come to nobody.
     if (bot.waitingFor === OWN_POST) return { stepId: "creative", message: say("Свой пост из бота ещё не пришёл. Дождись его или останови ожидание.", "Your own post has not come from the bot yet. Wait for it or stop waiting.") };
     if (missing.length) return onSaveDraft();
-    const used = targetIds.map((id) => sources[id]);
+    const needed = targets.filter((target) => !(direct && !form.usesOwnPost && isExplicitPartnerLater(target)));
+    const used = needed.map((target) => sources[target.telegramChannelId]);
     if (used.some((source) => !source || source.loading)) return { message: say("Посты и ссылки ещё загружаются. Нажми ещё раз через пару секунд.", "Posts and links are still loading. Try again in a few seconds.") };
-    const broken = targets.some((target, i) => target.inviteLinkId && !used[i].link || !form.usesOwnPost && target.promoId && !used[i].promo);
+    const broken = needed.some((target, i) => target.inviteLinkId && !used[i].link || !form.usesOwnPost && target.promoId && !used[i].promo);
     if (broken) return { stepId: "creative", message: say("Не удалось загрузить выбранный пост или ссылку. Выбери их ещё раз.", "Could not load the chosen post or link. Choose them again.") };
     return onSchedule(sources);
   }

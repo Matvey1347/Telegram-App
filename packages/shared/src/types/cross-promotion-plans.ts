@@ -18,6 +18,8 @@ export type CrossPromotionTargetInput = {
   publisherChannelId?: string;
   /** In-progress form choices. Saved plans store these as separate targets. */
   publisherInviteLinks?: Record<string, { id: string; url: string }>;
+  /** Explicit choice in a draft; absent on legacy undecided targets. */
+  partnerPostLater?: true;
 };
 
 export type CrossPromotionChannelPlacementInput = {

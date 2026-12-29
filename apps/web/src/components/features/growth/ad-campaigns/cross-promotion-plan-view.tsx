@@ -618,6 +618,7 @@ export function CrossPromotionPlanView({
           <section className="space-y-4 rounded-xl border border-neutral-800 p-3 sm:p-4">
             {kind === "DIRECT_MUTUAL" ? (
               <CrossPromotionPartnerSide
+                hasPendingPartnerDebt={Boolean(initial?.pendingPlacements?.some((item) => item.side === "PARTNER"))}
                 inviteLinkTitle={partnerLinkTitle}
                 expanded={partnerSideOpen}
                 onExpandedChange={setPartnerSideOpen}

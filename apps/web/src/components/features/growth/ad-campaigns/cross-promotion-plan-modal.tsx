@@ -39,7 +39,7 @@ import { splitPendingExits } from "./mutual-promotion/v2/pending-exits";
 import { promotionForm } from "./mutual-promotion/v2/promotion-form";
 import { PromotionWizard } from "./mutual-promotion/v2/promotion-wizard";
 import { editSourceMessage, editSourceProblem, type EditSource } from "./mutual-promotion/v2/edit-source-validation";
-import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
+import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invalidCrossPromotionFields, isExplicitPartnerLater } from "./cross-promotion-submit-validation";
 import { useUiText } from "@/i18n/ui-text";
 import type { CrossPromotionPlanModalProps } from "./cross-promotion-plan-modal-props";
 
@@ -431,9 +431,17 @@ export function CrossPromotionPlanModal({
       ].flatMap((item) => {
         return item.deleteAt ? [new Date(item.deleteAt)] : [];
       });
-      const configuredTargets = kind === "OWN_CHANNELS"
-        ? ownPromotionTargets(targets, publisherIds)
-        : targets;
+      const partnerPending = allowPending && outboundMode === "PROMO"
+        ? targets.filter(isExplicitPartnerLater).map((target) => ({
+          clientId: `partner-${target.telegramChannelId}`, side: "PARTNER" as const,
+          targetChannelId: target.telegramChannelId, placements: [],
+        })) : [];
+      const targetEntries = kind === "OWN_CHANNELS"
+        ? ownPromotionTargets(targets, publisherIds).map((target, index) => ({ target, index }))
+        : targets.map((target, index) => ({ target, index }))
+          .filter(({ target }) => !(allowPending && outboundMode === "PROMO" && isExplicitPartnerLater(target)))
+          .map(({ target: { partnerPostLater: _later, ...target }, index }) => ({ target, index }));
+      const configuredTargets = targetEntries.map(({ target }) => target);
       const payload = {
         kind,
         advertiserId: kind === "DIRECT_MUTUAL" ? advertiserId : null,
@@ -451,8 +459,8 @@ export function CrossPromotionPlanModal({
           publisherPlacements: sentPlacements,
           partnerPlacements,
           publisherPublications,
-          partnerPublications: (kind === "DIRECT_MUTUAL" ? configuredTargets : []).map((target, index) => {
-            const resolved = resolvedTarget(target, index);
+          partnerPublications: (kind === "DIRECT_MUTUAL" ? targetEntries : []).map(({ target, index: originalIndex }, index) => {
+            const resolved = resolvedTarget(target, originalIndex);
             const generated =
               outboundMode === "PROMO" && resolved?.promo && resolved.inviteLink
                 ? renderSelectedPromoDraft(
@@ -469,8 +477,8 @@ export function CrossPromotionPlanModal({
           }),
           partnerPublicationPost: (() => {
             if (outboundMode === "CUSTOM") return outboundPost;
-            const first = configuredTargets[0];
-            const resolved = first ? resolvedTarget(first, 0) : undefined;
+            const first = targetEntries[0];
+            const resolved = first ? resolvedTarget(first.target, first.index) : undefined;
             return resolved?.promo && resolved.inviteLink
               ? renderSelectedPromoDraft(
                   resolved.promo,
@@ -485,7 +493,7 @@ export function CrossPromotionPlanModal({
               Math.max(...trackingBoundaries.map((item) => item.getTime())),
             ).toISOString()
           : null,
-        ...(pending.length ? { pendingPlacements: pending } : {}),
+        ...(pending.length || partnerPending.length ? { pendingPlacements: [...pending, ...partnerPending] } : {}),
       } satisfies ScheduleCrossPromotionPlanPayload;
       if (publicationId && channelId && onReplacePublicationChannelSchedule) {
         await onReplacePublicationChannelSchedule(publicationId, channelId, payload);

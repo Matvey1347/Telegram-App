@@ -1,6 +1,7 @@
 import type { UiText } from "@/i18n/ui-text";
 import type {
   CrossPromotionPlanKind,
+  CrossPromotionTargetInput,
   TelegramAdProduct,
   TelegramSystemBotPostDraft,
 } from "@telegram-system/shared";
@@ -31,6 +32,10 @@ export function hasCrossPromotionPostContent(post: TelegramSystemBotPostDraft) {
 /** An empty post is a debt only after the person explicitly chose it. */
 export const isExplicitLater = (item: { post: TelegramSystemBotPostDraft; answer?: PostAnswer }) =>
   item.answer?.source === "later" && item.answer.laterChosen === true && !hasCrossPromotionPostContent(item.post);
+
+/** A promo picked in either window replaces the earlier deferral. */
+export const isExplicitPartnerLater = (target: CrossPromotionTargetInput) =>
+  target.partnerPostLater === true && !target.promoId;
 
 type SubmitArgs = {
   form: CrossPromotionForm;
@@ -80,7 +85,8 @@ export function invalidCrossPromotionFields({
   if (kind === "DIRECT_MUTUAL") {
     if (!hasCrossPromotionPostContent(form.post) && !later({ post: form.post, answer: form.mainPublication?.answer })) invalid.push("Post text");
     if (form.targets.some((target) =>
-      !target.telegramChannelId || !target.inviteLinkId || (form.outboundMode === "PROMO" && !target.promoId)
+      !target.telegramChannelId || (!(pendingAllowed && ready && form.outboundMode === "PROMO" && isExplicitPartnerLater(target)) &&
+        (!target.inviteLinkId || (form.outboundMode === "PROMO" && !target.promoId)))
     )) invalid.push("Partner channel, invite link or promo");
     if (form.targets.length && form.outboundMode === "CUSTOM" && !hasCrossPromotionPostContent(form.outboundPost)) {
       invalid.push("Outbound post");

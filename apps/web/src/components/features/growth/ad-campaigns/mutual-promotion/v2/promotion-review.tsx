@@ -3,7 +3,7 @@ import type { TelegramAdProduct, TelegramChannelNetworkOption, TelegramSystemBot
 import type { TelegramChannel } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import type { ReviewBlock } from "@/components/ui/v2/step-window";
-import { hasCrossPromotionPostContent, isExplicitLater } from "../../cross-promotion-submit-validation";
+import { hasCrossPromotionPostContent, isExplicitLater, isExplicitPartnerLater } from "../../cross-promotion-submit-validation";
 import { SummaryAvatar, SummaryChannels, SummaryEmoji, SummaryValue } from "../../../ad-sales/v2/new-sale/summary-value";
 import { estimateViews } from "../../cross-promotion-plan-summary";
 import { ownPromotionPost } from "../../own-promotion-publications";
@@ -44,10 +44,10 @@ export function missingParts({ copy: { say }, form, channels, sources }: Pick<In
   const needsPost = direct ? targets : targets.slice(0, 1);
   if (form.usesOwnPost) {
     if (!hasCrossPromotionPostContent(form.ownPost)) parts.push(say("свой пост", "your own post"));
-  } else parts.push(...needsPost.filter((target) => target.promoId === null || !target.promoId && arrived(target)).map((target) => `${say("пост для", "a post for")} «${title(target.telegramChannelId)}»`));
+  } else parts.push(...needsPost.filter((target) => !(direct && ready && isExplicitPartnerLater(target)) && (target.promoId === null || !target.promoId && arrived(target))).map((target) => `${say("пост для", "a post for")} «${title(target.telegramChannelId)}»`));
   const linked = (target: (typeof targets)[number]) => target.inviteLinkId ||
     !direct && exits.publisherIds.every((id) => target.publisherInviteLinks?.[id]);
-  parts.push(...targets.filter((target) => !linked(target) && arrived(target)).map((target) => `${say("ссылка", "a link")} «${title(target.telegramChannelId)}»`));
+  parts.push(...targets.filter((target) => !(direct && ready && !form.usesOwnPost && isExplicitPartnerLater(target)) && !linked(target) && arrived(target)).map((target) => `${say("ссылка", "a link")} «${title(target.telegramChannelId)}»`));
   return parts;
 }
 
@@ -88,7 +88,9 @@ export function promotionReview({ copy, form, channels, networks, products, sour
   ];
   const post = (id: string) => form.usesOwnPost ? hasCrossPromotionPostContent(form.ownPost) ? say("Свой пост", "Own post") : ""
     : sources[id]?.promos?.find((promo) => promo.id === targets.find((target) => target.telegramChannelId === id)?.promoId)?.title ?? "";
-  const postText = (id: string) => !direct && id !== targets[0]?.telegramChannelId ? "" : post(id) || say("решим позже", "decide later");
+  const postText = (id: string) => !direct && id !== targets[0]?.telegramChannelId ? "" : post(id) ||
+    (direct && targets.some((target) => target.telegramChannelId === id && isExplicitPartnerLater(target))
+      ? say("Добавим позже — время не забронировано", "Added later — time is not reserved") : say("решим позже", "decide later"));
   const postWithIcon = (id: string) => {
     const text = postText(id);
     if (!text) return "";
@@ -103,7 +105,9 @@ export function promotionReview({ copy, form, channels, networks, products, sour
     ? `@${link.creatorUsername.replace(/^@/, "")}`
     : [link.creatorFirstName, link.creatorLastName].filter(Boolean).join(" ");
   /** What is really sent: a channel with a separate link never uses the shared one. */
-  const links = ({ telegramChannelId: id, publisherInviteLinks }: (typeof targets)[number], none: string) => {
+  const links = (target: (typeof targets)[number], none: string) => {
+    const { telegramChannelId: id, publisherInviteLinks } = target;
+    if (direct && !form.usesOwnPost && isExplicitPartnerLater(target)) return say("выберем позже", "chosen later");
     const separate = direct ? [] : exits.publisherIds.filter((publisher) => publisherInviteLinks?.[publisher]);
     const shared = linkOf(id), usesShared = direct || !separate.length || separate.length < exits.publisherIds.length;
     return [
@@ -114,6 +118,7 @@ export function promotionReview({ copy, form, channels, networks, products, sour
   const side = direct ? say("Партнёр рекламирует", "The partner advertises") : say("Продвигаем", "We advertise");
   /** What the partner is given. A post whose link is not there yet is not ready, so it is not shown as one. */
   const partnerPost = (id: string) => {
+    if (!form.usesOwnPost && targets.some((target) => target.telegramChannelId === id && isExplicitPartnerLater(target))) return undefined;
     const source = sources[id];
     if (!source?.link) return undefined;
     if (form.usesOwnPost) return hasCrossPromotionPostContent(form.ownPost) ? form.ownPost : undefined;

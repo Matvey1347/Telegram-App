@@ -413,6 +413,28 @@ it("refuses a partner that cannot be saved and schedules a complete promotion wi
   expect(Date.parse(placement.deleteAt!) - Date.parse(placement.scheduledAt)).toBe(86_400_000);
 });
 
+it("schedules a ready own exit and explicitly defers the partner promo", async () => {
+  const user = userEvent.setup(), { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await user.click(screen.getByRole("button", { name: /Add a promo/ }));
+  await user.click(screen.getByRole("button", { name: "Channel a" }));
+  await user.click(screen.getByRole("button", { name: /Add later/ }));
+  await next(user);
+  await chooseMine(user, "a");
+  await openPost(user);
+  await user.click(screen.getByRole("radio", { name: /Write here/ }));
+  await user.type(screen.getByPlaceholderText("Post text"), "Partner text");
+  await next(user);
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(onSaveDraft).not.toHaveBeenCalled();
+  const payload = onSubmit.mock.calls[0][0] as typeof onSubmit.mock.calls[0][0] & { pendingPlacements: Array<{ side: string; targetChannelId: string; placements: unknown[] }> };
+  expect(payload.pendingPlacements).toEqual([expect.objectContaining({ side: "PARTNER", targetChannelId: "a", placements: [] })]);
+  expect(payload.targets).toEqual([]);
+  expect(payload.publicationPost.partnerPublications).toEqual([]);
+});
+
 it("schedules every publication with its own time, format and post, and names the one still without a post", async () => {
   const user = userEvent.setup(), { onSubmit } = open("DIRECT_MUTUAL");
   await user.type(await screen.findByLabelText("Partner"), "@new_partner");
@@ -815,3 +837,63 @@ it("keeps the time copied from the last promotion although another slot is free"
   expect(await screen.findByRole("button", { name: /^23:58/ })).toHaveAttribute("aria-pressed", "false");
   expect(screen.getByRole("button", { name: /^12:00/ })).toHaveAttribute("aria-pressed", "true");
 });
+
+const ready = () => ({ title: "", text: "Partner text", imageUrls: [], buttonRows: [] });
+const later = (over: object = {}) => ({ telegramChannelId: "b", promoId: null, inviteLinkId: "l-b", partnerPostLater: true, ...over });
+const savedDraft = (targets: object[]) => ({ ...last, status: "DRAFT", placementPostIds: [], targets, publisherResults: [], targetResults: [], partnerResults: [],
+  publicationPost: { ...ready(), formDraft: { title: "", publisherIds: ["a"], partnerIds: [], partnerContact: "@saved_partner", partnerTelegram: "@saved_partner", date: "2030-01-11", time: "12:00",
+    post: ready(), targets, publisherSettings: { formatIds: { a: "a-124" }, times: {} } } } }) as unknown as CrossPromotionPlan;
+const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); };
+
+it("schedules a restored draft with an explicit partner debt", async () => {
+  const { onSubmit } = open("DIRECT_MUTUAL", savedDraft([later()]));
+  await screen.findByRole("heading", { name: "Review" }); await settle();
+  await userEvent.click(screen.getByRole("button", { name: "Schedule" }));
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect((onSubmit.mock.calls[0][0] as never as { pendingPlacements: unknown }).pendingPlacements).toEqual([expect.objectContaining({ side: "PARTNER", targetChannelId: "b" })]);
+});
+
+it("keeps an old undecided partner post as a draft", async () => {
+  const { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL", savedDraft([later({ partnerPostLater: undefined })]));
+  await screen.findByRole("heading", { name: "Review" }); await settle();
+  await userEvent.click(screen.getByRole("button", { name: "Save as a draft" }));
+  await waitFor(() => expect(onSaveDraft).toHaveBeenCalledOnce());
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("schedules a partner debt even if its remembered link is gone", async () => {
+  links.initial.mockImplementation(async (id: string) => id === "b" ? [] : [{ id: `l-${id}`, name: "x", url: "https://t.me/+x", telegramChannelId: id, isDefaultForChannel: true }]);
+  const { onSubmit } = open("DIRECT_MUTUAL", savedDraft([later()]));
+  await screen.findByRole("heading", { name: "Review" }); await settle();
+  await userEvent.click(screen.getByRole("button", { name: "Schedule" })); await settle();
+  expect(onSubmit).toHaveBeenCalledOnce();
+});
+
+it("shows and sends a promo chosen in the classic editor despite a stale deferral flag", async () => {
+  const { onSubmit } = open("DIRECT_MUTUAL", savedDraft([later({ promoId: "p-b" })]));
+  await screen.findByRole("heading", { name: "Review" }); await settle();
+  const deferredText = screen.queryAllByText(/chosen later|time is not reserved/i).map((x) => x.textContent);
+  await userEvent.click(screen.getByRole("button", { name: "Schedule" }));
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(deferredText).toEqual([]);
+  expect(onSubmit.mock.calls[0][0].targets).toEqual([expect.objectContaining({ promoId: "p-b", inviteLinkId: "l-b" })]);
+});
+
+it("does not submit a chosen promo without its link despite a stale deferral flag", async () => {
+  links.initial.mockResolvedValue([]);
+  const { onSubmit } = open("DIRECT_MUTUAL", savedDraft([later({ promoId: "p-b", inviteLinkId: "" })]));
+  await screen.findByRole("heading", { name: "Review" }); await settle();
+  const schedule = screen.queryByRole("button", { name: "Schedule" });
+  if (schedule) await userEvent.click(schedule);
+  await settle();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("excludes a deferred channel from creating new links", async () => {
+  open("DIRECT_MUTUAL", savedDraft([later(), { telegramChannelId: "c", promoId: "p-c", inviteLinkId: "l-c" }]));
+  await screen.findByRole("heading", { name: "Review" }); await settle();
+  await userEvent.click(screen.getAllByRole("button", { name: /^Edit / })[1]); await settle();
+  const all = screen.queryByRole("button", { name: /A new link for every channel/ });
+  expect(all?.textContent ?? "").not.toMatch(/: 2/);
+});
+
