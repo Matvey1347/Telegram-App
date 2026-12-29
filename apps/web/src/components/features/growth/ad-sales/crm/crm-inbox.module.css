@@ -8,6 +8,14 @@
   min-width: 0;
 }
 
+.crmComposer {
+  flex: none;
+  margin: 0.25rem max(0.5rem, env(safe-area-inset-right)) max(0.5rem, var(--chat-safe-bottom, env(safe-area-inset-bottom))) max(0.5rem, env(safe-area-inset-left));
+  padding: 0.375rem;
+  border-radius: 1rem;
+}
+.crmComposerRow { align-items: center; }
+
 .inbox :global([data-chat-pane="list"]) { flex-basis: clamp(18rem, 32%, 25rem); }
 .inbox > :global([data-chat-selected]) { flex: 1; }
 .listLayout, .listContent { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }

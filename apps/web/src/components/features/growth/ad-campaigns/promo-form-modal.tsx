@@ -46,6 +46,7 @@ import {
   fromPromoPostValue,
   postFromPromo,
   promoPostAnswer,
+  promoPostPlan,
   promoPostValue,
   promoPayloadOwner,
   type PromoClient,
@@ -381,6 +382,7 @@ export function PromoFormModal({
         mediaItems,
         buttonRows: post.buttonRows,
         ...(botAdsScope ? {} : { isClient }),
+        ...(v2 && !postNeeded ? promoPostPlan(post, answer, initial) : {}),
       });
       drafts.clearCurrentDraft();
     } catch {

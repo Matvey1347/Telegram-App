@@ -1,4 +1,5 @@
 import { TELEGRAM_DIALOG_SCAN_LIMIT } from './telegram-dialog-scan-limit';
+import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 import { SHARED_INVITE_READ_WAIT_MS, withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
 import type { TelegramMtprotoChannelMetadata } from './telegram-mtproto-channel-metadata';
@@ -249,12 +250,15 @@ export class TelegramMtprotoChannelResolution {
   private async tryResolveEntity(
     client: TelegramClient,
     ref: unknown,
+    throwFloodWait = false,
   ): Promise<ImportableTelegramEntity | null> {
     if (ref == null) return null;
     try {
       const entity = await client.getEntity(ref as never);
       return this.isImportableTelegramEntity(entity) ? entity : null;
-    } catch {
+    } catch (error) {
+      if (throwFloodWait && getTelegramFloodWaitSeconds(error) !== null)
+        throw error;
       return null;
     }
   }
@@ -262,19 +266,27 @@ export class TelegramMtprotoChannelResolution {
   private async tryResolvePeer(
     client: TelegramClient,
     ref: unknown,
+    throwFloodWait = false,
   ): Promise<Api.TypeInputPeer | null> {
     if (ref == null) return null;
     try {
       return await client.getInputEntity(ref as never);
-    } catch {
+    } catch (error) {
+      if (throwFloodWait && getTelegramFloodWaitSeconds(error) !== null)
+        throw error;
       return null;
     }
   }
 
+  /**
+   * An unreadable reference falls through to the next one. With
+   * `throwFloodWait` a FLOOD_WAIT is thrown instead, so optional work stops.
+   */
   public async resolveStoredChannel(
     client: TelegramClient,
     channel: StoredTelegramChannelReference,
     accessOnly = false,
+    throwFloodWait = false,
   ): Promise<ResolvedStoredTelegramChannel> {
     const expectedId = this.context.normalizeChatId(channel.telegramChatId);
     const matches = (
@@ -321,18 +333,30 @@ export class TelegramMtprotoChannelResolution {
 
     const storedPeer = this.storedInputPeer(channel);
     if (storedPeer) {
-      const entity = await this.tryResolveEntity(client, storedPeer);
+      const entity = await this.tryResolveEntity(
+        client,
+        storedPeer,
+        throwFloodWait,
+      );
       if (matches(entity)) {
-        const accountPeer = await this.tryResolvePeer(client, entity);
+        const accountPeer = await this.tryResolvePeer(
+          client,
+          entity,
+          throwFloodWait,
+        );
         return resolve(entity, accountPeer ?? storedPeer, 'stored-peer');
       }
     }
 
     const username = normalizeTelegramUsername(channel.username);
     if (username) {
-      const entity = await this.tryResolveEntity(client, `@${username}`);
+      const entity = await this.tryResolveEntity(
+        client,
+        `@${username}`,
+        throwFloodWait,
+      );
       if (matches(entity)) {
-        const peer = await this.tryResolvePeer(client, entity);
+        const peer = await this.tryResolvePeer(client, entity, throwFloodWait);
         if (peer) return resolve(entity, peer, 'username');
       }
     }
@@ -342,7 +366,11 @@ export class TelegramMtprotoChannelResolution {
       channel.telegramChatId,
     );
     if (matches(dialogEntity)) {
-      const peer = await this.tryResolvePeer(client, dialogEntity);
+      const peer = await this.tryResolvePeer(
+        client,
+        dialogEntity,
+        throwFloodWait,
+      );
       if (peer) return resolve(dialogEntity, peer, 'dialog-id');
     }
 
@@ -363,10 +391,12 @@ export class TelegramMtprotoChannelResolution {
         const entity = await this.tryResolveEntity(
           client,
           storedInvitePeer || (info.username ? `@${info.username}` : null),
+          throwFloodWait,
         );
         if (matches(entity)) {
           const peer =
-            (await this.tryResolvePeer(client, entity)) || storedInvitePeer;
+            (await this.tryResolvePeer(client, entity, throwFloodWait)) ||
+            storedInvitePeer;
           if (peer) return resolve(entity, peer, 'invite-link', info);
         }
       }

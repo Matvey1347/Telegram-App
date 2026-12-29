@@ -604,6 +604,7 @@ export class CrossPromotionPlansService {
       where: { id, workspaceId, ...(revision !== undefined && { status: 'RESCHEDULING', revision }) },
       select: {
         id: true,
+        title: true,
         placementPostIds: true,
         pendingPlacements: { where: { NOT: { placementPostIds: { equals: [] } } }, select: { id: true }, take: 1 },
       },
@@ -634,6 +635,14 @@ export class CrossPromotionPlansService {
     });
     return {
       workspaceId,
+      title: row.title,
+      placementCount: placements.length,
+      remotePosts: remotePosts.map((post) => ({
+        id: post.id,
+        telegramChannelId: post.telegramChannelId,
+        scheduledAt: post.scheduledAt,
+        removed: post.telegramRemoteStatus === 'AUTO_DELETED',
+      })),
       remotePostIds: remotePosts.map((post) => post.id),
       cancelledPostIds: remotePosts.filter(cancelledUnsent).map(({ id }) => id),
       halfAdded: Boolean(row.pendingPlacements?.length),

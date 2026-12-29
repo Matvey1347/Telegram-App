@@ -28,12 +28,14 @@ const resumeJob = vi.hoisted(() => vi.fn());
 const rescheduleJob = vi.hoisted(() => vi.fn());
 const publishNowJob = vi.hoisted(() => vi.fn());
 const updatePublicationsJob = vi.hoisted(() => vi.fn());
+const removalJob = vi.hoisted(() => vi.fn());
 vi.mock("./use-cross-promotion-schedule-job", () => ({
   useCrossPromotionScheduleJob: () => scheduleJob,
   useCrossPromotionResumeJob: () => resumeJob,
   useCrossPromotionRescheduleJob: () => rescheduleJob,
   useCrossPromotionPublishNowJob: () => publishNowJob,
   useCrossPromotionUpdatePublicationsJob: () => updatePublicationsJob,
+  useCrossPromotionRemovalJob: () => removalJob,
 }));
 const captured = vi.hoisted(() => ({ submit: null as null | ((payload: unknown, workspaceId?: string) => Promise<unknown>), close: null as null | (() => void) }));
 const submitted = { title: "Spring", publisherChannelIds: ["mine"] };
@@ -106,6 +108,7 @@ vi.mock("./cross-promotion-plan-card", () => ({
       <button onClick={() => onEdit(plan)}>Edit {plan.id}</button>
       <button onClick={() => onResume?.(plan)}>Continue {plan.id}</button>
       <button onClick={() => onDelete?.()}>Delete {plan.id}</button>
+      {plan.activeJob ? <p>Job {plan.activeJob.id}</p> : null}
       <button onClick={() => onOpenPromo("promo-1")}>Open promo</button>
       {plan.pendingPlacements?.map((pending) => <button key={pending.id} onClick={() => onDismissPending?.(pending)}>Dismiss {pending.id}</button>)}
     </>
@@ -230,12 +233,28 @@ describe("CrossPromotionPlansPage query loading", () => {
 
   it("deletes straight from the card, with no confirmation dialog, and reports a refusal by alert", async () => {
     const plan = { id: "p-del", title: "Spring", kind: "DIRECT_MUTUAL", status: "SCHEDULED" } as CrossPromotionPlan;
-    const remove = vi.spyOn(crossPromotionPlansApi, "remove").mockRejectedValue(new Error("Telegram refused"));
+    removalJob.mockReset().mockRejectedValue(new Error("Telegram refused"));
     await openDeleteDialog(plan);
-    await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(removalJob).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(pushToast).toHaveBeenCalledWith("Telegram refused", "error"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.querySelector("[data-modal-loader]")).toBeNull();
+  });
+
+  // 10049: an accepted deletion is still running; the card stays with its job.
+  it("keeps the card with the running deletion and says nothing is deleted yet", async () => {
+    const plan = { id: "p-del", title: "Spring", kind: "DIRECT_MUTUAL", status: "SCHEDULED" } as CrossPromotionPlan;
+    removalJob.mockReset().mockResolvedValue({ id: "job-1", status: "QUEUED" });
+    pushToast.mockReset();
+    const user = await openDeleteDialog(plan);
+    expect(await screen.findByText("Job job-1")).toBeTruthy();
+    expect(pushToast).not.toHaveBeenCalled();
+
+    // Asked again once the job has ended: the plan is gone, not refused.
+    removalJob.mockResolvedValue({ id: "job-1", status: "SUCCEEDED" });
+    await user.click(screen.getByRole("button", { name: "Delete p-del" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Delete p-del" })).toBeNull());
+    expect(pushToast).not.toHaveBeenCalled();
   });
 
   it("Replace now starts a publish-now job, reports a refusal by alert and keeps the form open", async () => {

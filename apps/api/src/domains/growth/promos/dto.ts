@@ -54,6 +54,8 @@ export class CreatePromoDto {
   @IsString({ each: true })
   @MaxLength(40, { each: true })
   leadTypes?: string[];
+  /** Why there is no post; a promo that has one drops it. */
+  @IsOptional() @IsIn(['LATER', 'NONE']) postPlan?: 'LATER' | 'NONE' | null;
   @IsOptional() @IsEnum(PromoStatus) status?: PromoStatus;
 }
 export class UpdatePromoDto {
@@ -89,6 +91,8 @@ export class UpdatePromoDto {
   @IsString({ each: true })
   @MaxLength(40, { each: true })
   leadTypes?: string[];
+  /** Why there is no post; a promo that has one drops it. */
+  @IsOptional() @IsIn(['LATER', 'NONE']) postPlan?: 'LATER' | 'NONE' | null;
   @IsOptional() @IsEnum(PromoStatus) status?: PromoStatus;
 }
 

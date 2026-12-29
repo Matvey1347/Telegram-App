@@ -3779,6 +3779,8 @@ model Promo {
   /// A «Заливы» creative: sold in leads deals, by type or to its pinned client.
   isLeads             Boolean     @default(false)
   leadTypes           String[]    @default([])
+  /// Why there is no post: it comes later or there will be none. Null with a post.
+  postPlan            TelegramAdPlacementPostPlan?
 
   workspace         Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   telegramChannel   TelegramChannel?    @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)

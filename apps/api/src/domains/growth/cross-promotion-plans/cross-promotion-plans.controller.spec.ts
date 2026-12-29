@@ -29,6 +29,7 @@ import { CrossPromotionPlansController } from './cross-promotion-plans.controlle
 import { CrossPromotionPermissionGuard } from './cross-promotion-permission.guard';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
+import { CrossPromotionRemovalAdmissionService } from './cross-promotion-removal-admission.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
 
 /** Every route of the controller that changes something, held or not. */
@@ -63,7 +64,6 @@ function changingRoutes() {
 describe('CrossPromotionPlansController', () => {
   it('refuses every change of a plan or its posts while a job holds the plan, and marks the plan while one runs', () => {
     expect(changingRoutes().guarded).toEqual([
-      'DELETE :id',
       'PATCH :id',
       'PATCH :id/details',
       'PATCH :id/draft',
@@ -79,6 +79,8 @@ describe('CrossPromotionPlansController', () => {
   // A new changing route must be put in one of the two lists on purpose.
   it('leaves open only admission and routes that touch neither placements nor posts', () => {
     expect(changingRoutes().open).toEqual([
+      // Admission of a job: refused by the job layer while the plan is held.
+      'DELETE :id',
       // Its title, link counters and bot message do not meet a job's writes.
       // Retired: answers 410 and touches nothing.
       'PATCH :id/publications/:publicationId/telegram',
@@ -126,12 +128,12 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
   /** The marks on the plan at the moment its route is working. */
   let heldMeanwhile: string[] = [];
   const scheduling = {
-    addPlacements: jest.fn(() => Promise.resolve({ saved: true })),
-    remove: jest.fn(() => {
+    addPlacements: jest.fn(() => {
       heldMeanwhile = holds.rows.map(({ planId }) => planId);
-      return Promise.resolve({ removed: true });
+      return Promise.resolve({ saved: true });
     }),
   };
+  const removal = { remove: jest.fn().mockResolvedValue({ id: 'plan-1' }) };
   const settled = () => new Promise((resolve) => setImmediate(resolve));
   const plans = {
     mergeHistorical: jest.fn(() => {
@@ -190,6 +192,7 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
           provide: CrossPromotionScheduleAdmissionService,
           useValue: admission,
         },
+        { provide: CrossPromotionRemovalAdmissionService, useValue: removal },
       ],
     })
       .overrideProvider(PrismaService)
@@ -224,11 +227,14 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
     jest.clearAllMocks();
   });
 
-  it('changes a plan that no job holds', async () => {
+  // 10049: the answer must not wait for Telegram, nor block the job it starts.
+  it('accepts a deletion as a job, leaving no mark on the plan', async () => {
+    busy.set('plan-1', 'job-7');
     await http()
       .delete('/cross-promotion-plans/plan-1')
-      .expect(200, { removed: true });
-    expect(scheduling.remove).toHaveBeenCalledWith('user-1', 'plan-1');
+      .expect(202, { id: 'plan-1' });
+    expect(removal.remove).toHaveBeenCalledWith('user-1', 'plan-1');
+    expect(holds.events).toEqual([]);
   });
 
   it('saves a started plan through the one route that also schedules a new future post', async () => {
@@ -245,13 +251,15 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
   });
 
   it('marks the plan while its route works and frees it when the route ends, also in failure', async () => {
-    await http().delete('/cross-promotion-plans/plan-1').expect(200);
+    await http().patch('/cross-promotion-plans/plan-1').expect(200);
     await settled();
     expect(heldMeanwhile).toEqual(['plan-1']);
     expect(holds.rows).toEqual([]);
 
-    scheduling.remove.mockRejectedValueOnce(new Error('Telegram is down'));
-    await http().delete('/cross-promotion-plans/plan-1').expect(500);
+    scheduling.addPlacements.mockRejectedValueOnce(
+      new Error('Telegram is down'),
+    );
+    await http().patch('/cross-promotion-plans/plan-1').expect(500);
     await settled();
     expect(holds.rows).toEqual([]);
   });
@@ -260,9 +268,9 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
     busy.set('plan-1', 'job-7');
 
     await http()
-      .delete('/cross-promotion-plans/plan-1')
+      .patch('/cross-promotion-plans/plan-1')
       .expect(409, refusal('job-7'));
-    expect(scheduling.remove).not.toHaveBeenCalled();
+    expect(scheduling.addPlacements).not.toHaveBeenCalled();
     expect(holds.rows).toEqual([]);
   });
 

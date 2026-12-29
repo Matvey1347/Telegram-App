@@ -21,6 +21,13 @@ const MAX_CHANNELS = 20;
 const DAY_MS = 86_400_000;
 const source = { select: { telegramUsername: true, url: true } } as const;
 
+/** How an unattended search differs from the button. */
+export type AdPlacementSearchOptions = {
+  /** Read through an account that does not publish when there is one. */
+  preferNonPublishing?: boolean;
+  onFlood?: () => void;
+};
+
 /** A public username, or the id of a channel the connected account is in. */
 function channelReference(value: string | null | undefined) {
   const trimmed = (value ?? '').trim();
@@ -52,7 +59,8 @@ function partnerChannelIds(plan: {
 
 /**
  * Looks for the campaign links in recent posts of the partner channels (R109).
- * Runs only when a user asks: no timers, no idle calls, no publication lane.
+ * Runs when a user asks or from the daily analytics run: no timers of its own,
+ * no publication lane.
  */
 @Injectable()
 export class AdPlacementCollectionService {
@@ -67,6 +75,7 @@ export class AdPlacementCollectionService {
     workspaceId: string,
     adCampaignId: string,
     requested: string[] = [],
+    options: AdPlacementSearchOptions = {},
   ): Promise<AdPlacementCheckResult> {
     const campaign = await this.prisma.adCampaign.findFirst({
       where: { id: adCampaignId, workspaceId },
@@ -116,6 +125,7 @@ export class AdPlacementCollectionService {
         ],
         since: new Date(start - DAY_MS),
       },
+      options,
     );
   }
 
@@ -124,6 +134,7 @@ export class AdPlacementCollectionService {
     workspaceId: string,
     crossPromotionPlanId: string,
     requested: string[] = [],
+    options: AdPlacementSearchOptions = {},
   ): Promise<AdPlacementCheckResult> {
     const plan = await this.prisma.crossPromotionPlan.findFirst({
       where: {
@@ -176,6 +187,7 @@ export class AdPlacementCollectionService {
         ],
         since: new Date(start - DAY_MS),
       },
+      options,
     );
   }
 
@@ -187,6 +199,7 @@ export class AdPlacementCollectionService {
       channels: Array<string | null | undefined>;
       since: Date;
     },
+    options: AdPlacementSearchOptions,
   ): Promise<AdPlacementCheckResult> {
     const linkKeys = input.urls.flatMap(
       (url) => (url && placementLinkKey(url)) || [],
@@ -213,7 +226,13 @@ export class AdPlacementCollectionService {
         status: TelegramUserAccountStatus.connected,
         sessionEncrypted: { not: null },
       },
-      orderBy: [{ isPreferredInviteLinkAccount: 'desc' }, { createdAt: 'asc' }],
+      orderBy: [
+        ...(options.preferNonPublishing
+          ? [{ mtprotoPublishingEnabled: 'asc' as const }]
+          : []),
+        { isPreferredInviteLinkAccount: 'desc' },
+        { createdAt: 'asc' },
+      ],
     });
     if (!account) throw new BadRequestException('AD_PLACEMENT_ACCOUNT_MISSING');
 
@@ -223,6 +242,7 @@ export class AdPlacementCollectionService {
       linkKeys: [...new Set(linkKeys)],
       since: input.since,
     });
+    if (results.some((result) => result.flooded)) options.onFlood?.();
 
     for (const result of results) {
       if (!result.channelTgId) continue;

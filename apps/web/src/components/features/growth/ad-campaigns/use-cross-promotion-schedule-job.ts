@@ -124,3 +124,14 @@ export function useCrossPromotionResumeJob() {
     [admit],
   );
 }
+
+/** Deletes a saved plan with its posts as a job; a repeat gets the same job. */
+export function useCrossPromotionRemovalJob() {
+  const admit = useJobAdmission();
+  return useCallback(
+    // The server tells a repeat by the plan, so it needs no key.
+    (planId: string) =>
+      admit(planId, () => crossPromotionPlansApi.removeJob(planId)),
+    [admit],
+  );
+}
