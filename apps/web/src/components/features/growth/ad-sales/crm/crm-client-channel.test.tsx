@@ -134,7 +134,8 @@ describe("the client's channels", () => {
     api.listAdvertiserChannels.mockResolvedValue([channel(), channel({ id: "channel-2", title: "Travel", links: [] })]);
     api.listAdvertiserChannelPages.mockResolvedValue([{ channelId: "channel-1", photoUrl: "data:image/webp;base64,AA==", subscribers: 23107 }]);
     const { container } = show();
-    expect(await screen.findByLabelText("Subscribers: 23,107")).toHaveTextContent("23.1k");
+    // ICU versions differ on the case of the en-GB thousands suffix.
+    expect(await screen.findByLabelText("Subscribers: 23,107")).toHaveTextContent(/^23\.1[kK]$/);
     expect(container.querySelector('img[src="data:image/webp;base64,AA=="]')).not.toBeNull();
     expect(screen.getAllByText("Telegram did not show the number of subscribers")).toHaveLength(1);
   });
