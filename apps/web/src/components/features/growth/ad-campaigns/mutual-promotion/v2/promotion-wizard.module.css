@@ -48,7 +48,7 @@
 .chips > button:disabled { opacity: .55; cursor: not-allowed; }
 .chips [aria-pressed="true"] { background: var(--color-blue-950); border-color: var(--focus); color: var(--color-blue-300); }
 .chips .other { width: auto; gap: 8px; min-height: 44px; padding: 0 15px; border-radius: 12px; border: 1px dashed var(--color-neutral-700); background: none; font-weight: 530; }
-.fields button { min-height: 44px; border-radius: 10px; font-size: 16px; }
+.fields button { min-height: 44px; border-radius: 12px; font-size: 16px; }
 .fold { border: 1px solid var(--nx-line); border-radius: 14px; padding: 0 14px; margin: 12px 0; }
 .fold summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; font-weight: 600; cursor: pointer; list-style: none; }
 .fold summary::-webkit-details-marker { display: none; }
@@ -58,4 +58,4 @@
 .exit header b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .publication { border-top: 1px solid var(--nx-line); }
 .publication > .row:first-child { border-bottom: 0; padding-bottom: 4px; }
-.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 14px 8px; margin-top: 10px; }
