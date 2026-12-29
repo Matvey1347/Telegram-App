@@ -15,7 +15,7 @@ import {
 } from "@/lib/http/development-query-retry";
 import { publicWebEnvironment } from "@/config/public-env";
 import { AUTH_TOKEN_KEY, QUERY_PERSIST_STORAGE_KEY, SESSION_HINT, sessionHint } from "@/lib/features/identity/auth";
-import { accountKeys, workspaceKeys } from "@/lib/query-keys";
+import { accountKeys, telegramChannelKeys, workspaceKeys } from "@/lib/query-keys";
 import { accessDenied, isDashboardQuery, isCurrentCalendarRange, isPersistedDashboardRead } from "@/lib/features/telegram/persisted-calendar-query";
 
 const PERSISTED_QUERY_KEYS = [
@@ -257,8 +257,10 @@ export function isPersistedQuery(queryKey: readonly unknown[]) {
 }
 
 function discardDashboardData(cache: QueryCache, error: Error) {
+  const owned = telegramChannelKeys.select({ owned: true });
   for (const query of cache.getAll()) {
-    if (!isDashboardQuery(query.queryKey)) continue;
+    // The ad editor can also hold the same list under the shared selector key.
+    if (!isDashboardQuery(query.queryKey) && !owned.every((part, i) => query.queryKey[i] === part)) continue;
     if (query.state.fetchStatus !== "idle") void query.cancel({ silent: true });
     // Removing a query alone leaves mounted observers showing their previous result.
     query.setState({ data: undefined, dataUpdatedAt: 0, status: "error", error, fetchStatus: "idle" });

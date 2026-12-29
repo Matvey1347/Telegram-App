@@ -40,15 +40,18 @@ it.each([new Error("offline"), { response: { status: 503 }, config: { secret: "d
   },
 );
 
-it.each([401, 403])("drops all saved dashboard reads immediately on %i", async (status) => {
+it.each([[401, 1], [403, 0], [403, 1], [403, 2]])("drops dashboard reads on %i from query %i", async (status, index) => {
   const { client, unmount } = await open();
   for (const key of keys) client.setQueryData(key, ["private"]);
+  const sharedSelect = telegramChannelKeys.select({ owned: true });
+  client.setQueryData(sharedSelect, ["private"]);
   localStorage.setItem(QUERY_PERSIST_STORAGE_KEY, "private");
   const denied = { response: { status } };
   await expect(client.fetchQuery({
-    queryKey: keys[1], staleTime: 0, queryFn: async () => { throw denied; },
+    queryKey: keys[index], staleTime: 0, queryFn: async () => { throw denied; },
   })).rejects.toBe(denied);
   for (const key of keys) expect(client.getQueryData(key)).toBeUndefined();
+  expect(client.getQueryData(sharedSelect)).toBeUndefined();
   expect(localStorage.getItem(QUERY_PERSIST_STORAGE_KEY)).toBeNull();
   unmount();
 });
