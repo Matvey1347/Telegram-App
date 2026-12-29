@@ -68,6 +68,16 @@ it("puts the label of every form field in the line of its border, only in the ne
       const top = section.getBoundingClientRect().top + 20;
       return [section.id, Math.abs(control.top - (label.top + label.height / 2)) <= 1, Math.round(control.top - top)];
     }))).toEqual(own.map(([id]) => [id, true, 0]));
+    // The first field of a window keeps its whole label, and the content neither moves nor covers the header.
+    for (const tall of ["false", "true"]) {
+      await page.setContent(`<html data-design="v2"><style>*{box-sizing:border-box;margin:0}.block{display:block}.relative{position:relative}.w-full{width:100%}.border{border:1px solid}${css}</style><body><section class="nx-sheet" data-tall="${tall}"><header class="nx-head" style="height:52px"><button style="height:52px">Cancel</button></header><div class="nx-body">${own[0][1]}</div></section></body></html>`);
+      expect(await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const head = box(".nx-head"), button = box(".nx-head button"), body = box(".nx-body"), label = box(".nx-frame-label > span");
+        return [Math.round(box("[data-field], .nx-field").top - head.bottom), label.top >= body.top - 1,
+          document.elementFromPoint(button.left + button.width / 2, button.bottom - 2)?.textContent];
+      }), tall).toEqual([0, true, "Cancel"]);
+    }
     for (const [id, gap] of Object.entries(await measure(""))) expect(gap, id).toBeGreaterThan(4);
   } finally {
     await browser.close();
