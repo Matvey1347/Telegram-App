@@ -568,26 +568,47 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
     const f = await fixture();
     const operations = f.operationSet(db);
     try {
-      await db.telegramAdSale.update({ where: { id: f.sale.id }, data: { dealKind: 'LEADS' } });
-      await db.telegramAdSalePlacement.update({ where: { id: f.placement.id }, data: { agreedPrice: 0 } });
+      await db.telegramAdSale.update({
+        where: { id: f.sale.id },
+        data: { dealKind: 'LEADS' },
+      });
+      await db.telegramAdSalePlacement.update({
+        where: { id: f.placement.id },
+        data: { agreedPrice: 0 },
+      });
       await convertDeal(operations, f.user.id, f.sale.id, {
-        dealKind: 'LEADS', paymentLater: true, unitPrice: 6.55, expectedAmount: 0,
+        dealKind: 'LEADS',
+        paymentLater: true,
+        unitPrice: 6.55,
+        expectedAmount: 0,
       });
       const before = await operations.getSaleDetails(f.workspaceId, f.sale.id);
       expect(before.leadUnitPrice?.toNumber()).toBe(6.55);
       expect(before.leadCount).toBeNull();
       expect(before.placements[0].agreedPrice.toNumber()).toBe(0);
-      expect(await db.transaction.count({ where: { workspaceId: f.workspaceId } })).toBe(0);
-      const payment = { sales: [{ saleId: f.sale.id, count: 3 }], unitPrice: 6.57,
-        currency: 'PLN', accountId: f.account.id, paidAt: f.paidAt.toISOString(), idempotencyKey: 'lead-later' };
+      expect(
+        await db.transaction.count({ where: { workspaceId: f.workspaceId } }),
+      ).toBe(0);
+      const payment = {
+        sales: [{ saleId: f.sale.id, count: 3 }],
+        unitPrice: 6.57,
+        currency: 'PLN',
+        accountId: f.account.id,
+        paidAt: f.paidAt.toISOString(),
+        idempotencyKey: 'lead-later',
+      };
       await payLeads(operations, f.user.id, payment);
       await payLeads(operations, f.user.id, payment);
       const after = await operations.getSaleDetails(f.workspaceId, f.sale.id);
       expect(after.leadUnitPrice?.toNumber()).toBe(6.57);
       expect(after.leadCount).toBe(3);
       expect(after.placements[0].agreedPrice.toNumber()).toBe(19.71);
-      expect(await db.transaction.count({ where: { workspaceId: f.workspaceId } })).toBe(1);
-    } finally { await f.cleanup(); }
+      expect(
+        await db.transaction.count({ where: { workspaceId: f.workspaceId } }),
+      ).toBe(1);
+    } finally {
+      await f.cleanup();
+    }
   });
 
   it('converts a funded deal without reposting cash and never rewrites the receipt on repricing', async () => {

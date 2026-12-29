@@ -99,8 +99,13 @@ export class TelegramAdSalesCheckoutService {
     options: CheckoutOptions = {},
   ): Promise<TelegramAdSale> {
     if (dto.dealKind === 'LEADS') {
-      if (!dto.paymentLater && (dto.leadUnitPrice == null) !== (dto.leadCount == null))
-        throw new BadRequestException('Lead price and count must be provided together');
+      if (
+        !dto.paymentLater &&
+        (dto.leadUnitPrice == null) !== (dto.leadCount == null)
+      )
+        throw new BadRequestException(
+          'Lead price and count must be provided together',
+        );
       dto = { ...dto, origin: undefined, financeSkipped: !dto.paymentLater };
     }
     if (dto.financeSkipped || dto.paymentLater)

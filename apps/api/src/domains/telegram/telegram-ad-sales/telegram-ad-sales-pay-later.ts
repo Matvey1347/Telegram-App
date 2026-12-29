@@ -39,8 +39,13 @@ export function paymentlessCheckout(
       'Deal settlement and placement currencies must match',
     );
   if (dto.dealKind === 'LEADS') {
-    if (dto.priceAllocation || dto.placements.some((p) => !decimal(p.agreedPrice ?? 0).isZero()))
-      throw new BadRequestException('A deferred leads deal cannot include a placement price');
+    if (
+      dto.priceAllocation ||
+      dto.placements.some((p) => !decimal(p.agreedPrice ?? 0).isZero())
+    )
+      throw new BadRequestException(
+        'A deferred leads deal cannot include a placement price',
+      );
     if (dto.leadCount != null && dto.leadUnitPrice == null)
       throw new BadRequestException('A lead count requires a price');
     return { ...dto, idempotencyKey, financeSkipped: false };
