@@ -4,6 +4,10 @@ import { TelegramCrmMtprotoAdapter } from '@api/telegram/shared/mtproto/telegram
 import { TelegramCrmAccountSessionService } from './telegram-crm-account-session.service';
 import type { TelegramCrmManagedAccount } from './telegram-crm-runtime.policy';
 
+/** For a while after a deploy the previous instance still owns Telegram. */
+export const CRM_RUNTIME_ELSEWHERE =
+  'Telegram CRM runtime is active in another application instance. Retry shortly.';
+
 /** Existing ordinary CRM manual-operation fallback, unchanged by Discovery. */
 export async function withCrmAccountHandle<T>(input: {
   workspaceId: string;
@@ -15,10 +19,7 @@ export async function withCrmAccountHandle<T>(input: {
   getManaged: (id: string) => TelegramCrmManagedAccount | undefined;
   operation: (handle: TelegramCrmMtprotoHandle) => Promise<T>;
 }) {
-  if (input.blocked)
-    throw new ConflictException(
-      'Telegram CRM runtime is active in another application instance. Retry shortly.',
-    );
+  if (input.blocked) throw new ConflictException(CRM_RUNTIME_ELSEWHERE);
   const resolved =
     input.purpose === 'local-manual'
       ? await input.sessions.requireForLocalManual(

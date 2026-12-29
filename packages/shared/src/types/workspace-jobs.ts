@@ -24,7 +24,8 @@ export type WorkspaceJobKind =
   | "posts.delete_batch"
   | "channels.import_account"
   | "channels.sync"
-  | "channels.sync_all";
+  | "channels.sync_all"
+  | "crm.follow_up_mailing";
 
 export type WorkspaceJobStatus =
   | "QUEUED"
@@ -47,7 +48,8 @@ export type WorkspaceJobPhase =
   | "SCHEDULING"
   | "PUBLISHING"
   | "SAVING"
-  | "SYNCING";
+  | "SYNCING"
+  | "SENDING";
 
 export type WorkspaceJobSubjectType =
   | "CROSS_PROMOTION_PLAN"
@@ -57,7 +59,9 @@ export type WorkspaceJobSubjectType =
   | "CHANNEL_SYNC"
   | "TELEGRAM_USER_ACCOUNT"
   /** All channels of the workspace; the id is the workspace itself. */
-  | "WORKSPACE_CHANNELS";
+  | "WORKSPACE_CHANNELS"
+  /** Messages to all clients who did not reply; the id is the workspace. */
+  | "CRM_FOLLOW_UP";
 
 export type WorkspaceJobSubject = {
   type: WorkspaceJobSubjectType;

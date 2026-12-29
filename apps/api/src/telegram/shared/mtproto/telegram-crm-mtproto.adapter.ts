@@ -1,3 +1,7 @@
+import {
+  classifyTelegramSendFailure,
+  watchTelegramSendAttempts,
+} from './telegram-mtproto-send-rejection';
 import type { CrmChatPresenceSnapshot } from '@telegram-system/shared';
 import { TelegramCrmForwardAvatars } from './telegram-crm-forward-avatars';
 import { TelegramCrmProfilePhotos } from './telegram-crm-profile-photos';
@@ -311,11 +315,21 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
       noWebpage: false,
       silent: false,
     });
-    const result = input.localManual
-      ? await withLocalCrmManualSend(this.client, request, () =>
-          this.client.invoke(request),
-        )
-      : await this.client.invoke(request);
+    // Marks a refusal that provably sent nothing: the message may be tried again.
+    const observe = watchTelegramSendAttempts(this.client);
+    const result = await (
+      input.localManual
+        ? withLocalCrmManualSend(this.client, request, () =>
+            this.client.invoke(request),
+          )
+        : this.client.invoke(request)
+    ).catch((error: unknown) => {
+      observe(error);
+      throw classifyTelegramSendFailure(error, {
+        started: true,
+        accepted: false,
+      });
+    });
     const sentMessage = extractTelegramCrmSentMessage(
       result,
       input.telegramUserId,

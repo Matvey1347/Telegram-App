@@ -101,6 +101,12 @@ export class TelegramCrmManualSendIntentService {
     }
     return operationId;
   }
+  /** Telegram provably refused the message: the same key may be sent again. */
+  async release(workspaceId: string, operationId: string) {
+    await this.prisma.telegramCrmChatOperation.deleteMany({
+      where: { workspaceId, operationId, status: 'UNKNOWN' },
+    });
+  }
   async confirmed(workspaceId: string, operationId: string, messageId: string) {
     await this.prisma.telegramCrmChatOperation.update({
       where: { workspaceId_operationId: { workspaceId, operationId } },

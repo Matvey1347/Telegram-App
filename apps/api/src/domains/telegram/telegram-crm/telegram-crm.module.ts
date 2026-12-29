@@ -46,6 +46,10 @@ import { TelegramLeadAnalysisExecutor } from './lead-discovery/lead-analysis-exe
 import { TelegramLeadReconciliationService } from './lead-discovery/lead-reconciliation.service';
 import { TelegramLeadRetentionService } from './lead-discovery/lead-retention.service';
 import { AiModule } from '../../operations/ai/ai.module';
+import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-jobs.module';
+import { TelegramCrmFollowUpMailingAdmissionService } from './telegram-crm-follow-up-mailing-admission.service';
+import { TelegramCrmFollowUpMailingController } from './telegram-crm-follow-up-mailing.controller';
+import { TelegramCrmFollowUpMailingJob } from './telegram-crm-follow-up-mailing-job';
 import { TelegramCrmCopilotController } from './telegram-crm-copilot.controller';
 import { TelegramCrmCopilotService } from './telegram-crm-copilot.service';
 import { TelegramCrmCopilotContextService } from './telegram-crm-copilot-context.service';
@@ -114,7 +118,7 @@ import { ScheduledTaskLockService } from '../../operations/scheduled-tasks/sched
 import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.service';
 
 @Module({
-  imports: [OperationsNotificationsModule, AiModule],
+  imports: [OperationsNotificationsModule, AiModule, WorkspaceJobsModule],
   controllers: [
     TelegramCrmChatController,
     TelegramCrmBlockedChatsController,
@@ -128,6 +132,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmInboxController,
     TelegramCrmInboxConversationsController,
     TelegramCrmRuntimeController,
+    TelegramCrmFollowUpMailingController,
     TelegramCrmEventsController,
   ],
   providers: [
@@ -216,6 +221,8 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmInitialSyncService,
     TelegramCrmScheduleSyncService,
     TelegramCrmUnansweredFollowUpService,
+    TelegramCrmFollowUpMailingAdmissionService,
+    TelegramCrmFollowUpMailingJob,
     TelegramCrmManualSendService,
     TelegramCrmMessageBatchWriter,
     TelegramCrmReadService,

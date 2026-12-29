@@ -27,6 +27,7 @@ const workspaceJobs = {
   "workspaceJobs.phase.SCHEDULING": "Планирую публикации",
   "workspaceJobs.phase.PUBLISHING": "Публикую посты",
   "workspaceJobs.phase.SYNCING": "Синхронизация",
+  "workspaceJobs.phase.SENDING": "Отправляю сообщения",
   "workspaceJobs.phase.SAVING": "Сохраняю",
   "workspaceJobs.result.SUCCEEDED": "Готово: {completed} из {total}",
   "workspaceJobs.result.PARTIAL": "Сделано {completed} из {total}, с ошибкой: {failed}",
