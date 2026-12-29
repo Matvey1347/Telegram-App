@@ -1,4 +1,5 @@
 import type { TelegramUnifiedImportManifest } from '@telegram-system/shared';
+import type { UnifiedImportHooks } from './telegram-unified-import-apply';
 import {
   TelegramUnifiedImportService,
   unifiedImportHash,
@@ -69,6 +70,18 @@ describe('TelegramUnifiedImportService', () => {
     hypotheses as never,
   );
 
+  const apply = async (
+    userId: string,
+    channelId: string,
+    source: TelegramUnifiedImportManifest,
+    hash: string,
+    hooks?: UnifiedImportHooks,
+  ) => {
+    const { manifest } = await service.prepare(userId, channelId, source, hash);
+    const sections = await service.carryOut(userId, channelId, manifest, hooks);
+    return { manifest, sections };
+  };
+
   beforeEach(() => {
     prisma.postGroup.findMany.mockReset().mockResolvedValue([]);
     prisma.telegramManagedPost.findMany.mockReset().mockResolvedValue([]);
@@ -102,7 +115,7 @@ describe('TelegramUnifiedImportService', () => {
       .toMatchObject({ description: 'Health → Daily practice', createsSphere: true, createsRubric: true });
     expect(commands.createManagedPost).not.toHaveBeenCalled();
     commands.createManagedPost.mockResolvedValue({ id: 'created-draft' });
-    const applied = await service.apply('user-1', 'channel-1', manifest, preview.manifestHash);
+    const applied = await apply('user-1', 'channel-1', manifest, preview.manifestHash);
     expect(commands.createManagedPost).toHaveBeenCalledWith(
       'user-1', 'channel-1', expect.objectContaining({ title: 'Daily routines' }),
       { groupId: null, editorial },
@@ -279,7 +292,7 @@ describe('TelegramUnifiedImportService', () => {
     };
 
     const preview = await service.preview('user-1', 'channel-1', manifest);
-    const result = await service.apply(
+    const result = await apply(
       'user-1',
       'channel-1',
       manifest,
@@ -340,7 +353,7 @@ describe('TelegramUnifiedImportService', () => {
     };
 
     const preview = await service.preview('user-1', 'channel-1', manifest);
-    await service.apply('user-1', 'channel-1', manifest, preview.manifestHash);
+    await apply('user-1', 'channel-1', manifest, preview.manifestHash);
 
     expect(preview.valid).toBe(true);
     expect(commands.createManagedPost).toHaveBeenCalledWith(
@@ -375,7 +388,7 @@ describe('TelegramUnifiedImportService', () => {
       ],
     };
 
-    const result = await service.apply(
+    const result = await apply(
       'user-1',
       'channel-1',
       manifest,
@@ -415,13 +428,13 @@ describe('TelegramUnifiedImportService', () => {
       ],
     };
 
-    const onProgress = jest.fn();
-    await service.apply(
+    const afterRow = jest.fn();
+    await apply(
       'user-1',
       'channel-1',
       manifest,
       unifiedImportHash(manifest),
-      onProgress,
+      { afterRow },
     );
 
     expect(groups.createPostGroup.mock.invocationCallOrder[0]).toBeLessThan(
@@ -442,24 +455,8 @@ describe('TelegramUnifiedImportService', () => {
       'post-created',
       { hypothesisIds: ['hypothesis-created'] },
     );
-    expect(
-      onProgress.mock.calls
-        .map(([item]) => item)
-        .filter((item) => item.kind === 'operation')
-        .map((item) => [item.section, item.action, item.status]),
-    ).toEqual([
-      ['groups', 'CREATE', 'success'],
-      ['hypotheses', 'CREATE', 'success'],
-      ['posts', 'CREATE', 'success'],
-    ]);
-    expect(onProgress).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        kind: 'phase',
-        section: 'deletions',
-        status: 'completed',
-      }),
-      3,
-      3,
+    expect(afterRow.mock.calls.map(([row]) => (row as { key: string }).key)).toEqual(
+      ['groups:group-new', 'hypotheses:hypothesis-new', 'posts:post-new'],
     );
   });
 
@@ -478,7 +475,7 @@ describe('TelegramUnifiedImportService', () => {
       ],
     };
 
-    const result = await service.apply(
+    const result = await apply(
       'user-1',
       'channel-1',
       manifest,
@@ -510,7 +507,7 @@ describe('TelegramUnifiedImportService', () => {
       ],
     };
 
-    const result = await service.apply(
+    const result = await apply(
       'user-1',
       'channel-1',
       manifest,
@@ -539,7 +536,7 @@ describe('TelegramUnifiedImportService', () => {
       ],
     };
 
-    await service.apply(
+    await apply(
       'user-1',
       'channel-1',
       manifest,
@@ -569,7 +566,7 @@ describe('TelegramUnifiedImportService', () => {
     };
 
     const preview = await service.preview('user-1', 'channel-1', manifest);
-    const result = await service.apply(
+    const result = await apply(
       'user-1',
       'channel-1',
       manifest,
@@ -617,7 +614,7 @@ describe('TelegramUnifiedImportService', () => {
     };
 
     const preview = await service.preview('user-1', 'channel-1', manifest);
-    const result = await service.apply(
+    const result = await apply(
       'user-1',
       'channel-1',
       manifest,
@@ -713,7 +710,7 @@ describe('TelegramUnifiedImportService', () => {
     };
 
     const preview = await service.preview('user-1', 'channel-1', manifest);
-    const result = await service.apply(
+    const result = await apply(
       'user-1',
       'channel-1',
       manifest,
@@ -773,7 +770,7 @@ describe('TelegramUnifiedImportService', () => {
     };
 
     const preview = await service.preview('user-1', 'channel-1', manifest);
-    const result = await service.apply(
+    const result = await apply(
       'user-1',
       'channel-1',
       manifest,
@@ -828,7 +825,7 @@ describe('TelegramUnifiedImportService', () => {
     };
 
     const preview = await service.preview('user-1', 'channel-1', manifest);
-    await service.apply(
+    await apply(
       'user-1',
       'channel-1',
       manifest,
@@ -903,7 +900,7 @@ describe('TelegramUnifiedImportService', () => {
       ],
     };
 
-    const result = await service.apply(
+    const result = await apply(
       'user-1',
       'channel-1',
       manifest,
@@ -984,7 +981,7 @@ describe('TelegramUnifiedImportService', () => {
     };
 
     const preview = await service.preview('user-1', 'channel-1', manifest);
-    const result = await service.apply(
+    const result = await apply(
       'user-1',
       'channel-1',
       manifest,

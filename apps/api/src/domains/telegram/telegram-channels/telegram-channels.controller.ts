@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  GoneException,
   Param,
   Patch,
   Post,
@@ -38,7 +39,6 @@ import {
   SetManagedPostTelegramUrlDto,
   PublishTelegramManagedPostDto,
   ReplaceTelegramManagedPostDto,
-  ScheduleManagedPostsBatchDto,
   SlotDraftsQueryDto,
   SyncNowDto,
   UpdateTelegramChannelDto,
@@ -401,30 +401,17 @@ export class TelegramChannelsController {
     );
   }
 
-  @Post(':id/managed-posts/schedule-batch')
-  async scheduleManagedPostsBatch(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: ScheduleManagedPostsBatchDto,
-  ) {
-    await this.authorization.require(user.sub, 'posts.schedule');
-    return this.service.scheduleManagedPostsBatch(user.sub, id, dto);
-  }
-
-  @Post(':id/managed-posts/schedule-batch-stream')
-  async scheduleManagedPostsBatchStream(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: ScheduleManagedPostsBatchDto,
-    @Res() res: Response,
-  ) {
-    await this.authorization.require(user.sub, 'posts.schedule');
-    return this.streamBulkAction(
-      res,
-      (onProgress) =>
-        this.service.scheduleManagedPostsBatch(user.sub, id, dto, onProgress),
-      'telegram_channel.managed_posts_schedule_batch_stream',
-    );
+  /** Retired: a page opened before `schedule-batch-jobs` is told to refresh. */
+  @Post([
+    ':id/managed-posts/schedule-batch',
+    ':id/managed-posts/schedule-batch-stream',
+  ])
+  retiredScheduleBatch(): never {
+    throw new GoneException({
+      code: 'TELEGRAM_POST_SCHEDULE_BATCH_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'schedule-batch-jobs',
+    });
   }
 
   @Post(':id/managed-posts/delete-batch')

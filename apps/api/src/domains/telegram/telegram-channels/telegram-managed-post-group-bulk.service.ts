@@ -23,7 +23,6 @@ import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revisi
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
-  assertLiveScheduleLinks,
   assertNoScheduledLinkDependants,
   linkWarningAfterCancellation,
 } from './telegram-managed-post-link-guard';
@@ -32,7 +31,6 @@ import {
   orderByDependants,
   remainingDependants,
 } from './telegram-managed-post-batch-links';
-import { prepareBatchScheduleLinks } from './telegram-managed-post-batch-schedule-links';
 import {
   postGroupNotFound,
   telegramPostsBadRequest,
@@ -402,12 +400,12 @@ export class TelegramManagedPostGroupBulkService {
     };
   }
 
-  async schedulePostGroupSequence(
+  /** The posts of the group to schedule and the time of each. Changes nothing. */
+  async planPostGroupSequence(
     userId: string,
     groupId: string,
     dto: SchedulePostGroupSequenceDto,
-    onProgress?: BulkProgressCallback,
-  ): Promise<BulkActionResult> {
+  ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
     const group = await this.prisma.postGroup.findFirst({
@@ -416,6 +414,7 @@ export class TelegramManagedPostGroupBulkService {
         posts: {
           orderBy: [{ groupPosition: 'asc' }, { createdAt: 'asc' }],
         },
+        telegramChannel: { select: { id: true, title: true } },
       },
     });
     if (!group) throw postGroupNotFound();
@@ -441,6 +440,11 @@ export class TelegramManagedPostGroupBulkService {
     const selectedPosts = group.posts.filter(
       (post) => !scheduleGroupPostSkipReason(post.status, scheduleOptions),
     );
+    if (!selectedPosts.length)
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_INVALID_SCHEDULE',
+        'No post of the group is to be scheduled',
+      );
     const dates = scheduleSequenceDates(
       dto.startDate.slice(0, 10),
       dto.time,
@@ -454,112 +458,16 @@ export class TelegramManagedPostGroupBulkService {
         'Every schedule date must be in the future',
       );
     }
-    const scheduleByPostId = new Map(
-      selectedPosts.map((post, index) => [post.id, dates[index]]),
-    );
-    const total = group.posts.length;
-    const results: BulkActionResultItem[] = [];
-
-    const batch = await prepareBatchScheduleLinks(
-      this.prisma,
-      workspaceId,
-      selectedPosts,
-      selectedPosts.map((post) => ({
-        postId: post.id,
-        scheduledAt: scheduleByPostId.get(post.id)!,
-      })),
-    );
-    const byId = new Map(
-      group.posts.map((post, index) => [post.id, { post, index: index + 1 }]),
-    );
-    const ordered = [
-      ...batch.ordered.map(({ postId }) => byId.get(postId)!),
-      ...group.posts.flatMap((post, index) =>
-        scheduleByPostId.has(post.id) ? [] : [{ post, index: index + 1 }],
-      ),
-    ];
-    for (const { post, index } of ordered) {
-      const scheduledAt = scheduleByPostId.get(post.id);
-      if (!scheduledAt) {
-        const reason =
-          scheduleGroupPostSkipReason(post.status, scheduleOptions) ||
-          'post is not selected';
-        await this.appendBulkResult(
-          results,
-          this.skippedBulkItem(post, index, total, reason),
-          onProgress,
-        );
-        continue;
-      }
-      const previousStatus = post.status;
-      try {
-        batch.validate(post, scheduledAt);
-        await assertLiveScheduleLinks(
-          this.prisma,
-          workspaceId,
-          group.telegramChannelId,
-          post.id,
-          scheduledAt,
-        );
-        const scheduled =
-          await this.telegramManagedPostPublicationService.publishManagedPost(
-            workspaceId,
-            group.telegramChannelId,
-            post.id,
-            scheduledAt,
-            post.publishMode === 'CAPTION_THEN_TEXT'
-              ? 'CAPTION_THEN_TEXT'
-              : 'IMAGES_THEN_TEXT',
-            userId,
-          );
-        batch.markScheduled(post, scheduled);
-        await this.appendBulkResult(
-          results,
-          {
-            postId: post.id,
-            title: post.title,
-            index,
-            total,
-            previousStatus,
-            newStatus: scheduled.status,
-            scheduledAt: scheduled.scheduledAt?.toISOString() ?? null,
-            action: 'SCHEDULED',
-            success: true,
-            message: `Post ${index}/${total} scheduled for ${scheduledAt.toISOString()} (${timezone})`,
-          },
-          onProgress,
-        );
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : 'Could not schedule post';
-        await this.appendBulkResult(
-          results,
-          {
-            postId: post.id,
-            title: post.title,
-            index,
-            total,
-            previousStatus,
-            newStatus: TelegramManagedPostStatus.FAILED,
-            scheduledAt: scheduledAt.toISOString(),
-            action: 'FAILED',
-            success: false,
-            message: `Post ${index}/${total} failed: ${message}`,
-            error: message,
-            errorCode: 'TELEGRAM_POST_PUBLISH_FAILED',
-          },
-          onProgress,
-        );
-      }
-    }
-    await this.prisma.$transaction((tx) =>
-      this.telegramPostGroupsService.normalizePostGroupNumbering(tx, groupId),
-    );
     return {
-      groupId,
-      action: 'SCHEDULE_SEQUENCE',
-      ...bulkActionCounts(results),
-      results,
+      channel: group.telegramChannel,
+      posts: selectedPosts.map((post, index) => ({
+        post,
+        scheduledAt: dates[index].toISOString(),
+        longTextMode:
+          post.publishMode === 'CAPTION_THEN_TEXT'
+            ? ('CAPTION_THEN_TEXT' as const)
+            : ('IMAGES_THEN_TEXT' as const),
+      })),
     };
   }
 

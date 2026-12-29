@@ -1,351 +1,113 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AxiosError } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RescheduleChannelScheduledPostProgress } from "@telegram-system/shared";
+import type { WorkspaceJob } from "@telegram-system/shared";
+import { workspaceJobKeys } from "@/lib/query-keys";
 import { TestI18nProvider } from "@/test/render-with-i18n";
 import { RescheduleChannelPostsButton } from "./reschedule-channel-posts-button";
-import { invalidateManagedPostScheduleReads } from "./managed-post-cache";
-const mocks = vi.hoisted(() => ({
-  plan: vi.fn(),
-  execute: vi.fn(),
-  toast: vi.fn(),
-}));
+
+const mocks = vi.hoisted(() => ({ ask: vi.fn(), track: vi.fn(), retry: vi.fn() }));
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
-  telegramChannelsApi: {
-    listChannelRescheduleCandidates: mocks.plan,
-    rescheduleChannelScheduledPosts: mocks.execute,
-  },
+  telegramChannelsApi: { rescheduleChannelPostsJob: mocks.ask },
 }));
-vi.mock("@/providers/toast-provider", () => ({
-  useAppToast: () => ({ pushToast: mocks.toast }),
-}));
-vi.mock("./managed-post-cache", () => ({
-  invalidateManagedPostScheduleReads: vi.fn(),
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJobs: () => ({ track: mocks.track, retry: mocks.retry }),
 }));
 
-const success = {
-  rescheduledCount: 72,
-  returnedToDraftCount: 0,
-  alreadyPublishedCount: 0,
-  locallyScheduledCount: 0,
-  failedCount: 0,
-  failedPostIds: [],
-  results: [] as RescheduleChannelScheduledPostProgress[],
-};
-function mountAndStart() {
+const job = (changes: object = {}) =>
+  ({ id: "job", kind: "posts.reschedule_channel", status: "RUNNING", canRetry: false, failures: [], ...changes }) as unknown as WorkspaceJob;
+const partial = job({
+  status: "PARTIAL",
+  canRetry: true,
+  failures: [
+    { stepKey: "a", title: "News post", channel: null, retryable: true, error: { code: "TELEGRAM_POST_RESCHEDULE_FAILED", message: "Original account cannot cancel this schedule" } },
+    { stepKey: "b", title: "Morning post", channel: null, retryable: false, error: { code: "TELEGRAM_POST_RETURNED_TO_DRAFT", message: "raw" } },
+  ],
+});
+
+async function mountAndStart() {
+  const client = new QueryClient();
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { mutations: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <TestI18nProvider>
-        <RescheduleChannelPostsButton
-          channelId="channel-1"
-          channelTitle="News"
-        />
+        <RescheduleChannelPostsButton channelId="channel-1" channelTitle="News" />
       </TestI18nProvider>
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("button"));
-  expect(
-    screen.queryByRole("button", { name: "Cancel" }),
-  ).not.toBeInTheDocument();
-  fireEvent.click(screen.getAllByRole("button").at(-1)!);
+  fireEvent.click(start());
+  return (end: WorkspaceJob) =>
+    act(async () => void client.setQueryData(workspaceJobKeys.detail("job"), end));
 }
+const start = () => screen.getAllByRole("button").at(-1)!;
 
-describe("reschedule results", () => {
-  beforeEach(() => vi.resetAllMocks());
-  it("removes the processing heartbeat after completion and retains the post outcome", async () => {
-    mocks.plan.mockResolvedValue({ postIds: ["heartbeat-post"] });
-    let finish!: (result: typeof success) => void;
-    mocks.execute.mockImplementation(
-      (_channel, _posts, onProgress, options) => {
-        onProgress(
-          {
-            postId: "heartbeat-post",
-            title: "Morning publication",
-            stage: "SCHEDULING_AGAIN",
-          },
-          0,
-          1,
-        );
-        options.onHeartbeat();
-        return new Promise((resolve) => {
-          finish = resolve;
-        });
-      },
-    );
-    mountAndStart();
-    const heartbeat =
-      "The server is processing the request; waiting for the current operation to finish…";
-    await waitFor(() => expect(screen.getByText(heartbeat)).toBeVisible());
-    expect(screen.getAllByRole("button").at(-1)).toBeDisabled();
-    await act(async () =>
-      finish({
-        ...success,
-        rescheduledCount: 1,
-        results: [
-          {
-            postId: "heartbeat-post",
-            title: "Morning publication",
-            stage: "RESCHEDULED",
-          },
-        ],
-      }),
-    );
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-    expect(screen.queryByText(heartbeat)).not.toBeInTheDocument();
-    expect(mocks.toast).toHaveBeenCalledTimes(1);
-    expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), "success");
+describe("RescheduleChannelPostsButton", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.ask.mockResolvedValue({ job: job(), replayed: false });
   });
 
-  it("removes the processing heartbeat after a stream error and keeps its precise error", async () => {
-    mocks.plan.mockResolvedValue({ postIds: ["heartbeat-post"] });
-    let fail!: (error: Error) => void;
-    mocks.execute.mockImplementation(
-      (_channel, _posts, onProgress, options) => {
-        onProgress(
-          {
-            postId: "heartbeat-post",
-            title: "Evening publication",
-            stage: "RECONCILING_TELEGRAM",
-          },
-          0,
-          1,
-        );
-        options.onHeartbeat();
-        return new Promise((_resolve, reject) => {
-          fail = reject;
-        });
-      },
-    );
-    mountAndStart();
-    const heartbeat =
-      "The server is processing the request; waiting for the current operation to finish…";
-    await waitFor(() => expect(screen.getByText(heartbeat)).toBeVisible());
-    await act(async () =>
-      fail(
-        new Error("Telegram connection interrupted; reconcile before retrying"),
-      ),
-    );
-    await waitFor(() =>
-      expect(screen.getAllByRole("button").at(-1)).toBeEnabled(),
-    );
-    expect(screen.queryByText(heartbeat)).not.toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Telegram connection interrupted; reconcile before retrying",
-      ),
-    ).toBeVisible();
-    expect(screen.getByText("Evening publication")).toBeVisible();
-    expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), "error");
-  });
-  it("reconciles 72 candidates in one bounded streamed request and keeps progress monotonic", async () => {
-    const postIds = Array.from({ length: 72 }, (_, index) => `post-${index}`);
-    mocks.plan.mockResolvedValue({ postIds });
-    let finish!: (result: typeof success) => void;
-    mocks.execute.mockImplementation((_channel, _posts, onProgress) => {
-      onProgress({ stage: "LOADING_TELEGRAM_SCHEDULE" }, 36, 72);
-      onProgress({ stage: "RECONCILING_TELEGRAM" }, 0, 72);
-      return new Promise((resolve) => {
-        finish = resolve;
-      });
-    });
-    mountAndStart();
-    await waitFor(() =>
-      expect(screen.getByRole("progressbar")).toHaveAttribute(
-        "aria-valuenow",
-        "36",
-      ),
-    );
-    expect(mocks.execute).toHaveBeenCalledTimes(1);
-    expect(mocks.execute.mock.calls[0][1]).toEqual(postIds);
-    finish(success);
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
+  it("hands the work to the server and may be closed at once", async () => {
+    const finish = await mountAndStart();
+    expect(await screen.findByText(/close this window/)).toBeVisible();
+    expect(mocks.ask).toHaveBeenCalledWith("channel-1", expect.any(String));
+    expect(mocks.track).toHaveBeenCalledWith(job());
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button")).toBeDisabled();
+    await finish(job({ status: "SUCCEEDED" }));
+    await waitFor(() => expect(screen.getByRole("button")).toBeEnabled());
   });
 
-  it("shows a body loader instead of a toast while running, then closes with one alert", async () => {
-    mocks.plan.mockResolvedValue({ postIds: ["one"] });
-    let finish!: (result: typeof success) => void;
-    mocks.execute.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    mountAndStart();
-    expect(
-      await screen.findByRole("status", { name: /processing/i }),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole("button").at(-1)).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Close dialog" })).toBeDisabled();
-    expect(mocks.toast).not.toHaveBeenCalled();
-    await act(async () => finish({ ...success, rescheduledCount: 1 }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-    expect(mocks.toast).toHaveBeenCalledTimes(1);
+  it("closes itself when every post is in order", async () => {
+    const finish = await mountAndStart();
+    await screen.findByText(/close this window/);
+    await finish(job({ status: "SUCCEEDED" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("keeps the loader and the disabled footer until the lists are refreshed", async () => {
-    mocks.plan.mockResolvedValue({ postIds: ["one"] });
-    mocks.execute.mockResolvedValue({ ...success, rescheduledCount: 1 });
-    let refreshed!: () => void;
-    vi.mocked(invalidateManagedPostScheduleReads).mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          refreshed = resolve;
-        }),
-    );
-    mountAndStart();
-    await waitFor(() => expect(refreshed).toBeDefined());
-    expect(screen.getByRole("status", { name: /processing/i })).toBeVisible();
-    expect(screen.getAllByRole("button").at(-1)).toBeDisabled();
-    expect(mocks.toast).not.toHaveBeenCalled();
-    await act(async () => refreshed());
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-    expect(mocks.toast).toHaveBeenCalledTimes(1);
+  it("names each post that needs attention and tries the same job again", async () => {
+    mocks.retry.mockResolvedValue(job());
+    const finish = await mountAndStart();
+    await screen.findByText(/close this window/);
+    await finish(partial);
+    expect(await screen.findByText("News post")).toBeVisible();
+    expect(screen.getByText("Original account cannot cancel this schedule")).toBeVisible();
+    expect(screen.getByText("The publication time has passed: the post is a draft again.")).toBeVisible();
+    fireEvent.click(start());
+    await waitFor(() => expect(mocks.retry).toHaveBeenCalledWith("job"));
+    expect(mocks.ask).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the window and shows one error alert when some posts fail", async () => {
-    mocks.plan.mockResolvedValue({ postIds: ["failed-post"] });
-    mocks.execute.mockResolvedValue({
-      ...success,
-      rescheduledCount: 0,
-      failedCount: 1,
-      failedPostIds: ["failed-post"],
-      results: [{ postId: "failed-post", title: "News post", stage: "FAILED" }],
-    });
-    mountAndStart();
-    await waitFor(() =>
-      expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), "error"),
-    );
-    expect(mocks.toast).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByText("News post")).toBeVisible();
-    expect(screen.getAllByRole("button").at(-1)).toBeEnabled();
+  it("checks the channel anew when a repeat of the job could change nothing", async () => {
+    const finish = await mountAndStart();
+    await screen.findByText(/close this window/);
+    await finish(job({ ...partial, failures: [partial.failures[1]] }));
+    await screen.findByText("Morning post");
+    fireEvent.click(start());
+    await waitFor(() => expect(mocks.ask).toHaveBeenCalledTimes(2));
+    expect(mocks.retry).not.toHaveBeenCalled();
   });
 
-  it("shows 72 preserved Telegram schedules as successful without counting them as rescheduled", async () => {
-    const postIds = Array.from(
-      { length: 72 },
-      (_, index) => `preserved-${index}`,
-    );
-    mocks.plan.mockResolvedValue({ postIds });
-    mocks.execute.mockResolvedValue({
-      ...success,
-      rescheduledCount: 0,
-      nativelyScheduledCount: 72,
-      results: postIds.map((postId) => ({
-        postId,
-        title: `Confirmed ${postId}`,
-        stage: "NATIVE_SCHEDULE_PRESERVED",
-      })),
-    });
-    mountAndStart();
-    await waitFor(() =>
-      expect(mocks.toast).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "Rescheduled: 0; already published: 0; local schedules preserved: 0; already scheduled in Telegram: 72;",
-        ),
-        "success",
-      ),
-    );
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-    expect(mocks.execute).toHaveBeenCalledTimes(1);
-  });
-
-  it("retains the same candidates after a network failure without loading a new plan", async () => {
-    mocks.plan.mockResolvedValue({ postIds: ["one", "two"] });
-    mocks.execute
-      .mockRejectedValueOnce(new Error("Connection interrupted"))
-      .mockResolvedValueOnce(success);
-    mountAndStart();
-    await waitFor(() =>
-      expect(screen.getByText("Connection interrupted")).toBeVisible(),
-    );
-    fireEvent.click(screen.getAllByRole("button").at(-1)!);
-    await waitFor(() => expect(mocks.execute).toHaveBeenCalledTimes(2));
-    expect(mocks.plan).toHaveBeenCalledTimes(1);
-    expect(mocks.execute.mock.calls[1][1]).toEqual(["one", "two"]);
-    await waitFor(() =>
-      expect(mocks.toast).toHaveBeenCalledWith(
-        expect.stringContaining("already scheduled in Telegram: 0;"),
-        "success",
-      ),
-    );
-  });
-  it("keeps the modal and precise per-post errors visible and retries failed IDs", async () => {
-    mocks.plan.mockResolvedValue({
-      postIds: ["successful-post", "failed-post"],
-    });
-    mocks.execute
-      .mockResolvedValueOnce({
-        rescheduledCount: 0,
-        returnedToDraftCount: 0,
-        alreadyPublishedCount: 0,
-        locallyScheduledCount: 0,
-        failedCount: 1,
-        failedPostIds: ["failed-post"],
-        results: [
-          {
-            postId: "failed-post",
-            title: "News post",
-            stage: "FAILED",
-            message: "Original account cannot cancel this schedule",
-          },
-        ],
-      })
-      .mockImplementationOnce(() => new Promise(() => {}));
-    render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { mutations: { retry: false } } })
-        }
-      >
-        <TestI18nProvider>
-          <RescheduleChannelPostsButton
-            channelId="channel-1"
-            channelTitle="News"
-          />
-        </TestI18nProvider>
-      </QueryClientProvider>,
-    );
+  it("checks the channel anew after the window was closed", async () => {
+    const finish = await mountAndStart();
+    await screen.findByText(/close this window/);
+    await finish(partial);
+    await screen.findByText("News post");
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
     fireEvent.click(screen.getByRole("button"));
-    const buttons = screen.getAllByRole("button");
-    fireEvent.click(buttons[buttons.length - 1]);
-    await waitFor(() =>
-      expect(screen.getByText(/Original account cannot cancel/)).toBeVisible(),
-    );
-    expect(screen.getByText("News post")).toBeVisible();
-    const retry = screen.getAllByRole("button").at(-1)!;
-    fireEvent.click(retry);
-    await waitFor(() => expect(mocks.execute).toHaveBeenCalledTimes(2));
-    expect(mocks.plan).toHaveBeenCalledTimes(1);
-    expect(mocks.execute.mock.calls[1][1]).toEqual(["failed-post"]);
-    expect(screen.getByRole("progressbar")).toHaveAttribute(
-      "aria-valuemax",
-      "1",
-    );
-    expect(screen.getByRole("progressbar")).toHaveAttribute(
-      "aria-valuenow",
-      "0",
-    );
+    expect(screen.queryByText("News post")).toBeNull();
+    fireEvent.click(start());
+    await waitFor(() => expect(mocks.ask).toHaveBeenCalledTimes(2));
+    expect(mocks.retry).not.toHaveBeenCalled();
+  });
+
+  it("shows why the server refused and lets the person ask again", async () => {
+    mocks.ask.mockRejectedValue(new AxiosError("Request failed", "400", undefined, undefined, { status: 400, data: { code: "TELEGRAM_POST_NOTHING_TO_RESCHEDULE", message: "raw" } } as never));
+    await mountAndStart();
+    expect(await screen.findByRole("alert")).toHaveTextContent("The channel has no scheduled posts.");
+    expect(start()).toBeEnabled();
   });
 });

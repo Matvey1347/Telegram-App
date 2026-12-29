@@ -7,6 +7,8 @@ import type {
 } from '@telegram-system/shared';
 
 export type WorkspaceJobAccessTarget = {
+  /** For a section whose rights depend on what the job holds. */
+  id: string;
   workspaceId: string;
   subjectType: string | null;
   subjectId: string | null;
@@ -23,7 +25,6 @@ export type WorkspaceJobResultTarget = Pick<
  * a resumed handler works out the remaining steps from domain records.
  */
 export type WorkspaceJobRunTarget = WorkspaceJobAccessTarget & {
-  id: string;
   actorUserId: string;
   payload: unknown;
   progressTotal: number;
@@ -49,6 +50,17 @@ export type WorkspaceJobRunContext = {
     completed: number;
     failed?: number;
   }) => Promise<void>;
+};
+
+/** The full context; most handlers need no more than the part above. */
+export type WorkspaceJobKeepingContext = WorkspaceJobRunContext & {
+  /**
+   * For a job whose steps leave no trace in domain records. Replaces the
+   * payload with one that says which steps are done; the next run reads it
+   * from `job.payload`. Written together with the progress, at most a second
+   * later, so a crash may still lose the last step: it must be safe to repeat.
+   */
+  keep: (payload: Prisma.InputJsonValue) => void;
 };
 
 export type WorkspaceJobRunResult = {
@@ -101,7 +113,7 @@ export type WorkspaceJobKindDefinition = {
    * fails the whole job as `WORKSPACE_JOB_STEP_UNCERTAIN`; an error outside
    * a step makes the job run again after a pause.
    */
-  run(context: WorkspaceJobRunContext): Promise<WorkspaceJobRunResult>;
+  run(context: WorkspaceJobKeepingContext): Promise<WorkspaceJobRunResult>;
   /**
    * Outcome of each step, read from domain records and kept with the final
    * status. `failures` is what `run` reported, or `null` when the job ended

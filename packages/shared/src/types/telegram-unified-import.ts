@@ -124,32 +124,7 @@ export type TelegramUnifiedImportSectionResult = {
   failed: Array<{ ref: string; error: string }>;
 };
 
-export type TelegramUnifiedImportResult = {
-  manifestHash: string;
-  sections: TelegramUnifiedImportSectionResult[];
-  /** The same manifest annotated with the operations that were applied. */
+/** The file of a finished import with the rows that are done marked in it. */
+export type TelegramUnifiedImportOutcome = {
   manifest: TelegramUnifiedImportManifest;
-};
-
-export type TelegramUnifiedImportProgressSection =
-  | "groups"
-  | "hypotheses"
-  | "posts"
-  | "schedule"
-  | "deletions";
-
-export type TelegramUnifiedImportProgressItem = {
-  kind: "phase" | "operation";
-  section: TelegramUnifiedImportProgressSection;
-  status: "started" | "completed" | "success" | "failed" | "skipped";
-  action?:
-    | "CREATE"
-    | "UPDATE"
-    | "ARCHIVE"
-    | "DELETE"
-    | "SCHEDULE"
-    | "UNSCHEDULE";
-  ref?: string;
-  label?: string;
-  message: string;
 };

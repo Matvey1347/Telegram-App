@@ -123,6 +123,10 @@ import { TelegramInviteLinkCreatorService } from '@api/telegram/shared/invites/t
 import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-jobs.module';
 import { TelegramChannelPostJobsController } from './telegram-channel-post-jobs.controller';
 import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
+import { TelegramChannelRescheduleAdmissionService } from './telegram-channel-reschedule-admission.service';
+import { TelegramChannelRescheduleJob } from './telegram-channel-reschedule-job';
+import { TelegramUnifiedImportAdmissionService } from './telegram-unified-import-admission.service';
+import { TelegramUnifiedImportJob } from './telegram-unified-import-job';
 import { TelegramPostScheduleBatchJob } from './telegram-post-schedule-batch-job';
 import { TelegramManagedPostBulkService } from './telegram-managed-post-bulk.service';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
@@ -338,7 +342,11 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostDeliveryAlertsService,
     TelegramManagedPostPremiumEmojiRepairService,
     TelegramPostScheduleBatchJob,
+    TelegramUnifiedImportJob,
+    TelegramUnifiedImportAdmissionService,
     TelegramPostScheduleBatchAdmissionService,
+    TelegramChannelRescheduleJob,
+    TelegramChannelRescheduleAdmissionService,
     TelegramManagedPostBulkService,
     TelegramManagedPostMoveService,
     TelegramChannelInsightsService,

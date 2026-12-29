@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   toLocalDateKey,
   addDays,
@@ -12,8 +13,8 @@ import type { useTelegramCalendarState } from "./use-telegram-calendar-state";
 import type { useTelegramCalendarModel } from "./use-telegram-calendar-model";
 import type { TelegramPostWorkspaceProps } from "./telegram-post-workspace-model";
 import type { useTelegramWorkspaceView } from "./use-telegram-workspace-view";
-import type { useTelegramPlannerEditing } from "./use-telegram-planner-editing";
 import type { useTelegramPostEditorContext } from "./use-telegram-post-editor-context";
+import { usePostScheduleBatchJob } from "./use-post-schedule-batch-job";
 
 type Input = Pick<
   ReturnType<typeof useTelegramCalendarState>,
@@ -37,24 +38,17 @@ type Input = Pick<
     | "calendarPlanImportPosts"
     | "calendarSchedulablePosts"
   > &
-  Pick<TelegramPostWorkspaceProps, "channelId" | "channelPhotoUrl"> &
+  Pick<TelegramPostWorkspaceProps, "channelId"> &
   Pick<
     ReturnType<typeof useTelegramWorkspaceView>,
-    | "pushToast"
-    | "t"
-    | "localizedApiError"
-    | "setProgress"
-    | "locale"
-    | "clearProgress"
-  > &
-  Pick<
-    ReturnType<typeof useTelegramPlannerEditing>,
-    "invalidatePlannerCalendar"
+    "pushToast" | "t" | "localizedApiError"
   > &
   Pick<ReturnType<typeof useTelegramPostEditorContext>, "effectivePostGroupId">;
 
 export function useTelegramAutomaticPlanner(input: Input) {
   const scheduleAction = useModalAction();
+  // The server has the plan: the window may be closed before the end.
+  const [scheduleAccepted, setScheduleAccepted] = useState(false);
   const {
     autoPlannerFrom,
     autoPlannerDays,
@@ -76,9 +70,9 @@ export function useTelegramAutomaticPlanner(input: Input) {
     pushToast,
     t,
     localizedApiError,
-    invalidatePlannerCalendar,
     effectivePostGroupId,
   } = input;
+  const scheduleBatch = usePostScheduleBatchJob(channelId);
 
   const autoPlannerRange = () => {
     const from = autoPlannerFrom;
@@ -217,50 +211,15 @@ export function useTelegramAutomaticPlanner(input: Input) {
       return;
     }
     const outcome = await scheduleAction.run(
-      async () => {
-        const result = await telegramChannelsApi.scheduleManagedPostsBatch(
-          channelId,
-          {
-            items: assignments.map(({ postId, scheduledAt }) => ({
-              postId,
-              scheduledAt,
-            })),
-          },
-        );
-        const failedPostIds = new Set(
-          result.results
-            .filter((item) => !item.success)
-            .map((item) => item.postId),
-        );
-        if (failedPostIds.size) {
-          const remaining = assignments.filter((assignment) =>
-            failedPostIds.has(assignment.postId),
-          );
-          updateEditedPlannerPreview({
-            ...autoPlannerPreview,
-            assignments: remaining,
-            summary: {
-              ...autoPlannerPreview.summary,
-              plannedPosts: remaining.length,
-              unfilledSlots: Math.max(
-                0,
-                autoPlannerPreview.summary.availableSlots - remaining.length,
-              ),
-            },
-          });
-        } else {
-          updateEditedPlannerPreview(null);
-        }
-        await invalidatePlannerCalendar();
-        return result;
-      },
+      () =>
+        scheduleBatch(
+          assignments.map(({ postId, scheduledAt }) => ({
+            postId,
+            scheduledAt,
+          })),
+          () => setScheduleAccepted(true),
+        ),
       {
-        successMessage: (result) =>
-          result.failedCount
-            ? ""
-            : t("telegram.posts.calendar.scheduledCount", {
-                count: result.successCount,
-              }),
         errorMessage: (error) =>
           localizedApiError(
             error,
@@ -268,18 +227,28 @@ export function useTelegramAutomaticPlanner(input: Input) {
           ),
       },
     );
-    if (outcome.status !== "success") return false;
-    if (outcome.value.failedCount) {
-      pushToast(
-        t("telegram.posts.calendar.scheduleResult", {
-          successful: outcome.value.successCount,
-          failed: outcome.value.failedCount,
-        }),
-        "error",
-      );
-      return false;
+    setScheduleAccepted(false);
+    if (outcome.status !== "success" || !outcome.value) return false;
+    // The shared job layer has told the outcome; the plan keeps what is left.
+    const left = outcome.value;
+    if (!left.size) {
+      updateEditedPlannerPreview(null);
+      return true;
     }
-    return true;
+    const remaining = assignments.filter(({ postId }) => left.has(postId));
+    updateEditedPlannerPreview({
+      ...autoPlannerPreview,
+      assignments: remaining,
+      summary: {
+        ...autoPlannerPreview.summary,
+        plannedPosts: remaining.length,
+        unfilledSlots: Math.max(
+          0,
+          autoPlannerPreview.summary.availableSlots - remaining.length,
+        ),
+      },
+    });
+    return false;
   };
 
   const removeAutoPlannerAssignment = (postId: string, scheduledAt: string) => {
@@ -350,6 +319,7 @@ export function useTelegramAutomaticPlanner(input: Input) {
     rerollAutoPlannerDay,
     scheduleAutoPlannerPreview,
     scheduleAutoPlannerPending: scheduleAction.pending,
+    scheduleAutoPlannerAccepted: scheduleAccepted,
     removeAutoPlannerAssignment,
     replaceAutoPlannerAssignmentPost,
   };

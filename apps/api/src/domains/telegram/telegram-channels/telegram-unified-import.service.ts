@@ -7,7 +7,6 @@ import { createHash } from 'crypto';
 import type {
   TelegramUnifiedImportManifest,
   TelegramUnifiedImportPreview,
-  TelegramUnifiedImportResult,
   TelegramUnifiedImportSectionResult,
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -21,16 +20,9 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramContentHypothesesService } from './telegram-content-hypotheses.service';
 import { buildUnifiedImportPreviewSections } from './telegram-unified-import-preview';
 import {
-  reportUnifiedImportOperation,
-  TelegramUnifiedImportProgressReporter,
-  type TelegramUnifiedImportProgressCallback,
-} from './telegram-unified-import-progress';
-import {
-  applyUnifiedImportRootDeletes,
-  applyUnifiedImportSchedule,
-  skipImportedEntity,
-} from './telegram-unified-import-finalize';
-import { resolveUnifiedImportHypothesisIconId } from './telegram-unified-import-icon';
+  applyUnifiedImportRows,
+  type UnifiedImportHooks,
+} from './telegram-unified-import-apply';
 import { normalizeUnifiedImportManifest } from './telegram-unified-import-normalize';
 
 import { readImportedEditorialCatalog } from './telegram-unified-import-editorial';
@@ -44,14 +36,14 @@ export function unifiedImportHash(manifest: TelegramUnifiedImportManifest) {
 @Injectable()
 export class TelegramUnifiedImportService {
   constructor(
-    private readonly prisma: PrismaService,
+    readonly prisma: PrismaService,
     private readonly workspaces: WorkspaceService,
-    private readonly groups: TelegramPostGroupsService,
-    private readonly commands: TelegramManagedPostCommandService,
-    private readonly history: TelegramManagedPostHistoryService,
-    private readonly moves: TelegramManagedPostMoveService,
-    private readonly publication: TelegramManagedPostPublicationService,
-    private readonly hypotheses: TelegramContentHypothesesService,
+    readonly groups: TelegramPostGroupsService,
+    readonly commands: TelegramManagedPostCommandService,
+    readonly history: TelegramManagedPostHistoryService,
+    readonly moves: TelegramManagedPostMoveService,
+    readonly publication: TelegramManagedPostPublicationService,
+    readonly hypotheses: TelegramContentHypothesesService,
   ) {}
 
   private async context(userId: string, channelId: string) {
@@ -228,15 +220,14 @@ export class TelegramUnifiedImportService {
     };
   }
 
-  async apply(
+  /** Checks the manifest again and returns the rows that are left to do. */
+  async prepare(
     userId: string,
     channelId: string,
-    manifest: TelegramUnifiedImportManifest,
+    source: TelegramUnifiedImportManifest,
     expectedHash: string,
-    onProgress?: TelegramUnifiedImportProgressCallback,
-    signal?: AbortSignal,
-  ): Promise<TelegramUnifiedImportResult> {
-    const preview = await this.preview(userId, channelId, manifest);
+  ) {
+    const preview = await this.preview(userId, channelId, source);
     if (!expectedHash || expectedHash !== preview.manifestHash)
       throw new BadRequestException('Manifest changed after preview');
     if (!preview.valid)
@@ -244,360 +235,43 @@ export class TelegramUnifiedImportService {
         message: 'Unified import has validation errors',
         preview,
       });
-    const schedulePreviewItems =
-      preview.sections.find((section) => section.key === 'schedule')?.items ??
-      [];
-    manifest = normalizeUnifiedImportManifest(manifest);
-    manifest = {
-      ...manifest,
-      schedule: (manifest.schedule ?? []).map((row, index) => {
-        if (row.action !== 'UNSCHEDULE') return row;
-        const item = schedulePreviewItems[index];
-        return {
-          ...row,
-          scheduledAt: row.scheduledAt ?? item?.scheduledAt ?? undefined,
-          slotId: row.slotId ?? item?.slotId ?? undefined,
-          slotKind: row.slotKind ?? item?.slotKind ?? undefined,
-        };
-      }),
-    };
+    const items = (key: SectionKey) =>
+      preview.sections.find((section) => section.key === key)?.items ?? [];
+    const manifest = normalizeUnifiedImportManifest(source);
+    // The preview leaves out updates that would change nothing.
+    for (const key of ['groups', 'hypotheses'] as const) {
+      const changing = new Set(items(key).map((item) => item.ref));
+      for (const row of manifest[key] ?? [])
+        if (row.action === 'UPDATE' && !changing.has(row.ref))
+          row.imported = true;
+    }
+    const scheduled = items('schedule');
+    manifest.schedule = (manifest.schedule ?? []).map((row, index) => {
+      if (row.action !== 'UNSCHEDULE') return row;
+      const item = scheduled[index];
+      return {
+        ...row,
+        scheduledAt: row.scheduledAt ?? item?.scheduledAt ?? undefined,
+        slotId: row.slotId ?? item?.slotId ?? undefined,
+        slotKind: row.slotKind ?? item?.slotKind ?? undefined,
+      };
+    });
+    return { manifest, manifestHash: preview.manifestHash };
+  }
+
+  /** Carries out a prepared manifest and marks the finished rows in it. */
+  async carryOut(
+    userId: string,
+    channelId: string,
+    manifest: TelegramUnifiedImportManifest,
+    hooks?: UnifiedImportHooks,
+  ) {
     const workspaceId = await this.workspaces.resolveWorkspaceIdForUser(userId);
-    const refs = new Map<string, string>();
-    const actionableGroupRefs = new Set(
-      preview.sections
-        .find((section) => section.key === 'groups')
-        ?.items.map((item) => item.ref) ?? [],
+    return applyUnifiedImportRows(
+      this,
+      { userId, channelId, workspaceId },
+      manifest,
+      hooks,
     );
-    const actionableHypothesisRefs = new Set(
-      preview.sections
-        .find((section) => section.key === 'hypotheses')
-        ?.items.map((item) => item.ref) ?? [],
-    );
-    const result = (key: SectionKey): TelegramUnifiedImportSectionResult => ({
-      key,
-      created: 0,
-      updated: 0,
-      deleted: 0,
-      scheduled: 0,
-      unscheduled: 0,
-      failed: [],
-    });
-    const results = {
-      groups: result('groups'),
-      hypotheses: result('hypotheses'),
-      posts: result('posts'),
-      schedule: result('schedule'),
-    };
-    const progress = new TelegramUnifiedImportProgressReporter(
-      manifest,
-      onProgress,
-      signal,
-    );
-    const resolveRef = (ref: string, entity: 'group' | 'hypothesis') => {
-      const id = refs.get(ref);
-      if (!id)
-        throw new Error(
-          `${entity === 'group' ? 'Group' : 'Hypothesis'} dependency ${ref} did not produce an id`,
-        );
-      return id;
-    };
-    progress.phase('groups', 'started');
-    for (const row of manifest.groups ?? []) {
-      const label = row.title ?? row.id ?? row.ref;
-      if (skipImportedEntity(row, 'groups', label, refs, progress)) continue;
-      if (row.action === 'UPDATE' && !actionableGroupRefs.has(row.ref)) {
-        refs.set(row.ref, row.id!);
-        row.imported = true;
-        reportUnifiedImportOperation(
-          progress,
-          'groups',
-          row.action,
-          row.ref,
-          label,
-          'skipped',
-        );
-        continue;
-      }
-      try {
-        if (row.action === 'CREATE') {
-          const value = await this.groups.createPostGroup(userId, {
-            telegramChannelId: channelId,
-            title: row.title!,
-            icon: row.icon,
-          });
-          row.id = String(value.id);
-          refs.set(row.ref, row.id);
-          results.groups.created++;
-        } else if (row.action === 'UPDATE') {
-          await this.groups.updatePostGroup(userId, row.id!, {
-            title: row.title,
-            icon: row.icon,
-          });
-          refs.set(row.ref, row.id!);
-          results.groups.updated++;
-        } else {
-          await this.groups.deletePostGroup(userId, row.id!);
-          results.groups.deleted++;
-        }
-        row.imported = true;
-        reportUnifiedImportOperation(
-          progress,
-          'groups',
-          row.action,
-          row.ref,
-          label,
-          'success',
-        );
-      } catch (error) {
-        row.imported = false;
-        const message =
-          error instanceof Error ? error.message : 'Group operation failed';
-        results.groups.failed.push({
-          ref: row.ref,
-          error: message,
-        });
-        reportUnifiedImportOperation(
-          progress,
-          'groups',
-          row.action,
-          row.ref,
-          label,
-          'failed',
-          message,
-        );
-      }
-    }
-    progress.phase('groups', 'completed');
-    progress.phase('hypotheses', 'started');
-    for (const row of manifest.hypotheses ?? []) {
-      const label = row.value?.name ?? row.id ?? row.ref;
-      if (skipImportedEntity(row, 'hypotheses', label, refs, progress))
-        continue;
-      if (row.action === 'UPDATE' && !actionableHypothesisRefs.has(row.ref)) {
-        refs.set(row.ref, row.id!);
-        row.imported = true;
-        reportUnifiedImportOperation(
-          progress,
-          'hypotheses',
-          row.action,
-          row.ref,
-          label,
-          'skipped',
-        );
-        continue;
-      }
-      try {
-        if (row.action === 'DELETE') {
-          await this.hypotheses.remove(userId, channelId, row.id!);
-          results.hypotheses.deleted++;
-        } else if (row.action === 'CREATE') {
-          const iconId = await resolveUnifiedImportHypothesisIconId(
-            this.prisma,
-            workspaceId,
-            userId,
-            row.icon,
-            undefined,
-            row.value!.name,
-          );
-          const value = await this.hypotheses.create(userId, channelId, {
-            ...row.value!,
-            iconId,
-          });
-          row.id = String(value.id);
-          refs.set(row.ref, row.id);
-          results.hypotheses.created++;
-        } else {
-          const archived =
-            row.action === 'ARCHIVE' && !row.value?.name
-              ? await this.prisma.telegramContentHypothesis.findUniqueOrThrow({
-                  where: { id: row.id! },
-                  select: {
-                    name: true,
-                    description: true,
-                    iconId: true,
-                    conclusion: true,
-                  },
-                })
-              : null;
-          const merged = {
-            ...archived,
-            ...row.value!,
-            name: row.value?.name ?? archived!.name,
-          };
-          const iconId = await resolveUnifiedImportHypothesisIconId(
-            this.prisma,
-            workspaceId,
-            userId,
-            row.icon,
-            merged.iconId,
-            merged.name,
-          );
-          const value = await this.hypotheses.update(
-            userId,
-            channelId,
-            row.id!,
-            {
-              ...merged,
-              iconId,
-              status: row.action === 'ARCHIVE' ? 'ARCHIVED' : row.value?.status,
-            },
-          );
-          refs.set(row.ref, String(value.id));
-          results.hypotheses.updated++;
-        }
-        row.imported = true;
-        reportUnifiedImportOperation(
-          progress,
-          'hypotheses',
-          row.action,
-          row.ref,
-          label,
-          'success',
-        );
-      } catch (error) {
-        row.imported = false;
-        const message =
-          error instanceof Error
-            ? error.message
-            : 'Hypothesis operation failed';
-        results.hypotheses.failed.push({
-          ref: row.ref,
-          error: message,
-        });
-        reportUnifiedImportOperation(
-          progress,
-          'hypotheses',
-          row.action,
-          row.ref,
-          label,
-          'failed',
-          message,
-        );
-      }
-    }
-    progress.phase('hypotheses', 'completed');
-    progress.phase('posts', 'started');
-    for (const row of manifest.posts ?? []) {
-      const label = row.title ?? row.id ?? row.ref;
-      if (skipImportedEntity(row, 'posts', label, refs, progress)) continue;
-      try {
-        if (row.action === 'CREATE') {
-          const value = await this.commands.createManagedPost(
-            userId,
-            channelId,
-            {
-              title: row.title!,
-              icon: row.icon,
-              text: row.text ?? undefined,
-              imageUrls: row.imageUrls,
-            },
-            {
-              groupId: row.groupRef ? resolveRef(row.groupRef, 'group') : null,
-              ...(row.editorial && { editorial: row.editorial }),
-            },
-          );
-          row.id = value.id;
-          refs.set(row.ref, row.id);
-          if (row.hypothesisRefs?.length)
-            await this.hypotheses.setPostHypotheses(
-              userId,
-              channelId,
-              value.id,
-              {
-                hypothesisIds: row.hypothesisRefs.map((ref) =>
-                  resolveRef(ref, 'hypothesis'),
-                ),
-              },
-            );
-          results.posts.created++;
-        } else if (row.action === 'UPDATE') {
-          const dto = {
-            title: row.title,
-            icon: row.icon,
-            text: row.text ?? undefined,
-            imageUrls: row.imageUrls,
-          };
-          if (row.editorial) {
-            await this.history.updateManagedPost(userId, channelId, row.id!, dto, {
-              draftOnly: true, editorial: row.editorial,
-            });
-          } else {
-            await this.history.updateManagedPost(userId, channelId, row.id!, dto);
-          }
-          refs.set(row.ref, row.id!);
-          if (row.hypothesisRefs)
-            await this.hypotheses.setPostHypotheses(
-              userId,
-              channelId,
-              row.id!,
-              {
-                hypothesisIds: row.hypothesisRefs.map((ref) =>
-                  resolveRef(ref, 'hypothesis'),
-                ),
-              },
-            );
-          results.posts.updated++;
-        } else {
-          await this.moves.deleteManagedPost(userId, channelId, row.id!);
-          results.posts.deleted++;
-        }
-        row.imported = true;
-        reportUnifiedImportOperation(
-          progress,
-          'posts',
-          row.action,
-          row.ref,
-          label,
-          'success',
-        );
-      } catch (error) {
-        row.imported = false;
-        const message =
-          error instanceof Error ? error.message : 'Post operation failed';
-        results.posts.failed.push({
-          ref: row.ref,
-          error: message,
-        });
-        reportUnifiedImportOperation(
-          progress,
-          'posts',
-          row.action,
-          row.ref,
-          label,
-          'failed',
-          message,
-        );
-      }
-    }
-    progress.phase('posts', 'completed');
-    await applyUnifiedImportSchedule({
-      userId,
-      channelId,
-      manifest,
-      refs,
-      results,
-      progress,
-      publication: this.publication,
-    });
-    await applyUnifiedImportRootDeletes({
-      userId,
-      channelId,
-      manifest,
-      results,
-      progress,
-      moves: this.moves,
-      hypotheses: this.hypotheses,
-      groups: this.groups,
-    });
-    return {
-      manifestHash: preview.manifestHash,
-      manifest,
-      sections: [
-        results.groups,
-        results.hypotheses,
-        results.posts,
-        results.schedule,
-      ],
-    };
   }
 }
