@@ -1,4 +1,8 @@
-import { ForbiddenException, Injectable, type OnModuleInit } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { WorkspaceJobStepFailure } from '@telegram-system/shared';
 import { sanitizeStoredFailureReason } from '../../../../common/security/operational-error';
