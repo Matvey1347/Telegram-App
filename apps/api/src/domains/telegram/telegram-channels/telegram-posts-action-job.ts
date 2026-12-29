@@ -22,6 +22,7 @@ import {
 } from './telegram-channel-posts-job-state';
 import { TelegramManagedPostDeletionService } from './telegram-managed-post-deletion.service';
 import { TelegramManagedPostGroupBulkService } from './telegram-managed-post-group-bulk.service';
+import { TelegramPostGroupsService } from './telegram-post-groups.service';
 
 const FAILED = 'TELEGRAM_POST_ACTION_FAILED';
 
@@ -49,6 +50,8 @@ export type PostsActionPayload = {
   askedAt: string;
   groupId: string | null;
   items: PostsActionItem[];
+  /** Groups to delete once the posts are done. */
+  groups?: { id: string; title: string }[];
 };
 
 export type PostsActionPorts = {
@@ -60,6 +63,9 @@ export type PostsActionPorts = {
     onProgress: (item: object) => Promise<void>,
     beforePost: (postId: string) => Promise<boolean>,
   ) => Promise<unknown>;
+  /** Which of these groups are still there. */
+  groups: (ids: string[]) => Promise<string[]>;
+  deleteGroup: (id: string) => Promise<unknown>;
 };
 
 const iso = (date: Date | null) => date?.toISOString() ?? null;
@@ -70,6 +76,15 @@ const changed: StructuredApiError = {
 const gone: StructuredApiError = {
   code: 'TELEGRAM_MANAGED_POST_NOT_FOUND',
   message: 'The post was deleted',
+};
+
+const refusalOf = (error: HttpException): StructuredApiError => {
+  const { code, message, params } = structuredErrorPayload(
+    error,
+    FAILED,
+    'Could not complete the action',
+  );
+  return { code, message, ...(params ? { params } : {}) };
 };
 
 /** `done`, a reason to leave the post alone, or `null`: it is still to do. */
@@ -133,7 +148,7 @@ export class TelegramPostsActionJob implements OnModuleInit {
     const { askedAt, groupId } = job.payload as PostsActionPayload;
     const channelId = subjectId ?? '';
     // Request-scoped: injecting them would keep this job unregistered.
-    const [groups, deletion, access] = await Promise.all([
+    const [groups, deletion, postGroups, access] = await Promise.all([
       resolveForWorkspace(
         this.moduleRef,
         TelegramManagedPostGroupBulkService,
@@ -142,6 +157,11 @@ export class TelegramPostsActionJob implements OnModuleInit {
       resolveForWorkspace(
         this.moduleRef,
         TelegramManagedPostDeletionService,
+        workspaceId,
+      ),
+      resolveForWorkspace(
+        this.moduleRef,
+        TelegramPostGroupsService,
         workspaceId,
       ),
       resolveForWorkspace(
@@ -161,6 +181,18 @@ export class TelegramPostsActionJob implements OnModuleInit {
           ids,
           new Date(askedAt),
         ),
+      groups: async (ids) =>
+        (
+          await this.prisma.postGroup.findMany({
+            where: {
+              id: { in: ids },
+              workspaceId,
+              telegramChannelId: channelId,
+            },
+            select: { id: true },
+          })
+        ).map(({ id }) => id),
+      deleteGroup: (id) => postGroups.deletePostGroup(actorUserId, id),
       act: (postIds, onProgress, beforePost) => {
         if (kind === 'posts.delete_batch')
           return deletion.deleteManagedPostsBatch(
@@ -196,7 +228,7 @@ export class TelegramPostsActionJob implements OnModuleInit {
   async run(
     kind: PostsActionKind,
     { job, checkpoint, progress }: WorkspaceJobRunContext,
-    { posts, act, authorize }: PostsActionPorts,
+    { posts, act, groups, deleteGroup, authorize }: PostsActionPorts,
   ): Promise<WorkspaceJobRunResult> {
     try {
       await authorize();
@@ -205,7 +237,8 @@ export class TelegramPostsActionJob implements OnModuleInit {
       return { status: 'FAILED', errorCode: FAILED };
     }
 
-    const { items } = job.payload as PostsActionPayload;
+    const { items, groups: groupItems = [] } =
+      job.payload as PostsActionPayload;
     const left = new Map(items.map((item) => [item.postId, item]));
     const failures: WorkspaceJobStepFailure[] = [];
     let completed = 0;
@@ -278,16 +311,32 @@ export class TelegramPostsActionJob implements OnModuleInit {
       } catch (error) {
         // A stop and a lost database are not refusals: the job runs again.
         if (!(error instanceof HttpException)) throw error;
-        const { code, message, params } = structuredErrorPayload(
-          error,
-          FAILED,
-          'Could not complete the action',
-        );
-        for (const id of [...left.keys()])
-          settle(id, { code, message, ...(params ? { params } : {}) }, true);
+        const reason = refusalOf(error);
+        for (const id of [...left.keys()]) settle(id, reason, true);
       }
       // A post that left the group meanwhile is not a part of it any more.
       for (const id of [...left.keys()]) settle(id, changed);
+      await report();
+    }
+
+    // One transaction each and nothing outside the database: no open step.
+    const present = new Set(
+      groupItems.length ? await groups(groupItems.map(({ id }) => id)) : [],
+    );
+    for (const { id, title } of groupItems) {
+      try {
+        if (present.has(id)) await deleteGroup(id);
+        completed += 1;
+      } catch (error) {
+        if (!(error instanceof HttpException)) throw error;
+        failures.push({
+          stepKey: `group:${id}`,
+          title,
+          channel: null,
+          error: refusalOf(error),
+          retryable: true,
+        });
+      }
       await report();
     }
 

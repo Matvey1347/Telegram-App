@@ -1154,7 +1154,8 @@ guard: после проверки входа, до проверки тела з
       `POST /telegram-channels/post-groups/:groupId/publish-jobs`
       (`posts.publish`), `.../reset-jobs` (`posts.editAny`) и
       `POST /telegram-channels/:id/managed-posts/delete-jobs`
-      (`posts.deleteAny`); виды `posts.publish_group`, `posts.reset_group`,
+      (`posts.deleteAny`, может удалить и группы: они идут после постов); виды
+      `posts.publish_group`, `posts.reset_group`,
       `posts.delete_batch`. Какие посты взять, решает приём; в `payload` их
       состояние на этот момент. Сделанным считается пост, который вышел,
       вернулся в черновики или удалён. Пост, который за это время перенёс,

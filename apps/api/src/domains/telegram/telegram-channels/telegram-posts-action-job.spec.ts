@@ -33,7 +33,13 @@ function setup(
   kind: PostsActionKind,
   rows: Row[],
   refused: Record<string, object> = {},
+  groups: { id: string; title: string }[] = [],
 ) {
+  const present = groups.map(({ id }) => id);
+  const deleteGroup = jest.fn((id: string) => {
+    present.splice(present.indexOf(id), 1);
+    return Promise.resolve();
+  });
   const items = rows.map(({ id, title, status, ...times }) => ({
     postId: id,
     title,
@@ -83,7 +89,12 @@ function setup(
         job: {
           actorUserId: 'u1',
           subjectId: 'c1',
-          payload: { askedAt: time(0).toISOString(), groupId: 'g1', items },
+          payload: {
+            askedAt: time(0).toISOString(),
+            groupId: 'g1',
+            items,
+            groups,
+          },
         } as never,
         checkpoint,
         progress,
@@ -91,6 +102,8 @@ function setup(
       {
         act,
         authorize,
+        deleteGroup,
+        groups: () => Promise.resolve([...present]),
         posts: (ids) =>
           Promise.resolve(
             rows
@@ -101,7 +114,16 @@ function setup(
           ),
       },
     );
-  return { run, act, acted, checkpoint, progress, authorize, rows };
+  return {
+    run,
+    act,
+    acted,
+    deleteGroup,
+    checkpoint,
+    progress,
+    authorize,
+    rows,
+  };
 }
 const codes = (result: {
   failures?: { stepKey: string; error: { code: string } }[];
@@ -220,6 +242,43 @@ describe('TelegramPostsActionJob', () => {
     expect(codes(result)).toEqual({ a: 'TELEGRAM_POST_GROUP_NOT_FOUND' });
   });
 
+  it('deletes the groups after the posts and says which one is refused', async () => {
+    const groups = ['g1', 'g2', 'system'].map((id) => ({ id, title: id }));
+    const h = setup(DELETE, [row('a', 'DRAFT')], {}, groups);
+    h.deleteGroup.mockImplementationOnce(() =>
+      Promise.reject(new Error('connection lost')),
+    );
+    await expect(h.run()).rejects.toThrow('connection lost');
+    expect(h.acted).toEqual(['a']);
+
+    h.deleteGroup.mockClear();
+    const real = h.deleteGroup.getMockImplementation()!;
+    h.deleteGroup.mockImplementation((id) =>
+      id === 'system'
+        ? Promise.reject(
+            new ForbiddenException({ code: 'TELEGRAM_POST_NOT_EDITABLE' }),
+          )
+        : real(id),
+    );
+    const result = await h.run();
+    expect(result.status).toBe('PARTIAL');
+    expect(codes(result)).toEqual({
+      'group:system': 'TELEGRAM_POST_NOT_EDITABLE',
+    });
+    expect(h.progress).toHaveBeenLastCalledWith({
+      phase: 'DELETING',
+      completed: 3,
+    });
+    await h.run();
+    // A repeat takes only the group that is still there.
+    expect(h.deleteGroup.mock.calls.map(([id]) => id)).toEqual([
+      'g1',
+      'g2',
+      'system',
+      'system',
+    ]);
+  });
+
   it('runs again after a lost database and stops without the right', async () => {
     const h = setup(RESET, [row('a', 'SCHEDULED')]);
     h.act.mockRejectedValueOnce(new Error('connection lost'));
@@ -273,7 +332,10 @@ describe('TelegramPostsActionAdmissionService', () => {
     });
     const service = new TelegramPostsActionAdmissionService(
       {
-        postGroup: { findFirst },
+        postGroup: {
+          findFirst,
+          findMany: () => Promise.resolve([{ id: 'g1', title: 'Group' }]),
+        },
         telegramChannel: {
           findFirst: () => Promise.resolve({ id: 'c1', title: 'Channel' }),
         },
@@ -336,14 +398,19 @@ describe('TelegramPostsActionAdmissionService', () => {
     await h.service.deletePosts(
       'u1',
       'c1',
-      { postIds: ['a', ' a ', 'missing'] },
+      { postIds: ['a', ' a ', 'missing'], groupIds: ['g1'] },
       undefined,
     );
     expect(h.admit.mock.calls[0][0]).toMatchObject({
       kind: DELETE,
-      total: 1,
-      fingerprint: { channelId: 'c1', postIds: ['a', 'missing'] },
+      total: 2,
+      fingerprint: {
+        channelId: 'c1',
+        postIds: ['a', 'missing'],
+        groupIds: ['g1'],
+      },
       payload: {
+        groups: [{ id: 'g1', title: 'Group' }],
         groupId: null,
         items: [
           {

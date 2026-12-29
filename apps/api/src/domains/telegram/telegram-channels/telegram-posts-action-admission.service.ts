@@ -3,7 +3,7 @@ import type { WorkspaceJobAdmission } from '@telegram-system/shared';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
-import type { PostIdsDto, PublishPostGroupDto } from './dto';
+import type { DeletePostsDto, PublishPostGroupDto } from './dto';
 import { publishGroupPostSkipReason } from './post-groups.helpers';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import {
@@ -17,7 +17,7 @@ import {
   telegramPostsNotFound,
 } from './telegram-posts.errors';
 
-const channelTitle = { select: { id: true, title: true } } as const;
+const idAndTitle = { select: { id: true, title: true } } as const;
 const postState = {
   id: true,
   title: true,
@@ -85,21 +85,27 @@ export class TelegramPostsActionAdmissionService {
   deletePosts(
     userId: string,
     channelId: string,
-    dto: PostIdsDto,
+    dto: DeletePostsDto,
     idempotencyKey: string | undefined,
   ) {
-    const postIds = [
-      ...new Set(dto.postIds.map((id) => id.trim()).filter(Boolean)),
+    const once = (ids: string[] = []) => [
+      ...new Set(ids.map((id) => id.trim()).filter(Boolean)),
     ];
+    const postIds = once(dto.postIds);
+    const groupIds = once(dto.groupIds);
     return this.accept(
       'posts.delete_batch',
       userId,
       idempotencyKey,
-      { channelId, postIds: [...postIds].sort() },
+      {
+        channelId,
+        postIds: [...postIds].sort(),
+        groupIds: [...groupIds].sort(),
+      },
       async (workspaceId) => {
         const channel = await this.prisma.telegramChannel.findFirst({
           where: { id: channelId, workspaceId },
-          ...channelTitle,
+          ...idAndTitle,
         });
         if (!channel)
           throw telegramPostsNotFound(
@@ -114,14 +120,24 @@ export class TelegramPostsActionAdmissionService {
           },
           select: postState,
         });
+        const groups = groupIds.length
+          ? await this.prisma.postGroup.findMany({
+              where: {
+                id: { in: groupIds },
+                workspaceId,
+                telegramChannelId: channelId,
+              },
+              ...idAndTitle,
+            })
+          : [];
         // One that is gone already needs nothing; none at all is a wrong request.
-        if (!posts.length)
+        if (!posts.length && !groups.length)
           throw telegramPostsNotFound(
             'TELEGRAM_MANAGED_POST_NOT_FOUND',
             'Post draft not found',
           );
         await this.requireOwnPosts(workspaceId, channelId, posts);
-        return { channel, groupId: null, posts };
+        return { channel, groupId: null, posts, groups };
       },
     );
   }
@@ -130,7 +146,7 @@ export class TelegramPostsActionAdmissionService {
     const group = await this.prisma.postGroup.findFirst({
       where: { id: groupId, workspaceId },
       select: {
-        telegramChannel: channelTitle,
+        telegramChannel: idAndTitle,
         posts: {
           orderBy: [{ groupPosition: 'asc' }, { createdAt: 'asc' }],
           select: postState,
@@ -175,6 +191,7 @@ export class TelegramPostsActionAdmissionService {
         scheduledAt: Date | null;
         publishedAt: Date | null;
       }[];
+      groups?: { id: string; title: string }[];
     }>,
   ): Promise<WorkspaceJobAdmission> {
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
@@ -188,8 +205,8 @@ export class TelegramPostsActionAdmissionService {
     const replay = await this.jobs.findReplay(request);
     if (replay) return replay;
     const askedAt = new Date().toISOString();
-    const { channel, groupId, posts } = await plan(workspaceId);
-    if (!posts.length)
+    const { channel, groupId, posts, groups = [] } = await plan(workspaceId);
+    if (!posts.length && !groups.length)
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_NOTHING_TO_DO',
         'There is no post for this action',
@@ -204,12 +221,13 @@ export class TelegramPostsActionAdmissionService {
         scheduledAt: scheduledAt?.toISOString() ?? null,
         publishedAt: publishedAt?.toISOString() ?? null,
       })),
+      ...(groups.length ? { groups } : {}),
     };
     return this.jobs.admit({
       ...request,
       subject: { type: 'TELEGRAM_CHANNEL', ...channel },
       payload,
-      total: posts.length,
+      total: posts.length + groups.length,
       phase: POSTS_ACTIONS[kind].phase,
       deadlineAt: null,
     });

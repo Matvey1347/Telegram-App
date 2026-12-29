@@ -13,7 +13,7 @@ import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
-  PostIdsDto,
+  DeletePostsDto,
   PublishPostGroupDto,
   ScheduleManagedPostsBatchDto,
   SchedulePostGroupSequenceDto,
@@ -104,7 +104,7 @@ export class TelegramChannelPostJobsController {
   async deletePosts(
     @CurrentUser() user: JwtUser,
     @Param('id') channelId: string,
-    @Body() dto: PostIdsDto,
+    @Body() dto: DeletePostsDto,
     @Headers('idempotency-key') key: string | undefined,
   ): Promise<WorkspaceJobAdmission> {
     await this.authorization.require(
