@@ -5,7 +5,8 @@ import {
   type WorkspaceJob,
 } from "@telegram-system/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { telegramChannelsApi } from "@/lib/api";
+import { AxiosError } from "axios";
+import { telegramChannelsApi, workspaceJobsApi } from "@/lib/api";
 import { workspaceJobKeys } from "@/lib/query-keys";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { UnifiedImportModal } from "./unified-import-modal";
@@ -23,6 +24,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
     ...actual,
+    workspaceJobsApi: { get: vi.fn() },
     telegramChannelsApi: {
       unifiedImportContext: vi.fn(),
       previewUnifiedImport: vi.fn(),
@@ -45,12 +47,15 @@ vi.mock("@/providers/toast-provider", () => ({
 }));
 vi.mock("./managed-posts-import-source", () => ({
   ManagedPostsImportSource: ({
+    locked,
     onContent,
   }: {
+    locked: boolean;
     onContent: (content: string) => void;
   }) => (
     <button
       type="button"
+      data-locked={locked}
       onClick={() =>
         onContent(
           JSON.stringify({
@@ -725,6 +730,12 @@ describe("UnifiedImportModal", () => {
     fireEvent.click(button);
   };
 
+  const sourceLocked = () =>
+    screen.getByRole("button", { name: "Paste valid JSON" }).dataset.locked;
+  /** Longer than the pause before a preview is asked for. */
+  const previewSettled = () =>
+    act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+
   it("hands the file to the server and may be closed at once", async () => {
     vi.mocked(telegramChannelsApi.applyUnifiedImportJob).mockResolvedValue({
       job: job(),
@@ -787,6 +798,9 @@ describe("UnifiedImportModal", () => {
       .mockResolvedValue({ job: job({ status: "SUCCEEDED" }), replayed: true });
     const { onClose } = await startImport();
     expect(await screen.findByRole("alert")).toBeVisible();
+    expect(sourceLocked()).toBe("true");
+    await previewSettled();
+    expect(telegramChannelsApi.previewUnifiedImport).toHaveBeenCalledTimes(1);
     await pressImport();
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     const keys = vi
@@ -815,8 +829,15 @@ describe("UnifiedImportModal", () => {
     const { onApplied, finish } = await startImport();
     await screen.findByText(/You may close the window/);
     onApplied.mockRejectedValueOnce(new Error("No lists"));
+    vi.mocked(workspaceJobsApi.get).mockResolvedValue(partial);
     await finish(partial);
     expect(await screen.findByText(/nothing is imported twice/)).toBeVisible();
+    // Finished deletions would make the unmarked file invalid, and a changed
+    // file would create the finished rows again.
+    await previewSettled();
+    expect(telegramChannelsApi.previewUnifiedImport).toHaveBeenCalledTimes(1);
+    expect(sourceLocked()).toBe("true");
+    expect(screen.getByDisplayValue("New publication")).toBeDisabled();
     await pressImport();
     await waitFor(() =>
       expect(telegramChannelsApi.unifiedImportOutcome).toHaveBeenCalledTimes(2),
@@ -826,6 +847,35 @@ describe("UnifiedImportModal", () => {
     ).toBeVisible();
     expect(telegramChannelsApi.applyUnifiedImportJob).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
+    expect(sourceLocked()).toBe("false");
+  });
+
+  it("waits for a job whose lost retry has started it again", async () => {
+    vi.mocked(telegramChannelsApi.applyUnifiedImportJob).mockImplementation(
+      async (_channelId, manifest) => {
+        vi.mocked(telegramChannelsApi.unifiedImportOutcome).mockResolvedValue({
+          manifest,
+        });
+        return { job: job(), replayed: false };
+      },
+    );
+    const { onClose, finish } = await startImport();
+    await screen.findByText(/You may close the window/);
+    await finish(partial);
+    await screen.findByText(/completed with 1 failed/);
+
+    retry.mockRejectedValueOnce(new AxiosError("Network Error"));
+    await pressImport();
+    expect(await screen.findByText(/nothing is imported twice/)).toBeVisible();
+    expect(sourceLocked()).toBe("true");
+    vi.mocked(workspaceJobsApi.get).mockResolvedValue(job());
+    await finish(job());
+    await pressImport();
+    await screen.findByText(/You may close the window/);
+    await finish(job({ status: "SUCCEEDED" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(telegramChannelsApi.applyUnifiedImportJob).toHaveBeenCalledTimes(1);
   });
 
   it("imports a corrected file as a new job", async () => {
@@ -850,11 +900,17 @@ describe("UnifiedImportModal", () => {
 
   it("keeps the file and says why the server refused it", async () => {
     vi.mocked(telegramChannelsApi.applyUnifiedImportJob).mockRejectedValue(
-      new Error("Request failed with status code 400"),
+      new AxiosError("failed", undefined, undefined, undefined, {
+        status: 400,
+        data: { message: "Refused" },
+      } as never),
     );
     await startImport();
-    expect(await screen.findByRole("alert")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Refused");
+    expect(sourceLocked()).toBe("false");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Import" })).toBeEnabled(),
+    );
     expect(track).not.toHaveBeenCalled();
   });
 });
