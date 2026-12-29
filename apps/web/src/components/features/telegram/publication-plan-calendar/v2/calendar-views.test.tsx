@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
 import { CalendarViews } from "./calendar-views";
 import { calendarDays } from "./calendar-data";
+import { calendarCopy } from "./calendar-copy";
 
 it("opens a simultaneous sale together, expands posts by time and opens a free place from the channel day", () => {
   const day = "2030-01-02";
@@ -26,6 +27,11 @@ it("opens a simultaneous sale together, expands posts by time and opens a free p
   rerender(<CalendarViews {...props} add={undefined} period="day" />);
   expect(screen.getByText("13:00")).toBeDisabled();
   expect(screen.queryByRole("button",{name:/^Add on/})).toBeNull();
+  const { add } = calendarCopy(false);
+  rerender(<CalendarViews {...props} period="week" />);
+  expect(screen.getAllByLabelText(add).length).toBeGreaterThan(0);
+  rerender(<CalendarViews {...props} add={undefined} period="week" />);
+  expect(screen.queryByLabelText(add)).toBeNull();
 });
 
 it("groups all ten publishers in one movable VP tile without merging another publication", () => {

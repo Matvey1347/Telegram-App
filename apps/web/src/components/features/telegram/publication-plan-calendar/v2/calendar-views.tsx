@@ -165,7 +165,7 @@ export function CalendarViews(p: ViewProps) {
         className={s.date} data-current={today===d} data-old={d<today} aria-label={dateLabel(d,ru)}>
         <button className={s.head} onClick={()=>p.showDay(d)}>
           <b>{dateLabel(d,ru,{weekday:"short"})} {+d.slice(-2)}</b>
-          {free ? <span>{copy.freeCount} {free}</span> : d>=today && <Plus size={15} aria-label={copy.add}/>}
+          {free ? <span>{copy.freeCount} {free}</span> : p.add && d>=today && <Plus size={15} aria-label={copy.add}/>}
           {empty && <span className={s.postHint}>{copy.noPosts}</span>}
         </button>
         {spans.filter(span=>span.from===i).map(span=>card(span.card,span))}
