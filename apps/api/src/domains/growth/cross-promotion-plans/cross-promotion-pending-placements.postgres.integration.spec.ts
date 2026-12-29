@@ -304,6 +304,31 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     expect((await plan(planId)).revision).toBe(row.revision);
   });
 
+  it('adds the first own publication only once when two requests race', async () => {
+    const { service } = setup();
+    const { planId, pendingId } = await seed();
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: {
+        publicationPost: {
+          ...post(''),
+          publisherPublications: [],
+          publisherPlacements: [],
+        },
+        placementPostIds: [],
+      },
+    });
+    const results = await Promise.allSettled([
+      service.addPublication('user', planId, pendingId, added(), allowed),
+      service.addPublication('user', planId, pendingId, added(), allowed),
+    ]);
+    expect(results.some((result) => result.status === 'fulfilled')).toBe(true);
+    const row = await plan(planId);
+    expect(publications(row).map(({ id }) => id)).toEqual([pendingId]);
+    expect(row.pendingPlacements[0].resolvedAt).not.toBeNull();
+    expect(await posts()).toHaveLength(2);
+  });
+
   it('gives a completed plan its late post', async () => {
     const { service } = setup();
     const { planId, pendingId } = await seed({

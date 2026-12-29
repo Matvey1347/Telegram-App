@@ -133,6 +133,11 @@ const isLegacySave = (
   dto: CreateCrossPromotionPlanDto,
 ) =>
   !storedPost.publisherPublications?.length &&
+  !(
+    Array.isArray(storedPost.publisherPublications) &&
+    Array.isArray(storedPost.publisherPlacements) &&
+    !storedPost.publisherPlacements.length
+  ) &&
   dto.publicationPost.publisherPublications?.length === 1;
 
 /**
