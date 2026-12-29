@@ -64,6 +64,7 @@ export const SECURITY_HEADERS = (isDev: boolean) => [
 ];
 
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_BUILD_VERSION: process.env.RAILWAY_GIT_COMMIT_SHA ?? "unknown" },
   ...((liveMode === "ui" || liveMode === "operator") && process.env.NODE_ENV === "development"
     ? { distDir: `.next/live-${liveMode}` }
     : {}),
