@@ -7,7 +7,8 @@ export function CrossPromotionResultSummary({
   plan: CrossPromotionPlan;
 }) {
   const tx = useUiText();
-  const duringPlacement = plan.targetResults.reduce(
+  const distinctLinks = [...new Map(plan.targetResults.map((target) => [target.inviteLinkId, target])).values()];
+  const duringPlacement = distinctLinks.reduce(
     (sum, target) => sum + target.joinedCount + target.requestedCount,
     0,
   );

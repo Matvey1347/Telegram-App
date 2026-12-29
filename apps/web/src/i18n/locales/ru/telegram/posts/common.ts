@@ -175,35 +175,12 @@ const messages = {
     "Вернуть выбранные публикации в черновики",
   "telegram.posts.support.rescheduleAll":
     "Перепланировать запланированные публикации",
-  "telegram.posts.support.rescheduling": "Перепланируем…",
   "telegram.posts.support.rescheduleConfirm":
     "Сверим состояние с Telegram, отменим старые расписания обычных публикаций канала «{channel}» и создадим новые через приоритетный аккаунт на прежнее время. Просроченные неопубликованные записи вернём в черновики. Реклама, взаимопиар и опубликованные сообщения не изменятся.",
-  "telegram.posts.support.rescheduleResult":
-    "Перепланировано: {rescheduled}; уже опубликовано: {published}; локальных расписаний сохранено: {preserved}; уже запланировано в Telegram: {nativePreserved}; возвращено в черновики: {drafts}; требуют внимания: {failed}.",
+  "telegram.posts.support.rescheduleAccepted":
+    "Сервер проверяет публикации. Окно и страницу можно закрыть: ход и итог появятся в уведомлении.",
   "telegram.posts.support.rescheduleError":
     "Не удалось перепланировать публикации. Неподтверждённые расписания Telegram не удалялись.",
-  "telegram.posts.support.rescheduleProgress":
-    "Проверено публикаций: {completed} из {total}",
-  "telegram.posts.support.telegramConnectionActive":
-    "Сервер обрабатывает запрос; ждём завершения текущей операции…",
-  "telegram.posts.support.loadingLocalSchedule":
-    "Считаем запланированные публикации канала…",
-  "telegram.posts.support.loadingTelegramSchedule":
-    "Загружаем очередь публикаций Telegram…",
-  "telegram.posts.support.alreadyPublished": "Уже опубликована в Telegram",
-  "telegram.posts.support.localSchedulePreserved":
-    "Локальное расписание сохранено без изменений",
-  "telegram.posts.support.nativeSchedulePreserved":
-    "Уже запланирована в Telegram; без изменений",
-  "telegram.posts.support.reconcilingTelegram":
-    "Сверяем публикации с Telegram…",
-  "telegram.posts.support.removingOldSchedule":
-    "Удаляем прежнее расписание из Telegram…",
-  "telegram.posts.support.schedulingAgain": "Планируем публикацию заново…",
-  "telegram.posts.support.returningToDraft":
-    "Возвращаем просроченную публикацию в черновики…",
-  "telegram.posts.support.rescheduled": "Запланирована заново",
-  "telegram.posts.support.returnedToDraft": "Возвращена в черновики",
   "telegram.posts.support.reschedulePostFailed":
     "Не удалось обработать публикацию",
   "telegram.posts.support.returnDraftsDescription":

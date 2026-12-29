@@ -84,8 +84,8 @@ export async function readDashboardPromotions(
         SELECT CASE WHEN bool_and(baseline IS NOT NULL) THEN
           LEAST(2147483647, sum(GREATEST(0, link."joinedCount" - (baseline->>'joinedCount')::numeric
             + COALESCE(link."requestedCount", 0) - COALESCE((baseline->>'requestedCount')::numeric, 0))))::int END
-        FROM jsonb_array_elements(plan.targets) target
-        JOIN "TelegramInviteLink" link ON link.id = target->>'inviteLinkId' AND link."workspaceId" = plan."workspaceId"
+        FROM (SELECT DISTINCT target->>'inviteLinkId' AS id FROM jsonb_array_elements(plan.targets) target) target
+        JOIN "TelegramInviteLink" link ON link.id = target.id AND link."workspaceId" = plan."workspaceId"
         LEFT JOIN LATERAL (
           SELECT item AS baseline FROM jsonb_array_elements(
             CASE WHEN jsonb_typeof(plan."baselineTargetCounters") = 'array' THEN plan."baselineTargetCounters" ELSE '[]'::jsonb END

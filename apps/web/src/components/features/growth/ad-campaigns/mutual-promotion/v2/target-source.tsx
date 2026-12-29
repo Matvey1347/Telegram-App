@@ -30,6 +30,7 @@ export function TargetSourceLoader({ target, onDefault, onSource }: {
   onSource: (channelId: string, source: TargetSource) => void;
 }) {
   const { telegramChannelId: channelId, promoId, inviteLinkId } = target;
+  const key = target.clientId ?? channelId;
   const choices = usePromoChoices(channelId, true);
   const detail = useQuery({
     queryKey: ["cross-promotion", "promo-detail", promoId],
@@ -43,19 +44,19 @@ export function TargetSourceLoader({ target, onDefault, onSource }: {
   const firstPromoId = choices.data?.find(isUsable)?.id;
   useEffect(() => {
     // "" means not chosen yet, null means "decide later".
-    if (promoId === "" && firstPromoId) onDefault(channelId, { promoId: firstPromoId });
-  }, [channelId, firstPromoId, onDefault, promoId]);
+    if (promoId === "" && firstPromoId) onDefault(key, { promoId: firstPromoId });
+  }, [key, firstPromoId, onDefault, promoId]);
   const defaultLinkId = options.initialLink?.id;
   useEffect(() => {
-    if (!isExplicitPartnerLater(target) && !inviteLinkId && defaultLinkId) onDefault(channelId, { inviteLinkId: defaultLinkId });
-  }, [channelId, defaultLinkId, inviteLinkId, onDefault, target]);
+    if (!isExplicitPartnerLater(target) && !inviteLinkId && defaultLinkId) onDefault(key, { inviteLinkId: defaultLinkId });
+  }, [key, defaultLinkId, inviteLinkId, onDefault, target]);
   const loading = choices.isLoading || options.initialLoading || Boolean(promoId && detail.isLoading);
   const failed = choices.isError || detail.isError || Boolean(options.error);
   const promoLoading = Boolean(promoId && detail.isLoading), promoFailed = detail.isError;
   const linkLoading = options.initialLoading, linkFailed = Boolean(options.error);
   const promos = choices.data;
   useEffect(() => {
-    onSource(channelId, { promos: promos?.filter((item) => isUsable(item) || item.id === promoId), promo, link, loading, failed, promoLoading, promoFailed, linkLoading, linkFailed });
-  }, [channelId, failed, link, loading, onSource, promo, promoId, promos, promoLoading, promoFailed, linkLoading, linkFailed]);
+    onSource(key, { promos: promos?.filter((item) => isUsable(item) || item.id === promoId), promo, link, loading, failed, promoLoading, promoFailed, linkLoading, linkFailed });
+  }, [key, failed, link, loading, onSource, promo, promoId, promos, promoLoading, promoFailed, linkLoading, linkFailed]);
   return null;
 }

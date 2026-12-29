@@ -1,12 +1,10 @@
 "use client";
 
-import { telegramChannelsApi } from "@/lib/api";
-import { telegramPostKeys } from "@/lib/query-keys";
-import { invalidateManagedPostScheduleReads } from "../managed-post-cache";
 import type { useTelegramCalendarState } from "./use-telegram-calendar-state";
 import type { useTelegramCalendarModel } from "./use-telegram-calendar-model";
 import type { TelegramPostWorkspaceProps } from "./telegram-post-workspace-model";
 import type { useTelegramWorkspaceView } from "./use-telegram-workspace-view";
+import { usePostScheduleBatchJob } from "./use-post-schedule-batch-job";
 
 type Input = Pick<
   ReturnType<typeof useTelegramCalendarState>,
@@ -14,23 +12,13 @@ type Input = Pick<
   | "setCalendarBatchTimeChoiceByPostId"
   | "setCalendarBatchCustomTimeByPostId"
   | "calendarBatchBusy"
-  | "selectedCalendarDate"
   | "setCalendarBatchBusy"
 > &
-  Pick<
-    ReturnType<typeof useTelegramCalendarModel>,
-    "calendarBatchPlan" | "selectedCalendarDateLabel"
-  > &
-  Pick<TelegramPostWorkspaceProps, "channelId" | "channelPhotoUrl"> &
+  Pick<ReturnType<typeof useTelegramCalendarModel>, "calendarBatchPlan"> &
+  Pick<TelegramPostWorkspaceProps, "channelId"> &
   Pick<
     ReturnType<typeof useTelegramWorkspaceView>,
-    | "setProgress"
-    | "t"
-    | "locale"
-    | "clearProgress"
-    | "queryClient"
-    | "pushToast"
-    | "localizedApiError"
+    "t" | "pushToast" | "localizedApiError"
   >;
 
 export function useTelegramManualScheduling(input: Input) {
@@ -39,20 +27,14 @@ export function useTelegramManualScheduling(input: Input) {
     setCalendarBatchTimeChoiceByPostId,
     setCalendarBatchCustomTimeByPostId,
     calendarBatchBusy,
-    selectedCalendarDate,
     setCalendarBatchBusy,
     calendarBatchPlan,
-    selectedCalendarDateLabel,
     channelId,
-    channelPhotoUrl,
-    setProgress,
     t,
-    locale,
-    clearProgress,
-    queryClient,
     pushToast,
     localizedApiError,
   } = input;
+  const scheduleBatch = usePostScheduleBatchJob(channelId);
 
   const toggleCalendarBatchPostSelection = (postId: string) => {
     setCalendarBatchSelectedPostIds((current) => {
@@ -82,93 +64,15 @@ export function useTelegramManualScheduling(input: Input) {
   const scheduleCalendarBatch = async () => {
     const assignments = calendarBatchPlan.assignments;
     if (!assignments.length || calendarBatchBusy) return;
-    const progressId = `calendar-batch:${channelId}:${selectedCalendarDate}`;
     setCalendarBatchBusy(true);
-    setProgress({
-      id: progressId,
-      title: t("telegram.posts.calendar.scheduleDay"),
-      current: 0,
-      total: assignments.length,
-      message: t("telegram.posts.calendar.schedulingDay", {
-        count: assignments.length,
-        date: selectedCalendarDateLabel,
-      }),
-      iconUrl: channelPhotoUrl || undefined,
-    });
     try {
-      const result = await telegramChannelsApi.scheduleManagedPostsBatch(
-        channelId,
-        { items: assignments },
-        (item, current, total) => {
-          setProgress({
-            id: progressId,
-            title: t("telegram.posts.calendar.scheduleDay"),
-            current,
-            total,
-            message:
-              (locale === "en" ? item.message : null) ||
-              t("telegram.posts.calendar.schedulingPosts"),
-            iconUrl: channelPhotoUrl || undefined,
-          });
-        },
-      );
-      setProgress({
-        id: progressId,
-        title: t("telegram.posts.calendar.scheduleDay"),
-        current: result.total,
-        total: result.total,
-        message:
-          result.failedCount > 0
-            ? t("telegram.posts.calendar.finishedForDate", {
-                date: selectedCalendarDateLabel,
-              })
-            : t("telegram.posts.calendar.scheduledForDate", {
-                date: selectedCalendarDateLabel,
-              }),
-        completed: true,
-        successCount: result.successCount,
-        failedCount: result.failedCount,
-        skippedCount: result.skippedCount,
-        iconUrl: channelPhotoUrl || undefined,
-      });
-      window.setTimeout(() => clearProgress(progressId), 2800);
-      const successfulIds = new Set(
-        result.results
-          .filter((item) => item.success && item.action === "SCHEDULED")
-          .map((item) => item.postId),
-      );
+      const remaining = await scheduleBatch(assignments);
+      if (!remaining) return;
+      const asked = new Set(assignments.map(({ postId }) => postId));
       setCalendarBatchSelectedPostIds((current) =>
-        current.filter((postId) => !successfulIds.has(postId)),
-      );
-      await Promise.all([
-        invalidateManagedPostScheduleReads(queryClient, channelId),
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.managedLists(channelId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: ["telegram-managed-posts-calendar", channelId],
-        }),
-        queryClient.invalidateQueries({
-          queryKey: ["post-groups", channelId],
-        }),
-        queryClient.invalidateQueries({
-          queryKey: ["telegram-managed-post-link-targets", channelId],
-        }),
-      ]);
-      pushToast(
-        result.failedCount
-          ? t("telegram.posts.calendar.scheduleResult", {
-              successful: result.successCount,
-              failed: result.failedCount,
-            })
-          : t("telegram.posts.calendar.scheduledCountForDate", {
-              count: result.successCount,
-              date: selectedCalendarDateLabel,
-            }),
-        result.failedCount ? "info" : "success",
+        current.filter((postId) => !asked.has(postId) || remaining.has(postId)),
       );
     } catch (scheduleError) {
-      clearProgress(progressId);
       pushToast(
         localizedApiError(
           scheduleError,

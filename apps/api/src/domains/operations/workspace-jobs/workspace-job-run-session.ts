@@ -2,7 +2,7 @@ import type { Prisma, WorkspaceJob as WorkspaceJobRow } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   WorkspaceJobStop,
-  type WorkspaceJobRunContext,
+  type WorkspaceJobKeepingContext,
   type WorkspaceJobStopReason,
 } from './workspace-job-registry.service';
 
@@ -32,6 +32,7 @@ export class WorkspaceJobRunSession {
   private readonly token: string;
   private leaseUntil: number;
   private unsaved = false;
+  private kept?: { payload: Prisma.InputJsonValue; saved: boolean };
   /** Last write attempt. The claim itself counts, minus one progress gap. */
   private triedAt = Date.now() - PROGRESS_WRITE_GAP_MS;
   private renewTimer?: NodeJS.Timeout;
@@ -68,6 +69,11 @@ export class WorkspaceJobRunSession {
     return this.failed;
   }
 
+  /** The payload as the handler left it. */
+  get payload(): unknown {
+    return this.kept ? this.kept.payload : this.row.payload;
+  }
+
   /**
    * A checkpoint was passed and no progress reported since: a remote call
    * may have happened, with an outcome nobody recorded.
@@ -76,7 +82,7 @@ export class WorkspaceJobRunSession {
     return this.stepOpen;
   }
 
-  context(): WorkspaceJobRunContext {
+  context(): WorkspaceJobKeepingContext {
     const { row } = this;
     return {
       job: {
@@ -92,6 +98,10 @@ export class WorkspaceJobRunSession {
       },
       checkpoint: () => this.checkpoint(),
       progress: (update) => this.progress(update),
+      keep: (payload) => {
+        this.kept = { payload, saved: false };
+        this.unsaved = true;
+      },
     };
   }
 
@@ -157,6 +167,7 @@ export class WorkspaceJobRunSession {
       where: this.owned,
       data: {
         ...this.progressData(),
+        ...(this.kept?.saved === false && { payload: this.kept.payload }),
         ...outcome,
         leaseToken: null,
         leaseUntil: null,
@@ -215,17 +226,21 @@ export class WorkspaceJobRunSession {
     const leaseUntil = Date.now() + WORKSPACE_JOB_LEASE_MS;
     const withProgress = this.unsaved;
     this.unsaved = false;
+    const kept = this.kept?.saved === false ? this.kept : null;
+    if (kept) kept.saved = true;
     const [row] = await this.prisma.workspaceJob
       .updateManyAndReturn({
         where: this.owned,
         data: {
           leaseUntil: new Date(leaseUntil),
           ...(withProgress ? this.progressData() : {}),
+          ...(kept && { payload: kept.payload }),
         },
         select: { cancelRequestedAt: true },
       })
       .catch((error: unknown) => {
         this.unsaved ||= withProgress;
+        if (kept) kept.saved = false;
         throw error;
       });
     if (!row) this.stopReason = 'lease';

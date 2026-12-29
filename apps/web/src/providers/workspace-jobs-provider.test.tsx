@@ -279,6 +279,26 @@ describe("WorkspaceJobsProvider", () => {
     expect(server.get).not.toHaveBeenCalled();
   });
 
+  it("names the first post that was refused and says why", async () => {
+    const partial = job({
+      status: "PARTIAL",
+      failures: [
+        {
+          stepKey: "p1",
+          title: "Morning news",
+          channel: null,
+          error: { code: "TELEGRAM_POST_SCHEDULE_IN_PAST" },
+          retryable: false,
+        },
+      ],
+    });
+    server.active.mockResolvedValue([partial]);
+    await open();
+    expect(
+      screen.getByText(/Morning news: telegramPosts\.errors\.scheduleInPast/),
+    ).toBeVisible();
+  });
+
   it("sends a lost acknowledgement again without showing the outcome twice", async () => {
     const failed = job({ status: "FAILED" });
     server.active.mockResolvedValue([failed]);

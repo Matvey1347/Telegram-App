@@ -14,12 +14,12 @@ vi.mock("@/lib/api", async (original) => ({
 }));
 afterEach(() => vi.restoreAllMocks());
 
-it("adds the selected promo with its tracking link to the partner debt", async () => {
+it.each([false, true])("adds a partner debt with a repeated channel: %s", async (repeated) => {
   const promo = { id: "promo", title: "Ready promo", text: "Join {{invite_link}}", imageUrls: [], buttonRows: [], status: "active" };
   vi.spyOn(promosApi, "listPage").mockResolvedValue({ items: [promo], pagination: { totalPages: 1 } } as never);
   vi.spyOn(promosApi, "get").mockResolvedValue(promo as never);
   const pending = { id: "debt", side: "PARTNER", targetChannelId: "channel", placements: [], createdAt: "2029-01-01T00:00:00Z" } as CrossPromotionPendingPlacement;
-  const plan = { title: "VP" } as CrossPromotionPlan;
+  const plan = { title: "VP", targets: repeated ? [{ telegramChannelId: "channel", inviteLinkId: "previous" }] : [] } as CrossPromotionPlan;
   const submit = vi.fn().mockResolvedValue(undefined);
   renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <PendingPartnerModal plan={plan} pending={pending} channels={[{ id: "channel", title: "Our channel" } as TelegramChannel]} onClose={vi.fn()} onSubmit={submit} />
@@ -31,7 +31,7 @@ it("adds the selected promo with its tracking link to the partner debt", async (
   await userEvent.click(await screen.findByRole("option", { name: /Tracking link/ }));
   await userEvent.click(screen.getByRole("button", { name: "Add post" }));
   await waitFor(() => expect(submit).toHaveBeenCalledOnce());
-  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ target: { telegramChannelId: "channel", promoId: "promo", inviteLinkId: "link" }, placements: [], post: expect.objectContaining({ text: "Join https://t.me/+example" }) }));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ target: { ...(repeated ? { clientId: "debt" } : {}), telegramChannelId: "channel", promoId: "promo", inviteLinkId: "link" }, placements: [], post: expect.objectContaining({ text: "Join https://t.me/+example" }) }));
 });
 
 it("does not close the debt with a post that omits its tracking link", async () => {

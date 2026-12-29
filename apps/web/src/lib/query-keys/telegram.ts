@@ -186,6 +186,8 @@ export const telegramPostKeys = {
     search: string,
   ) => ["telegram-channel-posts", channelId, page, pageSize, search] as const,
   postGroups: (channelId: string) => ["post-groups", channelId] as const,
+  /** An opened group with its posts, of every channel. */
+  postGroupRoot: () => ["post-group"] as const,
 };
 
 export const telegramPublicationScheduleKeys = {

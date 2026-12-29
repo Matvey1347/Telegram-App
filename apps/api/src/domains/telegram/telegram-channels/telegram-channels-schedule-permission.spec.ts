@@ -15,6 +15,7 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 import { TelegramChannelGptContextExporter } from './telegram-channel-gpt-context-exporter.service';
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
 import { TelegramChannelPostJobsController } from './telegram-channel-post-jobs.controller';
+import { TelegramChannelRescheduleAdmissionService } from './telegram-channel-reschedule-admission.service';
 import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelsService } from './telegram-channels.service';
@@ -121,19 +122,19 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         scoped(TelegramChannelsService, (a) => ({
           scheduleManagedPost: spy('schedule', () => a),
           scheduleManagedPostForUser: spy('schedule', () => a),
-          scheduleManagedPostsBatch: spy('batch', () => a),
-          schedulePostGroupSequence: spy('sequence', () => a),
           publishPostGroup: spy('publishAll', () => a),
         })),
         scoped(TelegramPostCalendarPlannerService, (a) => ({
           apply: spy('apply', () => a),
           rerollDay: spy('reroll', () => a),
         })),
-        scoped(TelegramManagedPostScheduledResetService, (a) => ({
-          rescheduleChannelScheduledPosts: spy('rescheduleAll', () => a),
+        { provide: TelegramManagedPostScheduledResetService, useValue: {} },
+        scoped(TelegramChannelRescheduleAdmissionService, (a) => ({
+          admit: spy('rescheduleJob', () => a),
         })),
         scoped(TelegramPostScheduleBatchAdmissionService, (a) => ({
           admit: spy('batchJob', () => a),
+          admitSequence: spy('sequence', () => a),
         })),
         { provide: TelegramChannelGptContextExporter, useValue: {} },
         { provide: TelegramManagedPostRecoverySnapshotService, useValue: {} },
@@ -170,36 +171,20 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       '/telegram-channels/c1/managed-posts/p1/schedule-stream',
       'schedule',
     ],
-    ['batch', '/telegram-channels/c1/managed-posts/schedule-batch', 'batch'],
-    [
-      'batch-stream',
-      '/telegram-channels/c1/managed-posts/schedule-batch-stream',
-      'batch',
-    ],
     [
       'batch-job',
       '/telegram-channels/c1/managed-posts/schedule-batch-jobs',
       'batchJob',
     ],
     [
-      'sequence',
-      '/telegram-channels/post-groups/g1/schedule-sequence',
-      'sequence',
-    ],
-    [
-      'sequence-stream',
-      '/telegram-channels/post-groups/g1/schedule-sequence-stream',
+      'sequence-job',
+      '/telegram-channels/post-groups/g1/schedule-sequence-jobs',
       'sequence',
     ],
     [
-      'reschedule-all',
-      '/telegram-channels/c1/managed-posts/reschedule-all',
-      'rescheduleAll',
-    ],
-    [
-      'reschedule-all-stream',
-      '/telegram-channels/c1/managed-posts/reschedule-all-stream',
-      'rescheduleAll',
+      'reschedule-job',
+      '/telegram-channels/c1/managed-posts/reschedule-jobs',
+      'rescheduleJob',
     ],
     [
       'planner-apply',
@@ -247,6 +232,25 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       // Not a member of ws-a at all.
       await post(url, 'otherOwner', 'ws-a').expect(403);
       expect(calls).toEqual([call]);
+    },
+  );
+
+  it.each([
+    ['c1/managed-posts/schedule-batch', 'SCHEDULE_BATCH'],
+    ['c1/managed-posts/schedule-batch-stream', 'SCHEDULE_BATCH'],
+    ['post-groups/g1/schedule-sequence', 'SCHEDULE_SEQUENCE'],
+    ['post-groups/g1/schedule-sequence-stream', 'SCHEDULE_SEQUENCE'],
+    ['c1/managed-posts/reschedule-all', 'RESCHEDULE'],
+    ['c1/managed-posts/reschedule-all-stream', 'RESCHEDULE'],
+  ])(
+    '%s tells an out of date page to refresh and schedules nothing',
+    async (route, name) => {
+      const res = await post(`/telegram-channels/${route}`, 'scheduler');
+      expect(res.status).toBe(410);
+      expect(res.body).toMatchObject({
+        code: `TELEGRAM_POST_${name}_RETIRED`,
+      });
+      expect(calls).toEqual([]);
     },
   );
 

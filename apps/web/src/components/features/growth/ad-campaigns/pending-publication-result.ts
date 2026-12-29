@@ -13,6 +13,7 @@ export function matchesPendingPublication(plan: CrossPromotionPlan, pendingId: s
   const saved = (requested.target ? plan.publicationPost?.partnerPublications : plan.publicationPost?.publisherPublications)?.find((item) => item.id === pendingId);
   if (!saved) return false;
   if (requested.target && (!saved.target || saved.target.telegramChannelId !== requested.target.telegramChannelId
+    || (requested.target.clientId && saved.target.clientId !== requested.target.clientId)
     || saved.target.promoId !== requested.target.promoId || saved.target.inviteLinkId !== requested.target.inviteLinkId
     || saved.target.publisherChannelId !== requested.target.publisherChannelId)) return false;
   const post = { ...requested.post, title: requested.post.title?.trim() || plan.title };

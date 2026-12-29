@@ -26,16 +26,17 @@ type ConfirmProps = {
   actionLabel: string;
   description: string;
   requireConfirmation?: boolean;
+  suppressErrorToast?: (error: unknown) => boolean;
   onClose: () => void;
   onConfirm: () => void | Promise<unknown>;
 };
 
-function ImmediateAction({ open, locale, onClose, onConfirm }: ConfirmProps) {
+function ImmediateAction({ open, locale, onClose, onConfirm, suppressErrorToast }: ConfirmProps) {
   const t = financeConfirmCopy(locale);
   const feedback = useOptionalFinanceFeedback();
   const started = useRef(false);
-  const latest = useRef({ onClose, onConfirm, feedback, t });
-  latest.current = { onClose, onConfirm, feedback, t };
+  const latest = useRef({ onClose, onConfirm, feedback, t, suppressErrorToast });
+  latest.current = { onClose, onConfirm, feedback, t, suppressErrorToast };
   useEffect(() => {
     if (!open) {
       started.current = false;
@@ -44,14 +45,14 @@ function ImmediateAction({ open, locale, onClose, onConfirm }: ConfirmProps) {
     if (started.current) return;
     started.current = true;
     void (async () => {
-      const { onClose: close, onConfirm: run, feedback: fb, t: copy } = latest.current;
+      const { onClose: close, onConfirm: run, feedback: fb, t: copy, suppressErrorToast: suppress } = latest.current;
       try {
         await run();
         close();
         fb?.pushToast(copy.confirmDone, "success");
-      } catch {
+      } catch (error) {
         close();
-        fb?.pushToast(copy.confirmError, "error");
+        if (!suppress?.(error)) fb?.pushToast(copy.confirmError, "error");
       }
     })();
   }, [open]);

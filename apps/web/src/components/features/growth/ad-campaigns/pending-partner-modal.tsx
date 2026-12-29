@@ -39,7 +39,9 @@ export function PendingPartnerModal({ plan, pending, channels, onClose, onSubmit
   const submit = async () => {
     if (!ready || !post || inFlight.current) return;
     inFlight.current = true; setBusy(true);
-    try { await onSubmit({ post, placements: [], target: { telegramChannelId: channelId, promoId, inviteLinkId: linkId } }); onClose(); }
+    const repeated = plan.targets?.some((target) => target.telegramChannelId === channelId)
+      || plan.pendingPlacements?.some((item) => item.id !== pending.id && item.side === "PARTNER" && item.targetChannelId === channelId);
+    try { await onSubmit({ post, placements: [], target: { ...(repeated ? { clientId: pending.id } : {}), telegramChannelId: channelId, promoId, inviteLinkId: linkId } }); onClose(); }
     catch { setUncertain(true); }
     finally { inFlight.current = false; setBusy(false); }
   };

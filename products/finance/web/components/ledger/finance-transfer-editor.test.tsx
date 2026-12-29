@@ -98,6 +98,14 @@ describe("FinanceTransferEditor", () => {
     expect(screen.getByDisplayValue("Move")).toBeInTheDocument();
   });
 
+  it("explains a temporary import conflict and keeps the transfer draft", async () => {
+    apiMocks.updateTransfer.mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } } });
+    renderEditor({ editing: stored });
+    fireEvent.click(screen.getByRole("button", { name: "Save transfer" }));
+    expect(await screen.findByText("Import is in progress. Please try again in a minute.")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Move")).toBeInTheDocument();
+  });
+
   it("loads edit values when the parent switches the keyed editor from create to edit", () => {
     const client = new QueryClient();
     const editing: ConsumerFinanceTransfer = {
