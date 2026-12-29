@@ -5,6 +5,7 @@ import { useId, useLayoutEffect, useRef, type ComponentProps, type PointerEvent 
 import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useModalViewportHeight } from "../use-modal-viewport-height";
+import { FieldLabelScope } from "../field-frame";
 import { floatingMenuStyle } from "../select-shared";
 
 type Props = Omit<ComponentProps<typeof import("../modal").Modal>, "size" | "allowOverflow" | "compactTitle">
@@ -56,7 +57,7 @@ export function Modal({ open, onClose, title, closeLabel, headerAction, leadingH
     if (event.type === "pointerup" && distance > 85) close();
   };
   if (!open) return null;
-  return <dialog ref={ref} className="nx-layer" aria-labelledby={id} data-menu={anchor ? true : undefined}
+  return <FieldLabelScope labelled={false}><dialog ref={ref} className="nx-layer" aria-labelledby={id} data-menu={anchor ? true : undefined}
     onCancel={e => {
       if (e.target !== e.currentTarget) return;
       e.preventDefault();
@@ -112,5 +113,5 @@ export function Modal({ open, onClose, title, closeLabel, headerAction, leadingH
       {loading && <LoaderCircle aria-hidden className="absolute self-center top-1/2 animate-spin" />}
       {footer && <fieldset className="nx-footer" disabled={locked}>{footer}</fieldset>}
     </section>
-  </dialog>;
+  </dialog></FieldLabelScope>;
 }

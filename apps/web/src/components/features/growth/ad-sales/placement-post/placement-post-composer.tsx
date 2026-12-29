@@ -199,6 +199,7 @@ export function PlacementPostComposer({
           ) : null}
           {existingInputMode === "select" || canCreate ? (
             <Select
+              frameLabel={tx("Select post")}
               value={existingPostId ?? ""}
               onFocus={() => void onLoadPublishedPosts()}
               searchPlaceholder={tx("Search posts or paste a Telegram link")}

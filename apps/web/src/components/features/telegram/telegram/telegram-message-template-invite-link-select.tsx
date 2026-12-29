@@ -42,6 +42,7 @@ export function TelegramMessageTemplateInviteLinkSelect({
         onChange={onChange}
         disabled={register.isPending}
         placeholder={say("messageTemplates.link.select")}
+        frameLabel={say("messageTemplates.link.select")}
         options={options.map((link) => ({
           value: link.id,
           label: link.name,

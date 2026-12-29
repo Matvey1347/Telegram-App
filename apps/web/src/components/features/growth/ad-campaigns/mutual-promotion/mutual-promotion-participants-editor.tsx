@@ -117,6 +117,7 @@ export function MutualPromotionParticipantsEditor({
         value={selectedChannelIds}
         onChange={selectChannels}
         placeholder={tx("Select channels")}
+        frameLabel={tx("Channels")}
         searchPlaceholder={tx("Search your channels")}
         options={channels.map((channel) => ({
           value: channel.id,

@@ -137,15 +137,16 @@ export function CampaignInviteLinksSelect({
       const rule = windows[id] ?? {};
       const observation = observations.find((item) => item.inviteLinkId === id);
       return <div key={id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
-        <CustomSelect ariaLabel={`${tr("ads.invite_restriction_link", "Ссылка для ограничения")}: ${windowOption(id).label}`} value={id} searchable={false} options={[id, ...availableIds].map(windowOption)} onChange={(next) => {
+        <CustomSelect ariaLabel={`${tr("ads.invite_restriction_link", "Ссылка для ограничения")}: ${windowOption(id).label}`} frameLabel={tr("ads.invite_restriction_link", "Ссылка для ограничения")} value={id} searchable={false} options={[id, ...availableIds].map(windowOption)} onChange={(next) => {
           if (!next || next === id) return;
           onWindowChange(id, {});
           onWindowChange(next, rule);
           setOpenWindows((current) => [...new Set([...current.filter((item) => item !== id), next])]);
         }} />
-        <DateInput className="col-span-2 sm:col-span-1" aria-label={`${tr("ads.invite_count_from", "Считать с даты")}: ${windowOption(id).label}`} value={rule.fromDate || ""} onChange={(event) => onWindowChange(id, { ...rule, fromDate: event.target.value })} />
+        <DateInput className="col-span-2 sm:col-span-1" aria-label={`${tr("ads.invite_count_from", "Считать с даты")}: ${windowOption(id).label}`} frameLabel={tr("ads.invite_count_from", "Считать с даты")} value={rule.fromDate || ""} onChange={(event) => onWindowChange(id, { ...rule, fromDate: event.target.value })} />
         <CustomSelect
           ariaLabel={`${tr("ads.invite_request_count", "Подсчёт заявок")}: ${windowOption(id).label}`}
+          frameLabel={tr("ads.invite_request_count", "Подсчёт заявок")}
           value={rule.currentRequests ? "current" : "period"}
           searchable={false}
           options={[{ value: "period", label: tr("ads.invite_requests_from", "Заявки с даты") }, { value: "current", label: tr("ads.invite_current_requests", "Текущие заявки") }]}

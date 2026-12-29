@@ -57,8 +57,7 @@ export function FilterWindow({ model: m, onClose, children }: { model: FinanceOv
       options={categories.map(item => ({ value: item.id, label: label(item) }))} />
     <Heading>{t("money.period")}</Heading>
     {dates.map(([key, label]) => <div key={key} className={styles.date}>
-      <span>{label}</span>
-      <DateInput className={styles.dateButton} aria-label={label} placeholder={t("money.anyDate")} value={m.period[key]} onChange={e => setPeriod({ ...m.period, [key]: e.target.value })} />
+      <DateInput aria-label={label} placeholder={t("money.anyDate")} value={m.period[key]} onChange={e => setPeriod({ ...m.period, [key]: e.target.value })} />
     </div>)}
     {children}
   </Window>;

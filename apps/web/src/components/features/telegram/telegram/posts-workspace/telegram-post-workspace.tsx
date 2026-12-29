@@ -345,6 +345,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
                   {editing.title}
                 </p>
                 <Input
+                  aria-label={t("telegram.posts.editor.restoreConfirmTitle")}
                   value={restoreConfirmationValue}
                   onChange={(event) =>
                     setRestoreConfirmationValue(event.target.value)

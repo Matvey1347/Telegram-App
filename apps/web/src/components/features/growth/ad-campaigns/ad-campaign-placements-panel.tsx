@@ -4,7 +4,7 @@ import type { AdPlacementCheckResult, AdPlacementObservationItem, CrossPromotion
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pagination } from "@/components/ui/pagination";
-import { Button, Card } from "@/components/ui/primitives";
+import { Button, Card, Input } from "@/components/ui/primitives";
 import { useAuth } from "@/hooks/use-auth";
 import { adCampaignsApi } from "@/lib/api";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
@@ -103,12 +103,12 @@ export function PlacementsPanel(props: { campaignId: string } | { planId: string
             check.mutate();
           }}
         >
-          <input
+          <Input
             aria-label={tx("Extra channels")}
             placeholder={tx("@channel, t.me/channel (optional)")}
             value={channels}
             onChange={(event) => setChannels(event.target.value)}
-            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+            className="min-w-0 flex-1"
           />
           <Button type="submit" disabled={check.isPending}>
             {check.isPending ? tx("Checking...") : tx("Check channels")}

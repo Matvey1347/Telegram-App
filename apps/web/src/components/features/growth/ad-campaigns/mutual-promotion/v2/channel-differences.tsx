@@ -28,9 +28,9 @@ export function ChannelDifferences({ item, ids, channels, products, onChange, on
       return <div key={id} className={styles.exit}>
         <header><Avatar channel small name={title} photoUrl={channel?.photoUrl} /><b>{channelName(title)}</b></header>
         <div className={styles.fields}>
-          <DateInput value={settings.dates?.[id] || item.date} aria-label={`${say("Дата", "Date")}: ${title}`} onChange={(event) => onChange(id, "dates", event.target.value)} />
-          <TimeInput value={settings.times[id] || item.time} aria-label={`${say("Время", "Time")}: ${title}`} onChange={(event) => onChange(id, "times", event.target.value)} />
-          {formats.length > 0 && <Select value={settings.formatIds[id] ?? ""} aria-label={`${say("Формат", "Format")}: ${title}`} onChange={(event) => onChange(id, "formatIds", event.target.value)}>
+          <DateInput value={settings.dates?.[id] || item.date} aria-label={`${say("Дата", "Date")}: ${title}`} frameLabel={say("Дата", "Date")} onChange={(event) => onChange(id, "dates", event.target.value)} />
+          <TimeInput value={settings.times[id] || item.time} aria-label={`${say("Время", "Time")}: ${title}`} frameLabel={say("Время", "Time")} onChange={(event) => onChange(id, "times", event.target.value)} />
+          {formats.length > 0 && <Select value={settings.formatIds[id] ?? ""} aria-label={`${say("Формат", "Format")}: ${title}`} frameLabel={say("Формат", "Format")} onChange={(event) => onChange(id, "formatIds", event.target.value)}>
             <option value="" hidden>{say("Формат", "Format")}</option>
             {formats.map((one) => <option key={one.id} value={one.id}>{adProductLabel(one.name, locale === "ru")}</option>)}
           </Select>}

@@ -8,6 +8,7 @@ import { iconsApi, type Icon, type ResolvedEmoji } from "@/lib/api";
 import { iconToResolvedEmoji } from "@/lib/resolved-emoji";
 import type { EmojiIcon } from "@/lib/emoji-icons";
 import { Button, Input } from "@/components/ui/primitives";
+import { FieldLabelScope } from "@/components/ui/field-frame";
 import { IconAvatar } from "./icon-avatar";
 import { useIconPickerMutations } from "./use-icon-picker-mutations";
 import { type IconPickerAnchor, useIconPickerPosition } from "./use-icon-picker-position";
@@ -338,7 +339,7 @@ export function IconPicker({
 
       {open && placement
         ? createPortal(
-            <div
+            <FieldLabelScope labelled={false}><div
               ref={panelRef}
               role={anchor ? "dialog" : undefined}
               aria-label={anchor ? resolvedButtonLabel : undefined}
@@ -493,7 +494,7 @@ export function IconPicker({
                   />
                 ) : null}
               </div>
-            </div>,
+            </div></FieldLabelScope>,
             placement.host,
           )
         : null}

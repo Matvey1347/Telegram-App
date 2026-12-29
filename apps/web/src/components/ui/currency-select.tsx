@@ -14,6 +14,7 @@ export function CurrencySelect({
   emptyLabel,
   placeholder,
   compact,
+  frameLabel,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -25,6 +26,7 @@ export function CurrencySelect({
   placeholder?: string;
   /** Inside a money field: short names and a menu wider than its button. */
   compact?: boolean;
+  frameLabel?: string | false;
 }) {
   const options = Array.from(
     new Set([value, ...currencies].filter(Boolean)),
@@ -38,6 +40,7 @@ export function CurrencySelect({
       onChange={(next) => onChange(next.toUpperCase())}
       disabled={disabled}
       ariaLabel={ariaLabel}
+      frameLabel={frameLabel}
       emptyLabel={emptyLabel}
       placeholder={placeholder}
       className={compact ? "w-full" : undefined}

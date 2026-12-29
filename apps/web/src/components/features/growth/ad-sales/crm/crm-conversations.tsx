@@ -245,6 +245,7 @@ export function CrmConversations({
             value={effectiveAccountId}
             onChange={setAccountId}
             placeholder={senderPlaceholder}
+            frameLabel={tx("Select an MTProto account")}
             searchable={connectedAccounts.length > 5}
             options={connectedAccounts.map((account) => ({
               value: account.id,

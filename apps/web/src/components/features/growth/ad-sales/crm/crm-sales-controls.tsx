@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { BellRing, CircleHelp } from "lucide-react";
 import { CRM_MANUAL_SALES_STATUSES, type CrmManualSalesStatus } from "@telegram-system/shared";
-import { Button, CustomSelect, Modal } from "@/components/ui/primitives";
+import { Button, CustomSelect, FormField, Modal } from "@/components/ui/primitives";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
 import { useCrmSalesWorkflow } from "@/lib/features/growth/use-crm-sales-workflow";
 import { formatDateTime } from "@/lib/date-format";
@@ -27,11 +27,10 @@ export function CrmSalesControls({ conversationId, compact = false, menuOpen, on
   const showStatus = data?.conversationState !== "ARCHIVED";
   const reminder = data?.nextFollowUp;
   const statusControl = <div className="space-y-2">
-    <span className="block text-xs text-neutral-400">{t("crmSales.salesStatus")}</span>
-    <CustomSelect ariaLabel={t("crmSales.salesStatus")} value={data?.manualStatus && statuses.some((status) => status === data.manualStatus) ? data.manualStatus : ""} searchable={false}
+    <FormField label={t("crmSales.salesStatus")}><CustomSelect ariaLabel={t("crmSales.salesStatus")} value={data?.manualStatus && statuses.some((status) => status === data.manualStatus) ? data.manualStatus : ""} searchable={false}
       className="[&_button]:min-h-11" dropdownClassName="[&_button]:min-h-11"
       disabled={!canEdit || workflow.pending} onChange={(value) => { if (canEdit && !workflow.pending) workflow.mutation.mutate({ kind: "status", input: { manualStatus: (value || null) as CrmManualSalesStatus | null } }, { onSuccess: () => setModal(null) }); }}
-      options={[{ value: "", label: t("crmSales.status.automatic") }, ...statuses.map((status) => ({ value: status, label: salesStatusLabel(status, t) }))]} />
+      options={[{ value: "", label: t("crmSales.status.automatic") }, ...statuses.map((status) => ({ value: status, label: salesStatusLabel(status, t) }))]} /></FormField>
     <p className="text-xs leading-5 text-neutral-500">{t("crmSales.manualHint")}</p>
   </div>;
   const error = workflow.mutation.error ? <p role="alert" className="text-xs text-rose-300">{t("crmSales.saveError")}</p> : null;

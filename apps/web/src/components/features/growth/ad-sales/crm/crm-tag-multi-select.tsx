@@ -43,6 +43,7 @@ export function CrmTagMultiSelect({
   return (
     <MultiSelect
       fitMenuContent
+      frameLabel={placeholder}
       value={value}
       onChange={onChange}
       disabled={disabled}

@@ -406,6 +406,7 @@ export function ManagedPostTelegramLink({
             </p>
             <Input
               type="url"
+              aria-label={t("telegram.posts.telegramLink.linkTitle")}
               value={telegramUrl}
               onChange={(event) => setTelegramUrl(event.target.value)}
               placeholder="https://t.me/c/123456/789"
