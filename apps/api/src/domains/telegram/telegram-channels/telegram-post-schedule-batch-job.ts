@@ -213,8 +213,9 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
             })),
           },
           async (item) => {
+            if (!('success' in item)) return;
             if (item.success) completed += 1;
-            else if ('postId' in item && item.postId) {
+            else {
               fail(
                 item.postId,
                 {
