@@ -22,7 +22,9 @@ export async function readMissingFutureEvidence(
   if (
     !expected.senderTelegramUserId ||
     !expected.scheduledIds.length ||
-    expected.scheduledIds.some((id) => !/^[1-9]\d*$/.test(id)) ||
+    expected.scheduledIds.some(
+      (id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)),
+    ) ||
     !expected.text.trim() ||
     !Number.isFinite(+expected.createdAt) ||
     !Number.isFinite(+expected.scheduledAt) ||
@@ -47,6 +49,12 @@ export async function readMissingFutureEvidence(
       )
     )
       throw refuse();
+    const exact = await mtproto.getScheduledMessagesByIds({
+      ...connection,
+      messageIds: expected.scheduledIds,
+      requireCompleteResponse: true,
+    });
+    if (exact.length) throw refuse();
     const history = await mtproto.getManagedPostMessages({
       ...connection,
       scheduledQueueSender: expected.senderTelegramUserId,
