@@ -187,7 +187,7 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
     </div>}
     <div {...(dataAttribute ? { [dataAttribute]: "" } : {})} className={`flex min-w-0 items-center gap-0.5 [&>button]:max-lg:!size-8 ${className ?? ""}`}>
       {leading}
-      <div className={`order-1 flex min-w-0 flex-1 items-end rounded-3xl border px-1 [&_button]:max-lg:!size-8 ${colors.editor}`}>
+      <div className={`order-1 flex min-w-0 flex-1 items-center rounded-3xl border px-1 [&_button]:max-lg:!size-8 ${colors.editor}`}>
       <div ref={editor} role="textbox" aria-label={tx("Message text")} tabIndex={disabled ? -1 : 0} aria-multiline="true" aria-placeholder={placeholder} aria-disabled={disabled || undefined} contentEditable={!disabled} suppressContentEditableWarning data-placeholder={placeholder} onInput={() => { if (!composing.current) commit(); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; commit(); }} onMouseUp={remember} onKeyUp={remember} onBlur={remember} onContextMenu={() => { remember(); if (selection.current && !selection.current.collapsed) setFormatOpen(true); }} onPaste={(event) => {
         event.preventDefault(); remember();
         const text = event.clipboardData.getData("text/plain");
