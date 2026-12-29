@@ -22,7 +22,7 @@ function Action({ label, children, disabled, onClick }: { label: string; childre
   return <button type="button" aria-label={label} title={label} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={onClick} className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50 ${composerIcon}`}>{children}</button>;
 }
 
-export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit, leading, trailing, expanded = false, focusOnMount = false }: {
+export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit, leading, trailing, expanded = false, focusOnMount = false, className, dataAttribute }: {
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
@@ -32,6 +32,8 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
   trailing?: ReactNode;
   expanded?: boolean;
   focusOnMount?: boolean;
+  className?: string;
+  dataAttribute?: string;
 }) {
   const tx = useUiText();
   const t = useCrmSalesCopy();
@@ -183,9 +185,9 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
       <Button type="button" disabled={disabled || !/^(?:https?:\/\/|mailto:)[^\s)]+$/i.test(link.trim())}
         onClick={() => { format("link", link.trim()); setLink(null); }}>{t("crmThread.insertLink")}</Button>
     </div>}
-    <div className="flex min-w-0 items-end gap-0.5 [&>button]:max-lg:!size-8">
+    <div {...(dataAttribute ? { [dataAttribute]: "" } : {})} className={`flex min-w-0 items-center gap-0.5 [&>button]:max-lg:!size-8 ${className ?? ""}`}>
       {leading}
-      <div className={`order-1 flex min-w-0 flex-1 items-end rounded-3xl border px-1 [&_button]:max-lg:!size-8 ${colors.editor}`}>
+      <div className={`order-1 flex min-w-0 flex-1 items-center rounded-3xl border px-1 [&_button]:max-lg:!size-8 ${colors.editor}`}>
       <div ref={editor} role="textbox" aria-label={tx("Message text")} tabIndex={disabled ? -1 : 0} aria-multiline="true" aria-placeholder={placeholder} aria-disabled={disabled || undefined} contentEditable={!disabled} suppressContentEditableWarning data-placeholder={placeholder} onInput={() => { if (!composing.current) commit(); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; commit(); }} onMouseUp={remember} onKeyUp={remember} onBlur={remember} onContextMenu={() => { remember(); if (selection.current && !selection.current.collapsed) setFormatOpen(true); }} onPaste={(event) => {
         event.preventDefault(); remember();
         const text = event.clipboardData.getData("text/plain");

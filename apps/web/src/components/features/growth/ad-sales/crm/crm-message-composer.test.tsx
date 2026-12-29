@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelMessageTemplatesApi } from "@/lib/features/telegram/telegram-channel-message-templates-api";
 import { renderSavedTelegramMessageTemplate } from "@/components/features/telegram/telegram/render-saved-telegram-message-template";
-import { act, fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render as renderView, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -47,7 +49,7 @@ describe("CRM message composer drafts", () => {
     render(<Dialog />);
     const inbox = screen.getByTestId("inbox");
     const input = screen.getByRole("textbox", { name: "Message text" });
-    expect(input.closest("[class*='--chat-safe-bottom']")).not.toBeNull();
+    expect(input.closest("[class*='pb-']")).not.toBeNull();
     expect(inbox.style.getPropertyValue("--chat-safe-bottom")).toContain("safe-area-inset-bottom");
     act(() => { input.focus(); viewport.height = 500; viewport.dispatchEvent(new Event("resize")); });
     expect(inbox.style.getPropertyValue("--chat-safe-bottom")).toBe("0px");
@@ -332,6 +334,22 @@ describe("CRM message composer drafts", () => {
 });
 
 describe("CRM message composer send constraints", () => {
+  it("keeps the message field and actions on one centered mobile row", () => {
+    vi.stubGlobal("innerWidth", 390);
+    render(composer(vi.fn().mockResolvedValue(false)));
+    const composerGroup = screen.getByRole("group", { name: "Message composer" });
+    expect(composerGroup).toHaveAttribute("data-crm-composer");
+    const row = composerGroup.querySelector<HTMLElement>("[data-crm-composer-row]");
+    expect(row).not.toBeNull();
+    expect(row!.className.split(/\s+/)).toContain("items-center");
+    expect(screen.getByRole("textbox", { name: "Message text" }).parentElement?.className.split(/\s+/)).toContain("items-center");
+    expect(composerGroup.className.split(/\s+/)).toContain("pb-2");
+    const inboxCss = readFileSync(resolve(__dirname, "crm-inbox.module.css"), "utf8");
+    expect(inboxCss).toContain("var(--chat-safe-bottom, env(safe-area-inset-bottom))");
+    expect(inboxCss).toMatch(/\.crmComposer\s*\{[\s\S]*?margin:\s*0\.25rem max\(0\.5rem, env\(safe-area-inset-right\)\) max\(0\.5rem, var/);
+    vi.unstubAllGlobals();
+  });
+
   it("formats selected text and sends the formatted draft", async () => {
     const send = vi.fn().mockResolvedValue(false);
     render(composer(send));
