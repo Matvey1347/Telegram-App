@@ -1,7 +1,5 @@
 import { ConflictException } from '@nestjs/common';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
-import { normalizeManagedPostMarkup } from './telegram-managed-post-identity-text';
-import { nativePostContentMatch } from './telegram-managed-post-rescheduler-repair';
 
 type Connection = Parameters<TelegramMtprotoClient['getScheduledHistory']>[0];
 
@@ -12,7 +10,6 @@ export async function readMissingFutureEvidence(
   expected: {
     senderTelegramUserId: string;
     scheduledIds: string[];
-    text: string;
     createdAt: Date;
     scheduledAt: Date;
   },
@@ -25,7 +22,6 @@ export async function readMissingFutureEvidence(
     expected.scheduledIds.some(
       (id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)),
     ) ||
-    !expected.text.trim() ||
     !Number.isFinite(+expected.createdAt) ||
     +expected.createdAt > Date.now() ||
     !Number.isFinite(+expected.scheduledAt) ||
@@ -33,29 +29,20 @@ export async function readMissingFutureEvidence(
   )
     throw refuse();
   try {
-    const text = normalizeManagedPostMarkup(expected.text);
-    if (!text) throw refuse();
-    const similar = nativePostContentMatch(text);
-    const matches = (message: { text: string; hasMedia: boolean }) =>
-      (message.hasMedia && !message.text) || similar(message);
     const queue = await mtproto.getScheduledHistory({
       ...connection,
       expectedTelegramUserId: expected.senderTelegramUserId,
       requirePostingAccess: true,
     });
-    if (
-      queue.some(
-        (message) =>
-          expected.scheduledIds.includes(message.id) || matches(message),
-      )
-    )
-      throw refuse();
+    // A changed or moved message can have different content and an ID we have
+    // never recorded. Until it can be attributed, it is not proof of absence.
+    if (!Array.isArray(queue) || queue.length) throw refuse();
     const exact = await mtproto.getScheduledMessagesByIds({
       ...connection,
       messageIds: expected.scheduledIds,
       requireCompleteResponse: true,
     });
-    if (exact.length) throw refuse();
+    if (!Array.isArray(exact) || exact.length) throw refuse();
     const history = await mtproto.getManagedPostMessages({
       ...connection,
       scheduledQueueSender: expected.senderTelegramUserId,
@@ -64,15 +51,14 @@ export async function readMissingFutureEvidence(
       recentPublishedFrom: expected.createdAt,
     });
     if (
-      !history.scheduledQueue ||
-      history.scheduledQueue.some(
-        (message) =>
-          expected.scheduledIds.includes(message.id) || matches(message),
-      ) ||
+      !Array.isArray(history.scheduledQueue) ||
+      history.scheduledQueue.length ||
       !history.scheduledLookupComplete ||
       !history.recentPublishedComplete ||
+      !Array.isArray(history.scheduled) ||
       history.scheduled.length ||
-      history.recentPublished.some(matches) ||
+      !Array.isArray(history.recentPublished) ||
+      history.recentPublished.length ||
       Date.now() >= +expected.scheduledAt - 15_000
     )
       throw refuse();

@@ -26,7 +26,6 @@ it('reads the original queue before exact lookup and complete history', async ()
     readMissingFutureEvidence(mtproto as never, {} as never, {
       senderTelegramUserId: '42',
       scheduledIds: ['123'],
-      text: 'Example post',
       createdAt: new Date('2026-01-01'),
       scheduledAt: new Date(Date.now() + 60000),
     }),
@@ -46,10 +45,86 @@ it('reads the original queue before exact lookup and complete history', async ()
   );
 });
 
+it('refuses unattributed history even if its content differs from the original', async () => {
+  const mtproto = {
+    getScheduledHistory: jest.fn().mockResolvedValue([]),
+    getScheduledMessagesByIds: jest.fn().mockResolvedValue([]),
+    getManagedPostMessages: jest.fn().mockResolvedValue({
+      scheduledLookupComplete: true,
+      recentPublishedComplete: true,
+      scheduledQueue: [],
+      scheduled: [],
+      recentPublished: [{ id: '10', text: '', hasMedia: true }],
+    }),
+  };
+  await expect(
+    readMissingFutureEvidence(mtproto as never, {} as never, {
+      senderTelegramUserId: '42',
+      scheduledIds: ['123'],
+      createdAt: new Date('2026-01-01'),
+      scheduledAt: new Date(Date.now() + 60000),
+    }),
+  ).rejects.toThrow('Telegram absence could not be established.');
+});
+
+it('refuses unrelated-looking queued content that could be a moved edited post', async () => {
+  const mtproto = {
+    getScheduledHistory: jest.fn().mockResolvedValue([
+      {
+        id: '99',
+        text: 'Different text',
+        hasMedia: false,
+        date: new Date().toISOString(),
+      },
+    ]),
+    getScheduledMessagesByIds: jest.fn().mockResolvedValue([]),
+    getManagedPostMessages: jest.fn().mockResolvedValue({
+      scheduledLookupComplete: true,
+      recentPublishedComplete: true,
+      scheduledQueue: [],
+      scheduled: [],
+      recentPublished: [],
+    }),
+  };
+  await expect(
+    readMissingFutureEvidence(mtproto as never, {} as never, {
+      senderTelegramUserId: '42',
+      scheduledIds: ['123'],
+      createdAt: new Date('2026-01-01'),
+      scheduledAt: new Date(Date.now() + 60000),
+    }),
+  ).rejects.toThrow('Telegram absence could not be established.');
+});
+
+it('refuses a sender queue containing a message with an unknown date', async () => {
+  const mtproto = {
+    getScheduledHistory: jest
+      .fn()
+      .mockResolvedValue([{ id: '9', text: '', hasMedia: false, date: null }]),
+    getScheduledMessagesByIds: jest.fn().mockResolvedValue([]),
+    getManagedPostMessages: jest.fn().mockResolvedValue({
+      scheduledLookupComplete: true,
+      recentPublishedComplete: true,
+      scheduledQueue: [],
+      scheduled: [],
+      recentPublished: [],
+    }),
+  };
+  await expect(
+    readMissingFutureEvidence(mtproto as never, {} as never, {
+      senderTelegramUserId: '42',
+      scheduledIds: ['123'],
+      createdAt: new Date('2026-01-01'),
+      scheduledAt: new Date(Date.now() + 60000),
+    }),
+  ).rejects.toThrow('Telegram absence could not be established.');
+});
+
 it.each([
   ['incomplete exact lookup', { scheduledLookupComplete: false }],
   ['incomplete history', { recentPublishedComplete: false }],
   ['missing sender queue', { scheduledQueue: undefined }],
+  ['malformed sender queue', { scheduledQueue: {} }],
   [
     'exact ID still present',
     { scheduled: [{ id: '123', text: '', hasMedia: false }] },
@@ -83,7 +158,6 @@ it.each([
     readMissingFutureEvidence(mtproto as never, {} as never, {
       senderTelegramUserId: '42',
       scheduledIds: ['123'],
-      text: 'Example post',
       createdAt: new Date('2026-01-01'),
       scheduledAt: new Date(Date.now() + 60000),
     }),
@@ -108,7 +182,6 @@ it('refuses an exact lookup that found the scheduled message even without a date
     readMissingFutureEvidence(mtproto as never, {} as never, {
       senderTelegramUserId: '42',
       scheduledIds: ['123'],
-      text: 'Example post',
       createdAt: new Date('2026-01-01'),
       scheduledAt: new Date(Date.now() + 60000),
     }),
@@ -131,7 +204,6 @@ it('refuses an ID that the exact lookup cannot safely represent', async () => {
     readMissingFutureEvidence(mtproto as never, {} as never, {
       senderTelegramUserId: '42',
       scheduledIds: ['9007199254740993'],
-      text: 'Example post',
       createdAt: new Date('2026-01-01'),
       scheduledAt: new Date(Date.now() + 60000),
     }),
@@ -154,7 +226,6 @@ it('does not use a future creation time as a complete history cutoff', async () 
     readMissingFutureEvidence(mtproto as never, {} as never, {
       senderTelegramUserId: '42',
       scheduledIds: ['123'],
-      text: 'Example post',
       createdAt: new Date(Date.now() + 30000),
       scheduledAt: new Date(Date.now() + 60000),
     }),

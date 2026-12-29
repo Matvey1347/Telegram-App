@@ -491,8 +491,8 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
         </div>
       ) : null}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
-        {editingMeta?.origin === "SYSTEM" && editingMeta.status === "SCHEDULED" && editingMeta.scheduleMode === "TELEGRAM_NATIVE" && editingMeta.telegramScheduledMessageIds.length > 0 && editingMeta.scheduledAt && Date.parse(editingMeta.scheduledAt) > Date.now() ? (
-          <RecoverMissingPostButton channelId={channelId} postId={editingMeta.id} disabled={editorIsSaving || !access.schedule} />
+        {editingMeta?.origin === "SYSTEM" && editingMeta.status === "SCHEDULED" && editingMeta.scheduleMode === "TELEGRAM_NATIVE" && editingMeta.telegramScheduledMessageIds.length > 0 && editingMeta.scheduledAt ? (
+          <RecoverMissingPostButton key={editingMeta.id} channelId={channelId} postId={editingMeta.id} disabled={editorIsSaving || !access.schedule} />
         ) : null}
         {editing || canReturnScheduledPostToDraft ? (
           <div className="flex min-w-0 gap-2">

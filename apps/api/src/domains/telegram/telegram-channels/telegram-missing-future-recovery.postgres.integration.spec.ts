@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { type PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { recoverMissingFuturePost } from './telegram-missing-future-recovery';
 
@@ -317,5 +317,84 @@ integration('future missing native recovery', () => {
     expect(
       await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } }),
     ).toMatchObject({ sourceType: 'MTPROTO', scheduledAt: past });
+  });
+
+  it.each(['ADVERTISE', 'MUTUAL_PROMOTION'])(
+    'refuses a %s system-group post',
+    async (systemKey) => {
+      const post = await db.telegramManagedPost.findUniqueOrThrow({
+        where: { id: postId },
+      });
+      const group = await db.postGroup.create({
+        data: {
+          workspaceId,
+          telegramChannelId: channelId,
+          createdByMemberId: post.assignedMemberId,
+          title: 'Protected',
+          isSystem: true,
+          systemKey,
+        },
+      });
+      await db.telegramManagedPost.update({
+        where: { id: postId },
+        data: { groupId: group.id },
+      });
+      await expect(fixture().recover()).rejects.toThrow();
+      expect(
+        await db.telegramManagedPost.findUniqueOrThrow({
+          where: { id: postId },
+        }),
+      ).toMatchObject({ sourceType: 'MTPROTO', scheduledAt: at });
+    },
+  );
+
+  it('refuses if the group becomes protected while Telegram is being read', async () => {
+    const post = await db.telegramManagedPost.findUniqueOrThrow({
+      where: { id: postId },
+    });
+    const group = await db.postGroup.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        createdByMemberId: post.assignedMemberId,
+        title: 'Ordinary',
+      },
+    });
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: { groupId: group.id },
+    });
+    const { recover, mtproto } = fixture();
+    mtproto.getManagedPostMessages.mockImplementation(async () => {
+      await db.postGroup.update({
+        where: { id: group.id },
+        data: { systemKey: 'ADVERTISE' },
+      });
+      return {
+        scheduledLookupComplete: true,
+        recentPublishedComplete: true,
+        scheduledQueue: [],
+        scheduled: [],
+        recentPublished: [],
+      };
+    });
+    await expect(recover()).rejects.toThrow();
+    expect(
+      await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } }),
+    ).toMatchObject({ sourceType: 'MTPROTO', scheduledAt: at });
+  });
+
+  it('reports a serialization conflict as a conflict rather than an internal error', async () => {
+    const transaction = jest.spyOn(db, '$transaction').mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Conflict', {
+        code: 'P2034',
+        clientVersion: 'test',
+      }),
+    );
+    try {
+      await expect(fixture().recover()).rejects.toMatchObject({ status: 409 });
+    } finally {
+      transaction.mockRestore();
+    }
   });
 });

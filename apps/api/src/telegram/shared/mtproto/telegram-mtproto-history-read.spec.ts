@@ -34,12 +34,50 @@ function transport() {
 }
 
 describe('Telegram history completeness transport', () => {
+  it('does not claim complete history when a returned message has no date', async () => {
+    const { client, remote } = transport();
+    remote.getMessages.mockResolvedValue([{ id: 4 }]);
+    const result = await client.getManagedPostMessages({
+      ...credentials,
+      publishedMessageIds: [],
+      scheduledMessageIds: [],
+      recentPublishedFrom: from,
+    });
+    expect(result.recentPublishedComplete).toBe(false);
+  });
+
+  it('does not claim complete history when a returned date is invalid', async () => {
+    let complete = true;
+    await readTelegramHistoryFromCutoff(
+      () => Promise.resolve([{ id: 1, date: 'invalid' }]),
+      {
+        postsFrom: from,
+        onComplete: (value) => {
+          complete = value;
+        },
+      },
+      {
+        maxPostBackfillLimit: 10,
+        pageSize: 10,
+        toFiniteNumber: Number,
+        toTelegramDate: () => new Date('invalid'),
+      },
+    );
+    expect(complete).toBe(false);
+  });
+
   it('rejects a strict scheduled-ID response with an unrelated empty message', async () => {
     const { client, remote } = transport();
-    remote.invoke.mockResolvedValue({ messages: [new Api.MessageEmpty({ id: 124 })] });
-    await expect(client.getScheduledMessagesByIds({
-      ...credentials, messageIds: ['123'], requireCompleteResponse: true,
-    })).rejects.toThrow('unexpected scheduled message');
+    remote.invoke.mockResolvedValue({
+      messages: [new Api.MessageEmpty({ id: 124 })],
+    });
+    await expect(
+      client.getScheduledMessagesByIds({
+        ...credentials,
+        messageIds: ['123'],
+        requireCompleteResponse: true,
+      }),
+    ).rejects.toThrow('unexpected scheduled message');
   });
 
   it('treats a link preview as text and a photo as media in scheduled and channel reads', async () => {
@@ -141,8 +179,12 @@ describe('Telegram history completeness transport', () => {
 
   it('rejects a publishing queue read before retrieving the queue when posting is unavailable', async () => {
     const { client, remote } = transport();
-    await expect(client.getScheduledHistory({ ...credentials, requirePostingAccess: true }))
-      .rejects.toThrow('posting rights');
+    await expect(
+      client.getScheduledHistory({
+        ...credentials,
+        requirePostingAccess: true,
+      }),
+    ).rejects.toThrow('posting rights');
     expect(remote.invoke).not.toHaveBeenCalled();
   });
 
@@ -218,9 +260,13 @@ describe('Telegram history completeness transport', () => {
       peerId: new Api.PeerChannel({ channelId }),
       date: 1_800_000_000,
       message: 'Link',
-      entities: [new Api.MessageEntityTextUrl({
-        offset: 0, length: 4, url: 'https://example.invalid/original',
-      })],
+      entities: [
+        new Api.MessageEntityTextUrl({
+          offset: 0,
+          length: 4,
+          url: 'https://example.invalid/original',
+        }),
+      ],
     });
     let remoteMessage = original;
     remote.getInputEntity.mockResolvedValue(
@@ -239,25 +285,34 @@ describe('Telegram history completeness transport', () => {
       ...credentials,
       messageIds: ['17'],
       scheduleAt: new Date(Date.now() + 300_000),
-      beforeDelete: async () => {
+      beforeDelete: () => {
         remoteMessage = new Api.Message({
           id: original.id,
           peerId: new Api.PeerChannel({ channelId }),
           date: 1_800_000_000,
           message: original.message,
-          entities: [new Api.MessageEntityTextUrl({
-            offset: 0, length: 4, url: 'https://example.invalid/edited',
-          })],
+          entities: [
+            new Api.MessageEntityTextUrl({
+              offset: 0,
+              length: 4,
+              url: 'https://example.invalid/edited',
+            }),
+          ],
         });
+        return Promise.resolve();
       },
       verifyBeforeDelete: (messages: { cancellationIdentity?: string }[]) => {
         if (messages[0]?.cancellationIdentity !== prior.cancellationIdentity)
           throw new Error('Original changed after preflight');
       },
     };
-    await expect(client.deleteScheduledPost(deletion)).rejects.toThrow('Original changed after preflight');
+    await expect(client.deleteScheduledPost(deletion)).rejects.toThrow(
+      'Original changed after preflight',
+    );
     expect(remote.invoke).toHaveBeenCalledTimes(1);
-    expect(remote.invoke).toHaveBeenCalledWith(expect.any(Api.messages.GetScheduledHistory));
+    expect(remote.invoke).toHaveBeenCalledWith(
+      expect.any(Api.messages.GetScheduledHistory),
+    );
   });
 
   it('accepts an explicitly empty complete scheduled queue', async () => {

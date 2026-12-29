@@ -3,7 +3,10 @@ import { Prisma } from '@prisma/client';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { preflightBotApiConversion } from './managed-post-bot-api-conversion';
+import {
+  botApiConversionWhere,
+  preflightBotApiConversion,
+} from './managed-post-bot-api-conversion';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { missingNativeDraftGuard } from './telegram-managed-post-missing-draft';
@@ -54,9 +57,11 @@ export async function recoverMissingFuturePost(
 ) {
   const refuse = () =>
     new ConflictException('The missing schedule cannot be recovered safely.');
+  const ordinaryGroups = botApiConversionWhere(workspaceId, channelId).AND;
   const post = await prisma.telegramManagedPost.findFirst({
     where: {
       ...ordinaryScheduledPostWhere(workspaceId, channelId),
+      AND: ordinaryGroups,
       id: postId,
       origin: 'SYSTEM',
       scheduleMode: 'TELEGRAM_NATIVE',
@@ -100,51 +105,60 @@ export async function recoverMissingFuturePost(
     {
       senderTelegramUserId: account.telegramUserId,
       scheduledIds: post.telegramScheduledMessageIds,
-      text: post.text ?? '',
       createdAt: post.createdAt,
       scheduledAt: post.scheduledAt,
     },
   );
-  await prisma.$transaction(
-    async (tx) => {
-      const guard = await missingNativeDraftGuard(tx, post, undefined, true);
-      const overlap = await tx.telegramManagedPost.findFirst({
-        where: {
-          workspaceId,
-          telegramChannelId: channelId,
-          id: { not: postId },
-          telegramScheduledMessageIds: {
-            hasSome: post.telegramScheduledMessageIds,
+  await prisma
+    .$transaction(
+      async (tx) => {
+        const guard = await missingNativeDraftGuard(tx, post, undefined, true);
+        const overlap = await tx.telegramManagedPost.findFirst({
+          where: {
+            workspaceId,
+            telegramChannelId: channelId,
+            id: { not: postId },
+            telegramScheduledMessageIds: {
+              hasSome: post.telegramScheduledMessageIds,
+            },
           },
-        },
-        select: { id: true },
-      });
-      if (overlap) throw refuse();
-      const result = await tx.telegramManagedPost.updateMany({
-        where: {
-          ...guard,
-          id: postId,
-          workspaceId,
-          telegramChannelId: channelId,
-          scheduledAt: {
-            equals: post.scheduledAt,
-            gt: new Date(Date.now() + 15_000),
+          select: { id: true },
+        });
+        if (overlap) throw refuse();
+        const result = await tx.telegramManagedPost.updateMany({
+          where: {
+            ...guard,
+            AND: ordinaryGroups,
+            id: postId,
+            workspaceId,
+            telegramChannelId: channelId,
+            scheduledAt: {
+              equals: post.scheduledAt,
+              gt: new Date(Date.now() + 15_000),
+            },
+            botApiConversionIntent: { equals: Prisma.DbNull },
+            legacyWithdrawal: { is: null },
+            botAdLink: { is: null },
+            scheduleCheckAt: null,
+            scheduleIntentTimes: { isEmpty: true },
           },
-          botApiConversionIntent: { equals: Prisma.DbNull },
-          legacyWithdrawal: { is: null },
-          botAdLink: { is: null },
-          scheduleCheckAt: null,
-          scheduleIntentTimes: { isEmpty: true },
-        },
-        data: {
-          ...keptByBotData(conversion.source.sourceId),
-          lastTelegramSyncNote:
-            'Confirmed missing native schedule recovered for Bot API delivery.',
-        },
-      });
-      if (result.count !== 1) throw refuse();
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-  );
+          data: {
+            ...keptByBotData(conversion.source.sourceId),
+            lastTelegramSyncNote:
+              'Confirmed missing native schedule recovered for Bot API delivery.',
+          },
+        });
+        if (result.count !== 1) throw refuse();
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    )
+    .catch((error: unknown) => {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2034'
+      )
+        throw refuse();
+      throw error;
+    });
   notifyScheduledTaskDueWorkChanged('telegram.managed_posts.publish_due');
 }

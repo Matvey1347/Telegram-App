@@ -23,6 +23,18 @@ it('denies recovery to users without posts.schedule before reading Telegram', as
   expect(support.recover).not.toHaveBeenCalled();
 });
 
+it('allows a scheduler to recover only the selected post', async () => {
+  const service = { recover: jest.fn().mockResolvedValue(undefined) };
+  const controller = new TelegramMissingFutureRecoveryController(
+    service as never,
+    authorization(['posts.schedule']) as never,
+  );
+  await expect(controller.recover(user, 'channel', 'post')).resolves.toEqual({
+    ok: true,
+  });
+  expect(service.recover).toHaveBeenCalledWith('user-1', 'channel', 'post');
+});
+
 /** Authorization double: grants only the listed permission keys. */
 function authorization(granted: string[]) {
   return {

@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/primitives";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramPostKeys } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
+import { useAppToast } from "@/providers/toast-provider";
+import { safeApiErrorMessage } from "@/i18n/error-localization";
 import { invalidateManagedPostScheduleReads } from "../managed-post-cache";
 
 export function RecoverMissingPostButton({
@@ -16,12 +18,14 @@ export function RecoverMissingPostButton({
   postId: string;
   disabled?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const { pushToast } = useAppToast();
   const queryClient = useQueryClient();
   const recovery = useMutation({
     mutationFn: () =>
       telegramChannelsApi.recoverMissingPostToBot(channelId, postId),
     onSuccess: async () => {
+      pushToast(t("telegram.posts.editor.recoverMissingDone"), "success");
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: telegramPostKeys.managedLists(channelId),
@@ -31,6 +35,17 @@ export function RecoverMissingPostButton({
         }),
         invalidateManagedPostScheduleReads(queryClient, channelId),
       ]);
+    },
+    onError: (error) => {
+      pushToast(
+        safeApiErrorMessage(
+          error,
+          locale,
+          t,
+          t("telegram.posts.editor.recoverMissingError"),
+        ),
+        "error",
+      );
     },
   });
   return (
@@ -43,12 +58,6 @@ export function RecoverMissingPostButton({
       >
         {t("telegram.posts.editor.recoverMissing")}
       </Button>
-      {recovery.isSuccess ? (
-        <p role="status">{t("telegram.posts.editor.recoverMissingDone")}</p>
-      ) : null}
-      {recovery.isError ? (
-        <p role="alert">{t("telegram.posts.editor.recoverMissingError")}</p>
-      ) : null}
     </div>
   );
 }
