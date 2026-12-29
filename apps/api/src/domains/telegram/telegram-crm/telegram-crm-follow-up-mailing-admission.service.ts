@@ -21,6 +21,7 @@ export class TelegramCrmFollowUpMailingAdmissionService {
 
   async admit(
     userId: string,
+    expectedWorkspaceId: string,
     text: string,
     idempotencyKey: string | undefined,
   ): Promise<WorkspaceJobAdmission> {
@@ -28,6 +29,13 @@ export class TelegramCrmFollowUpMailingAdmissionService {
       userId,
       FOLLOW_UP_MAILING_PERMISSION,
     );
+    // Another tab has selected another workspace: those are other clients.
+    if (workspaceId !== expectedWorkspaceId) {
+      throw new StructuredHttpException(HttpStatus.CONFLICT, {
+        code: 'CRM_WORKSPACE_CHANGED',
+        message: 'The workspace was changed in another tab. Reload the page.',
+      });
+    }
     const request = {
       workspaceId,
       actorUserId: userId,

@@ -16,6 +16,11 @@ import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { TelegramCrmFollowUpMailingAdmissionService } from './telegram-crm-follow-up-mailing-admission.service';
 
 class FollowUpMailingDto {
+  /** The workspace on the person's screen: its clients are written to. */
+  @IsString()
+  @IsNotEmpty()
+  workspaceId!: string;
+
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
   )
@@ -36,9 +41,9 @@ export class TelegramCrmFollowUpMailingController {
   @HttpCode(202)
   admit(
     @CurrentUser() user: JwtUser,
-    @Body() { text }: FollowUpMailingDto,
+    @Body() { workspaceId, text }: FollowUpMailingDto,
     @Headers('idempotency-key') key: string | undefined,
   ) {
-    return this.admission.admit(user.sub, text, key);
+    return this.admission.admit(user.sub, workspaceId, text, key);
   }
 }

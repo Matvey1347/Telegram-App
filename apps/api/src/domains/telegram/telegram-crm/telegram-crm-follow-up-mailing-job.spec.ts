@@ -162,7 +162,9 @@ describe('TelegramCrmFollowUpMailingAdmissionService', () => {
       { list } as never,
       jobs as never,
     );
-    return { jobs, list, admit: () => service.admit('u1', 'Hello', 'key-1') };
+    const admit = (workspace = 'w1') =>
+      service.admit('u1', workspace, 'Hello', 'key-1');
+    return { jobs, list, admit };
   }
 
   it('takes the clients of every page into one mailing of the workspace', async () => {
@@ -183,6 +185,14 @@ describe('TelegramCrmFollowUpMailingAdmissionService', () => {
     jobs.findReplay.mockResolvedValue({ job: { id: 'job-1' }, replayed: true });
     await expect(admit()).resolves.toMatchObject({ replayed: true });
     expect(list).not.toHaveBeenCalled();
+  });
+
+  it('writes to nobody when another workspace is selected by now', async () => {
+    const { jobs, admit } = admission([['a']]);
+    await expect(admit('w2')).rejects.toMatchObject({
+      response: { code: 'CRM_WORKSPACE_CHANGED' },
+    });
+    expect(jobs.admit).not.toHaveBeenCalled();
   });
 
   it('refuses when nobody waits', async () => {
