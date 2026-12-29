@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { readChannelRequestPrices } from '../../operations/dashboard/dashboard-comparison-campaign-price';
 import { DashboardReadService } from '../../operations/dashboard/dashboard-read.service';
@@ -21,7 +22,7 @@ integration('summaries of campaigns with link windows in PostgreSQL', () => {
     const target = new URL(connectionString!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname))
       throw new Error('Local invite links database only');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
   beforeEach(async () => {
     workspaceId = (await db.workspace.create({ data: { name: 'Link summaries QA', primaryCurrency: 'UAH', secondaryCurrency: 'UAH' } })).id;

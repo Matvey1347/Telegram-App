@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   AiAdmissionService,
@@ -11,7 +11,7 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 const url = process.env.LEAD_METADATA_TEST_DATABASE_URL;
 (url ? describe : describe.skip)('media pilot budget with PostgreSQL', () => {
   it('serializes concurrent reservations and keeps uncertain cost reserved', async () => {
-    const prisma = new PrismaClient({
+    const prisma = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
     const workspaceId = `pilot-budget-${randomUUID()}`;

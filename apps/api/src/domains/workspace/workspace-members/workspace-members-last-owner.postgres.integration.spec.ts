@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { WorkspaceRole } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { WorkspaceMembersService } from './workspace-members.service';
@@ -62,7 +63,7 @@ integration('Last owner invariant with real PostgreSQL', () => {
     }
     clients = [0, 1, 2].map(
       () =>
-        new PrismaClient({
+        testPrismaClient({
           adapter: new PrismaPg({
             connectionString: connectionString!,
             max: 3,

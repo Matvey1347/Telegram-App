@@ -17,6 +17,7 @@ import { TelegramManagedPostScheduledResetService } from './telegram-managed-pos
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   TelegramManagedPostSendJournalService,
@@ -61,10 +62,10 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         'Publication PostgreSQL tests require an explicitly configured localhost database',
       );
     }
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
-    secondDb = new PrismaClient({
+    secondDb = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
     await Promise.all([db.$connect(), secondDb.$connect()]);

@@ -1,5 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { ResponseCacheService } from '../../../common/response-cache.service';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobRegistry } from './workspace-job-registry.service';
@@ -14,7 +14,7 @@ integration('workspace jobs across a rolling deployment in PostgreSQL', () => {
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
       throw new Error('Integration database must be local');
     }
-    const db = new PrismaClient({
+    const db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
     const workspace = await db.workspace.create({

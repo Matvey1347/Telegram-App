@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramExpiredNativeDuplicateService } from './telegram-expired-native-duplicate.service';
 import { TelegramRemoteScheduledPostImportService } from './telegram-remote-scheduled-post-import.service';
@@ -17,7 +18,7 @@ integration('Expired native duplicate with PostgreSQL', () => {
       !['postgresql:', 'postgres:'].includes(url.protocol)
     )
       throw new Error('Local database required');
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url.toString() }),
     });
     await db.$connect();

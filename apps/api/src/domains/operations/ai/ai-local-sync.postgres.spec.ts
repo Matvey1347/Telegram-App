@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { syncAiOperation } from './ai-local-sync';
 import { writeAiRollup } from './ai-rollup';
@@ -11,14 +11,14 @@ const url = process.env.AI_SYNC_TEST_DATABASE_URL;
     it('serializes duplicate imports and recovers a lost local acknowledgement with exact totals', async () => {
       if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url!).hostname))
         throw Error('Local test DB required');
-      const admin = new PrismaClient({
+      const admin = testPrismaClient({
         adapter: new PrismaPg({ connectionString: url! }),
       });
       const suffix = randomUUID().replace(/-/g, '');
       const schemas = [`ai_sync_local_${suffix}`, `ai_sync_target_${suffix}`];
       const clients = schemas.map(
         (schema) =>
-          new PrismaClient({
+          testPrismaClient({
             adapter: new PrismaPg({ connectionString: url! }, { schema }),
           }),
       );

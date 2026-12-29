@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { readChannelEstimates } from './dashboard-comparison-estimate';
 import {
@@ -16,7 +17,7 @@ integration('dashboard native observations in PostgreSQL', () => {
     const target = new URL(connectionString!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname))
       throw new Error('Local dashboard database only');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
   afterAll(async () => db?.$disconnect());
 

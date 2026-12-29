@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { assignLeadsInternalTag } from './telegram-crm-leads-internal-tag';
 import { TelegramCrmSalesWorkflowService } from './telegram-crm-sales-workflow.service';
 import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
@@ -23,7 +23,7 @@ if (database) {
   'LEADS internal tag on PostgreSQL',
   () => {
     it('keeps an adopted legacy tag protected after renaming', async () => {
-      const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: database! }) });
+      const db = testPrismaClient({ adapter: new PrismaPg({ connectionString: database! }) });
       const workspaceId = `zz-legacy-${randomUUID()}`;
       try {
         await db.workspace.create({ data: { id: workspaceId, name: 'ZZ legacy tag' } });
@@ -39,7 +39,7 @@ if (database) {
     });
 
     it('creates the correct tag, preserves it on leads and repairs a missing assignment', async () => {
-      const db = new PrismaClient({
+      const db = testPrismaClient({
         adapter: new PrismaPg({ connectionString: database! }),
       });
       const suffix = randomUUID();

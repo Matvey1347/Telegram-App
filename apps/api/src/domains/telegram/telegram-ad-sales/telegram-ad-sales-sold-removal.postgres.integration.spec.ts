@@ -5,6 +5,7 @@ import {
   type Prisma,
   type TelegramAdSalePlacement,
 } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   attachManagedPost,
@@ -36,7 +37,7 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
       )
     )
       throw new Error('Requires an explicitly configured localhost database');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
     prisma = db as PrismaService;
     userId = (
       await db.user.create({

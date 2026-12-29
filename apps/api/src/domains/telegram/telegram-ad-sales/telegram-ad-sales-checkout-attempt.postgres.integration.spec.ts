@@ -6,6 +6,7 @@ import {
   TelegramAdPricingMode,
   type Prisma,
 } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { CreateTelegramAdSaleCheckoutDto } from './dto';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
@@ -25,7 +26,7 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
       throw new Error(
         'Checkout integration requires an explicitly named localhost ad_sales_qa_* scratch database',
       );
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
   afterAll(() => db?.$disconnect());
 

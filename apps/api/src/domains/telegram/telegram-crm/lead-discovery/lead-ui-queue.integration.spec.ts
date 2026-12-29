@@ -1,5 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { TelegramLeadPreparationQueueService } from './lead-preparation-queue.service';
 import { TelegramLeadReadService } from './lead-read.service';
 
@@ -12,7 +12,7 @@ if (
   throw new Error('This test requires a local test database');
 (url ? describe : describe.skip)('Lead UI queue on isolated PostgreSQL', () => {
   it('filters before pagination, counts all matching rows and isolates workspaces', async () => {
-    const db = new PrismaClient({
+    const db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
     const workspaceId = 'lead-ui-test',

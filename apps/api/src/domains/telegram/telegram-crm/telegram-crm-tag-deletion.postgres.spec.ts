@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -33,7 +34,7 @@ if (database) {
 
 (database ? describe : describe.skip)('CRM tag commands on PostgreSQL', () => {
   it('renames audience tags to names already used by hidden Telegram folders', async () => {
-    const db = new PrismaClient({
+    const db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: database! }),
     });
     const workspaceId = randomUUID();
@@ -71,7 +72,7 @@ if (database) {
   });
 
   it('keeps the audience tag deleted if lazy creation read an earlier settings snapshot', async () => {
-    const db = new PrismaClient({
+    const db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: database! }),
     });
     const workspaceId = randomUUID();

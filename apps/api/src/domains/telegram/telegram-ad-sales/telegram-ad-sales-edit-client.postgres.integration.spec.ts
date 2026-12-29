@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { updateSale } from './telegram-ad-sales-sale-records';
 
 const connectionString = process.env.AD_SALES_TEST_DATABASE_URL;
@@ -21,7 +22,7 @@ integration('Editing a deal client in PostgreSQL', () => {
     ) {
       throw new Error('Requires a localhost ad_sales_qa_* scratch database');
     }
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
   afterAll(() => db?.$disconnect());
   beforeEach(async () => {

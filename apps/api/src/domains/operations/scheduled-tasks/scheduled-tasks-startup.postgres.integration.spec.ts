@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { ScheduledTasksService } from './scheduled-tasks.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
@@ -50,7 +51,7 @@ integration('Scheduler startup with real PostgreSQL', () => {
     const client = (
       options: { max?: number; application_name?: string } = {},
     ) =>
-      new PrismaClient({
+      testPrismaClient({
         adapter: new PrismaPg({
           connectionString: connectionString!,
           ...options,
