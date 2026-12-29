@@ -3,6 +3,8 @@
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
 .head h2 { margin: 8px auto 8px 0; font-size: 17px; font-weight: 640; letter-spacing: -.025em; }
 .link { min-height: 44px; display: inline-flex; align-items: center; color: var(--color-blue-300); font-size: 15px; font-weight: 550; cursor: pointer; }
+.navigation { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.navigation > button { min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--soft); color: var(--color-neutral-300); cursor: pointer; }
 .days { display: flex; gap: 6px; margin-bottom: 10px; }
 .days button { flex: 1; min-height: 44px; border-radius: 12px; background: var(--soft); color: var(--color-neutral-300); font-size: 13px; font-weight: 560; white-space: nowrap; cursor: pointer; }
 .days button[aria-pressed="true"] { background: var(--color-blue-600); color: #fff; }

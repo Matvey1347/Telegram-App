@@ -53,6 +53,29 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("day board", () => {
+  it("can request a past date and return to today", () => {
+    const navigate = vi.fn();
+    vi.setSystemTime(new Date(at("11:20")));
+    render(<QueryClientProvider client={new QueryClient()}><DayBoard onNavigate={navigate} calendar={{
+      now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
+      channels: [], postableChannels: [], items: [],
+    } as unknown as DayCalendar} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Select Choose day" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^1$/ })[0]);
+    expect(navigate).toHaveBeenCalledWith("2026-12-01");
+    fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
+    expect(navigate).toHaveBeenCalledWith("2026-12-21");
+    fireEvent.click(screen.getByRole("button", { name: "Go to today" }));
+    expect(navigate).toHaveBeenCalledWith("2026-12-22");
+  });
+
+  it("shows historical entries without opening editors or offering past slots", () => {
+    show({ now: new Date(at("11:20", 23)), days: ["2026-12-22"],
+      slots: { city: [slot("12:00")] } }, [ad()], [post("morning", "10:34")], "as is");
+    expect(screen.getByRole("img", { name: /^City, 10:04, Ad Anna Kim/ })).toBeVisible();
+    expect(screen.getByRole("img", { name: "City, 10:34, post morning" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /City, 12:00: free/ })).not.toBeInTheDocument();
+  });
   it("shows posts in the same channel and minute as one conflict and opens either post", () => {
     HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
     HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
@@ -299,11 +322,11 @@ describe("day board", () => {
       const slots = Object.fromEntries(channels.map(({ id }) => [id, [slot("10:10", "PAST")]]));
       show({ now: new Date(at("09:00", 23)), channels: channels as never, slots }, [], [out("news", "03.485"), out("cards", "03.648")]);
       expect(columns()).toEqual(["10:10"]);
-      expect(screen.getByRole("button", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
+      expect(screen.getByRole("img", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
       expect(screen.getAllByRole("img", { name: /the time has passed/ })).toHaveLength(1);
       fireEvent.click(screen.getByRole("button", { name: "All slots" }));
       expect(columns()).toEqual(["10:10"]);
-      expect(screen.getByRole("button", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
+      expect(screen.getByRole("img", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
     });
 
     it("has its own column among all publications, so posts of the same hour do not tear it", () => {

@@ -11,6 +11,7 @@ import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { useAuth } from "@/hooks/use-auth";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { Button, Modal } from "@/components/ui/v2/primitives";
+import { DateInput } from "@/components/ui/primitives";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { BoardEntry } from "./board-entry";
@@ -30,9 +31,10 @@ const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
 
 /** Channels × slots of one day. Starts with every publication; ads alone only when the owner asks. */
-export function DayBoard({ calendar, onOpenSale, dayAction }: {
+export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
   calendar: DayCalendar;
   onOpenSale?: (saleId: string) => void;
+  onNavigate?: (day: string) => void;
   /** Inside another window the board only shows the days: nothing opens or is created, and this acts on the day in view. */
   dayAction?: (day: string, name: string) => ReactNode;
 }) {
@@ -71,6 +73,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
   useWakeAt(placeOpen && place ? Date.parse(place.at) : null, refreshNow);
   useWakeAt(Number.isFinite(nextConflictChange) ? nextConflictChange : null, refreshNow);
   const nowTime = channelLocalTime(now, timezone), today = channelLocalDateKey(now, timezone);
+  const historical = day < today;
   const current = day === today ? board.labels.findLastIndex((time) => time <= nowTime) : 0;
   // A long day opens at the present, with the hour before it still in view, not at midnight.
   useEffect(() => {
@@ -89,6 +92,9 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
   const dayName = (key: string) => key === today
     ? (ru ? "Сегодня" : "Today")
     : `${dateText(key, { weekday: "short" }).replace(/^./, (letter) => letter.toUpperCase())} ${Number(key.slice(8))}`;
+  const navigate = (key: string) => { setPicked(key); onNavigate?.(key); };
+  const previous = new Date(`${day}T12:00:00Z`);
+  previous.setUTCDate(previous.getUTCDate() - 1);
   const freeText = ru
     ? `${board.free} ${{ one: "место", few: "места", many: "мест", other: "места", zero: "мест", two: "места" }[new Intl.PluralRules("ru").select(board.free)]}`
     : `${board.free} ${board.free === 1 ? "slot" : "slots"}`;
@@ -111,8 +117,8 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
     <BoardEntry key={row[0].id} items={row} titles={row.map(({ channelId }) => titleOf(channelId))}
       network={networkName(row.map(({ channelId }) => channelId), channels.map(({ id }) => id), networks)} timezone={timezone} ru={ru}
       showTime={mode === "all" && covers === undefined && (row[0].kind === "CONTENT" || !column?.startsWith(channelLocalTime(row[0].at, timezone)))} covers={covers}
-      onOpenSale={onOpenSale && ((saleId) => { setWeek(false); onOpenSale(saleId); })}
-      onOpenPost={dayAction ? undefined : (item) => { setWeek(false); setConflictPostId(null); setOpenPost(item); }} />
+      onOpenSale={!historical && onOpenSale ? (saleId) => { setWeek(false); onOpenSale(saleId); } : undefined}
+      onOpenPost={dayAction || historical ? undefined : (item) => { setWeek(false); setConflictPostId(null); setOpenPost(item); }} />
   );
 
   const conflictingPosts = conflict ? items.filter((item) =>
@@ -135,6 +141,11 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
         </button>
         {!dayAction && <button type="button" className={styles.link} disabled={!channels.length} onClick={() => setWeek(true)}>{ru ? "Вся неделя" : "Full week"}</button>}
       </div>
+      {onNavigate && <div className={styles.navigation}>
+          <button type="button" aria-label={ru ? "Предыдущий день" : "Previous day"} onClick={() => navigate(previous.toISOString().slice(0, 10))}>‹</button>
+          <DateInput key={day} aria-label={ru ? "Выбрать день" : "Choose day"} value={day} onChange={(event) => { if (event.target.value) navigate(event.target.value); }} />
+          <button type="button" aria-label={ru ? "Вернуться к сегодня" : "Go to today"} onClick={() => navigate(today)}>{ru ? "Сегодня" : "Today"}</button>
+      </div>}
       <div className={styles.days}>
         {days.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => setPicked(key)}>{dayName(key)}</button>)}
       </div>
@@ -172,7 +183,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
                       const label = `${name}, ${conflictLabel(posts)}`;
                       const content = <><small>{channelLocalTime(posts[0].at, timezone)} · {posts.length}</small>
                         <b className={styles.conflictLabel}>{ru ? "Конфликт" : "Conflict"}</b></>;
-                      return dayAction
+                      return dayAction || historical
                         ? <span key={posts[0].id} role="img" tabIndex={0} className={styles.entry} data-bad="true" aria-label={label}>{content}</span>
                         : <button key={posts[0].id} type="button" className={styles.entry} data-bad="true" aria-label={label}
                             onClick={() => setConflict({ channelId, minute: boardPostMinute(posts[0]) })}>{content}</button>;
