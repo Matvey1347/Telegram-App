@@ -77,6 +77,7 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   }
   const advertisedChannels = [...advertisedByTitle.values()];
   if (!advertisedChannels.length && advertised) advertisedChannels.push({ title: advertised, photoUrl: null });
+  const advertisedAvatar = advertisedChannels[0];
   const perRequest = leads?.unitPrice && Number(leads.unitPrice) > 0
     ? new Intl.NumberFormat(ru ? "ru-RU" : "en-US", { style: "currency", currency: leads.currency, currencyDisplay: "narrowSymbol", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(leads.unitPrice))
     : null;
@@ -100,10 +101,11 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
 
   const label = [
     ...(network ? [network.name] : titles), time, [kindName, name].filter(Boolean).join(" "), format, [check?.text, closes].filter(Boolean).join(": "), leads ? t("заявки", "requests") : null, paid, money,
-    views && `≈ ${shortCount(views, ru)} ${t("просм.", "views")}`, covers && t("перекрывает топ рекламы", "covers ad"),
+    views && `≈ ${shortCount(views, ru)} ${t("просм.", "views")}`, advertisedChannels.length && `${t("Рекламируем", "Advertises")}: ${advertisedChannels.map(({ title }) => title).join(", ")}`, covers && t("перекрывает топ рекламы", "covers ad"),
   ].filter(Boolean).join(", ");
   const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
-  const small = kind === "CONTENT" || covers !== undefined;
+  const weeklyAd = covers !== undefined && kind === "AD";
+  const small = kind === "CONTENT" || (covers !== undefined && (kind !== "AD" || !advertisedAvatar));
   const props = {
     className: styles.entry, "data-tone": tone, "data-bad": bad, "data-tall": items.length > 1 || undefined,
     "aria-label": label,
@@ -113,13 +115,16 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
     <b>{kind === "AD" ? t("Рекл.", "Ad") : kindName}</b>
     {ad && shortFormat(ad, ru).map((text, index) => text && <small key={index} data-check={index ? check!.state : undefined}>{text}</small>)}
   </> : <>
-    {who && <span className={styles.face}><NameAvatar name={who.name} photoUrl={who.photoUrl} channel /></span>}
+    {(who || (advertisedAvatar && items.length === 1)) && <span className={styles.face}>{who && <NameAvatar name={who.name} photoUrl={who.photoUrl} channel />}
+      {advertisedAvatar && <span className={styles.miniAdvertised} data-solo={!who || undefined} data-advertised-avatar><NameAvatar name={advertisedAvatar.title} photoUrl={advertisedAvatar.photoUrl} channel /></span>}</span>}
     <span className={styles.facts}>
       {showTime && <small>{time}</small>}
+      {weeklyAd && <small>{t("Рекл.", "Ad")}</small>}
       <b>{kind === "VP" && !who ? kindName : name || kindName}</b>
       {money && <small className={closes ? styles.roomy : undefined}>{money}</small>}
       {views != null && <small className={styles.more}>≈ {shortCount(views, ru)}</small>}
-      {format && <small className={`${styles.more} ${closes ? styles.format : ""}`}>{format}</small>}
+      {!weeklyAd && format && <small className={`${styles.more} ${closes ? styles.format : ""}`}>{format}</small>}
+      {weeklyAd && ad && shortFormat(ad, ru).map((text, index) => text && <small key={index} data-check={index ? check!.state : undefined}>{text}</small>)}
       {arrivals != null && <small>+{shortCount(arrivals, ru)}</small>}
       {closes ? <>
         <small data-check="bad" className={styles.closes}>{t(`в ${nextTime}`, `at ${nextTime}`)} {{ AD: t("реклама", "ad"), VP: t("ВП", "VP"), CONTENT: t("пост", "post") }[next.kind]}</small>
@@ -127,8 +132,9 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
           {onTop != null && `${t("в топе", "on top")} ${duration(onTop, ru)}: `}
           {ru ? <>в {nextTime} <span className={styles.verb}>{verb} </span>{nextKind}</> : <>at {nextTime} {nextKind}<span className={styles.verb}> {verb}</span></>}
         </small>
-      </> : ad && check?.state === "bad" && <small data-check="bad">{shortFormat(ad, ru)[1]}</small>}
+      </> : !weeklyAd && ad && check?.state === "bad" && <small data-check="bad">{shortFormat(ad, ru)[1]}</small>}
     </span>
+    {advertisedAvatar && <span className={styles.advertisedAvatar}><NameAvatar name={advertisedAvatar.title} photoUrl={advertisedAvatar.photoUrl} channel /></span>}
   </>;
 
   const body = ad?.paid != null && onOpenSale ? <button type="button" {...props} onClick={() => onOpenSale(ad.adSaleId)}>{content}</button>

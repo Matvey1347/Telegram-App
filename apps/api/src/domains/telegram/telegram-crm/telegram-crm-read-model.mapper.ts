@@ -31,6 +31,7 @@ export const crmMemberSummarySelect = {
 
 export const crmPeerSummarySelect = {
   id: true,
+  isBot: true,
   telegramUserId: true,
   username: true,
   firstName: true,

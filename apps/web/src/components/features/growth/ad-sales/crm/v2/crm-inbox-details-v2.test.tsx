@@ -7,6 +7,7 @@ import { telegramAdSalesApi } from "@/lib/api";
 import * as inboxApi from "@/lib/features/growth/crm-inbox-api";
 import { crmSalesWorkflowApi } from "@/lib/features/growth/crm-sales-workflow-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { CrmInboxDetailsV2 } from "./crm-inbox-details-v2";
 
@@ -120,35 +121,39 @@ describe("chat side panel in the new design", () => {
     expect(screen.queryAllByRole("button", { name: /^Изменить/ })).toHaveLength(buttons);
   });
 
-  it("offers to create a client in the chosen language when the chat has none", async () => {
-    vi.spyOn(telegramCrmApi, "promoteInboxPeer").mockRejectedValue(new Error("no"));
-    mount({ chat: { ...conversation, contactId: null } });
-    expect(screen.queryByRole("region", { name: "Статус" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Создать клиента" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось создать клиента");
-    expect(telegramCrmApi.getContact).not.toHaveBeenCalled();
-  });
+  const withoutCard = { ...conversation, contactId: null };
 
-  it.each([
-    ["Изменить: Каналы", () => screen.findByText("Links of client-a true")],
-    ["Изменить: Цена за заявку", () => screen.findByRole("textbox", { name: "Цена за заявку" })],
-  ])("without a client, «%s» makes one and opens the editor at once", async (button, editor) => {
-    vi.spyOn(telegramAdSalesApi, "getClientLeadPrice").mockResolvedValue({ leadUnitPrice: null, leadCurrency: null });
+  it("makes the card of a chat that has none by itself, once, and lets the status change", async () => {
     const promote = vi.spyOn(telegramCrmApi, "promoteInboxPeer").mockResolvedValue({ peerId: "p", linkedConversationCount: 1, contact: { id: "client-a", displayName: "Анна" } } as never);
-    const chat = { ...conversation, contactId: null };
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const tree = (current: CrmConversationListItem) => <I18nProvider initialLocale="ru"><QueryClientProvider client={client}>
       <CrmInboxDetailsV2 conversation={current} canManage canEditOwn={false} canViewSales={false} /></QueryClientProvider></I18nProvider>;
-    const view = render(tree(chat));
-    fireEvent.click(screen.getByRole("button", { name: button }));
-    await waitFor(() => expect(promote).toHaveBeenCalledWith("p", "LEAD"));
+    const view = render(tree(withoutCard));
+    expect(screen.queryByRole("button", { name: "Создать клиента" })).toBeNull();
+    await waitFor(() => expect(client.getQueryData(telegramCrmKeys.conversationDetail("chat"))).toMatchObject({ contactId: "client-a" }));
+    view.rerender(tree({ ...withoutCard }));
     view.rerender(tree(conversation));
-    expect(await editor()).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Изменить: Статус" })).toBeInTheDocument();
+    expect(promote).toHaveBeenCalledOnce();
+    expect(promote).toHaveBeenCalledWith("p", "NEW");
   });
 
-  it("does not offer channels or a price without a client and the right to create one", () => {
-    mount({ chat: { ...conversation, contactId: null }, canManage: false, canEditOwn: true });
-    expect(screen.queryByRole("button", { name: /^Изменить/ })).toBeNull();
+  it("offers a retry when the card was not made", async () => {
+    const promote = vi.spyOn(telegramCrmApi, "promoteInboxPeer").mockRejectedValue(new Error("no"));
+    mount({ chat: withoutCard });
+    fireEvent.click(await screen.findByRole("button", { name: "Повторить" }));
+    await waitFor(() => expect(promote).toHaveBeenCalledTimes(2));
+  });
+
+  it.each([
+    ["a bot", { chat: { ...withoutCard, peer: { ...conversation.peer, isBot: true } } }, "Это бот, карточка клиента для него не нужна."],
+    ["no right to edit clients", { chat: withoutCard, canManage: false, canEditOwn: true }, "Карточка клиента появится после следующей синхронизации."],
+  ])("makes no card for %s and says why", (_name, props, text) => {
+    const promote = vi.spyOn(telegramCrmApi, "promoteInboxPeer");
+    mount(props);
+    expect(screen.getByRole("status")).toHaveTextContent(text);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(promote).not.toHaveBeenCalled();
   });
 
   it("speaks English in an English interface", async () => {

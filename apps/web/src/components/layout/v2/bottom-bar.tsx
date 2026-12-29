@@ -38,7 +38,7 @@ export function BottomBar({ pathname, access, createOpen, onCreate }: {
     );
   };
   return (
-    <nav className={styles.bar} aria-label={t("navigation.quick")}>
+    <nav className={styles.bar} data-v2-bottom-bar aria-label={t("navigation.quick")}>
       {items.slice(0, middle).map(renderItem)}
       {onCreate && (
         <button type="button" className={styles.create} aria-label={t("navigation.create")} aria-haspopup="dialog"

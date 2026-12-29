@@ -3,12 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import type { CrmConversationListItem } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { Button, ErrorState } from "@/components/ui/primitives";
+import { ErrorState } from "@/components/ui/primitives";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { CrmInboxPurchases } from "./crm-inbox-purchases";
-import { useCreateCrmClient } from "./use-create-crm-client";
+import { CrmConversationCardState } from "./crm-conversation-card-state";
 import { useUiText } from "@/i18n/ui-text";
 
 export function CrmInboxDetails({
@@ -38,7 +38,6 @@ export function CrmInboxDetails({
     enabled: Boolean(contactId),
     staleTime: 60_000,
   });
-  const promote = useCreateCrmClient(conversation);
   const canEdit =
     canManage ||
     Boolean(
@@ -69,24 +68,7 @@ export function CrmInboxDetails({
         ) : null}
       </section>
       {!contactId ? (
-        <div className="space-y-3">
-          <p className="text-xs text-neutral-400">
-            {tx("Link the chat to a client to assign tags.")}
-          </p>
-          {canManage ? (
-            <Button
-              disabled={promote.isPending}
-              onClick={() => promote.mutate()}
-            >
-              {tx("Create CRM client")}
-            </Button>
-          ) : null}
-          {promote.error ? (
-            <p role="alert" className="text-xs text-rose-300">
-              {tx("Client could not be created. Try again.")}
-            </p>
-          ) : null}
-        </div>
+        <CrmConversationCardState conversation={conversation} canManage={canManage} />
       ) : (
         <>
           {tagContact.data ? <CrmContactTagsEditor key={tagContact.data.id} contact={tagContact.data} canEdit={canEdit} inline />
