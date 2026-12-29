@@ -15,6 +15,7 @@ import { CalendarTab } from "@/components/features/growth/ad-sales/ad-sales-cale
 import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
 import { DealsHeader } from "@/components/features/growth/ad-sales/v2/deals-header";
+import { useDealListAccess } from "@/components/features/growth/ad-sales/v2/use-deal-access";
 import { SalesListV2 } from "@/components/features/growth/ad-sales/v2/sales-list-v2";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useCrmSalesCopy } from "@/components/features/growth/ad-sales/crm/crm-sales-copy";
@@ -74,6 +75,7 @@ function LegacyAdSalesPage() {
   const tx = useUiText();
   const { pushToast } = useAppToast();
   const saleAction = useModalAction();
+  const can = useDealListAccess();
   const tab = routeTabFromPathname(pathname);
 
   const { calendarRangeMode, setCalendarRangeMode, calendarCursor, calendarRangeSelection, from, to, calendarDays, calendarAvailabilityRange, handleCalendarRangeChange, shiftCalendarRange, goToToday } = useAdSalesCalendarRange();
@@ -84,11 +86,14 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
   const [saleSearch, setSaleSearch] = useState("");
   const deferredSaleSearch = useDeferredValue(saleSearch.trim());
   const [selectedSaleId, setSelectedSaleId] = useSelectedSale();
-  const [payLeadsOpen, setPayLeadsOpen] = useState(false);
+  const [payLeadsRequested, setPayLeadsOpen] = useState(false);
+  const payLeadsOpen = payLeadsRequested && can.pay;
   useCreateRequest(["pay-leads"], () => setPayLeadsOpen(true));
-  const [adSaleModalOpen, setAdSaleModalOpen] = useState(
+  const [adSaleModalRequested, setAdSaleModalOpen] = useState(
     () => searchParams.get("open") === "sell",
   );
+  // A link that opens the window does not open it for a member who may not sell.
+  const adSaleModalOpen = adSaleModalRequested && can.create;
   const initialAdvertiser = useCrmDealDeepLink(
     searchParams,
     setAdSaleModalOpen,
@@ -445,19 +450,19 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     <>
       <PageTabHead title={tx("Selling")} emoji="💼" color="#0f766e" />
       {v2 ? (
-        <DealsHeader onCreate={openNewSale} />
+        <DealsHeader onCreate={can.create ? openNewSale : undefined} />
       ) : (
         <PageHeader
           title={tx("Selling")}
           subtitle={tx(SUBTITLE)}
-          action={
+          action={can.create ? (
             <div className="flex flex-wrap items-center gap-2">
               <Button className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap" onClick={openNewSale}>
                 <Plus size={18} />
                 {t("crmClients.sellAd")}
               </Button>
             </div>
-          }
+          ) : undefined}
         />
       )}
 
@@ -494,10 +499,10 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           daySummaries={calendarAvailabilityQuery.data?.summaries ?? []}
           settings={settings}
           workspaceTimezone={workspaceTimezone}
-          onCreateFromSlot={(slot) => {
+          onCreateFromSlot={can.create ? (slot) => {
             setAdSaleSeedSlot(slot);
             setAdSaleModalOpen(true);
-          }}
+          } : undefined}
           onOpenSale={setSelectedSaleId}
         />
       ) : null}
@@ -522,9 +527,10 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           settings={settings}
           rates={rates}
           onOpenSale={setSelectedSaleId}
-          onPayLeads={() => setPayLeadsOpen(true)}
-          onCreateSale={openNewSale}
+          onPayLeads={can.pay ? () => setPayLeadsOpen(true) : undefined}
+          onCreateSale={can.create ? openNewSale : undefined}
           onDeleteSale={deleteSale}
+          saleAccess={can.forSale}
         />
       ) : null}
       {payLeadsOpen ? (
@@ -568,7 +574,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         setPostText={setPostText}
         setPostImages={setPostImages}
         refreshSaleAfterMutation={refreshSaleAfterMutation}
-        onPayLeads={() => setPayLeadsOpen(true)}
+        onPayLeads={can.pay ? () => setPayLeadsOpen(true) : undefined}
         onDeleteSale={deleteSale}
       />
       <AdSalesPostLinkDialogs

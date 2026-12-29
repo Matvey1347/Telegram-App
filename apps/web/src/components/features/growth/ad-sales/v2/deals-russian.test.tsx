@@ -21,7 +21,7 @@ const wrap = (node: React.ReactNode) => render(
 );
 const list = {
   channels: [], loading: false, error: null, page: 1, pageSize: 20, search: "", settings: undefined, rates: undefined,
-  onPageChange: vi.fn(), onPageSizeChange: vi.fn(), onSearchChange: vi.fn(), onOpenSale: vi.fn(), onDeleteSale: vi.fn(),
+  onPageChange: vi.fn(), onPageSizeChange: vi.fn(), onSearchChange: vi.fn(), onOpenSale: vi.fn(), onDeleteSale: vi.fn(), saleAccess: () => ({ edit: true, pay: true, remove: true }),
 };
 
 describe("v2 deals in Russian", () => {

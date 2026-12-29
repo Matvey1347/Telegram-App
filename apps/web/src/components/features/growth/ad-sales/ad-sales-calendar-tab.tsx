@@ -154,11 +154,12 @@ export function CalendarTab(props: {
   }>;
   settings?: CurrencySettings;
   workspaceTimezone: string;
-  onCreateFromSlot: (slot: TelegramAdAvailabilitySlot) => void;
+  /** Left out for a member who may not start a sale. */
+  onCreateFromSlot?: (slot: TelegramAdAvailabilitySlot) => void;
   onOpenSale: (saleId: string) => void;
 }) {
   const tx = useUiText();
-  const { filteredSlots } = props;
+  const { filteredSlots, onCreateFromSlot } = props;
   const loadingChannelIds = useMemo(
     () => new Set(props.loadingChannelIds),
     [props.loadingChannelIds],
@@ -233,9 +234,9 @@ export function CalendarTab(props: {
         onClick={
           slot.existingPlacement?.saleId
             ? () => props.onOpenSale(slot.existingPlacement!.saleId)
-            : slot.state === "AVAILABLE" ||
-                (slot.state === "PAST" && !slot.existingPlacement)
-              ? () => props.onCreateFromSlot(slot)
+            : onCreateFromSlot && (slot.state === "AVAILABLE" ||
+                (slot.state === "PAST" && !slot.existingPlacement))
+              ? () => onCreateFromSlot(slot)
               : undefined
         }
       />
@@ -373,11 +374,11 @@ export function CalendarTab(props: {
                             </div>
                           ) : null}
                         </div>
-                        {addSlotChannel ? (
+                        {addSlotChannel && onCreateFromSlot ? (
                           <button
                             type="button"
                             onClick={() =>
-                              props.onCreateFromSlot(
+                              onCreateFromSlot(
                                 createManualSlot(addSlotChannel, day),
                               )
                             }
@@ -562,10 +563,10 @@ export function CalendarTab(props: {
                                   </div>
                                 ) : null}
                               </div>
-                              <button
+                              {onCreateFromSlot ? <button
                                 type="button"
                                 onClick={() =>
-                                  props.onCreateFromSlot(
+                                  onCreateFromSlot(
                                     createManualSlot(channel, day),
                                   )
                                 }
@@ -573,7 +574,7 @@ export function CalendarTab(props: {
                               >
                                 <Plus size={11} aria-hidden="true" />
                                 {tx("Add slot")}
-                              </button>
+                              </button> : null}
                             </div>
                             <div className="space-y-1.5">
                               {soldSlots.slice(0, 2).map(renderSlot)}

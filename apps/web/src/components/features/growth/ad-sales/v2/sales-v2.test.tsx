@@ -23,12 +23,27 @@ const wrap = (node: React.ReactNode) => render(
 const listProps = {
   channels: [{ id: "a-p", title: "Alpha" }] as never, loading: false, error: null, page: 1, pageSize: 20, search: "",
   settings: undefined, rates: undefined, onPageChange: vi.fn(), onPageSizeChange: vi.fn(), onSearchChange: vi.fn(),
-  onOpenSale: vi.fn(), onDeleteSale: vi.fn(),
+  onOpenSale: vi.fn(), onDeleteSale: vi.fn(), saleAccess: () => ({ edit: true, pay: true, remove: true }),
 };
 
 describe("SalesListV2", () => {
   beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-03-02T08:00:00.000Z"), toFake: ["Date"] }); });
   afterEach(() => { vi.useRealTimers(); });
+
+  it("hides the row menu from a member who only views deals", () => {
+    wrap(<SalesListV2 {...listProps} saleAccess={() => ({ edit: false, pay: false, remove: false })} sales={[sale("a", "Ann", "2026-03-02", "0", "10")]} />);
+    expect(screen.getByRole("button", { name: "Open deal Ann" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Actions for Ann" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Leads paid" })).toBeNull();
+  });
+
+  it("lets a member who deletes only their own deals delete those", () => {
+    wrap(<SalesListV2 {...listProps} saleAccess={(item) => ({ edit: false, pay: false, remove: item.id === "own" })}
+      sales={[sale("own", "Ann", "2026-03-02", "0", "10"), sale("other", "Bob", "2026-03-02", "0", "10")]} />);
+    expect(screen.queryByRole("button", { name: "Actions for Bob" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Ann" }));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Delete deal"]);
+  });
 
   it("groups deals into today, upcoming and past, with payment status and row actions", () => {
     const onOpenSale = vi.fn();
