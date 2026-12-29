@@ -270,6 +270,7 @@ export async function writeFinanceObligationImport(input: {
             ? input.categoryIds.get(row.categoryRef)!
             : null,
           name: row.name.trim(),
+          emoji: row.emoji?.trim() || null,
           amount: decimal(row.amount),
           currency: account.currency,
           recurrence: row.recurrence,
@@ -280,15 +281,23 @@ export async function writeFinanceObligationImport(input: {
           note: row.note?.trim() || null,
           necessity: row.necessity ?? category?.necessity ?? 'UNSPECIFIED',
           status,
-          version: 1,
+          version: row.version ?? 1,
         }),
       ),
     });
     await tx.financeRecurringPaymentRevision.createMany({
-      data: batch.map(
-        ({ id, row, account, category, nextOccurrenceAt, anchor, status }) => ({
+      data: batch.flatMap<Prisma.FinanceRecurringPaymentRevisionCreateManyInput>(
+        ({ id, row, account, category, nextOccurrenceAt, anchor, status }) => row.revisions ? row.revisions.map((revision) => ({
+          ...revision,
           recurringPaymentId: id,
-          version: 1,
+          amount: decimal(revision.amount),
+          accountId: input.accountIds.get(revision.accountId) ?? revision.accountId,
+          categoryId: revision.categoryId ? input.categoryIds.get(revision.categoryId) ?? revision.categoryId : null,
+          nextOccurrenceAt: new Date(revision.nextOccurrenceAt),
+          effectiveAt: new Date(revision.effectiveAt),
+        })) : [{
+          recurringPaymentId: id,
+          version: row.version ?? 1,
           kind: 'CREATED' as const,
           name: row.name.trim(),
           amount: decimal(row.amount),
@@ -308,7 +317,7 @@ export async function writeFinanceObligationImport(input: {
           note: row.note?.trim() || null,
           necessity: row.necessity ?? category?.necessity ?? 'UNSPECIFIED',
           status,
-        }),
+        }],
       ),
     });
     processed += batch.length;
@@ -335,6 +344,7 @@ export async function writeFinanceObligationImport(input: {
         advancesSchedule: row.recurringPaymentOccurrence?.advancesSchedule ?? true,
         confirmedAt: new Date(row.recurringPaymentOccurrence?.confirmedAt ?? row.occurredAt),
         futureAmountAppliedAt: optionalDate(row.recurringPaymentOccurrence?.futureAmountAppliedAt),
+        configVersion: row.recurringPaymentOccurrence?.configVersion ?? 1,
       };
     });
   for (const batch of batches(historicOccurrences)) {
@@ -343,7 +353,6 @@ export async function writeFinanceObligationImport(input: {
       data: batch.map((row) => ({
         ...row,
         profileId,
-        configVersion: 1,
       })),
     });
   }
@@ -362,11 +371,11 @@ export async function writeFinanceObligationImport(input: {
                   amount: row.amount,
                   currency: account.currency,
                   expectedOccurrenceAt: nextOccurrenceAt,
-                  configVersion: 1,
+                  configVersion: row.version ?? 1,
                   locale: target.locale,
                 }),
                 scheduledAt: nextOccurrenceAt,
-                idempotencyKey: `finance-regular:${id}:1:${nextOccurrenceAt.toISOString()}`,
+                idempotencyKey: `finance-regular:${id}:${row.version ?? 1}:${nextOccurrenceAt.toISOString()}`,
               },
             ]
           : [],

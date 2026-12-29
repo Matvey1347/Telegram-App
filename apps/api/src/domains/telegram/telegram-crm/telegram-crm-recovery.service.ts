@@ -2,7 +2,8 @@ import { withTelegramTrackedReadDeadline } from '@api/telegram/shared/mtproto/te
 import { readCrmBlockedChats } from './telegram-crm-blocked-chats';
 import { TelegramCrmFolderRefreshService } from './telegram-crm-folder-refresh.service';
 import { reconcileCrmReactionHints } from './telegram-crm-reaction-reconcile';
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ensureExistingCrmCards } from './telegram-crm-existing-cards';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type {
   TelegramCrmMtprotoCheckpoint,
@@ -11,6 +12,8 @@ import type {
   TelegramCrmMtprotoUpdate,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import type { CrmRuntimeAccount } from './telegram-crm-account-session.service';
+import { ResponseCacheService } from '../../../common/response-cache.service';
+import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { TelegramCrmBatchStoreService } from './telegram-crm-batch-store.service';
 
 const UPDATE_BATCH_LIMIT = 100;
@@ -26,6 +29,8 @@ export type TelegramCrmRecoveryResult =
 @Injectable()
 export class TelegramCrmRecoveryService {
   private active = 0;
+  private readonly logger = new Logger(TelegramCrmRecoveryService.name);
+  private readonly cardsEnsured = new WeakSet<TelegramCrmMtprotoHandle>();
   private readonly unreadRepaired = new WeakSet<TelegramCrmMtprotoHandle>();
   private readonly waiters: Array<() => void> = [];
 
@@ -34,6 +39,8 @@ export class TelegramCrmRecoveryService {
     private readonly batchStore: TelegramCrmBatchStoreService,
     @Optional()
     private readonly folderRefresh?: TelegramCrmFolderRefreshService,
+    @Optional() private readonly events?: TelegramCrmEventHub,
+    @Optional() private readonly responseCache?: ResponseCacheService,
   ) {}
 
   async recover(input: {
@@ -159,6 +166,7 @@ export class TelegramCrmRecoveryService {
           const imported = await this.batchStore.importDialogs({
             workspaceId: input.account.workspaceId,
             accountId: input.account.id,
+            autoContact: await this.autoContact(input.account),
             dialogs: difference.peers.map((peer) => ({
               peer,
               telegramDialogId: peer.telegramUserId,
@@ -198,6 +206,10 @@ export class TelegramCrmRecoveryService {
         }
         from = difference.checkpoint;
         if (difference.final) {
+          if (!this.cardsEnsured.has(input.handle)) {
+            this.cardsEnsured.add(input.handle);
+            void this.ensureExistingCards(input);
+          }
           const actions = input.handle.chatActions;
           if (actions?.getReadStates && !this.unreadRepaired.has(input.handle)) {
             this.unreadRepaired.add(input.handle);
@@ -342,6 +354,7 @@ export class TelegramCrmRecoveryService {
     const imported = await this.batchStore.importDialogs({
       workspaceId: account.workspaceId,
       accountId: account.id,
+      autoContact: await this.autoContact(account),
       dialogs: peers.map((peer) => ({
         peer,
         telegramDialogId: peer.telegramUserId,
@@ -353,6 +366,61 @@ export class TelegramCrmRecoveryService {
     return imported.importedConversations > 0
       ? peers.map((peer) => peer.telegramUserId)
       : [];
+  }
+
+  /** Runs beside message recovery and never delays or fails it. */
+  private async ensureExistingCards({ account, handle, isCurrent }: {
+    account: CrmRuntimeAccount;
+    handle: TelegramCrmMtprotoHandle;
+    isCurrent?: () => boolean;
+  }) {
+    try {
+      const { ownerMemberId, createdByUserId } = await this.autoContact(account);
+      const { linked, failed } = await ensureExistingCrmCards(this.prisma, {
+        workspaceId: account.workspaceId,
+        accountId: account.id,
+        fallback: { ownerMemberId, userId: createdByUserId },
+        isCurrent,
+      });
+      if (linked) {
+        this.responseCache?.clearWorkspacePath(account.workspaceId, '/telegram-crm/contacts');
+        // Open chat lists reload on this event.
+        this.events?.emit({
+          type: 'folders.updated',
+          workspaceId: account.workspaceId,
+          occurredAt: new Date().toISOString(),
+          ownerMemberId: null,
+        });
+      }
+      if (failed) {
+        this.cardsEnsured.delete(handle);
+        this.logger.warn(`CRM cards were not created for ${failed} chats.`);
+      }
+    } catch (error) {
+      this.cardsEnsured.delete(handle);
+      this.logger.warn(
+        `CRM cards for existing chats were not checked: ${error instanceof Error ? error.name : 'unknown error'}.`,
+      );
+    }
+  }
+
+  private async autoContact(account: CrmRuntimeAccount) {
+    const current = await this.prisma.telegramUserAccountIntegration.findFirst({
+      where: { id: account.id, workspaceId: account.workspaceId },
+      select: { assignedMember: { select: { id: true, userId: true } } },
+    });
+    const actor =
+      current?.assignedMember ??
+      (await this.prisma.workspaceMember.findFirst({
+        where: { workspaceId: account.workspaceId },
+        orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
+        select: { id: true, userId: true },
+      }));
+    return {
+      ownerMemberId: actor?.id ?? null,
+      createdByUserId: actor?.userId ?? null,
+      onlyNewConversations: true,
+    };
   }
 
   private parseCheckpoint(value: string) {

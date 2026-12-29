@@ -291,10 +291,9 @@ const common = {
   "crmDetails.sharedStatusChanged": "The choice could not be applied. The client may have changed; check and choose again.",
   "crmDetails.sharedBoardBlocked": "This client contains several people. Change the status in the chat or client details.",
   "crmDetails.retry": "Retry",
-  "crmDetails.noClient": "Link the conversation to a client to change the status and tags.",
+  "crmDetails.botChat": "This is a bot, it needs no client card.",
+  "crmDetails.cardLater": "The client card will appear after the next synchronization.",
   "crmDetails.leadPrice": "Price per lead",
-  "crmDetails.createClient": "Create client",
-  "crmDetails.createFailed": "The client could not be created. Try again.",
   "crmInbox.folders.label": "Chat statuses",
   "crmInbox.folders.all": "All",
   "crmInbox.filter": "Filter",
@@ -531,6 +530,8 @@ const common = {
   ...navigation,
   "workspaceJobs.title": "Background job",
   "workspaceJobs.kind.ad_sale.checkout": "Scheduling the posts of a sale",
+  "workspaceJobs.kind.ad_sale.edit": "Saving a sale",
+  "workspaceJobs.kind.ad_sale.cancel_publications": "Cancelling the publications of a sale",
   "workspaceJobs.kind.cross_promotion.schedule": "Scheduling mutual promotion",
   "workspaceJobs.kind.cross_promotion.remove": "Deleting mutual promotion",
   "workspaceJobs.queued": "Waiting in the queue…",
@@ -695,6 +696,18 @@ const common = {
     "The placement was removed or cancelled.",
   "telegramPosts.errors.adSaleCheckoutNeedsCheck":
     "Check the post before sending it again.",
+  "telegramPosts.errors.adSaleCancelPublicationsFailed":
+    "Could not cancel the publications of the deal. Open it and try again.",
+  "telegramPosts.errors.adSaleCancelPublicationsPublished":
+    "The posts of the deal are already published, so there is nothing to cancel.",
+  "telegramPosts.errors.adSaleEditFailed":
+    "The changes were not saved in full. Open the deal, check it and save again.",
+  "telegramPosts.errors.adSaleEditChanged":
+    "The deal was changed meanwhile. Open it again and repeat your changes.",
+  "telegramPosts.errors.adSaleEditTimePassed":
+    "The publication time has passed. Choose another time.",
+  "telegramPosts.errors.adSaleEditNeedsCheck":
+    "Check the post before sending it again: it may already be in the channel.",
 } as const satisfies TranslationCatalog;
 
 export default common;

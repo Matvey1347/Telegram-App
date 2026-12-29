@@ -203,6 +203,10 @@ describe('CRM difference peer recovery', () => {
     const next = { ...checkpoint, pts: checkpoint.pts + updates.length };
     const state = { incrementalCheckpoint: JSON.stringify(checkpoint) };
     const prisma = {
+      telegramUserAccountIntegration: {
+        findFirst: jest.fn().mockResolvedValue({ assignedMember: { id: 'member-current', userId: 'user-current' } }),
+      },
+      workspaceMember: { findFirst: jest.fn().mockResolvedValue(null) },
       telegramCrmAccountSyncState: {
         findUnique: jest.fn().mockResolvedValue(state),
         upsert: jest.fn(),
@@ -309,6 +313,52 @@ describe('CRM difference peer recovery', () => {
     });
   });
 
+  it('creates client cards for peers discovered during recovery', async () => {
+    const h = setup();
+    await h.service.recover({
+      account: {
+        id: 'account-1',
+        workspaceId: 'workspace-1',
+        assignedMemberId: 'member-1',
+        createdByUserId: 'user-1',
+      } as never,
+      handle: h.handle as never,
+      captureQueue: () => [],
+    });
+    expect(h.batchStore.importDialogs).toHaveBeenCalledTimes(2);
+    for (const [input] of h.batchStore.importDialogs.mock.calls) {
+      expect(input).toMatchObject({
+        autoContact: { ownerMemberId: 'member-current', createdByUserId: 'user-current', onlyNewConversations: true },
+      });
+    }
+  });
+
+  it('checks old chats for cards once per connection and again after a failure, without failing recovery', async () => {
+    const h = setup();
+    const findMany = jest.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue([]);
+    Object.assign(h.prisma, { telegramCrmPeer: { findMany } });
+    const recover = async () => {
+      const result = await h.service.recover({ account, handle: h.handle as never, captureQueue: () => [] });
+      await new Promise((resolve) => setImmediate(resolve));
+      return result;
+    };
+    expect(await recover()).toMatchObject({ outcome: 'SUCCESS' });
+    expect(findMany).toHaveBeenCalledTimes(1);
+    await recover();
+    await recover();
+    expect(findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the workspace fallback after the assigned member was removed', async () => {
+    const h = setup();
+    h.prisma.telegramUserAccountIntegration.findFirst.mockResolvedValue({ assignedMember: null });
+    h.prisma.workspaceMember.findFirst.mockResolvedValue({ id: 'fallback', userId: 'fallback-user' });
+    await h.service.recover({ account, handle: h.handle as never, captureQueue: () => [] });
+    for (const [input] of h.batchStore.importDialogs.mock.calls) {
+      expect(input).toMatchObject({ autoContact: { ownerMemberId: 'fallback', createdByUserId: 'fallback-user' } });
+    }
+  });
+
   it('does not look up in Telegram a chat that was removed for good', async () => {
     const h = setup();
     blockedChats.mockImplementation(async (_db, _scope, ids) => ({
@@ -353,6 +403,8 @@ it('marks new-peer folder work before import/checkpoint and does not rewrite unc
     }),
   };
   const prisma = {
+    telegramUserAccountIntegration: { findFirst: jest.fn().mockResolvedValue({ assignedMember: null }) },
+    workspaceMember: { findFirst: jest.fn().mockResolvedValue(null) },
     telegramCrmAccountSyncState: {
       findUnique: jest.fn().mockResolvedValue({
         incrementalCheckpoint: JSON.stringify(checkpoint),

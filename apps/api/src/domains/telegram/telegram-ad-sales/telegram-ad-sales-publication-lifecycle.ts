@@ -1,5 +1,4 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { type TelegramAdSalePublicationDeletionProgress } from '@telegram-system/shared';
 import {
   Prisma,
   TelegramAdPlacementStatus,
@@ -25,7 +24,6 @@ import {
 } from './telegram-ad-single-placement-publication';
 import { rethrowPlacementCancelled } from './telegram-ad-placement-cancellation';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
-import { holdPostForRemoval, releaseHeldPosts, type RemovalHold } from './telegram-ad-sales-sold-post';
 import { withOwnPostIds } from './telegram-ad-sales-own-posts';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import { dispatchConfirmation } from '../telegram-system-bot/scheduled-confirmation-claim';
@@ -322,125 +320,6 @@ export async function reschedulePlacement(
   dto: ReschedulePlacementDto,
 ) {
   return operations.schedulePlacement(userId, saleId, placementId, dto);
-}
-
-export async function cancelSalePublications(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    | 'getSale'
-    | 'getSaleDetails'
-    | 'invalidateAvailabilityCache'
-    | 'prisma'
-    | 'telegramManagedPostMoveService'
-    | 'workspace'
-  >,
-  userId: string,
-  saleId: string,
-  onProgress?: (item: TelegramAdSalePublicationDeletionProgress, current: number, total: number) => void,
-  signal?: AbortSignal,
-) {
-  const workspaceId = await operations.workspace(userId);
-  const sale = await operations.getSaleDetails(workspaceId, saleId);
-  const cancellableStatuses: TelegramAdPlacementStatus[] = [
-    TelegramAdPlacementStatus.DRAFT,
-    TelegramAdPlacementStatus.RESERVED,
-    TelegramAdPlacementStatus.SCHEDULED,
-  ];
-  // A previous version of this action only returned scheduled posts to
-  // drafts. Include those already-cancelled placements when they still own a
-  // managed post so the new deletion action cleans up that legacy state too.
-  const placements = sale.placements.filter(
-    (placement) =>
-      cancellableStatuses.includes(placement.status) ||
-      (placement.status === TelegramAdPlacementStatus.CANCELLED && Boolean(placement.managedPostId)),
-  );
-  if (!placements.length) {
-    throw new BadRequestException('This deal has no unpublished placements to cancel');
-  }
-
-  const results: TelegramAdSalePublicationDeletionProgress[] = [];
-  for (const [offset, placement] of placements.entries()) {
-    if (signal?.aborted) {
-      const abortError = new Error('Publication deletion was cancelled');
-      abortError.name = 'AbortError';
-      throw abortError;
-    }
-    const managedPostId = placement.managedPostId;
-    onProgress?.(
-      {
-        placementId: placement.id,
-        telegramChannelId: placement.telegramChannelId,
-        managedPostId,
-        state: 'DELETING',
-        success: false,
-        message: managedPostId
-          ? 'Deleting the scheduled post from Telegram and the system'
-          : 'Removing the unpublished placement from the deal',
-      },
-      offset,
-      placements.length,
-    );
-    let hold: RemovalHold | undefined;
-    try {
-      if (managedPostId) {
-        // The post of a cancelled ad can be sold again while the others are deleted.
-        hold = await holdPostForRemoval(operations.prisma, { workspaceId, saleId }, placement);
-        await operations.telegramManagedPostMoveService.deleteManagedPost(
-          userId,
-          placement.telegramChannelId,
-          managedPostId,
-        );
-      }
-      await operations.prisma.telegramAdSalePlacement.updateMany({
-        where: {
-          id: placement.id,
-          workspaceId,
-          telegramAdSaleId: saleId,
-          status: {
-            in: [...cancellableStatuses, TelegramAdPlacementStatus.CANCELLED],
-          },
-        },
-        data: {
-          status: TelegramAdPlacementStatus.CANCELLED,
-          // The database relation also uses onDelete: SetNull. Set this
-          // explicitly so the placement cannot retain a local publication
-          // reference if deletion semantics change in a future migration.
-          managedPostId: null,
-          scheduledManagedAt: null,
-        },
-      });
-      const result = {
-        placementId: placement.id,
-        telegramChannelId: placement.telegramChannelId,
-        managedPostId,
-        state: 'DELETED' as const,
-        success: true,
-        message: managedPostId ? 'Publication deleted from the system' : 'Unpublished placement cancelled',
-      };
-      results.push(result);
-      onProgress?.(result, offset + 1, placements.length);
-    } catch (error) {
-      const result = {
-        placementId: placement.id,
-        telegramChannelId: placement.telegramChannelId,
-        managedPostId,
-        state: 'FAILED' as const,
-        success: false,
-        message: error instanceof Error ? error.message : 'Could not delete publication',
-      };
-      results.push(result);
-      onProgress?.(result, offset + 1, placements.length);
-    } finally {
-      if (hold) await releaseHeldPosts(operations.prisma, [hold]);
-    }
-  }
-  operations.invalidateAvailabilityCache(workspaceId);
-  return {
-    sale: await operations.getSale(userId, saleId),
-    deleted: results.filter((result) => result.success).length,
-    failed: results.filter((result) => !result.success).length,
-    results,
-  };
 }
 
 export async function completePermanentPlacement(

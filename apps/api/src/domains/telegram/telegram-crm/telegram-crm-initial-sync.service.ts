@@ -7,6 +7,7 @@ import {
 import type { CrmInitialSyncResult } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { ensureExistingCrmCards } from './telegram-crm-existing-cards';
 import { TelegramCrmBatchStoreService } from './telegram-crm-batch-store.service';
 import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
@@ -227,6 +228,14 @@ export class TelegramCrmInitialSyncService {
     };
     emitProgress('STARTED');
     try {
+      // Before the import links old chats: this pass also moves their status and tags to the card.
+      await ensureExistingCrmCards(this.prisma, {
+        workspaceId,
+        accountId,
+        fallback: { ownerMemberId: memberId, userId },
+      }).catch(() =>
+        this.logger.warn('CRM cards for existing chats were not checked.'),
+      );
       await this.runtime.withAccountHandle(
         workspaceId,
         accountId,

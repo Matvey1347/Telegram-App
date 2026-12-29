@@ -125,6 +125,24 @@ function setup() {
 }
 
 describe('writeFinanceObligationImport', () => {
+  it('schedules imported reminders using the restored payment version', async () => {
+    const test = setup();
+    const source: ConsumerFinanceImportDocumentV1 = document();
+    source.data.regularPayments![0].version = 5;
+    await writeFinanceObligationImport({
+      tx: test.tx as never, profileId: 'profile-1', document: source,
+      accountIds: new Map([['cash', 'account-1']]), categoryIds: new Map([['rent', 'category-1']]),
+      transactionIds: new Map(), delivery: test.delivery as never, presentation: test.presentation,
+      onProgress: jest.fn(), signal: new AbortController().signal,
+    });
+    expect(test.presentation.regularPaymentDue).toHaveBeenCalledWith(expect.objectContaining({ configVersion: 5 }));
+    expect(test.delivery.enqueueManyInTransaction).toHaveBeenCalledWith(test.tx, [expect.objectContaining({
+      idempotencyKey: expect.stringMatching(/^finance-regular:.*:5:/),
+    })]);
+    expect(test.tx.financeRecurringPaymentRevision.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ version: 5 })],
+    });
+  });
   it.each([
     ['MONTHLY', '2027-02-15T09:00:00.000Z', 2, null, 15, null],
     ['MONTHLY', '2027-02-28T09:00:00.000Z', 31, null, 31, null],

@@ -14,6 +14,7 @@ import { AdSalesSaleDetailsDialog } from "./ad-sales-sale-details-dialog";
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales" }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("./v2/use-deal-overlaps", () => ({ useDealOverlaps: () => new Map() }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJobs: () => ({ track: vi.fn() }) }));
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => null }));
 
 const sale = { id: "deal", advertiserName: "Ann", status: "RESERVED", origin: "DIRECT", settlementCurrency: "USD", updatedAt: "1",
