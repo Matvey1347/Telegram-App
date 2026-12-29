@@ -66,12 +66,17 @@ describe('CrossPromotionPlanReadService', () => {
         ...plan,
         status: 'RESCHEDULING',
         claimType: 'ADDITION',
+        claimToken: 'pending:debt-a:00000000-0000-4000-8000-000000000001',
         lastError: null,
       } as never);
       expect(staleAddition).toMatchObject({
         additionInterrupted: true,
+        recoveryPendingId: 'debt-a',
         status: 'DRAFT',
       });
+      expect((await service.shape('workspace-1', {
+        ...plan, status: 'RESCHEDULING', claimType: 'ADDITION', claimToken: 'ordinary-token',
+      } as never)).recoveryPendingId).toBeNull();
       const activeAddition = await service.shape('workspace-1', {
         ...plan,
         status: 'RESCHEDULING',
