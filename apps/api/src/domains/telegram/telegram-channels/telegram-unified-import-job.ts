@@ -3,6 +3,7 @@ import { ModuleRef } from '@nestjs/core';
 import type { Prisma } from '@prisma/client';
 import type {
   TelegramUnifiedImportManifest,
+  TelegramUnifiedImportOutcome,
   WorkspaceJobPhase,
   WorkspaceJobStepFailure,
 } from '@telegram-system/shared';
@@ -23,7 +24,7 @@ export const UNIFIED_IMPORT_KIND = 'posts.unified_import';
 const ROW_FAILED = 'TELEGRAM_POST_IMPORT_ROW_FAILED';
 
 /** A row that is done carries `imported` and the ID of what it made. */
-export type UnifiedImportPayload = { manifest: TelegramUnifiedImportManifest };
+export type UnifiedImportPayload = TelegramUnifiedImportOutcome;
 
 export type UnifiedImportPorts = {
   imports: Pick<TelegramUnifiedImportService, 'carryOut'>;
@@ -79,7 +80,9 @@ export class TelegramUnifiedImportJob implements OnModuleInit {
       // The file with its marks outlives the payload: a person corrects the
       // rows that failed and imports the rest of the same file.
       result: ({ payload }) =>
-        Promise.resolve(importPayload((payload as UnifiedImportPayload).manifest)),
+        Promise.resolve(
+          importPayload((payload as UnifiedImportPayload).manifest),
+        ),
       run: async (context) => {
         const { workspaceId, actorUserId } = context.job;
         // Request-scoped: injecting them would keep this job unregistered.

@@ -29,9 +29,8 @@ import type {
   ImportTelegramCustomEmojiPackInput,
   SyncOperationResult,
   TelegramUnifiedImportManifest,
+  TelegramUnifiedImportOutcome,
   TelegramUnifiedImportPreview,
-  TelegramUnifiedImportProgressItem,
-  TelegramUnifiedImportResult,
 } from "@telegram-system/shared";
 import type {
   ImportedTelegramSource,
@@ -133,25 +132,32 @@ export function createTelegramChannelsApi({
           silentFeedbackConfig,
         )
       ).data,
-    applyUnifiedImportWithProgress: async (
+    /** Imports the file as a server job: it goes on when the page is closed. */
+    applyUnifiedImportJob: async (
       channelId: string,
       manifest: TelegramUnifiedImportManifest,
       manifestHash: string,
-      onProgress: StreamProgressHandler<TelegramUnifiedImportProgressItem>,
-      options?: { signal?: AbortSignal },
+      idempotencyKey: string,
     ) =>
-      streamProgressAction<
-        TelegramUnifiedImportResult,
-        TelegramUnifiedImportProgressItem
-      >(
-        `/telegram-channels/${channelId}/unified-import/apply-stream`,
-        manifest,
-        onProgress,
-        {
-          ...options,
-          headers: { "X-Manifest-Hash": manifestHash },
-        },
-      ),
+      (
+        await api.post<WorkspaceJobAdmission>(
+          `/telegram-channels/${channelId}/unified-import/jobs`,
+          manifest,
+          {
+            ...silentFeedbackConfig,
+            headers: {
+              "X-Manifest-Hash": manifestHash,
+              "Idempotency-Key": idempotencyKey,
+            },
+          },
+        )
+      ).data,
+    unifiedImportOutcome: async (channelId: string, jobId: string) =>
+      (
+        await api.get<TelegramUnifiedImportOutcome>(
+          `/telegram-channels/${channelId}/unified-import/results/${jobId}`,
+        )
+      ).data,
     ...crud<TelegramChannel>("/telegram-channels"),
     select: async (params?: {
       canPostMessagesOnly?: boolean;

@@ -212,16 +212,12 @@ describe("telegramChannelsApi.createInviteLink", () => {
   });
 });
 
-describe("telegramChannelsApi.applyUnifiedImportWithProgress", () => {
-  it("streams the manifest with the hash produced by preview", async () => {
-    const result = {
-      manifestHash: "hash-1",
-      manifest: { version: 1 as const },
-      sections: [],
-    };
-    const streamProgressAction = vi.fn().mockResolvedValue(result);
+describe("telegramChannelsApi.applyUnifiedImportJob", () => {
+  it("hands over the manifest with the hash produced by preview", async () => {
+    const admission = { job: { id: "job-1" }, replayed: false };
+    const post = vi.fn().mockResolvedValue({ data: admission });
     const client = createTelegramChannelsApi({
-      api: {} as AxiosInstance,
+      api: { post } as unknown as AxiosInstance,
       crud: vi.fn(() => ({
         list: vi.fn(),
         get: vi.fn(),
@@ -232,26 +228,21 @@ describe("telegramChannelsApi.applyUnifiedImportWithProgress", () => {
       getPaginated: vi.fn(),
       getAllPaginatedItems: vi.fn(),
       streamBulkAction: vi.fn(),
-      streamProgressAction,
+      streamProgressAction: vi.fn(),
       silentFeedbackConfig: {},
       quietMutationConfig: {},
     });
     const manifest = { version: 1 as const, groups: [] };
-    const onProgress = vi.fn();
 
     await expect(
-      client.applyUnifiedImportWithProgress(
-        "channel-1",
-        manifest,
-        "hash-1",
-        onProgress,
-      ),
-    ).resolves.toBe(result);
-    expect(streamProgressAction).toHaveBeenCalledWith(
-      "/telegram-channels/channel-1/unified-import/apply-stream",
+      client.applyUnifiedImportJob("channel-1", manifest, "hash-1", "key-1"),
+    ).resolves.toBe(admission);
+    expect(post).toHaveBeenCalledWith(
+      "/telegram-channels/channel-1/unified-import/jobs",
       manifest,
-      onProgress,
-      { headers: { "X-Manifest-Hash": "hash-1" } },
+      {
+        headers: { "X-Manifest-Hash": "hash-1", "Idempotency-Key": "key-1" },
+      },
     );
   });
 });

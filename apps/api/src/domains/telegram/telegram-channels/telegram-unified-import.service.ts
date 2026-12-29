@@ -7,7 +7,6 @@ import { createHash } from 'crypto';
 import type {
   TelegramUnifiedImportManifest,
   TelegramUnifiedImportPreview,
-  TelegramUnifiedImportResult,
   TelegramUnifiedImportSectionResult,
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -20,7 +19,6 @@ import { TelegramManagedPostMoveService } from './telegram-managed-post-move.ser
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramContentHypothesesService } from './telegram-content-hypotheses.service';
 import { buildUnifiedImportPreviewSections } from './telegram-unified-import-preview';
-import type { TelegramUnifiedImportProgressCallback } from './telegram-unified-import-progress';
 import {
   applyUnifiedImportRows,
   type UnifiedImportHooks,
@@ -275,26 +273,5 @@ export class TelegramUnifiedImportService {
       manifest,
       hooks,
     );
-  }
-
-  async apply(
-    userId: string,
-    channelId: string,
-    source: TelegramUnifiedImportManifest,
-    expectedHash: string,
-    onProgress?: TelegramUnifiedImportProgressCallback,
-    signal?: AbortSignal,
-  ): Promise<TelegramUnifiedImportResult> {
-    const { manifest, manifestHash } = await this.prepare(
-      userId,
-      channelId,
-      source,
-      expectedHash,
-    );
-    const sections = await this.carryOut(userId, channelId, manifest, {
-      onProgress,
-      signal,
-    });
-    return { manifestHash, manifest, sections };
   }
 }

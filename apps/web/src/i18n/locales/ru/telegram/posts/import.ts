@@ -111,8 +111,6 @@ const messages = {
     "Импорт завершён: успешно — {successful}, с ошибкой — {failed}.",
   "telegram.posts.import.failedRowsHint":
     "Строки с ошибкой не попадают в импортированные, их можно повторить.",
-  "telegram.posts.import.stopped":
-    "Импорт остановлен. До отмены успешно — {successful}, с ошибкой — {failed}.",
   "telegram.posts.import.postsError": "Не удалось импортировать публикации",
   "telegram.posts.import.dataRequired":
     "Вставьте строки или загрузите файл JSON, CSV, TSV либо TXT.",
@@ -147,25 +145,12 @@ const messages = {
   "telegram.posts.import.unifiedPreviewError": "Не удалось проверить импорт",
   "telegram.posts.import.unifiedPreviewing": "Готовим предпросмотр…",
   "telegram.posts.import.unifiedApplyError": "Не удалось применить импорт",
-  "telegram.posts.import.unifiedApplied": "Импорт применён ({hash})",
+  "telegram.posts.import.unifiedAccepted":
+    "Импорт идёт на сервере. Окно и страницу можно закрыть.",
+  "telegram.posts.import.unifiedStopped":
+    "Импорт остановлен. Готовые строки отмечены, остальные можно импортировать снова.",
   "telegram.posts.import.unifiedPartial":
     "Импорт завершён с ошибками: {count}. Проверьте детали перед повтором.",
-  "telegram.posts.import.progressTitle": "Прогресс импорта",
-  "telegram.posts.import.progressStarting": "Запускаем поток импорта…",
-  "telegram.posts.import.progressSuccessful": "Успешно",
-  "telegram.posts.import.progressStatus.running": "Выполняется",
-  "telegram.posts.import.progressStatus.completed": "Завершён",
-  "telegram.posts.import.progressStatus.completed-with-errors":
-    "Завершён с ошибками",
-  "telegram.posts.import.progressStatus.failed": "Ошибка",
-  "telegram.posts.import.progressStatus.cancelled": "Остановлен",
-  "telegram.posts.import.progressCounts":
-    "Создано {created} · Обновлено {updated} · Удалено {deleted} · Запланировано {scheduled} · Снято {unscheduled}",
-  "telegram.posts.import.progressCreated": "Создано",
-  "telegram.posts.import.progressUpdated": "Обновлено",
-  "telegram.posts.import.progressDeleted": "Удалено",
-  "telegram.posts.import.progressScheduled": "Запланировано",
-  "telegram.posts.import.progressUnscheduled": "Снято",
   "telegram.posts.import.unifiedValid":
     "Корректно: {valid} · Ошибок: {invalid}",
   "telegram.posts.import.cancel": "Отмена",
