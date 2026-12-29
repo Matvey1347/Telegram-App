@@ -16,10 +16,20 @@ import {
 } from '../../operations/workspace-jobs/workspace-job-registry.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import type { ImportUserAccountChannelItemDto } from './dto';
+import type { AccountDialogs } from './telegram-user-account-channel-import';
 import { TelegramUserAccountsService } from './telegram-user-accounts.service';
 
 export const ACCOUNT_CHANNELS_KIND = 'channels.import_account';
 const FAILED = 'TELEGRAM_CHANNEL_IMPORT_FAILED';
+
+/** The channel is there, but its history is not: a retry reads it again. */
+const unread = (reason: string | undefined) =>
+  reason === undefined
+    ? null
+    : {
+        code: 'TELEGRAM_CHANNEL_SYNC_FAILED',
+        message: sanitizeStoredFailureReason(reason, 'Channel sync failed'),
+      };
 
 export type AccountChannelsPayload = {
   channels: {
@@ -104,16 +114,22 @@ export class TelegramUserAccountChannelsJob implements OnModuleInit {
         failed: failures.length,
       });
     await report();
+    // One read of the account's dialogs for the whole run.
+    const known: AccountDialogs = {};
     for (const channel of channels) {
       if (channel.done) continue;
       await checkpoint();
       const error = await accounts
-        .importChannels(job.actorUserId, job.subjectId ?? '', {
-          channels: [channel.item],
-        })
+        .importChannels(
+          job.actorUserId,
+          job.subjectId ?? '',
+          { channels: [channel.item] },
+          undefined,
+          known,
+        )
         .then((result) =>
           result.channels.length
-            ? null
+            ? unread(result.channels[0].readError)
             : result.success
               ? {
                   code: 'TELEGRAM_CHANNEL_IMPORT_NOT_FOUND',

@@ -22,6 +22,8 @@ export type ImportedTelegramUserAccountChannel = {
     TelegramSourceAccessService['normalizeMtprotoPermissions']
   >['permissions'];
   canBeUsedForAnalytics: boolean;
+  /** Why a section of the channel was not read, when one was not. */
+  readError?: string;
 };
 
 const UNITS_PER_CHANNEL = 100;

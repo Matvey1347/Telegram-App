@@ -80,9 +80,13 @@ describe('TelegramUserAccountChannelsJob', () => {
   it('adds the chosen channels one after another', async () => {
     const h = setup();
     await expect(h.run()).resolves.toEqual({ status: 'SUCCEEDED' });
-    expect(h.importChannels).toHaveBeenCalledWith('u1', 'account-1', {
-      channels: [{ telegramChannelId: 'a' }],
-    });
+    expect(h.importChannels).toHaveBeenCalledWith(
+      'u1',
+      'account-1',
+      { channels: [{ telegramChannelId: 'a' }] },
+      undefined,
+      expect.any(Object),
+    );
     expect(h.taken()).toEqual(['a', 'b', 'c']);
     expect(h.completed).toEqual([0, 1, 2, 3]);
   });
