@@ -1,6 +1,8 @@
 import {
   Body,
   Controller,
+  Get,
+  GoneException,
   Headers,
   HttpCode,
   Post,
@@ -36,6 +38,16 @@ export class TelegramCrmFollowUpMailingController {
   constructor(
     private readonly admission: TelegramCrmFollowUpMailingAdmissionService,
   ) {}
+
+  /** Retired: a page opened before `jobs` sent the messages itself. */
+  @Get('follow-up/unanswered')
+  retiredList(): never {
+    throw new GoneException({
+      code: 'CRM_FOLLOW_UP_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'follow-up/unanswered/jobs',
+    });
+  }
 
   @Post('follow-up/unanswered/jobs')
   @HttpCode(202)

@@ -19,7 +19,6 @@ import {
   SendCrmManualMessageDto,
   UpdateCrmConversationNotificationsDto,
 } from './telegram-crm-inbox.dto';
-import { TelegramCrmUnansweredFollowUpService } from './telegram-crm-unanswered-follow-up.service';
 import { TelegramCrmScheduleSyncService } from './telegram-crm-schedule-sync.service';
 import { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
 import { TelegramCrmManualSendService } from './telegram-crm-manual-send.service';
@@ -36,7 +35,6 @@ export class TelegramCrmRuntimeController {
     private readonly reads: TelegramCrmReadService,
     private readonly intents: TelegramCrmManualSendIntentService,
     private readonly scheduleSync: TelegramCrmScheduleSyncService,
-    private readonly unansweredFollowUp: TelegramCrmUnansweredFollowUpService,
   ) {}
 
   @Post('accounts/:accountId/initial-sync')
@@ -54,15 +52,6 @@ export class TelegramCrmRuntimeController {
     @Query('cursor') cursor?: string,
   ) {
     return this.scheduleSync.sync(user.sub, accountId, cursor);
-  }
-
-  @Get('follow-up/unanswered')
-  listUnanswered(
-    @CurrentUser() user: JwtUser,
-    @Query('workspaceId') workspaceId: string,
-    @Query('cursor') cursor?: string,
-  ) {
-    return this.unansweredFollowUp.list(user.sub, workspaceId, cursor);
   }
 
   @Post('conversations/:id/messages')

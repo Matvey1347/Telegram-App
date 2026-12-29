@@ -172,6 +172,10 @@ export const workspaceJobKinds: Partial<
     title: "workspaceJobs.kind.channels.import_account",
     refresh: telegramAccessQueryKeys,
   },
+  "crm.follow_up_mailing": {
+    title: "workspaceJobs.kind.crm.follow_up_mailing",
+    refresh: () => [telegramCrmKeys.contactLists(), telegramCrmKeys.inboxConversations()],
+  },
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,

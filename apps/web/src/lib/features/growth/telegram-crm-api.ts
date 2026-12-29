@@ -30,8 +30,8 @@ import type {
   CrmReplyAlertMuteInput,
   CrmReplyAlertMuteResult,
   CrmUnreadSummary,
-  CrmUnansweredRecipientsPage,
   CrmWorkspaceSettings,
+  WorkspaceJobAdmission,
 } from "@telegram-system/shared";
 import { silentFeedbackConfig } from "@/lib/http/api-client";
 import { api } from "@/lib/api";
@@ -274,8 +274,9 @@ export const telegramCrmApi = {
         { params: { cursor: cursor || undefined, pageSize }, signal },
       )
     ).data,
-  listUnansweredRecipients: async (workspaceId: string, cursor?: string) =>
-    (await api.get<CrmUnansweredRecipientsPage>("/telegram-crm/follow-up/unanswered", { params: { workspaceId, cursor } })).data,
+  /** One text to every client who did not reply, sent by a server job. */
+  admitFollowUpMailing: async (workspaceId: string, text: string, idempotencyKey: string) =>
+    (await api.post<WorkspaceJobAdmission>("/telegram-crm/follow-up/unanswered/jobs", { workspaceId, text }, { headers: { "Idempotency-Key": idempotencyKey } })).data,
   sendManualMessage: async (
     conversationId: string,
     payload: { text: string; clientIdempotencyKey: string; replyToMessageId?: string; followUpWaterline?: string } & Partial<CrmCopilotSendApproval>,

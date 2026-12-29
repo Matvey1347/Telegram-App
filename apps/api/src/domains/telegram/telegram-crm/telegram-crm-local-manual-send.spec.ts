@@ -21,7 +21,6 @@ describe('local CRM chat send', () => {
         {} as never,
         {} as never,
         {} as never,
-        {} as never,
       );
       await expect(
         controller.sendLocalChat({ sub: 'user' } as never, 'conversation', {
@@ -51,7 +50,6 @@ describe('local CRM chat send', () => {
         {} as never,
         {} as never,
         sends as never,
-        {} as never,
         {} as never,
         {} as never,
         {} as never,
@@ -88,7 +86,6 @@ describe('local CRM chat send', () => {
         {} as never,
         {} as never,
         sends as never,
-        {} as never,
         {} as never,
         {} as never,
         {} as never,
