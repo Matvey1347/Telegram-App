@@ -145,7 +145,11 @@ export async function openPendingByPlan(
 
 /** What is wrong with the publication sent for a pending one, before any claim. */
 export function checkPendingPublication(
-  pending: { side: string; placements: unknown },
+  pending: {
+    side: string;
+    placements: unknown;
+    targetChannelId?: string | null;
+  },
   dto: AddCrossPromotionPendingPublicationDto,
 ) {
   const { text, imageUrls, mediaItems } = dto.post;
@@ -158,6 +162,13 @@ export function checkPendingPublication(
   if (pending.side === 'PARTNER') {
     if (!dto.target)
       throw new BadRequestException('Choose the promo and its invite link');
+    if (
+      pending.targetChannelId &&
+      dto.target.telegramChannelId !== pending.targetChannelId
+    )
+      throw new BadRequestException(
+        'Choose the channel of the pending publication',
+      );
     return;
   }
   // All of its channels or none: a part would leave the rest forgotten.
