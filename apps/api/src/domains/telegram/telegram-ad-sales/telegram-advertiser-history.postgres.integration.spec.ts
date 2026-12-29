@@ -21,12 +21,9 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     const other = randomUUID();
     const userId = randomUUID();
     const invite = 'https://t.me/+Private_Invite';
-    // rename reads the real clock, so the planned placement must still be ahead.
     const now = new Date();
-    const day = (offset: number) =>
-      new Date(now.getTime() + offset * 86_400_000);
-    const usedAt = day(-3);
-    const plannedAt = day(1);
+    const fixtureDate = (day: number) =>
+      new Date(now.getTime() + (day - 28) * 86_400_000);
     const channels = new TelegramAdvertiserChannelsService(
       db as never,
       {
@@ -73,7 +70,8 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
             status: 'RESERVED',
           },
         });
-        const place = async (at: Date, text: string, button?: string) => {
+        const place = async (day: number, text: string, button?: string) => {
+          const at = fixtureDate(day);
           const post = await db.telegramManagedPost.create({
             data: {
               workspaceId: scope,
@@ -103,17 +101,17 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
             },
           });
         };
-        if (scope === other) await place(day(-1), invite);
+        if (scope === other) await place(27, invite);
         else {
-          await place(usedAt, '👉**' + invite + '**');
-          await place(day(-2), invite + '2');
-          await place(day(-1), invite + ' https://t.me/+Other');
-          await place(plannedAt, 'Join', invite);
+          await place(25, '👉**' + invite + '**');
+          await place(26, invite + '2');
+          await place(27, invite + ' https://t.me/+Other');
+          await place(29, 'Join', invite);
         }
       }
       const dates = {
-        lastUsedAt: usedAt.toISOString(),
-        plannedAt: plannedAt.toISOString(),
+        lastUsedAt: fixtureDate(25).toISOString(),
+        plannedAt: fixtureDate(29).toISOString(),
       };
       expect(await list()).toMatchObject({ ...dates, links: [dates] });
       expect(
