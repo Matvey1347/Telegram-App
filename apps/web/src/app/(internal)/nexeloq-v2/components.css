@@ -165,6 +165,8 @@ html[data-design="v2"] [data-entity-avatar="photo"] > div { display: none; }
   html[data-design="v2"] [data-app-modal] [role="dialog"]:has(.grid-cols-7) { inset: auto 8px calc(100% - var(--modal-top, 0px) - var(--modal-vh, 100dvh) + 8px) !important; width: auto !important; max-height: calc(var(--modal-vh, 100dvh) - 16px) !important; }
 }
 @media (min-width: 768px) {
+  html[data-design="v2"] [data-campaign-filter-dialog] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
+  html[data-design="v2"] [data-campaign-filter-dialog] > :first-child { grid-column: 1 / -1; }
   html[data-design="v2"] .nx-btn { min-height: 46px; }
   html[data-design="v2"] .nx-layer[open] { align-items: center; }
   html[data-design="v2"] .nx-sheet { max-width: 560px; max-height: 88%; border-radius: 22px; padding: 16px 24px 24px; }
