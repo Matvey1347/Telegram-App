@@ -26,6 +26,7 @@ import {
 import { FinanceRegularPaymentDeliveryService } from "@consumer-finance/api/obligations/regular-payments/finance-regular-payment-delivery.service";
 import { financeRegularPaymentRevisionData } from "@consumer-finance/api/obligations/regular-payments/finance-regular-payment-write";
 import { financePositiveAmount } from "@consumer-finance/api/ledger/finance-positive-amount";
+import { lockFinancePreferencesAgainstImport } from "@consumer-finance/api/portability/finance-portability-settlements";
 
 @Injectable()
 export class FinanceRegularPaymentConfirmationService {
@@ -87,6 +88,7 @@ export class FinanceRegularPaymentConfirmationService {
         : null;
     try {
       const result = await this.prisma.$transaction(async (tx) => {
+        await lockFinancePreferencesAgainstImport(tx, profileId);
         const regularPayment = await tx.financeRecurringPayment.findFirst({
           where: { id, profileId },
           select: financeRegularPaymentSelect,
@@ -225,6 +227,7 @@ export class FinanceRegularPaymentConfirmationService {
     input: FinanceApplyOccurrenceAmountDto,
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       const regularPayment = await tx.financeRecurringPayment.findFirst({
         where: { id, profileId },
         select: financeRegularPaymentSelect,
