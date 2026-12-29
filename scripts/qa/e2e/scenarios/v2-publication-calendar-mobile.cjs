@@ -8,7 +8,7 @@ module.exports = {
     await db.telegramPublicationSchedule.create({ data: {
       workspaceId, isDefault: true, name: marker + ' Очень длинное название расписания публикаций для проверки',
     } });
-    for (const width of [320, 390, 400, 401, 1440]) {
+    for (const width of [320, 360, 375, 390, 400, 401, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${ORIGIN}/new/publication-calendar`);
       const period = page.getByRole('button', { name: 'Сколько показать' });
