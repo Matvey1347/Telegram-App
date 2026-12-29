@@ -343,15 +343,16 @@ describe("SaleDetailsModal", () => {
     expect(document.querySelector("[data-modal-loader]")).not.toBeNull();
     expect(screen.queryByText(/Processing|Saving deal changes/i)).toBeNull();
     finish();
-    expect(await screen.findByText("Deal changes saved.")).toBeInTheDocument();
-    expect(props.onClose).toHaveBeenCalledOnce();
+    // The shared job layer announces the end of the save.
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledOnce());
     expect(onSave).toHaveBeenCalledWith(
       sale,
       expect.objectContaining({
         placements: [
           expect.objectContaining({ scheduledAt: "2026-08-26T16:00:00.000Z" }),
         ],
-      }), expect.anything()
+      }),
+      expect.anything(),
     );
   });
 
@@ -967,7 +968,8 @@ describe("SaleDetailsModal", () => {
               postAttachment: { telegramPostUrl: "https://t.me/channel/42" },
             }),
           ]),
-        }), expect.anything()
+        }),
+        expect.anything(),
       );
     });
     expect(onLoadPlacementPosts).toHaveBeenCalledTimes(1);
@@ -1031,7 +1033,8 @@ describe("SaleDetailsModal", () => {
               }),
             }),
           ],
-        }), expect.anything()
+        }),
+        expect.anything(),
       );
     });
   });

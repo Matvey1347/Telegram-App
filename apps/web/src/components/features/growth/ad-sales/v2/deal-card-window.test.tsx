@@ -9,6 +9,7 @@ import { AppearanceProvider } from "@/providers/appearance-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
 import "@/components/ui/v2/dialog-test";
+import { SaveStoppedError } from "../use-ad-sale-edit-job";
 import { SaleDetailsModal } from "../ad-sales-sale-details-modal";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales" }));
@@ -233,7 +234,7 @@ describe("v2 deal window", () => {
     fireEvent.change(screen.getByLabelText("Amount (USD)"), { target: { value: "5" } });
     fireEvent.click(button("Save changes"));
     await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(paid, expect.objectContaining({ placements: [],
-      payments: [expect.objectContaining({ id: "pay", amount: 5, allocations: [{ placementId: "p", amount: 5 }] })] })));
+      payments: [expect.objectContaining({ id: "pay", amount: 5, allocations: [{ placementId: "p", amount: 5 }] })] }), expect.anything()));
     await waitFor(() => expect(screens()).toEqual(["Deal"]));
   });
 
@@ -254,7 +255,7 @@ describe("v2 deal window", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Free" }));
     expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
     fireEvent.click(button("Save changes"));
-    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(deal, expect.objectContaining({ freeDeal: true })));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(deal, expect.objectContaining({ freeDeal: true }), expect.anything()));
   });
 
   it("sends an unpaid leads deal to «Leads paid», unless something typed would be lost", () => {
@@ -295,13 +296,13 @@ describe("v2 deal window", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /Boris/ }));
     expect(screen.getByRole("textbox", { name: "Client" })).toHaveValue("Boris");
     fireEvent.click(button("Save changes"));
-    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(deal, expect.objectContaining({ advertiserId: "boris", client: { name: "Boris", telegram: null } })));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(deal, expect.objectContaining({ advertiserId: "boris", client: { name: "Boris", telegram: null } }), expect.anything()));
     unmount();
     render(card(deal, { onSearchAdvertisers: vi.fn(async () => []) }));
     edit("Client");
     fireEvent.change(screen.getByRole("textbox", { name: "Client" }), { target: { value: "New_Client" } });
     fireEvent.click(button("Save changes"));
-    await waitFor(() => expect(props.onSave).toHaveBeenLastCalledWith(deal, expect.objectContaining({ advertiserId: null, buyerContact: "@new_client" })));
+    await waitFor(() => expect(props.onSave).toHaveBeenLastCalledWith(deal, expect.objectContaining({ advertiserId: null, buyerContact: "@new_client" }), expect.anything()));
   });
 
   it("closes only the delete-payment window on Escape", () => {
@@ -343,7 +344,7 @@ describe("v2 deal window", () => {
     expect(props.onDeletePayment).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getAllByRole("dialog")[1]).getByRole("button", { name: "Back" }));
     fireEvent.click(button("Save changes"));
-    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(paid, expect.objectContaining({ origin: "REPEAT", placements: [], payments: [] })));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(paid, expect.objectContaining({ origin: "REPEAT", placements: [], payments: [] }), expect.anything()));
     await waitFor(() => expect(screen.queryByText("Your changes are not saved yet.")).toBeNull());
     expect(props.onClose).not.toHaveBeenCalled();
   });
@@ -458,14 +459,14 @@ describe("v2 deal: more actions", () => {
     expect(screen.getByLabelText("Time for all")).toHaveValue("18:30");
   });
 
-  it("keeps the specific explanation when the server does not save the requested time", async () => {
-    props.onSave = vi.fn(async () => { throw new Error("The server did not save the requested publication date or format."); });
+  it("says why the job of the save has stopped", async () => {
+    props.onSave = vi.fn(async () => { throw new SaveStoppedError("Too many scheduled messages"); });
     render(card(many));
     edit("When");
     fireEvent.click(button("Date, time or format for all"));
     fireEvent.change(screen.getByLabelText("Time for all"), { target: { value: "18:30" } });
     fireEvent.click(button("Apply to all"));
-    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("The server did not save the requested publication date or format.");
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("Too many scheduled messages");
   });
 
   it("moves placements of different zones to one moment and leaves a passed one alone", async () => {

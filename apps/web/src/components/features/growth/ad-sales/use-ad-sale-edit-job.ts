@@ -28,7 +28,12 @@ export class SaveStoppedError extends Error {}
 
 /** A save that stored the new format of a placement and nothing after it; the message says so. */
 export class SavedInPartError extends SaveStoppedError {
-  constructor(message: string, readonly placementId: string) { super(message); }
+  constructor(
+    message: string,
+    readonly placementId: string,
+  ) {
+    super(message);
+  }
 }
 
 /** Saves the edits of a deal as a job, whether or not the deal stays open, and tells how it ended. */
@@ -36,19 +41,38 @@ export function useAdSaleEditJob(queryClient: QueryClient) {
   const admit = useJobAdmission();
   const { t } = useDealText();
   const say = useOptionalI18n()?.t;
-  const stoppedBy = useCallback((job: WorkspaceJob | null): SaveStoppedError => {
-    const { code = "", message, params } = job?.failures[0]?.error ?? {};
-    if (code === AD_FORMAT_SAVED_TIME_KEPT) {
-      return new SavedInPartError(t("dealCard.error.formatSavedTimeKept", { reason: String(params?.reason ?? "") }), String(params?.placementId ?? ""));
-    }
-    const known = TELEGRAM_POSTS_ERROR_KEYS[code as keyof typeof TELEGRAM_POSTS_ERROR_KEYS] as TranslationKey | undefined;
-    // This code only says that a step failed; the message carries the reason.
-    const text = known && say && code !== "AD_SALE_EDIT_FAILED" ? say(known, params) : message;
-    return new SaveStoppedError(text || t("dealCard.error.save"));
-  }, [say, t]);
+  const stoppedBy = useCallback(
+    (job: WorkspaceJob | null): SaveStoppedError => {
+      const { code = "", message, params } = job?.failures[0]?.error ?? {};
+      if (code === AD_FORMAT_SAVED_TIME_KEPT) {
+        return new SavedInPartError(
+          t("dealCard.error.formatSavedTimeKept", {
+            reason: String(params?.reason ?? ""),
+          }),
+          String(params?.placementId ?? ""),
+        );
+      }
+      const known = TELEGRAM_POSTS_ERROR_KEYS[
+        code as keyof typeof TELEGRAM_POSTS_ERROR_KEYS
+      ] as TranslationKey | undefined;
+      // This code only says that a step failed; the message carries the reason.
+      const text =
+        known && say && code !== "AD_SALE_EDIT_FAILED"
+          ? say(known, params)
+          : message;
+      return new SaveStoppedError(text || t("dealCard.error.save"));
+    },
+    [say, t],
+  );
   return useCallback(
-    async (saleId: string, edit: TelegramAdSaleEditWorkflowRequest, { onAccepted, signal }: SaveFollow) => {
-      const job = await admit(`${saleId}:${JSON.stringify(edit)}`, (key) => telegramAdSalesApi.saveSaleJob(saleId, edit, key));
+    async (
+      saleId: string,
+      edit: TelegramAdSaleEditWorkflowRequest,
+      { onAccepted, signal }: SaveFollow,
+    ) => {
+      const job = await admit(`${saleId}:${JSON.stringify(edit)}`, (key) =>
+        telegramAdSalesApi.saveSaleJob(saleId, edit, key),
+      );
       onAccepted();
       const end = await workspaceJobEnd(queryClient, job, signal);
       if (signal?.aborted || end?.status === "SUCCEEDED") return null;
