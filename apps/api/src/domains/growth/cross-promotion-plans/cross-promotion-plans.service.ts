@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -13,6 +14,7 @@ import type {
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
+import { planUnavailable, underPlanLock } from './cross-promotion-plan-lock';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import {
   CreateCrossPromotionPlanDto,
@@ -598,32 +600,69 @@ export class CrossPromotionPlansService {
       Array<{ telegramChannelId: string; managedPostId: string }>
     >(row.placementPostIds, []);
     const linkedPosts = { workspaceId, id: { in: placements.map(({ managedPostId }) => managedPostId) } };
-    await this.prisma.$transaction(async (tx) => {
-      await tx.telegramManagedPost.deleteMany({
-        where: {
-          ...linkedPosts,
-          NOT: unsettledPublication,
-          OR: [
-            { telegramRemoteStatus: 'AUTO_DELETED' },
-            { status: { not: 'PUBLISHED' }, telegramMessageIds: { isEmpty: true }, telegramScheduledMessageIds: { isEmpty: true } },
-          ],
-        },
-      });
-      if (await tx.telegramManagedPost.findFirst({ where: linkedPosts, select: { id: true } })) {
-        throw new ConflictException('A linked publication is still in progress or awaiting confirmation from Telegram.');
-      }
-      // Posts of an addition that stopped halfway would go out without their plan.
-      await tx.crossPromotionPendingPlacement.deleteMany({
-        where: { planId: row.id, workspaceId, placementPostIds: { equals: [] } },
-      });
-      if ((await tx.crossPromotionPendingPlacement.findMany({ where: { planId: row.id }, select: { id: true } })).length)
-        throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
-      // A replacement may have linked a new post since the read: keep the plan that leads to it.
-      const { count } = await tx.crossPromotionPlan.deleteMany({
-        where: { id: row.id, placementPostIds: { equals: row.placementPostIds as Prisma.InputJsonValue } },
-      });
-      if (!count) throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
+    const removed = await underPlanLock(
+      this.prisma,
+      workspaceId,
+      id,
+      async (tx) => {
+        await tx.telegramManagedPost.deleteMany({
+          where: {
+            ...linkedPosts,
+            NOT: unsettledPublication,
+            OR: [
+              { telegramRemoteStatus: 'AUTO_DELETED' },
+              {
+                status: { not: 'PUBLISHED' },
+                telegramMessageIds: { isEmpty: true },
+                telegramScheduledMessageIds: { isEmpty: true },
+              },
+            ],
+          },
+        });
+        if (
+          await tx.telegramManagedPost.findFirst({
+            where: linkedPosts,
+            select: { id: true },
+          })
+        ) {
+          throw new ConflictException(
+            'A linked publication is still in progress or awaiting confirmation from Telegram.',
+          );
+        }
+        // Posts of an addition that stopped halfway would go out without their plan.
+        await tx.crossPromotionPendingPlacement.deleteMany({
+          where: {
+            planId: row.id,
+            workspaceId,
+            placementPostIds: { equals: [] },
+          },
+        });
+        if (
+          (
+            await tx.crossPromotionPendingPlacement.findMany({
+              where: { planId: row.id },
+              select: { id: true },
+            })
+          ).length
+        )
+          throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
+        // A replacement may have linked a new post since the read: keep the plan that leads to it.
+        const { count } = await tx.crossPromotionPlan.deleteMany({
+          where: {
+            id: row.id,
+            placementPostIds: {
+              equals: row.placementPostIds as Prisma.InputJsonValue,
+            },
+          },
+        });
+        if (!count) throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
+        return true;
+      },
+    ).catch((error: unknown) => {
+      if (error instanceof HttpException) throw error;
+      throw planUnavailable(id, error);
     });
+    if (!removed) throw new NotFoundException('Cross-promotion plan not found');
     return { id: row.id };
   }
 

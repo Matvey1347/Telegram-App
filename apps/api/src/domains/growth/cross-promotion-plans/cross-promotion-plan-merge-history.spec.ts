@@ -62,7 +62,9 @@ function setup(rows: Record<string, unknown>) {
       const staged: string[] = [];
       const stagedTx = {
         $executeRaw: tx.$executeRaw,
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'plan' }]),
         crossPromotionPlan: {
+          findFirst: prisma.crossPromotionPlan.findFirst,
           update: (args: { where: { id: string }; data: object }) =>
             Promise.resolve(tx.crossPromotionPlan.update(args)).then((row) => {
               staged.push(`update:${args.where.id}`);
@@ -247,7 +249,7 @@ describe('mergeHistorical', () => {
     expect(prisma.crossPromotionPlan.findFirst).toHaveBeenCalledWith({
       where: { id: 'plan-2', workspaceId: 'workspace-1' },
     });
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -264,10 +266,10 @@ describe('mergeHistorical', () => {
     await expect(
       service.mergeHistorical('user-1', 'plan-1', 'plan-2'),
     ).rejects.toThrow(BadRequestException);
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
-  it('has no revision guard: the update is keyed by id only, so a concurrent edit is overwritten', async () => {
+  it('updates the target by id after locking and reading both plans', async () => {
     const { service, tx } = setup(both());
     await service.mergeHistorical('user-1', 'plan-1', 'plan-2');
     expect(tx.crossPromotionPlan.update.mock.calls[0][0].where).toEqual({
@@ -275,12 +277,12 @@ describe('mergeHistorical', () => {
     });
   });
 
-  it('surfaces an update failure (e.g. the target vanished) without deleting the source or committing', async () => {
+  it('reports a temporary update failure without deleting the source or committing', async () => {
     const { service, tx, shape, prisma } = setup(both());
     tx.crossPromotionPlan.update.mockRejectedValueOnce(new Error('conflict'));
     await expect(
       service.mergeHistorical('user-1', 'plan-1', 'plan-2'),
-    ).rejects.toThrow('conflict');
+    ).rejects.toThrow('The promotion is busy right now');
     expect(tx.crossPromotionPlan.delete).not.toHaveBeenCalled();
     expect(prisma.committed).toEqual([]);
     expect(shape).not.toHaveBeenCalled();
@@ -291,7 +293,7 @@ describe('mergeHistorical', () => {
     tx.crossPromotionPlan.delete.mockRejectedValueOnce(new Error('boom'));
     await expect(
       service.mergeHistorical('user-1', 'plan-1', 'plan-2'),
-    ).rejects.toThrow('boom');
+    ).rejects.toThrow('The promotion is busy right now');
     expect(tx.crossPromotionPlan.update).toHaveBeenCalledTimes(1);
     expect(prisma.committed).toEqual([]);
     expect(shape).not.toHaveBeenCalled();
