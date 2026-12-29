@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import type { TelegramChannelNetworkOption } from "@telegram-system/shared";
@@ -44,7 +45,8 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   const t = (russian: string, english: string) => (ru ? russian : english);
   const checks = items.map(({ ad }) => ad && formatCheck(ad, ru));
   // A block is as good as its worst channel.
-  const worst = Math.max(0, checks.findIndex((check) => check?.state === "bad"));
+  const shortTop = items.findIndex(({ ad }, index) => checks[index]?.state === "bad" && ad?.reason === "TOP_SHORT" && ad.coveredBy);
+  const worst = shortTop >= 0 ? shortTop : Math.max(0, checks.findIndex((check) => check?.state === "bad"));
   const item = items[worst];
   const { ad, kind } = item;
   const check = checks[worst];
@@ -88,7 +90,8 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   const format = ad && chosenFormat(ad, ru);
   const next = check?.state === "bad" && ad?.reason === "TOP_SHORT" ? ad.coveredBy : undefined;
   const nextTime = next && channelLocalTime(next.at, timezone);
-  const nextKind = next && { AD: t("другая реклама", "another ad"), VP: t("ВП", "a VP"), CONTENT: t("обычный пост", "an ordinary post") }[next.kind];
+  const kindOfNext = (kind: "AD" | "VP" | "CONTENT") => ({ AD: t("другая реклама", "another ad"), VP: t("ВП", "a VP"), CONTENT: t("обычный пост", "an ordinary post") })[kind];
+  const nextKind = next && kindOfNext(next.kind);
   const nextOut = next?.status === "PUBLISHED";
   // The reason in plain words: "on top 10 min: at 12:10 an ordinary post comes out".
   const verb = next && (nextOut ? t(next.kind === "CONTENT" ? "вышел" : "вышла", "came out") : t("выйдет", "comes out"));
@@ -157,6 +160,15 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
         {row(t("Формат", "Format"), format)}
         {ad && row(t("Топ", "Top"), [items.length > 1 && check?.state === "bad" && titles[worst], check?.text].filter(Boolean).join(": "), check?.state === "bad")}
         {next && row(t("Перекроет", "Covered by"), [`${nextTime}, ${nextKind}`, next.title].filter(Boolean).join(": "), true)}
+        {checks.map((other, index) => {
+          if (index === worst || other?.state !== "bad") return null;
+          const otherAd = items[index].ad;
+          const covering = otherAd?.reason === "TOP_SHORT" && otherAd.coveredBy;
+          return <Fragment key={items[index].id}>
+            {row(t("Нарушение", "Violation"), [titles[index], other.text].filter(Boolean).join(": "), true)}
+            {covering && row(t("Перекроет", "Covered by"), [titles[index], `${channelLocalTime(covering.at, timezone)}, ${kindOfNext(covering.kind)}`, covering.title].filter(Boolean).join(": "), true)}
+          </Fragment>;
+        })}
         {covers && row(t("Внимание", "Attention"), t("перекрывает топ рекламы", "covers an ad on top"), true)}
       </span>
     }>{body}</Tooltip>
