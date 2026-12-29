@@ -20,7 +20,7 @@ vi.mock("@/components/layout/app-shell", () => ({ AppShell: ({ children }: { chi
 vi.mock("@/components/layout/v2/section-tabs", async (original) => ({ ...await original<object>(), useIsV2: () => address.design === "v2" }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn(), startOperation: vi.fn() }) }));
 vi.mock("../../use-cross-promotion-schedule-job", () => ({
-  useCrossPromotionScheduleJob: () => vi.fn(), useCrossPromotionResumeJob: () => vi.fn(), useCrossPromotionRescheduleJob: () => vi.fn(), useCrossPromotionPublishNowJob: () => vi.fn(), useCrossPromotionRemovalJob: () => vi.fn(),
+  useCrossPromotionScheduleJob: () => vi.fn(), useCrossPromotionResumeJob: () => vi.fn(), useCrossPromotionRescheduleJob: () => vi.fn(), useCrossPromotionPublishNowJob: () => vi.fn(), useCrossPromotionPublishPublicationNowJob: () => vi.fn(), useCrossPromotionRemovalJob: () => vi.fn(),
   useCrossPromotionUpdatePublicationsJob: () => vi.fn(),
 }));
 vi.mock("../../cross-promotion-plan-modal", () => ({

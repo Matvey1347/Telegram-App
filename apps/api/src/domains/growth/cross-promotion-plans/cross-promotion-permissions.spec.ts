@@ -191,7 +191,7 @@ describe('VP scheduling HTTP permissions', () => {
     ],
     [
       'post',
-      '/cross-promotion-plans/plan-1/publications/p1/publish-now-stream',
+      '/cross-promotion-plans/plan-1/publications/p1/publish-now-jobs',
     ],
     ['delete', '/cross-promotion-plans/plan-1'],
   ] as const)(
