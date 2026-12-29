@@ -155,7 +155,7 @@ export const CrmMessageComposer = forwardRef<
     <CrmInlineMessageEditor key={edit.messageId} edit={edit} disabled={disabled || sending} />
   </div>;
   return (
-    <div role="group" aria-label={tx("Message composer")} data-crm-composer className={`shrink-0 border-t px-2 pb-[max(0.5rem,var(--chat-safe-bottom,env(safe-area-inset-bottom)))] pt-2 md:px-3 ${layout.crmComposer} ${colors.chrome} ${colors.glass}`}>
+    <div role="group" aria-label={tx("Message composer")} data-crm-composer className={`shrink-0 border-t px-2 pb-2 pt-2 md:px-3 ${layout.crmComposer} ${colors.chrome} ${colors.glass}`}>
       {context}
       <div onKeyDown={(event) => {
         if (event.key === "Escape" && templateToken !== undefined) {

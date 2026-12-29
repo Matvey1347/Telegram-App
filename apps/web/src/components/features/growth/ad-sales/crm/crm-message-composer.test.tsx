@@ -343,9 +343,10 @@ describe("CRM message composer send constraints", () => {
     expect(row).not.toBeNull();
     expect(row!.className.split(/\s+/)).toContain("items-center");
     expect(screen.getByRole("textbox", { name: "Message text" }).parentElement?.className.split(/\s+/)).toContain("items-center");
-    expect(composerGroup.className).toContain("--chat-safe-bottom");
+    expect(composerGroup.className.split(/\s+/)).toContain("pb-2");
     const inboxCss = readFileSync(resolve(__dirname, "crm-inbox.module.css"), "utf8");
-    expect(inboxCss).toMatch(/\.crmComposer\s*\{[\s\S]*?margin:\s*0\.25rem max\(0\.5rem, env\(safe-area-inset-right\)\) 0\.25rem max\(0\.5rem, env\(safe-area-inset-left\)\)/);
+    expect(inboxCss).toContain("var(--chat-safe-bottom, env(safe-area-inset-bottom))");
+    expect(inboxCss).toMatch(/\.crmComposer\s*\{[\s\S]*?margin:\s*0\.25rem max\(0\.5rem, env\(safe-area-inset-right\)\) max\(0\.5rem, var/);
     vi.unstubAllGlobals();
   });
 
