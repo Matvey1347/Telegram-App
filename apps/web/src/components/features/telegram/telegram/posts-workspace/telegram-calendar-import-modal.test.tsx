@@ -59,7 +59,7 @@ const preview = {
   summary: { availableSlots: 1, plannedPosts: 1, unfilledSlots: 0 },
 };
 function Harness() {
-  const [open, setOpen] = useState(true);
+  const [mode, setMode] = useState<string | null>("calendar");
   const [busy, setBusy] = useState(false);
   const [plan, setPlan] = useState<typeof preview | null>(preview);
   const [content, setContent] = useState("Original plan");
@@ -79,8 +79,8 @@ function Harness() {
   const model = {
     ...input,
     ...planner,
-    importMode: open ? "calendar" : null,
-    onImportModeChange: () => setOpen(false),
+    importMode: mode,
+    onImportModeChange: setMode,
     calendarPlanImportPosts: [],
     calendarSchedulablePosts: [],
     calendarPlanImportContent: content,
@@ -88,7 +88,13 @@ function Harness() {
     plannerFormatsWithWeights: [],
     plannerFormats: {},
   } as unknown as Parameters<typeof TelegramCalendarImportModal>[0]["model"];
-  return <TelegramCalendarImportModal model={model} />;
+  return (
+    <>
+      <output>{String(mode)}</output>
+      <button onClick={() => setMode("unified")}>Unified import</button>
+      <TelegramCalendarImportModal model={model} />
+    </>
+  );
 }
 let client: QueryClient;
 const page = () => (
@@ -160,6 +166,20 @@ it("lets the window be closed once the server has the plan, not before", async (
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
+});
+
+it("leaves another import window alone when the job of a closed one ends", async () => {
+  start();
+  await accepted();
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent("null"),
+  );
+  fireEvent.click(screen.getByText("Unified import"));
+
+  await read({ status: "SUCCEEDED" });
+
+  expect(screen.getByRole("status")).toHaveTextContent("unified");
 });
 
 it("keeps the imported content and preview available after a refusal", async () => {
