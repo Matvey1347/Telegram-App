@@ -310,7 +310,12 @@ describe('TelegramPostScheduleBatchJob with the real batch', () => {
             ),
         },
       );
-    return { run, plan, time: (id: string) => post(id).scheduledAt };
+    return {
+      run,
+      plan,
+      rows: h.rows,
+      time: (id: string) => post(id).scheduledAt,
+    };
   }
   const codes = (
     result: Awaited<ReturnType<TelegramPostScheduleBatchJob['run']>>,
@@ -406,6 +411,22 @@ describe('TelegramPostScheduleBatchJob with the real batch', () => {
     // The last of the first batch waits until its time is free.
     expect(result).toEqual({ status: 'SUCCEEDED' });
     expect(ids.map(h.time)).toEqual(ids.map((_, i) => place(i + 1)));
+  });
+
+  it('moves a post whose link comes from the next part of a large group', async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `other-${i}`);
+    const place = (i: number, hour = 10) =>
+      new Date(Date.UTC(2100, 1, 1 + i, hour));
+    const h = real(
+      Object.fromEntries(ids.map((id, i) => [id, place(i)])),
+      undefined,
+      '',
+      ids.length,
+    );
+    h.rows.find(({ id }) => id === 'other-50')!.text = '[x](tg-post:other-49)';
+    const result = await h.run(ids.map((id, i) => ask(id, place(i + 1, 12))));
+    expect(result).toEqual({ status: 'SUCCEEDED' });
+    expect(ids.map(h.time)).toEqual(ids.map((_, i) => place(i + 1, 12)));
   });
 
   it('holds a post back only while its neighbour keeps the time', async () => {
