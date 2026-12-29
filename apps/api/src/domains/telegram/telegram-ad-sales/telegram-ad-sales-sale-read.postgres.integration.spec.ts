@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { TelegramAdSalesSaleReadService } from './telegram-ad-sales-sale-read.service';
 
 const connectionString = process.env.AD_SALES_TEST_DATABASE_URL;
@@ -18,7 +19,7 @@ integration('Ad sale list in PostgreSQL', () => {
       throw new Error(
         'The sale list integration requires a localhost ad_sales_qa_* scratch database',
       );
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
 
   afterAll(async () => {

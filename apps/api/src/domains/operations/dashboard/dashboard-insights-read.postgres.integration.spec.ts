@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { DashboardInsightsReadService } from './dashboard-insights-read.service';
 
@@ -18,7 +19,7 @@ integration('Dashboard sales in PostgreSQL', () => {
       throw new Error(
         'Dashboard integration tests require a localhost database',
       );
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
   afterAll(async () => db?.$disconnect());
 

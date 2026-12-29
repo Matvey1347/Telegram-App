@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type Prisma, PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { errors } from 'telegram';
 import { TelegramScheduledMoveRefused } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
@@ -71,10 +72,10 @@ integration('Schedule intent convergence with real PostgreSQL', () => {
       throw new Error(
         'Publication PostgreSQL tests require an explicitly configured localhost database',
       );
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
-    otherDb = new PrismaClient({
+    otherDb = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
     await Promise.all([db.$connect(), otherDb.$connect()]);

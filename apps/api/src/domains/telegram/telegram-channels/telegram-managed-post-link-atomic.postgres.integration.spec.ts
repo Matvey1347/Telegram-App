@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
 
@@ -21,7 +22,7 @@ integration('Post + placement link atomicity with real PostgreSQL', () => {
     const target = new URL(connectionString!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname))
       throw new Error('Requires an explicitly configured localhost database');
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
     await db.$connect();

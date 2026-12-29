@@ -10,6 +10,7 @@ import type {
   CreateCrossPromotionPlanPayload,
   UpdateCrossPromotionPlanDetails,
   CrossPromotionPlan,
+  CrossPromotionPendingPlacement,
   CrossPromotionPlanKind,
   MutualPromotionFolderListStatus,
 } from "@telegram-system/shared";
@@ -34,6 +35,7 @@ import {
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
 import { publicationEditDetails } from "./cross-promotion-edit-changes";
 import { BackgroundModalMount } from "@/providers/background-modal-provider";
+import { ConfirmActionModal } from "@/components/ui/confirm-action-modal";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion/mutual-promotion-finance-cache";
 import { MutualPromotionFolderCard } from "./mutual-promotion/mutual-promotion-folder-card";
@@ -62,6 +64,8 @@ import type { PromotionFolderFlow } from "./mutual-promotion/mutual-promotion-fo
 
 import { PromotionKindWindow, usePromotionPlanWindow } from "./use-promotion-plan-window";
 import { useUiText } from "@/i18n/ui-text";
+import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
+import { pendingPlacementLabel } from "./pending-placement-label";
 
 const EMPTY_TAB: Record<CrossPromotionPlanTab, string> = {
   DRAFT: "No draft promotions.",
@@ -92,6 +96,7 @@ function CrossPromotionPlansContent({
   sectionTabs: ReactNode;
 }) {
   const tx = useUiText();
+  const timezone = useWorkspaceTimezone();
   const searchParams = useSearchParams();
   const displayCurrency = useFinanceValuationCurrency();
   const i18n = useOptionalI18n();
@@ -163,6 +168,7 @@ function CrossPromotionPlansContent({
     setOpen(true);
   };
   const [deletePlan, setDeletePlan] = useState<CrossPromotionPlan | null>(null);
+  const [pendingToDismiss, setPendingToDismiss] = useState<{ plan: CrossPromotionPlan; pending: CrossPromotionPendingPlacement } | null>(null);
   const [previewPromoId, setPreviewPromoId] = useState<string | null>(null);
   const { workspace: authWorkspace } = useAuth();
   const [planTab, setPlanTab] = useRememberedTab({
@@ -360,6 +366,15 @@ function CrossPromotionPlansContent({
       ]);
     },
   });
+  const dismissPendingMutation = useMutation({
+    mutationFn: ({ plan, pending }: { plan: CrossPromotionPlan; pending: CrossPromotionPendingPlacement }) => crossPromotionPlansApi.dismissPending(plan.id, pending.id, tx("Publication removed")),
+    onMutate: async () => { await qc.cancelQueries({ queryKey: crossPromotionPlanKeys.combined }); },
+    onSuccess: (plan) => {
+      qc.setQueryData<CrossPromotionPlan[]>(crossPromotionPlanKeys.combined, (current) => current?.map((item) => item.id === plan.id ? plan : item));
+      qc.setQueryData<CrossPromotionPlan>(crossPromotionPlanKeys.detail(plan.id), (current) => current ? plan : current);
+    },
+    onSettled: () => { void qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }); },
+  });
   const resumeMutation = useMutation({
     mutationFn: (plan: CrossPromotionPlan) => resumeJob(plan.id),
     // Progress and outcome are the job's toast; a refusal has only this.
@@ -465,6 +480,7 @@ function CrossPromotionPlansContent({
                     onSendToBot={(source) => sendToBotMutation.mutate(source.id)}
                     sendingToBot={sendToBotMutation.isPending}
                     onOpenPromo={setPreviewPromoId}
+                    onDismissPending={(pending) => setPendingToDismiss({ plan, pending })}
                   />
                 </div>
               );
@@ -591,6 +607,14 @@ function CrossPromotionPlansContent({
           if (!deletePlan) return;
           await deleteAction.run(() => deleteMutation.mutateAsync(deletePlan.id), { rethrow: true });
         }}
+      />
+      <ConfirmActionModal
+        open={Boolean(pendingToDismiss)}
+        onClose={() => setPendingToDismiss(null)}
+        entityName={pendingToDismiss ? `${pendingToDismiss.plan.title} · ${pendingPlacementLabel(pendingToDismiss.plan, pendingToDismiss.pending, tx, timezone)}` : ""}
+        label={tx("No longer needed")}
+        description={tx("The pending publication will be removed without creating a post.")}
+        onConfirm={async () => { if (pendingToDismiss) await dismissPendingMutation.mutateAsync(pendingToDismiss); }}
       />
     </>
   );

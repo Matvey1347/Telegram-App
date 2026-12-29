@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { TelegramManagedPostMoveService } from './telegram-managed-post-move.service';
 import {
   assertReplaceable,
@@ -26,7 +27,7 @@ integration('Replacing a managed post (PostgreSQL)', () => {
       )
     )
       throw new Error('Requires an explicitly configured localhost database');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
     userId = (
       await db.user.create({
         data: {

@@ -70,7 +70,7 @@ export function ChatThread({
   const [activeActionsId, setActiveActionsId] = useState<string | null>(null);
   const nearBottomRef = useRef(true);
   const reportedNearBottomRef = useRef<string | undefined>(undefined);
-  const older = useOlderOnScroll({ enabled: Boolean(olderOnScroll && onLoadOlder), element: scrollRef, hasOlder,
+  const older = useOlderOnScroll({ enabled: Boolean(olderOnScroll && onLoadOlder), element: scrollRef, nearBottom: nearBottomRef, hasOlder,
     busy: loadingOlder, failed: Boolean(olderOnScroll?.failed), onLoad: onLoadOlder, messages, threadId });
   const { addedAbove, release: releaseScroll } = older;
   const askOlder = () => {
@@ -172,6 +172,7 @@ export function ChatThread({
         role="region"
         aria-label={tx("Message history")}
         tabIndex={0}
+        style={automatic ? { overflowAnchor: "none" } : undefined}
         {...older.handlers}
         onScroll={(event) => {
           older.handlers?.onScroll();

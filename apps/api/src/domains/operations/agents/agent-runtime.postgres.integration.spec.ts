@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { randomUUID } from 'node:crypto';
 import type { AgentRunContext } from './agent-registry';
 import { AgentControlService } from './agent-control.service';
@@ -12,7 +13,7 @@ const url = process.env.AI_USAGE_TEST_DATABASE_URL;
 jest.setTimeout(30_000);
 
 (url ? describe : describe.skip)('agent runtime on PostgreSQL', () => {
-  const prisma = new PrismaClient({
+  const prisma = testPrismaClient({
     adapter: new PrismaPg({ connectionString: url ?? 'postgresql://unused' }),
   });
   const id = randomUUID();

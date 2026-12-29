@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ForbiddenException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { validateSync } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import { CLIENT_CHANNEL_TAKEN } from '@telegram-system/shared';
@@ -40,7 +41,7 @@ describe('choosing a channel: the request', () => {
       !/^\/(e2e_[a-z0-9_]+|telegram_system_qa_ci)$/.test(target.pathname)
     )
       throw new Error('A disposable localhost test database is required');
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
   });

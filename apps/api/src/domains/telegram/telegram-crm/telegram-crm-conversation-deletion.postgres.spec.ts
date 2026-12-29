@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type {
   TelegramCrmMtprotoDialog,
   TelegramCrmMtprotoMessage,
@@ -96,7 +97,7 @@ if (database) {
     deletion.execute('user', id, { operationId: randomUUID() });
 
   beforeAll(async () => {
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: database! }),
     });
     await db.workspace.create({

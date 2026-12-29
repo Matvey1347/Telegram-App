@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { ScheduledTaskLockService } from './scheduled-task-lock.service';
 import { ScheduledTaskRunnerService } from './scheduled-task-runner.service';
@@ -35,7 +36,7 @@ integration('Scheduled task attempts with real PostgreSQL', () => {
     if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname)) {
       throw new Error('PostgreSQL tests require a localhost database');
     }
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
     await db.$connect();

@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { WorkspaceService } from '../../../common/workspace.service';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramAiPostingContentModelService } from './telegram-ai-posting-content-model.service';
@@ -21,7 +22,7 @@ integration('AI Posting settings transactions in PostgreSQL', () => {
         'Settings integration requires a localhost ai_posting_settings_qa_* scratch database',
       );
     }
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
 
   afterAll(async () => {

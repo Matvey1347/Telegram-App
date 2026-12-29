@@ -1,5 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { TelegramPostCalendarPlannerService } from './telegram-post-calendar-planner.service';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -13,7 +13,7 @@ integration('Planner day after a manual move', () => {
       )
     )
       throw new Error('Local test database only');
-    const db = new PrismaClient({
+    const db = testPrismaClient({
       adapter: new PrismaPg({ connectionString }),
     });
     const workspace = await db.workspace.create({

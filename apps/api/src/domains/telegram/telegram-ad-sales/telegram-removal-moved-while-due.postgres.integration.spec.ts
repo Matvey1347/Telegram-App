@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { TelegramMtprotoPublicationTransport } from '@api/telegram/shared/mtproto/telegram-mtproto-publication-transport';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramManagedPostReconciliationService } from '../telegram-channels/telegram-managed-post-reconciliation.service';
@@ -32,7 +33,7 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
       )
     )
       throw new Error('Requires an explicitly configured localhost database');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
     userId = (
       await db.user.create({
         data: {
