@@ -11,7 +11,10 @@ import {
   type TelegramAdvertiserChannelInput,
   type TelegramAdvertiserChannelPage,
 } from '@telegram-system/shared';
-import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram-invite-page.service';
+import {
+  TelegramInvitePageService,
+  type TelegramInvitePage,
+} from '@api/telegram/shared/invites/telegram-invite-page.service';
 import { TelegramInviteExpiredError } from '@api/telegram/shared/invites/telegram-invite-preview.service';
 import { cutText } from '../../../common/cut-text';
 import { WorkspaceService } from '../../../common/workspace.service';
@@ -34,6 +37,7 @@ import {
   saveLink,
 } from './telegram-advertiser-link-values';
 import { findOwnChannel, pageLeadOf } from './telegram-advertiser-own-channel';
+import { addInviteHistory } from './telegram-advertiser-history-link';
 
 const channelSelect = {
   id: true,
@@ -129,11 +133,15 @@ export class TelegramAdvertiserChannelsService {
       select: channelSelect,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
-    const access = await readChannelAccess(
-      this.prisma,
-      client.workspaceId,
-      rows,
-    );
+    const [access] = await Promise.all([
+      readChannelAccess(this.prisma, client.workspaceId, rows),
+      addInviteHistory(
+        this.prisma,
+        client.workspaceId,
+        rows.flatMap((row) => row.links),
+        now,
+      ),
+    ]);
     return rows
       .map((row) => present(row, now, access.get(row.id)))
       .sort((a, b) => compareByFreshness(a.usage, b.usage))
@@ -197,12 +205,18 @@ export class TelegramAdvertiserChannelsService {
       input.url,
     );
     const lead = own ? undefined : pageLeadOf(input.url);
-    let page;
+    let page: TelegramInvitePage | null;
     try {
-      page = lead ? await this.invitePages.read(lead, client.workspaceId, true) : null;
+      page = lead
+        ? await this.invitePages.read(lead, client.workspaceId, true)
+        : null;
     } catch (error) {
       if (error instanceof TelegramInviteExpiredError)
-        throw new UnprocessableEntityException({ statusCode: 422, code: CLIENT_INVITE_LINK_EXPIRED, message: 'Invite link expired' });
+        throw new UnprocessableEntityException({
+          statusCode: 422,
+          code: CLIENT_INVITE_LINK_EXPIRED,
+          message: 'Invite link expired',
+        });
       throw error;
     }
     const title = cutText(
@@ -381,8 +395,10 @@ export class TelegramAdvertiserChannelsService {
       select: channelSelect,
     });
     if (!row) throw new NotFoundException('Channel not found');
+    const now = new Date();
     const access = await readChannelAccess(db, client.workspaceId, [row]);
-    return present(row, new Date(), access.get(id)).channel;
+    await addInviteHistory(db, client.workspaceId, row.links, now);
+    return present(row, now, access.get(id)).channel;
   }
 
   private async client(userId: string, advertiserId: string) {
