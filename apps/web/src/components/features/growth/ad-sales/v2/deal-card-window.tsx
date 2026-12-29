@@ -39,7 +39,7 @@ const parentOf = (view: DealView): DealView => view === "bot-post" ? "post" : vi
  * The deal of the v2 design looks like the review of a new sale: a card per question, «Edit» opens that
  * question inside the same window. «Back» returns one screen up, the cross closes the whole deal.
  */
-export function DealCardWindow({ overview: given, sharedPost, placement, bot, onSavePost, onSaveAll, view, onView, onLeaveSubview, dirty, stale, hasNewer, onReload, onClose, children }: {
+export function DealCardWindow({ overview: given, sharedPost, placement, bot, onSavePost, onSaveAll, view, onView, onLeaveSubview, dirty, leavable, stale, hasNewer, onReload, onClose, children }: {
   overview: DealOverviewProps;
   sharedPost: ReactNode;
   placement: PlacementEditorProps | null;
@@ -51,6 +51,8 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   /** Leaves the placement or the shared post. */
   onLeaveSubview: () => void;
   dirty: boolean;
+  /** The server is saving the edits of the deal by itself: leaving does not lose them. */
+  leavable: boolean;
   stale: boolean;
   /** The server sent a deal other than the shown one, possibly with the same content. */
   hasNewer: boolean;
@@ -112,7 +114,8 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const [paymentTyped, setPaymentTyped] = useState(false), [postTypedAt, setPostTypedAt] = useState("");
   if (paymentTyped && !overview.paymentOpen) setPaymentTyped(false);
   if (postTypedAt && postTypedAt !== screen) setPostTypedAt("");
-  const held = pending || Boolean(postTypedAt), unsaved = dirty || paymentTyped || held;
+  // An accepted save holds the edits of the deal, but never a payment typed halfway: that one is sent on its own.
+  const held = pending || Boolean(postTypedAt), unsaved = paymentTyped || !leavable && (dirty || held);
   const leaving = asking === "back" ? held : Boolean(asking) && unsaved;
   if (asking && !leaving) setAsking("");
   useBackGuard(unsaved, () => setAsking("close"));
@@ -149,7 +152,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
     {t(missingPosts.length > 1 ? "dealCard.bot.addShared" : "dealCard.bot.addPost")}
   </Button>;
   return (
-    <ModalContent loading={saving} onClose={root ? close : back}
+    <ModalContent loading={saving} allowCloseWhileLoading={leavable} onClose={root ? close : back}
       title={t(overview.leadFields ? "dealCard.leadsTitle" : "dealCard.title")}
       closeLabel={t(root ? "dealCard.close" : "dealCard.back")}
       headerAction={!root && <button type="button" className="!justify-self-end grid size-11 place-items-center -me-3" aria-label={t("dealCard.closeAll")} onClick={close}><X size={20} aria-hidden /></button>}

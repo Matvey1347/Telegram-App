@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { TelegramAdSaleJobsController } from './telegram-ad-sale-jobs.controller';
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 import { TelegramAdSalesPaymentsController } from './telegram-ad-sales-payments.controller';
 import { TelegramAdSalesController } from './telegram-ad-sales.controller';
@@ -61,16 +62,14 @@ function as(permissions: string[]) {
     sales,
     none,
     { create: reached } as never,
-    { save: reached } as never,
     none,
-    {
-      stream: (_res: unknown, { action }: { action: () => unknown }) =>
-        action(),
-    } as never,
     authorization,
     none,
     { admit: reached } as never,
   );
+  const jobs = new TelegramAdSaleJobsController(authorization, none, {
+    admit: reached,
+  } as never);
   const payments = new TelegramAdSalesPaymentsController(
     sales,
     none,
@@ -85,12 +84,12 @@ function as(permissions: string[]) {
       controller.admitCheckout(user, 'key', dto as never),
     PATCH: (expectedAccountId: string | null) =>
       controller.updateSale(user, 'sale', { expectedAccountId }),
-    'edit-workflow': (expectedAccountId: string | null) =>
-      controller.saveSaleWorkflow(
+    'edit-jobs': (expectedAccountId: string | null) =>
+      jobs.edit(
         user,
         'sale',
         { sale: { expectedAccountId }, placements: [], payments: [] },
-        none,
+        'key',
       ),
     pay: (amount: number) =>
       payments.createPayment(user, 'sale', { amount } as never),
@@ -153,7 +152,7 @@ describe.each(['checkout', 'checkout-jobs'] as const)(
   },
 );
 
-it.each(['PATCH', 'edit-workflow'] as const)(
+it.each(['PATCH', 'edit-jobs'] as const)(
   'changes the expected account only to one the member may see: %s (#9888)',
   async (route) => {
     const f = as(seller);
