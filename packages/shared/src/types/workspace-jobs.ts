@@ -15,7 +15,8 @@ export type WorkspaceJobKind =
   | "cross_promotion.publication_update"
   | "posts.schedule_batch"
   | "posts.reschedule_channel"
-  | "posts.unified_import";
+  | "posts.unified_import"
+  | "channels.sync_all";
 
 export type WorkspaceJobStatus =
   | "QUEUED"
@@ -36,12 +37,15 @@ export type WorkspaceJobPhase =
   | "DELETING"
   | "CREATING_POSTS"
   | "SCHEDULING"
-  | "SAVING";
+  | "SAVING"
+  | "SYNCING";
 
 export type WorkspaceJobSubjectType =
   | "CROSS_PROMOTION_PLAN"
   | "TELEGRAM_AD_SALE"
-  | "TELEGRAM_CHANNEL";
+  | "TELEGRAM_CHANNEL"
+  /** All channels of the workspace; the id is the workspace itself. */
+  | "WORKSPACE_CHANNELS";
 
 export type WorkspaceJobSubject = {
   type: WorkspaceJobSubjectType;

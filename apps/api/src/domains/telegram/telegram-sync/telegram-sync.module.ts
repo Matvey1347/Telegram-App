@@ -8,6 +8,8 @@ import { TelegramChannelRoleRecovery } from './telegram-channel-role-recovery';
 import { TelegramSyncController } from './telegram-sync.controller';
 import { TelegramWorkspaceSyncTasksService } from './telegram-workspace-sync-tasks.service';
 import { TelegramWorkspaceFullSyncService } from './telegram-workspace-full-sync.service';
+import { TelegramWorkspaceSyncAdmissionService } from './telegram-workspace-sync-admission.service';
+import { TelegramWorkspaceSyncJob } from './telegram-workspace-sync-job';
 import { TelegramInviteLinksAutoSyncService } from './telegram-invite-links-auto-sync.service';
 
 @Module({
@@ -21,6 +23,8 @@ import { TelegramInviteLinksAutoSyncService } from './telegram-invite-links-auto
     DailyAnalyticsSyncService,
     TelegramWorkspaceSyncTasksService,
     TelegramWorkspaceFullSyncService,
+    TelegramWorkspaceSyncJob,
+    TelegramWorkspaceSyncAdmissionService,
     TelegramInviteLinksAutoSyncService,
   ],
   exports: [

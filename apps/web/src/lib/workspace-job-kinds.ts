@@ -128,6 +128,16 @@ const unifiedImport: WorkspaceJobKindPresentation = {
   ],
 };
 
+/** One run can change every channel: what its card and its traffic show. */
+const allChannelsSync: WorkspaceJobKindPresentation = {
+  title: "workspaceJobs.kind.channels.sync_all",
+  refresh: () => [
+    telegramChannelKeys.lists(),
+    telegramChannelKeys.cardLists(),
+    telegramChannelKeys.trafficAttributions(),
+  ],
+};
+
 export const workspaceJobKinds: Partial<
   Record<WorkspaceJobKind, WorkspaceJobKindPresentation>
 > = {
@@ -137,6 +147,7 @@ export const workspaceJobKinds: Partial<
   "posts.schedule_batch": channelPosts("workspaceJobs.kind.posts.schedule_batch"),
   "posts.reschedule_channel": channelPosts("workspaceJobs.kind.posts.reschedule_channel"),
   "posts.unified_import": unifiedImport,
+  "channels.sync_all": allChannelsSync,
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,

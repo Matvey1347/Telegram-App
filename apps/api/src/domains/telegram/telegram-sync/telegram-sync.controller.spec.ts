@@ -17,6 +17,7 @@ describe('TelegramSyncController workspace sync', () => {
       fullSync as never,
       {} as never,
       { require: jest.fn() } as never,
+      {} as never,
     );
     const selection = {
       syncIncludePublicInfo: true,
@@ -42,26 +43,29 @@ describe('TelegramSyncController workspace sync', () => {
 });
 
 describe('TelegramSyncController without channels.editAny', () => {
-  it.each(['runWorkspaceSync', 'streamWorkspaceSync', 'runDailyAnalytics'])(
-    '%s starts nothing',
-    async (route) => {
-      const start = jest.fn();
-      const require = jest.fn().mockRejectedValue(new ForbiddenException());
-      const controller = new TelegramSyncController(
-        { resolveWorkspaceIdForUser: jest.fn() } as never,
-        {} as never,
-        { runDailyAnalyticsSync: start } as never,
-        { syncWorkspace: start } as never,
-        { stream: start } as never,
-        { require } as never,
-      ) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-      await expect(
-        controller[route]({ sub: 'user-1' }, {}, {}),
-      ).rejects.toBeInstanceOf(ForbiddenException);
-      expect(require).toHaveBeenCalledWith('user-1', 'channels.editAny');
-      expect(start).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    'runWorkspaceSync',
+    'streamWorkspaceSync',
+    'admitWorkspaceSync',
+    'runDailyAnalytics',
+  ])('%s starts nothing', async (route) => {
+    const start = jest.fn();
+    const require = jest.fn().mockRejectedValue(new ForbiddenException());
+    const controller = new TelegramSyncController(
+      { resolveWorkspaceIdForUser: jest.fn() } as never,
+      {} as never,
+      { runDailyAnalyticsSync: start } as never,
+      { syncWorkspace: start } as never,
+      { stream: start } as never,
+      { require } as never,
+      { admit: start } as never,
+    ) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    await expect(
+      controller[route]({ sub: 'user-1' }, {}, {}),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(require).toHaveBeenCalledWith('user-1', 'channels.editAny');
+    expect(start).not.toHaveBeenCalled();
+  });
 });
 
 describe('TelegramSyncController daily analytics diagnostics', () => {
@@ -79,6 +83,7 @@ describe('TelegramSyncController daily analytics diagnostics', () => {
       new DailyAnalyticsSyncRunReadService({
         dailyAnalyticsSyncRun: runs,
       } as never),
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

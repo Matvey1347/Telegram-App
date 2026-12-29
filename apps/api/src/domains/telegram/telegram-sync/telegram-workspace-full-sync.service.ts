@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
+import type { Prisma } from '@prisma/client';
 import type {
   BulkActionResultItem,
   TelegramChannelSyncProgressItem,
@@ -26,6 +27,14 @@ export type TelegramWorkspaceFullSyncActor =
   /** `nightly`: started by the schedule itself, not by a person. */
   | { type: 'SCHEDULED_TASK'; nightly?: boolean };
 
+/**
+ * Manual "Sync all" covers only channels this workspace can administer in
+ * Telegram, never every catalog channel it tracks.
+ */
+const manuallySynced = {
+  adminLinks: { some: {} },
+} satisfies Prisma.TelegramChannelWhereInput;
+
 @Injectable()
 export class TelegramWorkspaceFullSyncService {
   private readonly logger = new Logger(TelegramWorkspaceFullSyncService.name);
@@ -36,10 +45,26 @@ export class TelegramWorkspaceFullSyncService {
     private readonly roles: TelegramChannelRoleRecovery,
   ) {}
 
+  /** The channels a person's "Sync all" goes through, in its order. */
+  manualSyncChannels(workspaceId: string) {
+    return this.prisma.telegramChannel.findMany({
+      where: {
+        workspaceId,
+        isActive: true,
+        archivedAt: null,
+        ...manuallySynced,
+      },
+      orderBy: { title: 'asc' },
+      select: { id: true, title: true },
+    });
+  }
+
   async syncWorkspace(input: {
     workspaceId: string;
     actor: TelegramWorkspaceFullSyncActor;
     selection?: TelegramWorkspaceSyncSelection;
+    /** Only these channels, of those the actor may synchronize. */
+    channelIds?: string[];
     onProgress?: (
       item: TelegramWorkspaceSyncProgressItem,
       current: number,
@@ -64,11 +89,8 @@ export class TelegramWorkspaceFullSyncService {
             workspaceId: input.workspaceId,
             isActive: true,
             archivedAt: null,
-            // Manual "Sync all" covers only channels this workspace can
-            // administer in Telegram, never every catalog channel it tracks.
-            ...(input.actor.type === 'MANUAL'
-              ? { adminLinks: { some: {} } }
-              : {}),
+            ...(input.channelIds ? { id: { in: input.channelIds } } : {}),
+            ...(input.actor.type === 'MANUAL' ? manuallySynced : {}),
             ...(input.actor.type !== 'MANUAL'
               ? {
                   autoSyncEnabled: true,
@@ -285,7 +307,12 @@ export class TelegramWorkspaceFullSyncService {
             outcome.steps?.some((step) => step.status === 'failed')
           )
             channelsWithErrors += 1;
-          await this.warnChannel(input.workspaceId, channel.id, reason, nightStartedAt);
+          await this.warnChannel(
+            input.workspaceId,
+            channel.id,
+            reason,
+            nightStartedAt,
+          );
           failures.push({
             channelId: channel.id,
             channelTitle: channel.title,
@@ -305,8 +332,16 @@ export class TelegramWorkspaceFullSyncService {
       } catch (error) {
         failed += 1;
         channelsWithErrors += 1;
-        const reason = sanitizeStoredFailureReason(error, 'Channel sync failed');
-        await this.warnChannel(input.workspaceId, channel.id, reason, nightStartedAt);
+        const reason = sanitizeStoredFailureReason(
+          error,
+          'Channel sync failed',
+        );
+        await this.warnChannel(
+          input.workspaceId,
+          channel.id,
+          reason,
+          nightStartedAt,
+        );
         failures.push({
           channelId: channel.id,
           channelTitle: channel.title,
@@ -328,18 +363,28 @@ export class TelegramWorkspaceFullSyncService {
   }
 
   /** Production keeps warnings only; `reason` is already sanitized, links never reach the log. */
-  private async warnChannel(workspaceId: string, channelId: string, reason: string, nightStartedAt?: Date) {
+  private async warnChannel(
+    workspaceId: string,
+    channelId: string,
+    reason: string,
+    nightStartedAt?: Date,
+  ) {
     // Links Telegram did not confirm in this run, whatever the cause. They keep their last counters.
-    const unread = nightStartedAt && await this.prisma.telegramInviteLink
-      .count({
-        where: {
-          workspaceId,
-          telegramChannelId: channelId,
-          isRevoked: false,
-          OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lt: nightStartedAt } }],
-        },
-      })
-      .catch(() => 'unknown');
+    const unread =
+      nightStartedAt &&
+      (await this.prisma.telegramInviteLink
+        .count({
+          where: {
+            workspaceId,
+            telegramChannelId: channelId,
+            isRevoked: false,
+            OR: [
+              { lastSyncedAt: null },
+              { lastSyncedAt: { lt: nightStartedAt } },
+            ],
+          },
+        })
+        .catch(() => 'unknown'));
     this.logger.warn(
       `Channel sync incomplete for channel=${channelId}${unread === undefined ? '' : `, links not read=${unread}`}: ${reason}`,
     );

@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
+  HttpCode,
   Post,
   Query,
   Res,
@@ -17,6 +19,7 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 import { DailyAnalyticsSyncService } from './daily-analytics-sync.service';
 import { DailyAnalyticsSyncRunReadService } from './daily-analytics-sync-run-read.service';
 import { TelegramWorkspaceFullSyncService } from './telegram-workspace-full-sync.service';
+import { TelegramWorkspaceSyncAdmissionService } from './telegram-workspace-sync-admission.service';
 import { TelegramWorkspaceManualSyncDto } from './telegram-workspace-sync.dto';
 
 @UseGuards(JwtAuthGuard)
@@ -29,6 +32,7 @@ export class TelegramSyncController {
     private telegramWorkspaceFullSyncService: TelegramWorkspaceFullSyncService,
     private streamResponse: StreamResponseService,
     private readonly authorization: WorkspaceAuthorizationService,
+    private readonly admission: TelegramWorkspaceSyncAdmissionService,
   ) {}
 
   @Post('workspace-channels/run')
@@ -45,6 +49,18 @@ export class TelegramSyncController {
       actor: { type: 'MANUAL', userId: user.sub },
       selection: dto.selection,
     });
+  }
+
+  /** Starts the job that synchronizes every channel, one after another. */
+  @Post('workspace-channels/jobs')
+  @HttpCode(202)
+  async admitWorkspaceSync(
+    @CurrentUser() user: JwtUser,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: TelegramWorkspaceManualSyncDto,
+  ) {
+    await this.authorization.require(user.sub, 'channels.editAny');
+    return this.admission.admit(user.sub, dto.selection, key);
   }
 
   @Post('workspace-channels/run-stream')
