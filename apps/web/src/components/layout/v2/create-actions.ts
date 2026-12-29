@@ -13,12 +13,12 @@ export type CreateAction = {
   href: string;
 };
 
-type CreateRule = Omit<CreateAction, "href"> & { page: string; permissionId: string };
+type CreateRule = Omit<CreateAction, "href"> & { page: string; permissionId: string; alsoAny?: readonly string[] };
 
-/** Every action opens a window that already exists on `page` (see `useCreateRequest`). `permissionId` is the API's own create check. */
+/** Every action opens a window that already exists on `page` (see `useCreateRequest`). `permissionId` is the API's own create check, `alsoAny` a second one. */
 const RULES: readonly CreateRule[] = [
   { kind: "sale", label: "navigation.create.sale", Icon: Wallet, tone: "paid", page: "/ad-sales/sales", permissionId: "adSales.sales.create" },
-  { kind: "pay-leads", label: "navigation.create.payLeads", Icon: ListChecks, tone: "paid", page: "/ad-sales/sales", permissionId: "adSales.sales.registerPayment" },
+  { kind: "pay-leads", label: "navigation.create.payLeads", Icon: ListChecks, tone: "paid", page: "/ad-sales/sales", permissionId: "adSales.sales.registerPayment", alsoAny: ["adSales.sales.editOwn", "adSales.sales.editAny"] },
   { kind: "mutual-promotion", label: "navigation.create.mutual", Icon: Handshake, tone: "vp", page: "/ad-campaigns?section=mutual-promotion", permissionId: "advertising.create" },
   { kind: "own-channels", label: "navigation.create.ownChannels", Icon: Network, tone: "vp", page: "/ad-campaigns?section=mutual-promotion", permissionId: "advertising.create" },
   { kind: "post", label: "navigation.create.post", Icon: FileText, tone: "post", page: "/telegram-posts?postView=editor", permissionId: "posts.create" },
@@ -29,7 +29,7 @@ const RULES: readonly CreateRule[] = [
 const MENU: readonly CreateKind[] = ["sale", "pay-leads", "mutual-promotion", "finance"];
 
 export function createActionsFor(access: Pick<EffectiveWorkspaceAccess, "isOwner" | "permissionKeys"> | null | undefined): CreateAction[] {
-  return RULES.filter((rule) => workspaceCan(access, rule.permissionId)).map(({ kind, label, Icon, tone, page }) => ({
+  return RULES.filter((rule) => workspaceCan(access, rule.permissionId) && (!rule.alsoAny || workspaceCan(access, ...rule.alsoAny))).map(({ kind, label, Icon, tone, page }) => ({
     kind, label, Icon, tone,
     href: `${page}${page.includes("?") ? "&" : "?"}${CREATE_PARAM}=${kind}`,
   }));

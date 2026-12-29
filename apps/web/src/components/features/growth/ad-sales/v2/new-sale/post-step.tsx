@@ -16,8 +16,9 @@ import { creativeClient } from "../../ad-sale-client-link";
 import type { SalePlacementDraft } from "../../ad-sale-types";
 import { CreativePost } from "./creative-post";
 import { updatePlacement } from "./placement-settings";
+import { isPostLink, linkAddress, openPostLink, withAllPostLinks } from "./post-link";
 import { PostLinkField } from "./post-link-field";
-import { ALL_PLACEMENTS, postValue, sharedPost, withoutPublished, withPostValue } from "./sale-post";
+import { ALL_PLACEMENTS, linkedPost, postValue, sharedPost, withoutPublished, withPostValue } from "./sale-post";
 import { dayLabel, type NewSale } from "./shared";
 
 const SOURCES: readonly PostSource[] = ["bot", "write", "later", "none"], PAST_SOURCES: readonly PostSource[] = ["later", "none"], LEAD_SOURCES: readonly PostSource[] = ["bot", "write", "creative", "later", "none"];
@@ -37,9 +38,10 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
   const channelOf = (placement?: SalePlacementDraft) => channels.find(channel => channel.id === placement?.channelId);
   const choice = (owner: string, items: SalePlacementDraft[], value: PostValue, channel: TelegramChannel | undefined, change: (update: (current: PostValue) => PostValue) => void) => {
     const { draft } = value;
-    const client = creativeClient(sale.clientLink, sale.selectedAdvertiserId ?? null, items.map(item => item.key), placements.length);
-    return <PostChoice key={owner} owner={owner} bot={bot} sources={leads ? LEAD_SOURCES : SOURCES} value={value} channel={channel ?? {}} workspaceId={workspaceId}
-      onChange={update => { onEdit(); change(update); }}
+    const client = creativeClient(sale.clientLink, sale.selectedAdvertiserId ?? null, items.map(item => item.key), placements.length, sale.advertiserContact);
+    const typed = draft && openPostLink(draft)?.typed?.trim();
+    return <PostChoice preview={draft && typed && isPostLink(typed) ? withAllPostLinks(draft, linkAddress(typed)) : undefined} key={owner} owner={owner} bot={bot} sources={leads ? LEAD_SOURCES : SOURCES} value={value} channel={channel ?? {}} workspaceId={workspaceId}
+      onChange={update => { onEdit(); change(current => linkedPost(update(current), client)); }}
       hints={leads ? { creative: t("newSale.postCreativeHint") } : undefined}
       creatives={leads ? <CreativePost workspaceId={workspaceId} draft={draft}
         client={client}
@@ -50,11 +52,21 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
           if (link && client.advertiserId) {
             const advertiserId = client.advertiserId;
             sale.setClientLink(previous => {
-              const common = { advertiserId, fromPost: true, linkId: link.id, label: link.channelName, own: {} };
+              const urls = { ...(previous?.advertiserId === advertiserId ? previous.urls : {}), [link.id]: link.url };
+              const common = { advertiserId, urls, fromPost: true, linkId: link.id, label: link.channelName, own: {} };
               if (!separate || placements.length === 1) return common;
               const old = previous?.advertiserId === advertiserId ? previous : { ...common, linkId: "", label: "" };
-              return { ...old, fromPost: true, own: { ...old.own, [owner]: link.id } };
+              return { ...old, urls, fromPost: true, own: { ...old.own, [owner]: link.id } };
             });
+          }
+          if (leads && !client.advertiserId && next.creativeLink && !next.openLink) {
+            const url = next.creativeLink, manualFor = sale.advertiserContact;
+            sale.setClientLink(previous => ({
+              advertiserId: "", manualFor, linkId: "", label: "", own: {}, fromPost: true,
+              urls: separate && placements.length > 1
+                ? { ...(previous?.manualFor === manualFor ? previous.urls : {}), [owner]: url }
+                : { "": url },
+            }));
           }
           change(current => ({ ...current, draft: titledPost(next) }));
         }} />} />;

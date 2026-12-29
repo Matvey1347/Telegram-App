@@ -18,6 +18,7 @@ import { CalendarPostGroupSection } from "@/components/features/telegram/telegra
 import { telegramPostGroupTitle } from "@/components/features/telegram/telegram/telegram-post-group-title";
 import { formatDate } from "@/lib/date-format";
 import { shouldIgnoreModifiedPostOpen } from "./telegram-post-workspace-model";
+import { usePostsAccess } from "../use-posts-access";
 import { PostIcon } from "../managed-post-identity";
 import { CalendarPostTimePicker } from "./telegram-post-calendar-time-picker";
 import type { TelegramPostWorkspaceModel } from "./use-telegram-post-workspace";
@@ -101,6 +102,7 @@ export function TelegramPostCalendarDay({ model }: { model: Model }) {
     openPostWithModifier,
     scheduleCalendarBatch,
   } = model;
+  const access = usePostsAccess();
   return (
     <Card className="min-w-0 p-4">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -310,7 +312,7 @@ export function TelegramPostCalendarDay({ model }: { model: Model }) {
           </div>
         ) : null}
       </div>
-      <CalendarManualSchedulerPanel
+      {access.schedule ? <CalendarManualSchedulerPanel
         candidateCount={calendarSchedulablePosts.length}
         selectedCount={calendarBatchSelectedPosts.length}
         busy={calendarBatchBusy}
@@ -638,7 +640,7 @@ export function TelegramPostCalendarDay({ model }: { model: Model }) {
             </Button>
           </div>
         </div>
-      </CalendarManualSchedulerPanel>
+      </CalendarManualSchedulerPanel> : null}
     </Card>
   );
 }

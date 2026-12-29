@@ -11,6 +11,7 @@ const navigation = vi.hoisted(() => ({
   router: { replace: vi.fn(), push: vi.fn() },
 }));
 
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => navigation.params,
   useRouter: () => navigation.router,

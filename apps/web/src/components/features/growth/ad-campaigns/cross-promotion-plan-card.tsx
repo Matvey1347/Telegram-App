@@ -169,13 +169,13 @@ export function CrossPromotionPlanCard({
         <div className="pointer-events-none relative mx-4 mt-3 text-xs text-amber-200">
           <p className="pointer-events-none">{tx("Remaining: mine {mine}, partner {partner}", { mine, partner })}</p>
           {pending.some((item) => item.placements.length > 0) ? <p className="pointer-events-none mt-1 text-neutral-400">{tx("The suggested time is not reserved.")}</p> : null}
-          {onDismissPending && plan.status !== "CANCELLED" ? pending.map((item) => {
+          {plan.status !== "CANCELLED" ? pending.map((item) => {
             const label = pendingPlacementLabel(plan, item, tx, workspaceTimezone);
             return <div key={item.id} className="mt-1 flex flex-wrap items-center justify-between gap-2 text-neutral-300">
               <span>{label}</span>
               <span className="pointer-events-auto flex flex-wrap gap-3">
                 {onCompletePending && (item.side === "PARTNER" || canSchedule) && <button type="button" disabled={Boolean(plan.activeJob || (plan.additionInterrupted && plan.recoveryPendingId !== item.id))} className="rounded text-sky-200 underline focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50" aria-label={`${tx("Add post")}: ${label}`} onClick={() => onCompletePending(item)}>{tx("Add post")}</button>}
-                <button type="button" disabled={Boolean(plan.activeJob)} className="rounded text-amber-200 underline focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50" aria-label={`${tx("No longer needed")}: ${label}`} onClick={() => onDismissPending(item)}>{tx("No longer needed")}</button>
+                {onDismissPending && <button type="button" disabled={Boolean(plan.activeJob)} className="rounded text-amber-200 underline focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50" aria-label={`${tx("No longer needed")}: ${label}`} onClick={() => onDismissPending(item)}>{tx("No longer needed")}</button>}
               </span>
             </div>;
           }) : null}
@@ -196,7 +196,7 @@ export function CrossPromotionPlanCard({
         >
           <p className="font-medium">{plan.lastError ? tx("This placement was not scheduled.") : tx("Saved draft.")}</p>
           <p className={plan.lastError ? "mt-1 text-rose-300/80" : "mt-1 text-blue-200/80"}>
-            {plan.lastError || tx("Continue it from any device, or delete the draft when it is no longer needed.")}
+            {plan.lastError || (onEdit || onDelete) && tx("Continue it from any device, or delete the draft when it is no longer needed.")}
           </p>
         </div>
       ) : plan.lastError ? (

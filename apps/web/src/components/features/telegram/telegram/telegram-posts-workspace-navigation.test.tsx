@@ -6,6 +6,7 @@ import { I18nProvider } from "@/providers/i18n-provider";
 import { TelegramPostsViewNavigation } from "./telegram-posts-workspace-navigation";
 
 const appearance = vi.hoisted(() => ({ design: "classic" }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance }) }));
 
 describe("publication navigation", () => {

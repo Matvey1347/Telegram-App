@@ -11,6 +11,7 @@ import { PublicationCalendarEventEditor } from "@/components/features/telegram/p
 import { telegramChannelsApi, telegramChannelNetworksApi } from "@/lib/api";
 import { CrossPromotionPlanModal } from "../../cross-promotion-plan-modal";
 
+vi.mock("@/hooks/use-auth",()=>({useAuth:()=>({workspace:{id:"w",timezone:"Europe/Warsaw",access:{isOwner:true,permissionKeys:[]}}})}));
 vi.mock("@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job", () => ({
   useCrossPromotionRescheduleJob: () => vi.fn(), useCrossPromotionPublishNowJob: () => vi.fn(), useCrossPromotionUpdatePublicationsJob: () => vi.fn(),
 }));

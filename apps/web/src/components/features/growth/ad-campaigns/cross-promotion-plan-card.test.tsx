@@ -160,6 +160,14 @@ describe("CrossPromotionPlanCard", () => {
     fireEvent.click(screen.getByRole("button", { name: /No longer needed.*Mentor/ }));
     expect(onDismissPending).toHaveBeenCalledWith(pendingPlacements[1]);
   });
+  it("names the owed publications to a reader, without buttons or advice to change the draft", () => {
+    const pending = { id: "pending", side: "PARTNER" as const, placements: [], targetChannelId: "outside", channelTitles: { outside: "Partner channel" }, createdAt: plan.createdAt };
+    render(<CrossPromotionPlanCard plan={{ ...plan, status: "DRAFT", lastError: null, pendingPlacements: [pending] }} v2 />);
+    expect(screen.getByText(/Partner channel/)).toBeVisible();
+    expect(screen.getByText("Saved draft.")).toBeVisible();
+    expect(screen.queryByText(/Continue it from any device/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /No longer needed|Add post/ })).toBeNull();
+  });
   it("shows how many publications are still owed by each side", () => {
     const pendingPlacements = [
       { id: "mine", side: "MINE" as const, placements: [], createdAt: plan.createdAt },

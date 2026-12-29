@@ -21,7 +21,7 @@ function open(...placements: object[]) {
       id: ["news", "city", "old"][index], telegramChannelId: ["news", "city", "old"][index], scheduledAt: "2030-03-01T10:00:00.000Z", timezone: "UTC", updatedAt: "1",
       status: "RESERVED", agreedPrice: "10", recommendedPrice: "10", minimumPrice: "0", paidAllocatedAmount: "0", currency: "USD",
       telegramAdProductId: "f48", topDurationMinutesSnapshot: 60, feedDurationHoursSnapshot: 48, isPermanentSnapshot: false, ...extra })) } as unknown as TelegramAdSale;
-  const products = [{ id: "f24", name: "1/24", topDurationMinutes: 60 }, { id: "f48", name: "1/48", topDurationMinutes: 60 }] as never;
+  const products = [{ id: "f24", name: "1/24", topDurationMinutes: 60 }, { id: "f48", name: "1/48", topDurationMinutes: 60 }, { id: "retired", name: "1/72", isActive: false, topDurationMinutes: 60 }] as never;
   render(<AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}><I18nProvider initialLocale="en">
     <QueryClientProvider client={new QueryClient()}><ToastProvider><SaleDetailsModal open sale={sale} accounts={[]} settings={undefined} rates={undefined}
       channels={[{ id: "news", title: "News" }, { id: "city", title: "City" }, { id: "old", title: "Old" }] as never} productsByChannelId={{ news: products, city: products, old: products }}
@@ -41,6 +41,25 @@ it("keeps one hour on top until another time is chosen, and leaves time and pric
   fireEvent.click(button("Save changes"));
   await waitFor(() => expect(saved()).toEqual([expect.objectContaining({ id: "news", telegramAdProductId: "f48", topDurationMinutes: 120,
     scheduledAt: "2030-03-01T10:00:00.000Z", agreedPrice: 10 })]));
+});
+
+it("keeps a sold inactive format selected while allowing its top time to change", async () => {
+  // The format no longer appears in the channel's active price list.
+  const { saved } = open({ telegramAdProductId: "retired", feedDurationHoursSnapshot: 72 });
+  expect(chosen()).toEqual(["1/72"]);
+  expect(screen.getAllByRole("button", { name: "1/72" })).toHaveLength(1);
+  fireEvent.click(button("Edit"));
+  fireEvent.click(button("2 h"));
+  fireEvent.click(button("Save changes"));
+  await waitFor(() => expect(saved()).toEqual([expect.objectContaining({ telegramAdProductId: "retired", topDurationMinutes: 120 })]));
+});
+
+it("keeps a sold inactive product when its feed is chosen for all placements", async () => {
+  const { saved } = open({ telegramAdProductId: "retired", feedDurationHoursSnapshot: 72 }, {});
+  fireEvent.click(button("Date, time or format for all"));
+  fireEvent.click(button("1/72"));
+  fireEvent.click(button("Apply to all"));
+  await waitFor(() => expect(saved()).toEqual([expect.objectContaining({ id: "city", feedDurationHours: 72 })]));
 });
 
 it("shows a deal sold as 2/48 and takes it back to one hour", async () => {

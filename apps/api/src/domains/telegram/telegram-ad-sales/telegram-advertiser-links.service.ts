@@ -55,7 +55,10 @@ export class TelegramAdvertiserLinksService {
           : advertiserId,
         ...(archived ? { NOT: liveLink } : liveLink),
       },
-      select: linkSelect,
+      select: {
+        ...linkSelect,
+        channel: { select: { title: true, photoUrl: Boolean(saleScope) } },
+      },
       orderBy: [{ addedOn: 'desc' }, { id: 'desc' }],
     });
     if (saleScope)
@@ -68,7 +71,10 @@ export class TelegramAdvertiserLinksService {
     return rows
       .map((row) => ({ row, usage: linkUsage(row.placements, now) }))
       .sort((a, b) => compareByFreshness(a.usage, b.usage))
-      .map(({ row }) => presentLink(row, now));
+      .map(({ row }) => ({
+        ...presentLink(row, now),
+        ...(row.channel?.photoUrl && { channelPhotoUrl: row.channel.photoUrl }),
+      }));
   }
 
   /** Adding a link the client had before brings it back with its history. */

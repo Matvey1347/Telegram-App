@@ -9,7 +9,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { creativeKey, type CreativeClient } from "../../ad-sale-client-link";
 import { postFromPromo } from "../../../ad-campaigns/promo-form-model";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
-import { clientTarget, linkAddress, postAddresses, postLeadsTo, withPostLink } from "./post-link";
+import { linkAddress, postAddresses, postLeadsTo, withAllPostLinks } from "./post-link";
 
 import { useSaleLinks } from "./client-link-choice";
 
@@ -32,7 +32,8 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
   });
   const links = useSaleLinks(advertiserId);
   const chosenLink = links.data?.find(link => link.id === client.linkId);
-  const clientUrl = chosenLink && !client.mixed ? linkAddress(chosenLink.url) : null;
+  const destination = client.url ?? chosenLink?.url;
+  const clientUrl = destination && !client.mixed ? linkAddress(destination) : null;
   // Without the chosen link a copy would go out with the creative's own address.
   const waiting = Boolean(client.linkId) && !client.mixed && !chosenLink;
   const linkLost = waiting && (links.isError || Boolean(links.data));
@@ -48,8 +49,7 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
 
   const choose = (item: Promo) => {
     const next = { title: item.title, ...postFromPromo(item), promoId: item.id, creativeFor: creativeKey(client), creativeLink: clientUrl ?? undefined } as PlacementManagedPostDraft;
-    const own = clientTarget(next, links.data ?? []);
-    onChoose(clientUrl && own ? withPostLink(next, own, clientUrl) : next);
+    onChoose(clientUrl ? withAllPostLinks(next, clientUrl) : next);
   };
 
   return <div>

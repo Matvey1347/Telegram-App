@@ -30,6 +30,7 @@
     "react-dom": "19.2.4",
     "react-hook-form": "^7.76.1",
     "recharts": "^3.8.1",
+    "tldts": "6.1.86",
     "zod": "^4.4.3"
   },
   "devDependencies": {

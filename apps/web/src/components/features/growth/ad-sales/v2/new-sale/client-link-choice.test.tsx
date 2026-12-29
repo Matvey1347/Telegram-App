@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { activePostLinks, followOwnLinks, ownLinkCount, placementLinkId, type AdSaleClientLink } from "../../ad-sale-client-link";
+import { creativeClient, followOwnLinks, ownLinkCount, placementLinkId, type AdSaleClientLink } from "../../ad-sale-client-link";
 
 const chosen: AdSaleClientLink = { advertiserId: "client-1", linkId: "a", label: "Cooking", own: {} };
 
 describe("placement links in restored drafts", () => {
-  it("does not revive a previously selected link for a new creative without one", () => {
-    const post = { title: "New", text: "t.me/+new", imageUrls: [], buttonRows: [], promoId: "other", creativeFor: "client-1|" };
-    expect(activePostLinks({ ...chosen, fromPost: true }, [{ key: "p", managedPostDraft: post }])).toBeNull();
+  it("carries each selected destination to the next post of that placement only", () => {
+    const choice = { ...chosen, urls: { a: "t.me/a", b: "t.me/b" }, own: { p2: "b" } };
+    expect(creativeClient(choice, "client-1", ["p1"], 2).url).toBe("t.me/a");
+    expect(creativeClient(choice, "client-1", ["p2"], 2).url).toBe("t.me/b");
+    expect(creativeClient(choice, "client-2", ["p2"], 2).url).toBeUndefined();
   });
 
   it("moves an own link with its publication and forgets it when that is not certain", () => {

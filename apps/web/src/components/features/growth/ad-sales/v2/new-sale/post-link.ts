@@ -1,4 +1,5 @@
-import { normalizeClientLink } from "@telegram-system/shared";
+import { parse as parseDomain } from "tldts";
+import { replaceAllLinksInPost } from "@telegram-system/shared";
 import { PROMO_INVITE_LINK_TOKEN } from "../../../ad-campaigns/promo-invite-template";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 
@@ -6,7 +7,11 @@ import type { PlacementManagedPostDraft } from "../../placement-post/placement-p
  * Whole addresses only: "t.me/…" inside another address or word is not a link of its own.
  * In the text of a forwarded post every special sign has a backslash: "https\://t.me/\+abc".
  */
-const ADDRESS = /(?<![\p{L}\p{N}])https?\\?:\/\/(?:\\[_#+~:]|[^\s<>()[\]"'`*|\\])+|(?<![\p{L}\p{N}_.@:/=-])(?:t|telegram)\.me\/(?:\\[_#+~:]|[^\s<>()[\]"'`*|\\])+/giu;
+const SCHEME = /(?<![\p{L}\p{N}])(?:https?\\?:\/\/|tg:\/\/(?:join|resolve|user)\b)/u;
+const DOMAIN = /(?<![\p{L}\p{N}_.@:/=-])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}(?![\p{L}\p{N}])/u;
+// A URL may contain balanced parentheses inside a Markdown link target.
+const TAIL = /(?:\\[_#+~:]|\((?:[^\s<>()]|\([^\s<>()]*\))*\)|[^\s<>()[\]"'`*|\\])*/;
+const ADDRESS = new RegExp(`(?:${SCHEME.source}|(${DOMAIN.source}))${TAIL.source}`, "giu");
 const TELEGRAM = /^(?:https?:\/\/)?(?:t|telegram)\.me\/./i;
 const ONE_LINK = /^(?:https?:\/\/)?(?:t|telegram)\.me\/[\w+/?=&-]*[\w/=-]$/i;
 /** The punctuation that follows an address in a sentence. The signs an address itself may end with, like "=", stay in it. */
@@ -27,7 +32,14 @@ export const sameLink = (one: string, other: string) => bare(one) === bare(other
 function mapAddresses(value: string, markup: boolean, change: (address: string) => string) {
   const open = new Set<string>();
   let end = 0;
-  return value.replace(ADDRESS, (match, offset: number) => {
+  return value.replace(ADDRESS, (match, domain: string | undefined, offset: number) => {
+    // Plain copy may contain email, filenames, product names or a missed space after a period.
+    if (domain) {
+      const suffix = domain.slice(domain.lastIndexOf(".") + 1);
+      const tail = match.slice(domain.length);
+      if (tail.split("/")[0].includes("@") ||
+        (!tail.startsWith("/") && (suffix !== suffix.toLowerCase() || !parseDomain(domain).isIcann))) return match;
+    }
     const between = value.slice(end, offset);
     const plain = between.replace(/\\[\s\S]/g, "");
     if (markup) for (const marker of MARKERS) if (plain.split(marker).length % 2 === 0 && !open.delete(marker)) open.add(marker);
@@ -62,15 +74,16 @@ export function postLinks(post: PlacementManagedPostDraft) {
 
 export const linkAddress = (url: string) => url.startsWith("@") ? `https://t.me/${url.slice(1)}` : /^https?:\/\//i.test(url) ? url : `https://${url}`;
 
-/** Saved destinations take precedence. An unrelated button is never a fallback. */
-export function clientTarget(post: PlacementManagedPostDraft, saved: { url: string }[]) {
-  const links = postLinks(post);
-  if (links[0] === PROMO_INVITE_LINK_TOKEN) return links[0];
-  const known = new Set(saved.map(link => normalizeClientLink(link.url)).filter(Boolean));
-  const matches = postAddresses(post).filter(url => known.has(normalizeClientLink(url)));
-  if (matches.length) return matches.length === 1 ? matches[0] : undefined;
-  const invites = links.filter(link => /^https?:\/\/t\.me\/\+[\w-]+$/i.test(link));
-  return invites.length === 1 ? invites[0] : undefined;
+/** Bot imports escape the scheme and the placeholder in managed markup. */
+export function withAllPostLinks<T extends PlacementManagedPostDraft>(draft: T, url: string): T {
+  const mask = (value: string, markup = false) => mapAddresses(value, markup, () => PROMO_INVITE_LINK_TOKEN);
+  const text = mask(draft.text, true).replaceAll(escaped(PROMO_INVITE_LINK_TOKEN), PROMO_INVITE_LINK_TOKEN);
+  const { post } = replaceAllLinksInPost({
+    ...draft, text, buttonRows: [],
+    plainText: draft.plainText && mask(draft.plainText),
+    formattedHtml: draft.formattedHtml && mask(draft.formattedHtml),
+  }, url);
+  return { ...post, buttonRows: draft.buttonRows.map(row => row.map(button => ({ ...button, url }))) };
 }
 
 /** Every different web address of the post, not only the Telegram ones. */

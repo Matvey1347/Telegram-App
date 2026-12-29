@@ -11,6 +11,7 @@ import { ManagedPostsImportModal } from "./managed-posts-import-modal";
 import { PostGroupsImportModal } from "./post-groups-import-modal";
 import { ChannelReimportDeleteModal } from "./channel-reimport-delete-modal";
 import type { ChannelImportMode } from "./channel-import-navigation";
+import { usePostsAccess } from "./use-posts-access";
 import { UnifiedImportModal } from "./unified-import-modal";
 import { RescheduleChannelPostsButton } from "./reschedule-channel-posts-button";
 
@@ -31,6 +32,7 @@ export function TelegramPostsHeaderWorkflows({
 }) {
   const { locale, t } = useI18n();
   const queryClient = useQueryClient();
+  const access = usePostsAccess();
   const activeChannel = channel;
   // The new design keeps only the channel choice in the header.
   const v2 = useAppearance().appearance.design === "v2";
@@ -59,7 +61,7 @@ export function TelegramPostsHeaderWorkflows({
                       }))}
                     />
                   </div>
-                  {v2 ? null : <>
+                  {v2 || !access.create ? null : <>
                     <Button
                       type="button"
                       variant="secondary"
@@ -83,7 +85,7 @@ export function TelegramPostsHeaderWorkflows({
           ) : undefined
         }
       />
-      {activeChannel && !v2 ? (
+      {activeChannel && !v2 && access.schedule ? (
         <div className="mb-5 flex justify-end">
           <RescheduleChannelPostsButton
             channelId={activeChannel.id}

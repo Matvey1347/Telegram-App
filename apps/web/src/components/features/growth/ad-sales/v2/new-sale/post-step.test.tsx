@@ -35,7 +35,7 @@ const state = () => screen.getByTestId("state").textContent;
 function Step({ items, mode = "shared", leads = false, own }: { items: SalePlacementDraft[]; mode?: NewSale["postMode"]; leads?: boolean; own?: Record<string, string> }) {
   const [placements, setPlacements] = useState(items), [postMode, setPostMode] = useState(mode);
   const [queries] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
-  const [clientLink, setClientLink] = useState(own && { advertiserId: "client-1", linkId: "link-1", label: "Client", own });
+  const [clientLink, setClientLink] = useState(own && { advertiserId: "client-1", linkId: items[0].managedPostDraft && !Object.keys(own).length ? "" : "link-1", label: "Client", own });
   const sale = { draftId: "draft-a", clientLink, setClientLink, selectedAdvertiserId: own ? "client-1" : null, placements, setPlacements, postMode, setPostMode, leads, advertiserContact: "@client", effectiveChannelIds: items.map(item => item.channelId) } as unknown as NewSale;
   return <QueryClientProvider client={queries}>
     <output data-testid="problem">{saleProblem(sale, "post")}</output>
@@ -50,7 +50,7 @@ const chooseCreative = async (name: string) => {
   fireEvent.click(screen.getByRole("button", { name: "Saved creative" }));
   fireEvent.click(await screen.findByRole("option", { name }));
 };
-beforeEach(() => { flows.list.mockResolvedValue([{ id: "link-1", url: "t.me/+paid", channelId: "ch", channelName: "Client", lastUsedAt: "2026-12-10T12:00:00Z" }, { id: "link-2", url: "t.me/+other", channelName: "Other" }]); vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); });
+beforeEach(() => { flows.list.mockResolvedValue([{ id: "link-1", url: "t.me/+paid", channelId: "ch", channelName: "Client", channelPhotoUrl: "data:image/webp;base64,AA==", lastUsedAt: "2026-12-10T12:00:00Z" }, { id: "link-2", url: "t.me/+other", channelName: "Other" }]); vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); });
 it("offers an ordinary sale everything but the saved creatives, and one post for all the placements", () => {
   renderWithI18n(<Step items={[placement("c1", null), placement("c2", null)]} />);
   expect(screen.getAllByRole("radio").map(item => item.querySelector(".block")?.textContent)).toEqual(["From the bot", "Write here", "Add later", "No post"]);
@@ -99,47 +99,84 @@ it("keeps the post of a draft that used a removed way", () => {
   expect(none).toMatchObject([{ postSource: "none", managedPostDraft: null, keptPosts: { bot: { draft: { text: "kept" } } } }, { postSource: "none", managedPostDraft: null, telegramPostId: null }]);
 });
 
-it("selects a saved link inside its channel and preserves city buttons", async () => {
+it("shows channel photos and initials in the group headers", async () => {
+  renderWithI18n(<Step items={[placement("c1", "t.me/a")]} leads own={{}} />);
+  const header = (await screen.findByText(/last used.*10 Dec/i)).closest("summary")!;
+  expect(header.querySelector("img")).toHaveAttribute("src", "data:image/webp;base64,AA==");
+  expect(screen.getByText("Other").closest("summary")).toHaveTextContent("O");
+});
+
+it("keeps per-placement choices separate when the next post is entered", async () => {
+  renderWithI18n(<Step items={[placement("c1", "t.me/a"), placement("c2", "t.me/b")]} mode="individual" leads own={{}} />);
+  fireEvent.click(screen.getByRole("button", { name: /City/ }));
+  fireEvent.click(await screen.findByText(/last used.*10 Dec/i));
+  fireEvent.click(screen.getByRole("radio", { name: /paid/ }));
+  expect(state()).toBe("individual,https://t.me/+paid,t.me/b");
+  fireEvent.click(screen.getByRole("button", { name: /News/ }));
+  fireEvent.click(await screen.findByText("Other"));
+  fireEvent.click(screen.getByRole("radio", { name: /t.me\/\+other/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /Write here/ }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "Join https://example.com or t.me/city" } });
+  expect(state()).toBe("individual,https://t.me/+paid,Join https://t.me/+other or https://t.me/+other");
+  expect(problem()).toBe("");
+});
+
+it("keeps a manual destination for a new buyer when replacing the post", async () => {
+  renderWithI18n(<Step items={[placement("c1", "t.me/one")]} leads />);
+  fireEvent.change(screen.getByRole("textbox", { name: /Link in the post/ }), { target: { value: "t.me/+manual" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  fireEvent.click(screen.getByRole("radio", { name: /Write here/ }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "Next t.me/two" } });
+  expect(state()).toBe("shared,Next https://t.me/+manual");
+  await chooseCreative("Best one");
+  expect(state()).toBe("shared,Join https://t.me/+manual now");
+  expect(problem()).toBe("");
+});
+
+it("selects a saved link, changes every city button and offers manual mode", async () => {
   const post = { ...written("Join t.me/+old"), buttonRows: [[{ text: "Kyiv", url: "https://t.me/kyiv", style: "primary" as const }]] };
   renderWithI18n(<Step items={[placement("c1", null, { managedPostDraft: post })]} leads own={{}} />);
   fireEvent.click(await screen.findByText(/last used.*10 Dec/i));
   fireEvent.click(screen.getByRole("radio", { name: /paid/ }));
   expect(state()).toBe("shared,Join https://t.me/+paid");
-  expect(screen.getByTestId("buttons")).toHaveTextContent("https://t.me/kyiv");
+  expect(screen.getByTestId("buttons")).toHaveTextContent("https://t.me/+paid");
+  expect(screen.queryByRole("textbox", { name: /Link in the post/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Enter my own link" }));
+  expect(screen.getByRole("textbox", { name: /Link in the post/ })).toBeVisible();
 });
 
-it("saves a first link on an empty client without changing an unrelated city button", async () => {
+it("saves a first link on an empty client and replaces a public address", async () => {
   flows.list.mockResolvedValue([]);
   flows.save.mockResolvedValue({ id: "first", channelName: "First", url: "t.me/+new" });
   renderWithI18n(<Step items={[placement("c1", "t.me/city")]} leads own={{}} />);
-  const field = screen.getByRole("textbox", { name: /Link in the post/ });
+  const field = await screen.findByRole("textbox", { name: /Link in the post/ });
   fireEvent.change(field, { target: { value: "t.me/+new" } });
   await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(problem()).toBe("newSale.creativeLinkOpen"));
-  expect(state()).toBe("shared,t.me/city");
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "t.me/city t.me/+new" } });
+  await waitFor(() => expect(state()).toBe("shared,https://t.me/+new"));
   expect(problem()).toBe("");
 });
 
-it("prefers a saved match to a different invite and saves a manual link to the buyer", async () => {
+it("switches from a saved link to manual input and saves it to the buyer", async () => {
   flows.save.mockResolvedValue({ id: "third", channelName: "Third", url: "t.me/+new" });
   renderWithI18n(<Step items={[placement("c1", "t.me/+other and t.me/+guest")]} leads own={{}} />);
-  await screen.findByText(/last used.*10 Dec/i);
+  fireEvent.click(await screen.findByText(/last used.*10 Dec/i));
+  fireEvent.click(screen.getByRole("radio", { name: /paid/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Enter my own link" }));
   fireEvent.change(screen.getByRole("textbox", { name: /Link in the post/ }), { target: { value: "t.me/+new" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(state()).toBe("shared,https://t.me/+new and t.me/+guest"));
+  await waitFor(() => expect(state()).toBe("shared,https://t.me/+new and https://t.me/+new"));
   expect(flows.save).toHaveBeenCalledWith("client-1", expect.objectContaining({ url: "t.me/+new" }));
 });
 
-it.each(["t.me/+first t.me/+second", "t.me/+paid t.me/+other", "t.me/city t.me/news"])("leaves ambiguous addresses unchanged and points to Edit: %s", async text => {
+it.each(["t.me/+first t.me/+second", "t.me/+paid t.me/+other", "t.me/city t.me/news"])("replaces all addresses even if one already matches: %s", async text => {
   renderWithI18n(<Step items={[placement("c1", text)]} leads own={{}} />);
   expect(screen.queryByRole("button", { name: /Which link/ })).toBeNull();
-  expect(await screen.findByText(/several links.*Edit/i)).toBeVisible();
+  expect(screen.queryByText(/several links.*Edit/i)).toBeNull();
   fireEvent.click(await screen.findByText(/last used.*10 Dec/i));
   fireEvent.click(screen.getByRole("radio", { name: /paid/ }));
-  expect(state()).toBe("shared," + text);
+  expect(state()).toBe("shared,https://t.me/+paid https://t.me/+paid");
+  expect(problem()).toBe("");
 });
 
 it("tells apart addresses that differ only by the last signs", () => {

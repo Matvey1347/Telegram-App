@@ -37,6 +37,7 @@ it("speaks the interface language in the list and the editor, with creation in t
   expect(screen.getByText("Расписания публикаций")).toBeVisible();
   // In the header: before the button that closes the window.
   const create = screen.getByRole("button", { name: "Новое расписание" });
+  expect(screen.getByText("Новое расписание")).not.toHaveClass("hidden");
   expect(create.compareDocumentPosition(screen.getByRole("button", { name: "Закрыть диалог" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(screen.getByText("Слотов: 2 · Каналов: 9")).toBeVisible();
   expect(latin(document.body)).toBeNull();

@@ -90,6 +90,23 @@ function browserAnswer(error: unknown): unknown {
     );
   });
 
+  it('includes the channel photo when listing links for a sale', async () => {
+    const buyer = await client();
+    const channel = await add(buyer, 'News', 't.me/+Photo245');
+    await db.telegramAdvertiserChannel.update({
+      where: { id: channel.id },
+      data: { photoUrl: 'https://example.com/avatar.jpg' },
+    });
+    expect(
+      await links.list('user', buyer, new Date(), false, {}),
+    ).toMatchObject([
+      {
+        channelId: channel.id,
+        channelPhotoUrl: 'https://example.com/avatar.jpg',
+      },
+    ]);
+  });
+
   it('leaves no channel behind when its link is refused', async () => {
     const dima = await client();
     await add(dima, 'One', 't.me/+Same');
@@ -509,14 +526,23 @@ function browserAnswer(error: unknown): unknown {
       title: 'Typed',
       photoUrl: 'pic',
     });
-    expect(pages.read).toHaveBeenLastCalledWith('books_public', workspaceId, true);
+    expect(pages.read).toHaveBeenLastCalledWith(
+      'books_public',
+      workspaceId,
+      true,
+    );
   });
 
   it('tells the browser when the invite has expired without saving anything', async () => {
     const dima = await client();
     pages.read.mockRejectedValueOnce(new TelegramInviteExpiredError());
-    const refusal: unknown = await channels.create('user', dima, { url: 't.me/+ExpiredTest' }).catch((error: unknown) => error);
-    expect(browserAnswer(refusal)).toMatchObject({ statusCode: 422, code: 'INVITE_LINK_EXPIRED' });
+    const refusal: unknown = await channels
+      .create('user', dima, { url: 't.me/+ExpiredTest' })
+      .catch((error: unknown) => error);
+    expect(browserAnswer(refusal)).toMatchObject({
+      statusCode: 422,
+      code: 'INVITE_LINK_EXPIRED',
+    });
     expect(await channels.list('user', dima)).toEqual([]);
   });
 

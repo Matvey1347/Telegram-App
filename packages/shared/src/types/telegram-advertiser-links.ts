@@ -6,6 +6,7 @@ export type TelegramAdvertiserLink = {
   channelName: string;
   /** The saved channel it belongs to; a link from before channels has none. */
   channelId?: string | null;
+  channelPhotoUrl?: string | null;
   /** What we call this link among the others of its channel. */
   name?: string | null;
   /** The day the client gave it, `YYYY-MM-DD`. */

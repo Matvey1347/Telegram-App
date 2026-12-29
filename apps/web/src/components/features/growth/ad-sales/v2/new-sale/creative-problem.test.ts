@@ -16,15 +16,15 @@ it("lets a creative with the client's link through, next to the other links it h
   expect(problem(copied("Run https://t.me/+one or https://t.me/+a"))).toBeNull();
 });
 
-it("stops while it is not answered which of the creative's links is the client's, also in a restored draft", () => {
+it("rejects inconsistent creative data that lacks the selected destination", () => {
   const open = copied("Run https://t.me/+one or https://t.me/two");
-  expect(problem(open)).toBe("newSale.creativeLinkOpen");
-  expect(problem(JSON.parse(JSON.stringify(open)))).toBe("newSale.creativeLinkOpen");
+  expect(problem(open)).toBe("newSale.creativeLinkAbsent");
+  expect(problem(JSON.parse(JSON.stringify(open)))).toBe("newSale.creativeLinkAbsent");
   expect(problem(copied("Run https://t.me/+one", { creativeLink: undefined }))).toBe("newSale.creativeStale");
 });
 
 it("stops when the client's link was replaced with another one by hand", () => {
-  expect(problem(copied("Join https://t.me/+other"))).toBe("newSale.creativeLinkOpen");
+  expect(problem(copied("Join https://t.me/+other"))).toBe("newSale.creativeLinkAbsent");
 });
 
 it("never shares one creative's post between publications with different links, whichever they are", () => {
@@ -62,30 +62,30 @@ it("still asks for the missing link of a creative without a client's link", () =
 
 const go = (url: string) => ({ buttonRows: [[{ text: "Go", url }]] });
 it.each([
-  ["only another site", copied("Go https://example.com/offer"), "newSale.creativeLinkOpen"],
-  ["another site in a button", copied("Go", go("https://example.com/offer")), "newSale.creativeLinkOpen"],
+  ["only another site", copied("Go https://example.com/offer"), "newSale.creativeLinkAbsent"],
+  ["another site in a button", copied("Go", go("https://example.com/offer")), "newSale.creativeLinkAbsent"],
   ["no address at all", copied("Go"), "newSale.creativeLinkAbsent"],
   ["the client's link next to another site", copied("Go https://example.com/offer", go("t.me/+a")), null],
   ["the client's link in a named one", copied("[Go](https://t.me/+a)"), null],
-  ["an address that only begins like the client's", copied("Go https://t.me/+ab"), "newSale.creativeLinkOpen"],
+  ["an address that only begins like the client's", copied("Go https://t.me/+ab"), "newSale.creativeLinkAbsent"],
 ])("lets a creative go only with the client's link in it: %s", (_, post, answer) => expect(problem(post)).toBe(answer));
 
 it("holds the post to a client's link that is not of Telegram too", () => {
   for (const creativeLink of ["https://shop.example/join?x=1&y=2", "https://shop.example/join_(new)"]) {
     expect(problem(copied(`Go ${creativeLink}.`, { creativeLink }))).toBeNull();
     expect(problem(copied("Go", { creativeLink, ...go(creativeLink) }))).toBeNull();
-    expect(problem(copied("Go https://t.me/+old", { creativeLink }))).toBe("newSale.creativeLinkOpen");
+    expect(problem(copied("Go https://t.me/+old", { creativeLink }))).toBe("newSale.creativeLinkAbsent");
     expect(problem(copied("Go", { creativeLink }))).toBe("newSale.creativeLinkAbsent");
   }
 });
 
 it("does not accept an address that only contains a bracketed client link", () => {
   const creativeLink = "https://shop.example/join_(new)";
-  expect(problem(copied(`Go ${creativeLink}evil`, { creativeLink }))).toBe("newSale.creativeLinkOpen");
+  expect(problem(copied(`Go ${creativeLink}evil`, { creativeLink }))).toBe("newSale.creativeLinkAbsent");
   expect(problem(copied(`Go prefix${creativeLink}`, { creativeLink }))).toBe("newSale.creativeLinkAbsent");
   expect(problem(copied(`Go ${creativeLink}.`, { creativeLink }))).toBeNull();
   expect(problem(copied(`Go **${creativeLink}**`, { creativeLink }))).toBeNull();
-  expect(problem(copied(`Go ${creativeLink}.evil`, { creativeLink }))).toBe("newSale.creativeLinkOpen");
+  expect(problem(copied(`Go ${creativeLink}.evil`, { creativeLink }))).toBe("newSale.creativeLinkAbsent");
   expect(problem(copied(`Go https://evil.example/?next=${creativeLink}`, { creativeLink }))).not.toBeNull();
   expect(problem(copied("", { creativeLink, formattedHtml: `<a href="https://evil.example/?next=${creativeLink}">Go</a>` }))).not.toBeNull();
   expect(problem(copied("", { creativeLink, formattedHtml: `<a href="${creativeLink}">Go</a>` }))).toBeNull();
