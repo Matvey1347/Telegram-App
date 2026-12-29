@@ -38,8 +38,8 @@ export function advertisedBy(sale: TelegramAdSale, shown: Placement[]) {
 }
 
 export function AdvertisedChannels({ channels }: { channels: { title: string; photoUrl: string | null }[] }) {
-  return <div className="grid gap-1.5">{channels.map(({ title, photoUrl }, index) =>
-    <SummaryValue key={index} icon={<SummaryAvatar channel name={title} url={photoUrl} />}>{title}</SummaryValue>)}</div>;
+  return <div className="grid min-w-0 gap-1.5">{channels.map(({ title, photoUrl }, index) =>
+    <SummaryValue truncate key={index} icon={<SummaryAvatar channel name={title} url={photoUrl} />}>{title}</SummaryValue>)}</div>;
 }
 
 /** Names the system gave to a post nobody named. */
@@ -62,8 +62,8 @@ export function DealPosts({ shown }: { shown: Placement[] }) {
   const rows = listed.length ? listed : linked.length === shown.length ? [t("newSale.postReady")] : [];
   // Only some placements have a post: how many is said under the names.
   if (linked.length < shown.length) rows.push(t("newSale.ofTotal", { count: linked.length, total: shown.length }));
-  return <div className="grid gap-1.5">{rows.map((name) =>
-    <SummaryValue key={name} icon={!extractFirstEmoji(name) && <SummaryIcon Icon={FileText} />}>{name}</SummaryValue>)}</div>;
+  return <div className="grid min-w-0 gap-1.5">{rows.map((name) =>
+    <SummaryValue truncate key={name} icon={!extractFirstEmoji(name) && <SummaryIcon Icon={FileText} />}>{name}</SummaryValue>)}</div>;
 }
 
 const METRICS = [["views", "viewsCount", Eye], ["reactions", "reactionsCount", Smile],

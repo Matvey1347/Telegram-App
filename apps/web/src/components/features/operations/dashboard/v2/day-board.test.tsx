@@ -782,6 +782,21 @@ it("opens the selected week, marks a history post covering an ad and creates fro
   expect(menu.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringContaining("create-channel=city&create-at=2026-12-22T18%3A30"));
 });
 
+it("shows the advertised channel on a weekly deal card", async () => {
+  reads.dashboardCalendar.mockResolvedValue({ placements: [ad({ leads: { count: null, unitPrice: null, currency: "UAH", channel: "Mirror" } })],
+    advertisedChannels: [{ title: "Mirror", photoUrl: "https://example.test/channel.jpg", placementIds: ["ad-1"] }],
+    publications: [], adSlotsByChannel: { city: [slot("18:30")] }, carriedTops: [] });
+  reads.occurrences.mockResolvedValue([]);
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  const card = await week.findByLabelText(/Ad Anna Kim/);
+  expect(card.querySelector('[data-advertised-avatar] img')).toHaveAttribute("src", "https://example.test/channel.jpg");
+  expect(within(card).getByText("Ad")).toBeVisible();
+  expect(within(card).getByText("1/24")).toBeVisible();
+  expect(within(card).getByText("→30m")).toBeVisible();
+});
+
 it("changes channel and week and sends a custom workspace time to the same menu", async () => {
   reads.dashboardCalendar.mockResolvedValue({ publications: [], placements: [], adSlotsByChannel: {} });
   reads.occurrences.mockResolvedValue([]);
@@ -1066,6 +1081,19 @@ describe("a deal hint on the board", () => {
     const row = screen.getByText("Advertises").parentElement!;
     expect(row.querySelector('img[src="https://example.test/channel.jpg"]')).toBeInTheDocument();
     expect(within(row).getByText("A very long advertised channel name")).toBeVisible();
+  });
+
+  it.each([false, true])("shows an advertised channel on a deal card (multi-channel: %s)", (multiple) => {
+    const items = calendarItems({ placements: deal, publications: [], advertisedChannels: [
+      { title: "Mirror", photoUrl: "https://example.test/channel.jpg", placementIds: ["city", "town"] },
+    ] });
+    show({ items: multiple ? items : [items[0]], channels: two as never }, [], []);
+    expect(screen.getByRole("button", { name: /Ad @Dimaa0022/ }).querySelector('[data-advertised-avatar] img')).toHaveAttribute("src", "https://example.test/channel.jpg");
+  });
+
+  it("does not show an advertised channel avatar when the channel is unknown", () => {
+    show({}, [ad({ leads: { count: null, unitPrice: null, currency: "UAH", channel: null } })], []);
+    expect(screen.getByRole("button", { name: /Ad Anna Kim/ }).querySelector('[data-advertised-avatar]')).toBeNull();
   });
 
   it("keeps a channel photo when another placement has only its name", () => {

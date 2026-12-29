@@ -48,10 +48,22 @@
 .facts { display: grid; justify-items: center; min-width: 0; max-width: 100%; }
 .facts > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .face { display: none; }
-.face > span { width: 28px; height: 28px; font-size: 12px; }
+.face > span:not(.miniAdvertised) { width: 28px; height: 28px; font-size: 12px; }
 .more { display: none; }
 .entry[data-tall] { align-content: center; gap: 4px; }
 .entry[data-tall] :is(.face, .more) { display: block; }
+.advertisedAvatar { display: none; }
+.miniAdvertised { position: absolute; right: -4px; bottom: 0; width: 9px; height: 9px; }
+.miniAdvertised > span { width: 9px; height: 9px; }
+.miniAdvertised[data-solo] { position: static; display: block; width: 14px; height: 14px; }
+.miniAdvertised[data-solo] > span { width: 14px; height: 14px; }
+.entry:not([data-tall]):has(.miniAdvertised) { grid-template-columns: minmax(0, 1fr); }
+.entry:not([data-tall]):has(.miniAdvertised) .face { display: block; position: relative; }
+.entry:not([data-tall]):has(.miniAdvertised) .face > span:not(.miniAdvertised) { width: 14px; height: 14px; }
+.entry:not([data-tall]):has(.miniAdvertised) .facts > b { overflow: visible; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+.entry[data-tall] .miniAdvertised { display: none; }
+.entry[data-tall] .advertisedAvatar { display: block; }
+.entry[data-tall] .advertisedAvatar > span { width: 24px; height: 24px; }
 .entry[data-bad="true"] { padding-inline: 4px; }
 .facts > .closes { white-space: normal; text-align: center; }
 .facts > .closesFull, .verb { display: none; }
@@ -68,6 +80,7 @@
 /* The longest reason with its verb takes 247px beside the photo; narrower, the verb gives way, not the end of the line. */
 @container (min-width: 300px) { .verb { display: inline; } }
 @container (min-width: 110px) {
+  .entry:not([data-tall]):has(.miniAdvertised) .face > span:not(.miniAdvertised) { width: 28px; height: 28px; }
   .entry:not([data-tall]):has(.face) { grid-template-columns: 28px minmax(0, auto); gap: 8px; align-items: center; padding-inline: 8px; }
   .entry:not([data-tall]) .face { display: block; }
   .entry:not([data-tall]) .facts { display: flex; flex-wrap: wrap; gap: 0 6px; }
@@ -107,6 +120,7 @@
 .week td:empty { background: color-mix(in srgb, var(--soft) 50%, transparent); border-radius: 10px; }
 .week th[aria-current] { background: var(--color-blue-950); color: var(--color-blue-300); border-radius: 9px; }
 .week .entry, .week .past { min-height: 46px; font-size: 11px; }
+.week .entry:has(.miniAdvertised) .more { display: block; }
 .week .past { display: grid; place-items: center; color: var(--color-neutral-500); }
 .week [data-bad="true"] { background: var(--color-rose-950); color: var(--color-rose-300); }
 /* The date field is a full-width button: it gives way, the time keeps room for "16:17" at the 16px phone font. */
