@@ -89,6 +89,20 @@ describe("board channels", () => {
     expect(Date.parse(second[0]) - Date.parse(first.at(-1)!)).toBe(86_400_000);
   });
 
+  it("keeps a selected date when today changes at midnight", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-22T23:59:00Z"));
+      const { result } = renderHook(() => useDayCalendar(0, "2026-12-01"), {
+        wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>,
+      });
+      expect(result.current.days[0]).toBe("2026-12-01");
+      act(() => vi.advanceTimersByTime(120_000));
+      expect(result.current.now.toISOString()).toBe("2026-12-23T00:00:00.050Z");
+      expect(result.current.days[0]).toBe("2026-12-01");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("leaves channels marked as test ones out, whatever their name is, and keeps a network together", async () => {
     listOptions.mockResolvedValue([{ id: "towns", name: "Towns", channels: [{ id: "town" }, { id: "city" }, { id: "lab" }] }]);
     const { result } = board();
@@ -169,7 +183,7 @@ describe("board channels", () => {
       expect(result.current.now.getTime()).toBeGreaterThanOrEqual(Date.parse("2026-12-22T10:00:00Z"));
       act(() => { vi.advanceTimersByTime(3_600_000); });
       expect(result.current.now.getTime()).toBeGreaterThanOrEqual(Date.parse("2026-12-22T11:00:00Z"));
-      expect(vi.getTimerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(1); // The next local midnight still needs one wake-up.
     } finally { read.mockReturnValue({}); vi.useRealTimers(); }
   });
 

@@ -5,12 +5,13 @@ import { useAdSalesChannels } from "@/components/features/growth/ad-sales/use-ad
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useDashboardCalendar } from "@/lib/features/telegram/use-dashboard-calendar";
+import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { boardDays, boardRange, calendarItems } from "./day-calendar-model";
 import { useChannelOrder } from "./use-channel-order";
 import { useWakeAt } from "./use-wake-at";
 
 /** One read for the whole screen: ad slots, publications and format checks of today and the next days, or of the days `skip` later. */
-export function useDayCalendar(skip = 0) {
+export function useDayCalendar(skip = 0, selected?: string | null) {
   const { workspace } = useAuth();
   const timezone = useWorkspaceTimezone();
   const [now, setNow] = useState(() => new Date());
@@ -22,7 +23,8 @@ export function useDayCalendar(skip = 0) {
     return () => document.removeEventListener("visibilitychange", refresh);
   }, [refreshNow]);
   const today = boardDays(timezone, now)[0];
-  const days = useMemo(() => boardDays("UTC", new Date(Date.parse(`${today}T12:00:00Z`) + skip * 86_400_000)), [today, skip]);
+  const tomorrow = boardDays(timezone, now)[1];
+  const days = useMemo(() => boardDays("UTC", new Date(Date.parse(`${selected ?? today}T12:00:00Z`) + skip * 86_400_000)), [today, skip, selected]);
   const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
   const { query: channelsQuery, channels: owned, saleableChannels } = useAdSalesChannels(true);
   // Nobody sells a place in a test channel, so the board neither shows nor counts it.
@@ -38,7 +40,7 @@ export function useDayCalendar(skip = 0) {
       .filter(({ state }) => state === "AVAILABLE").map(({ scheduledAt }) => Date.parse(scheduledAt)).filter((time) => time > now.getTime());
     return ahead.length ? ahead.reduce((a, b) => Math.min(a, b)) : null;
   }, [calendar.data, now]);
-  useWakeAt(nextSlot, refreshNow);
+  useWakeAt(Math.min(nextSlot ?? Infinity, zonedDateTimeToUtc(tomorrow, "00:00", timezone).getTime()), refreshNow);
   return {
     now, refreshNow, timezone, days, channels, items, networks,
     postableChannels: saleableChannels,

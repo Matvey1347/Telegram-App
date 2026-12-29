@@ -10,6 +10,7 @@ import { DashboardPage } from "../dashboard-page";
 const design = vi.hoisted(() => ({ v2: true }));
 const replace = vi.hoisted(() => vi.fn());
 const day = vi.hoisted(() => ({ failed: false }));
+const calendarSkip = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => design.v2 }));
 vi.mock("@/components/layout/app-shell", () => ({ AppShell: ({ children }: { children: ReactNode }) => <>{children}</> }));
@@ -22,9 +23,9 @@ vi.mock("@/providers/finance-display-provider", () => ({
 }));
 // The calendar has its own tests; these are about the money and the moved blocks.
 vi.mock("./use-day-calendar", () => ({
-  useDayCalendar: () => ({ now: new Date(), timezone: "UTC", days: ["2026-12-22"], items: [], channels: [], ...day }),
+  useDayCalendar: (_skip: number, selected: string | null) => { calendarSkip(selected); return { now: new Date("2026-12-22T11:00:00Z"), timezone: "UTC", days: ["2026-12-22"], items: [], channels: [], ...day }; },
 }));
-vi.mock("./day-board", () => ({ DayBoard: () => null }));
+vi.mock("./day-board", () => ({ DayBoard: ({ onNavigate }: { onNavigate: (day: string) => void }) => <>{day.failed && <p>Could not load the day calendar</p>}<button onClick={() => onNavigate("2026-11-18")}>Past date</button></> }));
 vi.mock("../dashboard-theories", () => ({ DashboardTheories: () => <p>Tests block</p> }));
 vi.mock("@/lib/api", () => ({
   getDashboardSummary: vi.fn(),
@@ -57,6 +58,11 @@ beforeEach(() => {
 });
 
 describe("v2 Today", () => {
+  it("loads the selected historical date", () => {
+    show(<DashboardPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Past date" }));
+    expect(calendarSkip).toHaveBeenLastCalledWith("2026-11-18");
+  });
   it("shows this month's money without links to analytics", async () => {
     show(<DashboardPage />);
     const hero = (await screen.findByText("Ad revenue this month")).parentElement!;
