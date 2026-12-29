@@ -890,3 +890,5 @@ a.setting-row:focus-visible { outline: 2px solid #98c876; outline-offset: -2px; 
 .app-shell .repayment-method button{min-height:46px;padding:7px 6px;white-space:normal;line-height:1.15;overflow-wrap:anywhere}
 .app-shell .shared-person .repayment-method{margin-top:0}
 .app-shell .shared-person .debt-mode{margin:12px 0 0}
+.settled-debts{margin-top:14px}.settled-debts summary{cursor:pointer;font-weight:700;color:var(--green);padding:8px 0}
+.debt-settlement-history{margin-bottom:16px}

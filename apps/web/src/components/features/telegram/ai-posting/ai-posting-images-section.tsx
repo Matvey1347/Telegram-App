@@ -171,8 +171,7 @@ export function AiPostingImagesSection({
             </FormField></div>
           ) : null}
           {(["X", "Y"] as const).map((axis) => (
-            <label key={axis} className="space-y-1 text-sm">
-              <span>{axis} (%)</span>
+            <FormField as="label" key={axis} label={`${axis} (%)`}>
               <DecimalInput
                 min={0}
                 max={100}
@@ -185,7 +184,7 @@ export function AiPostingImagesSection({
                   )
                 }
               />
-            </label>
+            </FormField>
           ))}
         </div>
       ) : null}

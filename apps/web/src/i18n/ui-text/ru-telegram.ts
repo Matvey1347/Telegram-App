@@ -1,4 +1,9 @@
 const ru: Record<string, string> = {
+  "MP": "ВП",
+  "Default network for mutual promotions": "Сеть по умолчанию для ВП",
+  "Default network for lead deals": "Сеть по умолчанию для заливов",
+  "Default for mutual promotions": "По умолчанию для ВП",
+  "Default for lead deals": "По умолчанию для заливов",
   "TXT": "TXT",
   "The template will be permanently removed from this workspace.": "Шаблон будет удалён из рабочего пространства навсегда.",
   "Schedules": "Расписания",

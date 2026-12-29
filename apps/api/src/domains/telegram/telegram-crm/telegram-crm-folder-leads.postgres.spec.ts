@@ -152,8 +152,16 @@ if (database) {
             where: { id: conversations[id] },
           })
         ).leadsFolderProcessed;
+      const taggedContacts = async () =>
+        (
+          await db.telegramAdvertiserTagAssignment.findMany({
+            where: { workspaceId, tag: { audienceKey: 'внут' } },
+            select: { advertiserId: true },
+          })
+        ).map((row) => ids.find((id) => contacts[id] === row.advertiserId));
       const members = ['existing', 'new', 'manual', 'cleared', 'merged'];
       await sync(members);
+      expect((await taggedContacts()).sort()).toEqual(['existing', 'new']);
       expect(await Promise.all(ids.map(status))).toEqual([
         'LEADS',
         'LEADS',
@@ -182,6 +190,20 @@ if (database) {
           })
         ).manualSalesStatus,
       ).toBe('LEADS');
+      const taggedConversations = () =>
+        db.telegramCrmConversationTagAssignment.findMany({
+          where: { workspaceId, tag: { audienceKey: 'внут' } },
+          select: { conversationId: true },
+        });
+      expect(await taggedConversations()).toEqual([
+        { conversationId: conversations.outside },
+      ]);
+      // Already processed members are never tagged again: no bulk write on sync.
+      await db.telegramAdvertiserTagAssignment.deleteMany({
+        where: { workspaceId, advertiserId: contacts.existing },
+      });
+      await sync([...members, 'outside']);
+      expect(await taggedContacts()).toEqual(['new']);
     });
 
     it.each([false, true])(
@@ -245,6 +267,15 @@ if (database) {
           { where: { id: conversationId }, include: { contact: true } },
         );
         expect(conversation.contact?.manualSalesStatus).toBe('LEADS');
+        expect(
+          await db.telegramAdvertiserTagAssignment.count({
+            where: {
+              workspaceId,
+              advertiserId: conversation.contactId!,
+              tag: { audienceKey: 'внут' },
+            },
+          }),
+        ).toBe(1);
         expect(conversation.leadsFolderProcessed).toBe(true);
       },
     );

@@ -78,7 +78,7 @@ describe('AdCampaignListReadService', () => {
         {
           workspace: { findUniqueOrThrow: () => ({ primaryCurrency: 'UAH' }) },
           adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findMany: () => [row], count: () => 1 },
-          $queryRaw: () => [{ adCampaignId: row.id, peakTotalAttributed: 180 }],
+          $queryRaw: () => [{ adCampaignId: row.id, peakTotalAttributed: 180, subscribed: 120n, remaining: 90n }],
         } as never,
         {
           resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
@@ -90,6 +90,7 @@ describe('AdCampaignListReadService', () => {
       const result = await service.findAll('user-1', query);
       // All requests approved: the funnel still counts them (pending is 0).
       expect(result.items[0].analytics.funnel).toMatchObject({ requests: 90, requestsToSubscribers: 1 });
+      expect(result.items[0].unsubscribes).toEqual({ subscribed: 120, left: 30, percent: 25 });
       expect(result.items[0]).toMatchObject({
         price: 18,
         currency: 'USD',

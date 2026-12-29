@@ -246,10 +246,26 @@ export function useTelegramChannelsWorkspaceMutations({
         network.id,
         await reconcileNetworkUpdate(network, payload),
       ),
-    onSuccess: (_, { network }) => {
-      invalidateTelegramNetworkReads(queryClient, network.id);
-      setEditingNetwork(null);
-      setNetworkFormOpen(false);
+    onSuccess: (updated, { network, payload }) => {
+      const flags = ["isDefaultForVp", "isDefaultForLeads"] as const;
+      if (flags.some((flag) => payload[flag] !== undefined && typeof updated[flag] === "boolean")) {
+        queryClient.setQueriesData<TelegramChannelNetwork[]>({ queryKey: networkKeys.list(), predicate: (query) => query.queryKey[1] !== "options" }, (items) =>
+          Array.isArray(items) ? items.map((item) => {
+            const next = { ...item };
+            for (const flag of flags) {
+              if (payload[flag] === undefined || typeof updated[flag] !== "boolean") continue;
+              if (item.id === network.id) next[flag] = updated[flag];
+              else if (updated[flag]) next[flag] = false;
+            }
+            return next;
+          }) : items,
+        );
+      }
+      invalidateTelegramNetworkReads(queryClient, payload.isDefaultForVp !== undefined || payload.isDefaultForLeads !== undefined ? undefined : network.id);
+      if (payload.isDefaultForVp === undefined && payload.isDefaultForLeads === undefined) {
+        setEditingNetwork(null);
+        setNetworkFormOpen(false);
+      }
       pushToast(tx("Network updated."), "success");
     },
     onError: (requestError: unknown) =>

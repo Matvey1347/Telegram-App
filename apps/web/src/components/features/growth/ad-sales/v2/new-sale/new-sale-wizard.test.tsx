@@ -24,12 +24,14 @@ vi.setConfig({ testTimeout: 20_000 });
 const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleWorkflow: vi.fn(), listAdvertiserLinks: vi.fn(async () => [] as object[]), listAdvertiserChannels: vi.fn(async (_id: string) => [] as object[]), getClientLeadPrice: vi.fn(async (_id: string) => ({ leadUnitPrice: null as string | null, leadCurrency: null as string | null })) }));
 const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
+const networkOptions = vi.hoisted(() => vi.fn(async () => [] as object[]));
 const bot = vi.hoisted(() => ({ startPostImport: vi.fn(), readPostImport: vi.fn(), cancelPostImport: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: "owner" } }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, telegramPublicationSchedulesApi: schedule, telegramSystemBotApi: bot,
+  telegramChannelNetworksApi: { listOptions: networkOptions },
   promosApi: { listPage: async () => ({ items: [{ id: "cr1", title: "Best one", text: "Join https://t.me/+client", imageUrls: [], buttonRows: [] }] }) },
   workspaceMembersApi: { select: async () => [{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }] },
 }));
@@ -105,6 +107,7 @@ beforeEach(() => {
   api.listAdvertisers.mockResolvedValue({ items: [buyer("newbie", "Newbie", null), buyer("older", "Older", "2026-05-01"), buyer("latest", "Latest", "2026-06-10")] });
   api.listAdvertiserChannels.mockReset().mockResolvedValue([]);
   api.listAdvertiserLinks.mockReset().mockResolvedValue([]);
+  networkOptions.mockReset().mockResolvedValue([]);
   api.listProductsByChannels.mockResolvedValue(products);
   api.findCheckoutAttempt.mockReset().mockResolvedValue({ recorded: false, saleId: null });
   const slot = (time: string, state = "AVAILABLE") => ({ slotId: time, kind: "AD", state, time, timezone: "UTC", scheduledAt: `2026-06-15T${time}:00.000Z` });
@@ -2964,4 +2967,30 @@ it("records a leads deal with a creative without links only after the client's l
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
   expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements[0]).toMatchObject({ promoId: "bare", advertiserLinkId: "a", managedPostDraft: { text: "Just text https://t.me/a" } });
+});
+
+it("starts a lead deal with the channels of the network marked for lead deals, and takes them back for a sale", async () => {
+  const user = userEvent.setup();
+  networkOptions.mockResolvedValue([{ id: "network-1", name: "Local", isDefaultForLeads: true, channels: [{ id: "channel-2" }] }]);
+  renderSale();
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("In which channels?");
+  expect(screen.getByRole("checkbox", { name: /News/ })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: /City/ })).not.toBeChecked();
+  await user.click(screen.getByRole("checkbox", { name: /City/ }));
+  expect(button("Next: 2 channels")).toBeVisible();
+});
+
+it("does not keep the lead-deal channels after switching back to a regular sale", async () => {
+  const user = userEvent.setup();
+  networkOptions.mockResolvedValue([{ id: "network-1", name: "Local", isDefaultForLeads: true, channels: [{ id: "channel-2" }] }]);
+  renderSale();
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await waitFor(() => expect(networkOptions).toHaveBeenCalled());
+  await act(async () => {});
+  await user.click(button("Regular"));
+  await next(); await question("In which channels?");
+  expect(screen.getByRole("checkbox", { name: /News/ })).not.toBeChecked();
 });

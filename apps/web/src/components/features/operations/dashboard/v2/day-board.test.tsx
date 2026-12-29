@@ -53,6 +53,98 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("day board", () => {
+  it("can request a past date and return to today", () => {
+    const navigate = vi.fn();
+    vi.setSystemTime(new Date(at("11:20")));
+    render(<QueryClientProvider client={new QueryClient()}><DayBoard onNavigate={navigate} calendar={{
+      now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
+      channels: [], postableChannels: [], items: [],
+    } as unknown as DayCalendar} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Choose day" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^1$/ })[0]);
+    expect(navigate).toHaveBeenCalledWith("2026-12-01");
+    fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
+    expect(navigate).toHaveBeenCalledWith("2026-12-21");
+    fireEvent.click(screen.getByRole("button", { name: "Go to today" }));
+    expect(navigate).toHaveBeenCalledWith("2026-12-22");
+  });
+
+  it("keeps navigation available when a date fails to load", () => {
+    const navigate = vi.fn();
+    vi.setSystemTime(new Date(at("11:20")));
+    render(<QueryClientProvider client={new QueryClient()}><DayBoard onNavigate={navigate} calendar={{
+      now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-01"],
+      channels: [], postableChannels: [], items: [], failed: true, retry: vi.fn(),
+    } as unknown as DayCalendar} /></QueryClientProvider>);
+    expect(screen.getByText("Could not load the day calendar")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "No free slots" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Go to today" }));
+    expect(navigate).toHaveBeenCalledWith("2026-12-22");
+  });
+
+  it("does not report availability or offer the week view while loading", () => {
+    show({ loading: true }, [], [], "as is");
+    expect(screen.queryByRole("heading", { name: "No free slots" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Full week" })).toBeDisabled();
+  });
+
+  it("returns to the current day even if the page stayed open past midnight", () => {
+    const navigate = vi.fn(), refreshNow = vi.fn();
+    vi.setSystemTime(new Date(at("00:01", 23)));
+    render(<QueryClientProvider client={new QueryClient()}><DayBoard onNavigate={navigate} calendar={{
+      now: new Date(at("23:59", 22)), refreshNow, timezone: "UTC", days: ["2026-12-01"],
+      channels: [], postableChannels: [], items: [],
+    } as unknown as DayCalendar} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Go to today" }));
+    expect(navigate).toHaveBeenCalledWith("2026-12-23");
+    expect(refreshNow).toHaveBeenCalled();
+  });
+
+  it("keeps the filter and navigation focus while loading another day", () => {
+    const calendar = { now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
+      channels: [], postableChannels: [], items: [] } as unknown as DayCalendar;
+    const navigate = vi.fn();
+    const client = new QueryClient();
+    const board = (loading: boolean) => <QueryClientProvider client={client}>
+      <DayBoard calendar={{ ...calendar, loading }} onNavigate={navigate} />
+    </QueryClientProvider>;
+    const { rerender } = render(board(false));
+    fireEvent.click(screen.getByRole("button", { name: "Ads" }));
+    const previous = screen.getByRole("button", { name: "Previous day" });
+    previous.focus();
+    fireEvent.click(previous);
+    rerender(board(true));
+    expect(previous).toHaveFocus();
+    rerender(board(false));
+    expect(screen.getByRole("button", { name: "All slots" })).toBeVisible();
+  });
+
+  it("scrolls to the current time after the calendar finishes loading", () => {
+    const offset = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockReturnValue(500);
+    try {
+      const calendar = { now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
+        channels: [{ id: "city", title: "City" }], postableChannels: [], items: [], slots: { city: [slot("12:00")] } } as unknown as DayCalendar;
+      const client = new QueryClient();
+      const board = (loading: boolean) => <QueryClientProvider client={client}><DayBoard calendar={{ ...calendar, loading }} /></QueryClientProvider>;
+      const { rerender, container } = render(board(true));
+      rerender(board(false));
+      expect(container.querySelector("[data-mode]")!.scrollLeft).toBe(450);
+    } finally { offset.mockRestore(); }
+  });
+
+  it("shows historical entries without opening editors or offering past slots", () => {
+    show({ now: new Date(at("11:20", 23)), days: ["2026-12-22"],
+      slots: { city: [slot("12:00")] } }, [ad()], [post("morning", "10:34")], "as is");
+    expect(screen.getByRole("img", { name: /^City, 10:04, Ad Anna Kim/ })).toBeVisible();
+    expect(screen.getByRole("img", { name: "City, 10:34, post morning" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /City, 12:00: free/ })).not.toBeInTheDocument();
+  });
+
+  it("names a navigated future day accurately when creating", () => {
+    show({ days: ["2026-12-23"], slots: { city: [slot("09:00", "AVAILABLE", 23)] } }, [], [], "as is");
+    fireEvent.click(screen.getByRole("button", { name: "City, 09:00: free" }));
+    expect(screen.getByRole("dialog", { name: "tomorrow, 09:00" })).toBeVisible();
+  });
   it("shows posts in the same channel and minute as one conflict and opens either post", () => {
     HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
     HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
@@ -180,7 +272,7 @@ describe("day board", () => {
     expect(deal.closest("div")).toHaveStyle({ gridColumn: "3" });
     expect(deal.closest("div")!.querySelectorAll("a, button")).toHaveLength(1);
     expect(deal).toHaveTextContent("at 12:10 post");
-    expect(deal).toHaveTextContent("on top 10 min: at 12:10 an ordinary post");
+    expect(deal).toHaveTextContent("on top 10 min: at 12:10 an ordinary post comes out");
     // A free place of the same minute stands in the same column.
     expect(screen.getByRole("button", { name: "Sea, 12:00: free" }).closest("div")).toHaveStyle({ gridColumn: "3" });
     expect(screen.getByRole("button", { name: "City, 12:10, post lunch" }).closest("div")).toHaveStyle({ gridColumn: "4" });
@@ -260,13 +352,15 @@ describe("day board", () => {
   });
 
   it("never shows an unknown time on top as fine", () => {
-    for (const over of [{ reason: "UNSYNCED" }, { reason: "NO_NEXT_POST", actualTopMinutes: null }] as const)
+    for (const over of [{ reason: "UNSYNCED", actualTopMinutes: null }, { reason: "NO_NEXT_POST", actualTopMinutes: null }] as const)
       expect(shortFormat(ad({ violation: null, ...over }), false)).toEqual(["1/24", "→?"]);
-    show({}, [ad({ violation: null, reason: "UNSYNCED", paid: false, hasPost: false })]);
+    // Minutes counted without fresh data are told (#227), but the format stays unconfirmed.
+    expect(shortFormat(ad({ violation: null, reason: "UNSYNCED" }), false)).toEqual(["1/24", "→30m"]);
+    show({}, [ad({ violation: null, reason: "UNSYNCED", actualTopMinutes: null, paid: false, hasPost: false })]);
     const cell = screen.getByRole("button", { name: /time on top unknown: no fresh data.*unpaid$/ });
     expect(cell).not.toHaveAttribute("data-bad", "true");
     fireEvent.mouseEnter(cell.parentElement!);
-    expect(screen.getByText("time on top unknown: no fresh data, on top 30 min")).toBeVisible();
+    expect(screen.getByText("time on top unknown: no fresh data")).toBeVisible();
   });
 
   describe("one deal or VP over several channels", () => {
@@ -297,11 +391,11 @@ describe("day board", () => {
       const slots = Object.fromEntries(channels.map(({ id }) => [id, [slot("10:10", "PAST")]]));
       show({ now: new Date(at("09:00", 23)), channels: channels as never, slots }, [], [out("news", "03.485"), out("cards", "03.648")]);
       expect(columns()).toEqual(["10:10"]);
-      expect(screen.getByRole("button", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
+      expect(screen.getByRole("img", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
       expect(screen.getAllByRole("img", { name: /the time has passed/ })).toHaveLength(1);
       fireEvent.click(screen.getByRole("button", { name: "All slots" }));
       expect(columns()).toEqual(["10:10"]);
-      expect(screen.getByRole("button", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
+      expect(screen.getByRole("img", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
     });
 
     it("has its own column among all publications, so posts of the same hour do not tear it", () => {
@@ -581,6 +675,19 @@ it("names the channels of the week without emoji, like the rest of the board", a
   expect(screen.queryByText(/🏙|🌊/)).toBeNull();
 });
 
+it("keeps past entries read-only and future entries editable in the same week", async () => {
+  reads.dashboardCalendar.mockResolvedValue({ placements: [
+    ad({ id: "old", title: "Past", scheduledAt: at("10:00", 21), publishedAt: at("10:00", 21) }),
+    ad({ id: "future", title: "Future", scheduledAt: at("10:00", 23), publishedAt: null }),
+  ], publications: [], adSlotsByChannel: {} });
+  reads.occurrences.mockResolvedValue([]);
+  show({ days: ["2026-12-21"] });
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  expect(await week.findByRole("img", { name: /Ad Past/ })).toBeVisible();
+  expect(week.getByRole("button", { name: /Ad Future/ })).toBeVisible();
+});
+
 it("marks coverage carried from Sunday only until the promised top ends and respects creation rights", async () => {
   access.isOwner = false;
   reads.dashboardCalendar.mockResolvedValue({
@@ -778,4 +885,83 @@ it("opens the post window of a free slot over the board instead of leaving the p
   fireEvent.click(screen.getByRole("button", { name: "City, 12:00: free" }));
   fireEvent.click(within(screen.getByRole("dialog", { name: "today, 12:00" })).getByRole("button", { name: "navigation.create.post" }));
   expect(screen.getByText("Post: today, 12:00")).toBeInTheDocument();
+});
+
+describe("a deal hint on the board", () => {
+  const two = [{ id: "city", title: "City" }, { id: "town", title: "Town" }];
+  const channels = two.map(({ id }) => ({ channelId: id }));
+  const deal = channels.map(({ channelId }) => ad({
+    id: channelId, channelId, violation: null, reason: "UNSYNCED", actualTopMinutes: 120,
+    partner: { name: "@Dimaa0022", username: "dimaa0022", photoUrl: null },
+    leads: { count: null, unitPrice: "7", currency: "UAH", channel: "Mirror" },
+  }));
+
+  it("shows paid placement deals as a green badge in the price row", () => {
+    show({}, [ad({ paid: true, price: "1500", currency: "UAH" })], []);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /Ad Anna Kim/ }).parentElement!);
+    const row = screen.getByText("Price").parentElement!;
+    expect(within(row).getByText("paid")).toHaveAttribute("data-payment", "paid");
+  });
+
+  it("keeps the paid badge for a deal without a displayable sum", () => {
+    show({}, [ad({ paid: true, price: "0", currency: "UAH" })], []);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /Ad Anna Kim/ }).parentElement!);
+    expect(within(screen.getByText("Payment").parentElement!).getByText("paid")).toHaveAttribute("data-payment", "paid");
+  });
+
+  it.each(["n", "system-all"])("shows the network icon and name for %s", (id) => {
+    show({ channels: two, postableChannels: two, networks: [{ id, name: "All", iconPresentation: { type: "unicode", value: "🌐" }, channels: two }] } as unknown as Partial<DayCalendar>, deal, []);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /^All,/ }).parentElement!);
+    const row = screen.getByText("Network").parentElement!;
+    expect(row).toHaveTextContent("🌐");
+    expect(row).toHaveTextContent("All");
+  });
+
+  it("shows the advertised channel photo beside its name", () => {
+    const items = calendarItems({ placements: [deal[0]], publications: [], advertisedChannels: [
+      { title: "A very long advertised channel name", photoUrl: "https://example.test/channel.jpg", placementIds: ["city"] },
+    ] });
+    show({ items }, [], []);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /Ad @Dimaa0022/ }).parentElement!);
+    const row = screen.getByText("Advertises").parentElement!;
+    expect(row.querySelector('img[src="https://example.test/channel.jpg"]')).toBeInTheDocument();
+    expect(within(row).getByText("A very long advertised channel name")).toBeVisible();
+  });
+
+  it("keeps a channel photo when another placement has only its name", () => {
+    const items = calendarItems({ placements: deal, publications: [], advertisedChannels: [
+      { title: "Mirror", photoUrl: "https://example.test/channel.jpg", placementIds: ["city"] },
+      { title: "Mirror", photoUrl: null, placementIds: ["town"] },
+    ] });
+    show({ items, channels: two as never }, [], []);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /Ad @Dimaa0022/ }).parentElement!);
+    expect(screen.getByText("Advertises").parentElement!.querySelector('img[src="https://example.test/channel.jpg"]')).toBeInTheDocument();
+  });
+
+  it("keeps distinct same-named channels in the same deal", () => {
+    const items = calendarItems({ placements: deal, publications: [], advertisedChannels: [
+      { title: "Mirror", channelId: "one", photoUrl: "https://example.test/one.jpg", placementIds: ["city"] },
+      { title: "Mirror", channelId: "two", photoUrl: "https://example.test/two.jpg", placementIds: ["town"] },
+    ] });
+    show({ items, channels: two as never }, [], []);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /Ad @Dimaa0022/ }).parentElement!);
+    const row = screen.getByText("Advertises").parentElement!;
+    expect(row.querySelector('img[src="https://example.test/one.jpg"]')).toBeInTheDocument();
+    expect(row.querySelector('img[src="https://example.test/two.jpg"]')).toBeInTheDocument();
+  });
+
+  it("names the network, says requests, counts the time on top and shows one name once", () => {
+    show({ channels: two, postableChannels: two, networks: [{ id: "n", name: "Залив", channels: two }] } as unknown as Partial<DayCalendar>, deal, []);
+    const cell = screen.getByRole("button", { name: /^Залив,/ });
+    fireEvent.mouseEnter(cell.parentElement!);
+    const tip = screen.getByText("Network").parentElement!.parentElement!;
+    expect(tip).toHaveTextContent("NetworkЗалив");
+    expect(tip).toHaveTextContent("Advertises");
+    expect(tip).toHaveTextContent("Mirror");
+    expect(tip).toHaveTextContent(/Requests.*7.*each/);
+    expect(tip).toHaveTextContent("Topon top 2 h");
+    expect(tip).not.toHaveTextContent("Payment");
+    expect(tip).not.toHaveTextContent("fresh data");
+    expect(tip.textContent!.toLowerCase().split("dimaa0022")).toHaveLength(2);
+  });
 });

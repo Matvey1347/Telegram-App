@@ -44,27 +44,27 @@ export function AdsFiltersPanel({
   setDateTo: (value: string) => void;
   sort: AdCampaignSort;
   setSort: (value: AdCampaignSort) => void;
-  /** Off when the page shows the sorting next to the filters button. */
+  /** Off when the page shows the sorting above the list. */
   showSort?: boolean;
 }) {
   const { t } = useI18n();
   const Container = dialog ? "div" : Card;
   return (
     <Container className={dialog ? "pt-1" : "mb-4"}>
-      <div className={`grid min-w-0 gap-3 ${dialog ? "" : "md:grid-cols-2"} ${viewMode === "campaigns" ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)_auto] lg:items-end" : "lg:max-w-4xl"}`}>
+      <div className={`grid min-w-0 gap-3 ${dialog ? "" : "md:grid-cols-2"} ${dialog ? "" : viewMode === "campaigns" ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)_auto] lg:items-end" : "lg:max-w-4xl"}`}>
         {extra ?? (
           <AdsChannelScopeFilter
             networks={networks}
             channels={channels}
             state={channelScopeState}
+            floatingLabel={dialog}
             onChange={(channelIds) => {
               onChannelScopeChange(channelIds);
               resetPage();
             }}
           />
         )}
-        <label className="min-w-0 space-y-1">
-          <span className="flex min-h-7 items-center text-sm text-neutral-300">{t("ads.search")}</span>
+        <FormField as="label" className="min-w-0" label={t("ads.search")}>
           <Input
             className="h-[42px]"
             value={search}
@@ -80,7 +80,7 @@ export function AdsFiltersPanel({
                   : t("ads.hypothesis_search")
             }
           />
-        </label>
+        </FormField>
         {viewMode === "campaigns" ? (
           <div className="min-w-0">
             <FormField label={t("ads.period")}>

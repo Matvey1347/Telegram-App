@@ -331,6 +331,8 @@ it("repeats the last promotion and saves it as a draft while the partner post is
   expect(screen.getByRole("heading", { name: "What goes out on my side and when?" })).toBeVisible();
   expect(screen.getByText("Channel a")).toBeVisible();
   await waitFor(() => expect(screen.getByRole("button", { name: "1/48" })).toHaveAttribute("aria-pressed", "true"));
+  await openPost(user);
+  await user.click(screen.getByRole("radio", { name: /Add later/ }));
   await next(user);
   expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
   expect(await screen.findByText(/Link b/)).toBeVisible();
@@ -368,7 +370,7 @@ it("refuses a partner that cannot be saved and schedules a complete promotion wi
   await user.click(screen.getByRole("radio", { name: /Write here/ }));
   await next(user);
   expect(screen.getByRole("alert")).toHaveTextContent("Add a text or at least one picture.");
-  await user.type(screen.getByPlaceholderText("Write or edit the Telegram post…"), "Partner text");
+  await user.type(screen.getByPlaceholderText("Post text"), "Partner text");
   await next(user);
   await next(user, "Schedule");
   await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
@@ -404,7 +406,7 @@ it("schedules every publication with its own time, format and post, and names th
       await next(user);
       expect(screen.getByRole("alert")).toHaveTextContent("Publication 2. Add a text or at least one picture.");
     }
-    await user.type(inRow(number).getByPlaceholderText("Write or edit the Telegram post…"), `Text ${number}`);
+    await user.type(inRow(number).getByPlaceholderText("Post text"), `Text ${number}`);
   }
   await openRow(user, 2);
   await user.click(inRow(2).getByRole("button", { name: "1/48" }));
@@ -435,7 +437,7 @@ it("9995: a V2 save while channel formats are loading waits for them and keeps t
   await chooseMine(user, "a");
   await openPost(user);
   await user.click(screen.getByRole("radio", { name: /Write here/ }));
-  await user.type(screen.getByPlaceholderText("Write or edit the Telegram post…"), "Partner text");
+  await user.type(screen.getByPlaceholderText("Post text"), "Partner text");
   await next(user);
   expect(screen.getByRole("alert")).toHaveTextContent("Channel formats are still loading");
   expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
@@ -461,7 +463,7 @@ it("keeps a hosted V2 promotion open after partial save and retries the same ent
   await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
   await openPost(user);
   await user.click(screen.getByRole("radio", { name: /Write here/ }));
-  await user.type(screen.getByPlaceholderText("Write or edit the Telegram post…"), "Partner text");
+  await user.type(screen.getByPlaceholderText("Post text"), "Partner text");
   await next(user);
   await next(user, "Schedule");
   await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());

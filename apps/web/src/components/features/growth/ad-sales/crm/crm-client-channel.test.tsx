@@ -187,6 +187,11 @@ describe("the client's channels", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit Morning" }));
     const name = screen.getByLabelText<HTMLInputElement>("Link name (optional)");
     name.setSelectionRange(0, 0);
+    const emoji = screen.getByRole("button", { name: "Add an emoji" });
+    // The shared square button stands before the field, not inside it.
+    expect(emoji.parentElement).toHaveClass("nx-icon-name-field");
+    expect(emoji.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(name.closest(".nx-box")).not.toContainElement(emoji);
     press("Add an emoji");
     expect(name).toHaveValue("🔥Morning");
     press("Save");
@@ -198,6 +203,7 @@ describe("the client's channels", () => {
     api.setAdvertiserChannelLeadPrice.mockResolvedValue(channel({ leadUnitPrice: "12.50", leadCurrency: "UAH" }));
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Edit price per lead" }));
+    expect(screen.getByText("Currency")).toBeVisible();
     type("Price per lead", "12.50");
     press("Save price");
     await waitFor(() => expect(api.setAdvertiserChannelLeadPrice).toHaveBeenCalledWith("client-1", "channel-1", "12.50", "UAH"));
@@ -227,26 +233,31 @@ describe("the client's channels", () => {
   });
 
   it.each([
-    ["links", "We have access", "Through @our_admin, the Nexeloq bot"],
-    ["none", "No access", "Links cannot be read"],
-    ["unknown", "Access not checked", "Not found among the channels we administer"],
-  ] as const)("tells whether we can get the links, and through whom: %s", async (state, status, hint) => {
+    ["links", null, "We have access · Through @our_admin, the Nexeloq bot"],
+    ["none", "own", "No access · Links cannot be read: no account or bot of ours may manage them · Our channel in Nexeloq"],
+  ] as const)("tells whether we can get the links, and through whom: %s", async (state, telegramChannelId, text) => {
     const through = state === "links" ? [{ kind: "account" as const, name: "@our_admin" }, { kind: "systemBot" as const, name: null }] : [];
-    api.listAdvertiserChannels.mockResolvedValue([channel({ access: { state, through } })]);
+    api.listAdvertiserChannels.mockResolvedValue([channel({ telegramChannelId, access: { state, through } })]);
     show();
-    const line = (await screen.findByText(status)).parentElement;
-    expect(line).toHaveTextContent(`${status} · ${hint}`);
-    expect(line).not.toHaveTextContent("Our channel");
+    expect((await screen.findByText(/We have access|No access/)).parentElement).toHaveTextContent(text);
+  });
+
+  it.each(["none", "unknown"] as const)("says nothing about access to a channel that is not ours: %s", async (state) => {
+    api.listAdvertiserChannels.mockResolvedValue([channel({ telegramChannelId: null, access: { state, through: [] } })]);
+    show();
+    await screen.findByText("Cooking");
+    expect(screen.queryByText(/access|among the channels|Our channel/i)).toBeNull();
   });
 
   it.each([
     ["own", "Our channel in Nexeloq"],
-    [null, "Access not checked"],
+    [null, null],
   ])("claims no rights an earlier API did not send: %s", async (telegramChannelId, text) => {
     api.listAdvertiserChannels.mockResolvedValue([channel({ telegramChannelId })]);
     show();
-    expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(screen.queryByText(/We have access|No access/)).toBeNull();
+    await screen.findByText("Cooking");
+    if (text) expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/access/i)).toBeNull();
   });
 
   it("adds a channel by its link alone", async () => {

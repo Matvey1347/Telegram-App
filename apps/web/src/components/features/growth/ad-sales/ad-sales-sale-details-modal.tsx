@@ -4,7 +4,7 @@ import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { DealKindSwitch, DealLeadFields, pricingDraft, useDealPricing, useRememberedLeadPrice } from "./deal-pricing";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { TelegramAdProduct, TelegramAdSale, TelegramAdvertiser } from "@telegram-system/shared";
+import type { TelegramAdPlacementPostPlan, TelegramAdProduct, TelegramAdSale, TelegramAdvertiser } from "@telegram-system/shared";
 import { useDealText } from "../use-deal-text";
 import { canonicalTelegramUsername } from "../crm/crm-client-field";
 import { savedBuyer } from "./ad-sale-buyer";
@@ -54,6 +54,7 @@ type SaveDraft = {
     isPermanent?: boolean;
     managedPostDraft?: PlacementManagedPostDraft;
     postAttachment?: { telegramPostUrl?: string; telegramPostId?: string };
+    postPlan?: TelegramAdPlacementPostPlan;
   }>;
   payments: Array<{
     id: string;
@@ -416,11 +417,12 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     managedPostDraft?: PlacementManagedPostDraft,
     postAttachment?: { telegramPostUrl?: string; telegramPostId?: string },
     drafts = placements,
+    postPlan?: TelegramAdPlacementPostPlan,
   ) => {
     const savedPlacements = freeDeal ? drafts.map((p) => ({ ...p, agreedPrice: "0" })) : drafts;
     const receivesPost = (id: string) => Array.isArray(placementId) ? placementId.includes(id) : id === placementId;
     const placementsToSave = savedPlacements.filter((placementDraft) =>
-      placementChanged(placementDraft) || (receivesPost(placementDraft.id) && Boolean(managedPostDraft || postAttachment)));
+      placementChanged(placementDraft) || (receivesPost(placementDraft.id) && Boolean(managedPostDraft || postAttachment || postPlan)));
     const paymentsToSave = savedPayments.filter(paymentChanged);
     setError("");
     try {
@@ -504,6 +506,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
               ? { ...adFormatRequest(p.telegramAdProductId, p.topDurationMinutes), ...(p.telegramAdProductId ? {} : { feedDurationHours: null }) } : {}),
             ...(managedPostDraft && receivesPost(p.id) ? { managedPostDraft } : {}),
             ...(postAttachment && receivesPost(p.id) ? { postAttachment } : {}),
+            ...(postPlan && receivesPost(p.id) ? { postPlan } : {}),
           };
         }),
         payments: paymentsToSave.map((p) => {
@@ -691,7 +694,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     products: productsByChannelId[placement.telegramChannelId] ?? [],
     onChange: changePlacement,
     onLoadPosts: () => props.onLoadPlacementPosts?.(placement) ?? Promise.resolve([]),
-    onSave: (managedPostDraft, postAttachment) => save(placement.id, managedPostDraft, postAttachment),
+    onSave: (managedPostDraft, postAttachment, postPlan) => save(placement.id, managedPostDraft, postAttachment, undefined, postPlan),
     saving,
     error,
     workspaceId: props.systemBotWorkspaceId,
@@ -725,7 +728,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       sharedPost={sharedPostEditor}
       placement={placementEditor}
       bot={{ connected: props.systemBotConnected, username: props.systemBotUsername, workspaceId: props.systemBotWorkspaceId }}
-      onSavePost={async (placementIds, postDraft) => { await save(placementIds, postDraft); }}
+      onSavePost={(placementIds, postDraft, postPlan) => save(placementIds, postDraft, undefined, undefined, postPlan)}
       onSaveAll={async (changes) => {
         const drafts = applyChangesToAllPlacements(changes);
         // A refused change stays on its own screen, not among the changes of the deal.

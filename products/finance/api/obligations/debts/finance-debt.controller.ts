@@ -13,6 +13,7 @@ import type { Request } from 'express';
 import {
   FinanceDebtInputDto,
   FinanceDebtQueryDto,
+  FinanceDebtOffsetDto,
   FinanceDebtSettlementDto,
   FinanceSharedExpenseInputDto,
 } from '@consumer-finance/api/obligations/finance-obligation.dto';
@@ -107,6 +108,17 @@ export class FinanceDebtController {
   ) {
     const session = this.requests.authenticate(botId, request);
     return this.debts.removeSharedExpense(session.profileId, id, transactionId);
+  }
+
+  @Post(':id/offset')
+  offset(
+    @Param('botId') botId: string,
+    @Param('id') id: string,
+    @Req() request: Request,
+    @Body() input: FinanceDebtOffsetDto,
+  ) {
+    const session = this.requests.authenticate(botId, request);
+    return this.debts.offset(session.profileId, id, input);
   }
 
   @Post(':id/settle')

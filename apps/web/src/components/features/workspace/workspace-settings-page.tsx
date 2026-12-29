@@ -11,6 +11,7 @@ import {
   Input,
   LoadingState,
   PageHeader,
+  FormField,
 } from "@/components/ui/primitives";
 import { TimezoneSelect } from "@/components/ui/timezone-select";
 import { accountApi, authApi, workspacesApi } from "@/lib/api";
@@ -24,6 +25,7 @@ import { useWorkspaceText } from "./use-workspace-text";
 
 import { OperationLinks } from "./operation-links";
 import { useUiText } from "@/i18n/ui-text";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 
 const IconPicker = dynamic(() =>
   import("@/components/icons/icon-picker").then((module) => module.IconPicker),
@@ -60,6 +62,7 @@ function WorkspaceSettings() {
   const [workspaceName, setWorkspaceName] = useState("");
   const [workspaceTimezone, setWorkspaceTimezone] = useState("Europe/Warsaw");
   const [workspaceIconId, setWorkspaceIconId] = useState<string | null>(null);
+  const [iconPending, setIconPending] = useState(false);
   const [workspaceDeleteOpen, setWorkspaceDeleteOpen] = useState(false);
   const workspaceMutation = useMutation({
     mutationFn: accountApi.updateWorkspace,
@@ -107,7 +110,18 @@ function WorkspaceSettings() {
     <>
       <WorkspaceSelectorSettings />
       {canManageWorkspace ? <div className="space-y-3 border-t border-neutral-800 pt-4">
-        <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
+        {isV2 ? <IconNameField
+          label={text("common.workspace.name")}
+          picker={{
+            iconId: workspaceIconId,
+            icon: workspaceIconId === (me.data?.workspace.avatarIcon?.id ?? null) ? me.data?.workspace.avatarPresentation : undefined,
+            onChange: setWorkspaceIconId,
+            onPendingChange: setIconPending,
+            disabled: iconPending,
+            ariaLabel: t("navigation.emoji"),
+          }}
+          input={{ value: workspaceName, required: true, onChange: (event) => setWorkspaceName(event.target.value) }}
+        /> : <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
           <div>
             <label className="mb-1 block text-sm text-neutral-300">
               {t("navigation.emoji")}
@@ -126,24 +140,20 @@ function WorkspaceSettings() {
             />
           </div>
           <div className="min-w-0 flex-1">
-            <label className="mb-1 block text-sm text-neutral-300">
-              {text("common.workspace.name")}
-            </label>
-            <Input
-              value={workspaceName}
-              onChange={(e) => setWorkspaceName(e.target.value)}
-            />
+            <FormField as="label" label={text("common.workspace.name")}>
+              <Input
+                value={workspaceName}
+                onChange={(e) => setWorkspaceName(e.target.value)}
+              />
+            </FormField>
           </div>
-        </div>
-        <div>
-          <label className="mb-1 block text-sm text-neutral-300">
-            {text("common.workspace.timezone")}
-          </label>
+        </div>}
+        <FormField label={text("common.workspace.timezone")}>
           <TimezoneSelect
             value={workspaceTimezone}
             onChange={setWorkspaceTimezone}
           />
-        </div>
+        </FormField>
         <div className="flex justify-end gap-3">
           <div className="flex items-center gap-2">
             <Button
@@ -164,6 +174,7 @@ function WorkspaceSettings() {
               disabled={
                 !workspaceName.trim() ||
                 !workspaceTimezone.trim() ||
+                iconPending ||
                 workspaceMutation.isPending
               }
             >

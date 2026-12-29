@@ -9,6 +9,7 @@ import colors from "@/components/chat/telegram-chat-colors.module.css";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Bold, Italic, Underline, Strikethrough, EyeOff, Code, Quote, Type, ChevronsUpDown, FileCode2, Link } from "lucide-react";
 import { CrmEmojiPicker } from "./crm-emoji-panel";
+import { composerIcon } from "./crm-composer-control";
 import { customEmojiToken } from "@/components/features/telegram/telegram/telegram-custom-emoji";
 import { renderCrmDraft, serializeCrmDraft } from "./crm-rich-text";
 import { useCrmSalesCopy } from "./crm-sales-copy";
@@ -18,7 +19,7 @@ import { useUiText } from "@/i18n/ui-text";
 const emptyPacks: TelegramCustomEmojiPackSummary[] = [];
 
 function Action({ label, children, disabled, onClick }: { label: string; children: ReactNode; disabled?: boolean; onClick: () => void }) {
-  return <button type="button" aria-label={label} title={label} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={onClick} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[color:var(--chat-icon,#d4d4d4)] hover:bg-[color:var(--chat-icon-hover,#262626)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50">{children}</button>;
+  return <button type="button" aria-label={label} title={label} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={onClick} className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50 ${composerIcon}`}>{children}</button>;
 }
 
 export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit, leading, trailing, expanded = false, focusOnMount = false }: {
@@ -155,7 +156,7 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
     commit();
   };
   return <div>
-    {expanded || formatOpen ? <div role="toolbar" aria-label={tx("Message formatting")} className="mb-1 flex flex-wrap gap-1 rounded-lg border border-neutral-800 bg-neutral-900 px-1">
+    {expanded || formatOpen ? <div role="toolbar" aria-label={tx("Message formatting")} className="mb-1 flex flex-wrap gap-1 rounded-lg border border-[color:var(--chat-chrome-border,var(--color-neutral-800))] bg-[color:var(--chat-chrome-bg,var(--color-neutral-900))] px-1">
       <Action label={tx("Bold")} disabled={disabled} onClick={() => format("bold")}><Bold size={17} /></Action>
       <Action label={tx("Italic")} disabled={disabled} onClick={() => format("italic")}><Italic size={17} /></Action>
       <Action label={tx("Underline")} disabled={disabled} onClick={() => format("underline")}><Underline size={17} /></Action>

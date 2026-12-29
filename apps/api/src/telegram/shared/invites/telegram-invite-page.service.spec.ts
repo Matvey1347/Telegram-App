@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import { TelegramInviteExpiredError } from './telegram-invite-preview.service';
 import {
   parseTelegramInvitePage,
+  readTelegramInviteState,
   TelegramInvitePageService,
 } from './telegram-invite-page.service';
 
@@ -25,6 +26,33 @@ describe('the public page of an invite', () => {
   const request = jest.spyOn(globalThis, 'fetch');
   beforeEach(() => request.mockReset());
   afterAll(() => request.mockRestore());
+
+  it('calls an invite dead only on the general page of Telegram', async () => {
+    request.mockResolvedValueOnce(page(html('Books')));
+    await expect(readTelegramInviteState('SyntheticHash1')).resolves.toBe(
+      'ALIVE',
+    );
+    request.mockResolvedValueOnce(page(general));
+    await expect(readTelegramInviteState('SyntheticHash1')).resolves.toBe(
+      'DEAD',
+    );
+    request.mockResolvedValueOnce(page('<title>Captcha</title>'));
+    await expect(readTelegramInviteState('SyntheticHash1')).resolves.toBe(
+      'UNKNOWN',
+    );
+    request.mockResolvedValueOnce(page(general, { status: 429 }));
+    await expect(readTelegramInviteState('SyntheticHash1')).resolves.toBe(
+      'UNKNOWN',
+    );
+    request.mockRejectedValueOnce(new Error('offline'));
+    await expect(readTelegramInviteState('SyntheticHash1')).resolves.toBe(
+      'UNKNOWN',
+    );
+    expect(request).toHaveBeenCalledWith(
+      'https://t.me/+SyntheticHash1',
+      expect.anything(),
+    );
+  });
 
   it('uses the account preview for a private invite when the public page has no channel data', async () => {
     request.mockResolvedValueOnce(page(general));

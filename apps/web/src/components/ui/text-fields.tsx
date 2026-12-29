@@ -57,25 +57,31 @@ export function Textarea(
   );
 }
 
+/** In the new design the label stands in the line of the border of a single control; above a group it stays a title. */
 export function FormField({
   label,
   required,
   error,
+  as: Root = "div",
+  className = "",
   children,
 }: PropsWithChildren<{
   label: React.ReactNode;
   required?: boolean;
   error?: string;
+  /** "label" names a text field and moves the focus into it. */
+  as?: "div" | "label";
+  className?: string;
 }>) {
   return (
-    <div className="block text-sm">
-      <span className="mb-1 block text-neutral-300">
+    <Root className={`nx-form-field block text-sm ${className}`}>
+      <span className="nx-form-label mb-1 block text-neutral-300">
         {label}
         {required ? <span className="ml-1 text-red-400">*</span> : null}
       </span>
       {children}
       {error ? <p className="mt-1 text-xs text-red-400">{error}</p> : null}
-    </div>
+    </Root>
   );
 }
 

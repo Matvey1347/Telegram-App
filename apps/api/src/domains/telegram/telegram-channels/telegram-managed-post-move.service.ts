@@ -37,6 +37,10 @@ import {
   nonBatchPost,
   liveVpPlacementGuard,
 } from './telegram-managed-post-ownership';
+import {
+  assertSettledSends,
+  unsettledSendWhere,
+} from './telegram-managed-post-replacement-preflight';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
@@ -653,10 +657,17 @@ export class TelegramManagedPostMoveService {
     userId: string,
     channelId: string,
     postId: string,
-    options?: { rollback?: boolean; onlyUnpublished?: boolean },
+    options?: {
+      rollback?: boolean;
+      onlyUnpublished?: boolean;
+      /** Keep a post whose send Telegram has not confirmed. */
+      onlySettled?: boolean;
+    },
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
+    if (options?.onlySettled)
+      await assertSettledSends(this.prisma, workspaceId, [postId]);
     const post = await this.prisma.telegramManagedPost.findFirst({
       where: nonBatchPost(workspaceId, postId, channelId),
       include: { telegramChannel: true },
@@ -736,6 +747,7 @@ export class TelegramManagedPostMoveService {
         if (error instanceof HttpException) throw error;
         throw new ConflictException(
           'The Telegram schedule could not be verified or cancelled. Reconcile the post before deleting it.',
+          { cause: error },
         );
       }
     }
@@ -753,6 +765,7 @@ export class TelegramManagedPostMoveService {
           telegramChannelId: channelId,
           ...deleteWhere,
           deliveryClaimOwner: deleteClaim ?? null,
+          ...(options?.onlySettled && { NOT: unsettledSendWhere }),
         },
       });
       if (post.groupId) {

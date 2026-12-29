@@ -10,10 +10,15 @@ describe('hypothesis subscriber losses', () => {
   });
   it('reports the observed membership cohort without inventing missing campaigns', () => {
     const observed = campaignSummary({ id: 'a', currency: 'USD', joinedCount: 80,
-      membershipObservation: { joined: 10, left: 2 } });
+      membershipObservation: { joined: 10, left: 2, estimated: false } });
+    const estimated = campaignSummary({ id: 'c', currency: 'USD', joinedCount: 30,
+      membershipObservation: { joined: 40, left: 10, estimated: true } });
     const unavailable = campaignSummary({ id: 'b', currency: 'USD', joinedCount: 50 });
     expect(aggregateSummary([observed, unavailable])).toMatchObject({
-      observedMembershipJoined: 10, observedMembershipLeft: 2, membershipIncomplete: true,
+      observedMembershipJoined: 10, observedMembershipLeft: 2, membershipIncomplete: true, membershipEstimated: false,
+    });
+    expect(aggregateSummary([observed, estimated])).toMatchObject({
+      observedMembershipJoined: 50, observedMembershipLeft: 12, membershipEstimated: true,
     });
     expect(aggregateSummary([unavailable])).toMatchObject({
       observedMembershipJoined: null, observedMembershipLeft: null, membershipIncomplete: true,

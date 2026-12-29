@@ -15,10 +15,8 @@ import {
   detachManagedPost,
   updatePlacement,
 } from './telegram-ad-sales-placement-editing';
-import {
-  cancelPlacement,
-  reconcileSale,
-} from './telegram-ad-sales-publication-lifecycle';
+import { cancelPlacement } from './telegram-ad-placement-cancellation';
+import { reconcileSale } from './telegram-ad-sales-publication-lifecycle';
 import { TelegramAdSalesAvailabilityReader } from './telegram-ad-sales-availability-reader';
 import { assertOwnPosts } from './telegram-ad-sales-own-posts';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
@@ -180,6 +178,10 @@ integration.each(['workspace', 'channel'])('Ad sale and a post of another %s (Po
       mapPlacement: (value: unknown) => mapPlacement(undefined, value) as never,
       getSaleDetails: details,
       notifyAdDeletionDueWorkChanged: () => undefined,
+      invalidateAvailabilityCache: () => undefined,
+      // Taking off a foreign post would fail here.
+      telegramManagedPostMoveService: {} as never,
+      telegramManagedPostPublicationService: {} as never,
     };
     const patch = (dto: Parameters<typeof updatePlacement>[4]) =>
       updatePlacement(
@@ -190,9 +192,7 @@ integration.each(['workspace', 'channel'])('Ad sale and a post of another %s (Po
               'ensurePlacementBelongsToSale'
             ].call({ prisma }, workspaceId, sale.id, placement.id) as never,
           assertPlacementTransition: () => undefined,
-          invalidateAvailabilityCache: () => undefined,
           notificationProjector: undefined,
-          telegramManagedPostPublicationService: {} as never,
         },
         userId,
         sale.id,
@@ -359,7 +359,7 @@ integration.each(['workspace', 'channel'])('Ad sale and a post of another %s (Po
     const { foreign, sale, placement, base, patch } = await world('foreign');
     expectNothingForeign(await patch({ expectedViews: 7 }), foreign);
     expectNothingForeign(
-      await cancelPlacement(base, userId, sale.id, placement.id, {}),
+      await cancelPlacement(base, userId, sale.id, placement.id),
       foreign,
     );
     expectNothingForeign(

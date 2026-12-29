@@ -1,6 +1,6 @@
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma, TelegramManagedPostStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
@@ -24,12 +24,14 @@ import {
   type NativeCancellationBotConversion,
   type NativeCancellationPost,
 } from './telegram-managed-post-native-cancellation';
+import { settleNativeCancellation } from './telegram-managed-post-cancellation-outcome';
 import type { TelegramManagedPost } from '@prisma/client';
 import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
 import type { ManualScheduleCommit } from './telegram-managed-post-schedule-admission';
 import { ManagedPostCancellationService } from './telegram-managed-post-cancellation.service';
 import type { NativeCancellationReplacement } from './telegram-managed-post-replacement-recovery';
 import { replaceScheduledPost } from './telegram-managed-post-replacement';
+import { TelegramManagedPostBrandingService } from './telegram-managed-post-branding.service';
 import { ManagedPostScheduleService } from './telegram-managed-post-schedule.service';
 
 @Injectable()
@@ -50,6 +52,8 @@ export class TelegramManagedPostPublicationService {
     private readonly telegramPostGroupsService: TelegramPostGroupsService,
     private readonly telegramManagedPostGroupPresentationService: TelegramManagedPostGroupPresentationService,
     private readonly telegramManagedPostPublisherService: TelegramManagedPostPublisherService,
+    @Optional()
+    private readonly branding?: TelegramManagedPostBrandingService,
   ) {}
 
   async publishManagedPost(
@@ -72,6 +76,15 @@ export class TelegramManagedPostPublicationService {
       channelId,
       postIds: [postId],
     });
+    const brandedAt = await this.branding?.apply({
+      workspaceId,
+      channelId,
+      postId,
+      actorUserId,
+      reviewedUpdatedAt: manualSchedule?.reviewedUpdatedAt,
+    });
+    if (brandedAt && manualSchedule?.reviewedUpdatedAt)
+      manualSchedule = { ...manualSchedule, reviewedUpdatedAt: brandedAt };
     return this.publishManagedPostInternal(
       workspaceId,
       channelId,
@@ -193,6 +206,7 @@ export class TelegramManagedPostPublicationService {
       support: this.telegramChannelsSupportService,
       publisher: this.telegramManagedPostPublisherService,
       publish: (...args) => this.publishManagedPost(...args),
+      brand: async (input) => this.branding?.apply(input),
     });
   }
 
@@ -360,6 +374,24 @@ export class TelegramManagedPostPublicationService {
     );
   }
 
+  /** What a cancellation that ended in an error really did; see the function. */
+  settleNativeCancellation(
+    workspaceId: string,
+    postId: string,
+    ownClaim?: string,
+  ) {
+    return settleNativeCancellation(
+      {
+        prisma: this.prisma,
+        mtprotoClient: this.mtprotoClient,
+        access: this.telegramChannelAccessService,
+      },
+      workspaceId,
+      postId,
+      ownClaim,
+    );
+  }
+
   returnManagedPostToDraft(
     userId: string,
     channelId: string,
@@ -405,6 +437,7 @@ export class TelegramManagedPostPublicationService {
         revisions: this.telegramManagedPostRevisionStore,
         groups: this.telegramPostGroupsService,
         publisher: this.telegramManagedPostPublisherService,
+        brand: async (input) => this.branding?.apply(input),
         cancelScheduled: (workspaceId, post, replacement) =>
           this.cancelScheduledManagedPost(
             workspaceId,

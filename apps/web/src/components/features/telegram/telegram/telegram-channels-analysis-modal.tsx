@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import {
@@ -10,7 +10,6 @@ import {
 } from "@/lib/api";
 import {
   Button,
-  CurrencySelect,
   DateInput,
   FormField,
   Input,
@@ -18,6 +17,7 @@ import {
   Select,
   Textarea,
 } from "@/components/ui/primitives";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { formatLocalDate } from "./telegram-channels-workspace-utils";
@@ -67,13 +67,17 @@ export function AdAnalysisModal({
     watch,
     formState: { errors },
   } = useForm<AdAnalysisFormValues>();
+  const displayCurrency = useFinanceValuationCurrency();
+  // An open form keeps what was typed when the display currency changes in another tab.
+  const startCurrency = useEffectEvent(() =>
+    (analysis?.price == null ? displayCurrency : undefined) || analysis?.currency || "");
   useEffect(() => {
     if (!open) return;
     const existingStatus =
       analysis?.status === "REJECTED" ? "REJECTED" : "APPROVED";
     reset({
       price: analysis?.price == null ? undefined : Number(analysis.price),
-      currency: analysis?.currency || "",
+      currency: startCurrency(),
       analyzedAt: analysis?.analyzedAt
         ? formatLocalDate(analysis.analyzedAt)
         : formatLocalDate(new Date()),
@@ -83,7 +87,7 @@ export function AdAnalysisModal({
     });
   }, [analysis, open, reset]);
   const currencyOptions = Array.from(
-    new Set([analysis?.currency, ...currencies].filter(Boolean) as string[]),
+    new Set([displayCurrency, analysis?.currency, ...currencies].filter(Boolean) as string[]),
   ).sort();
 
   return (
@@ -106,7 +110,7 @@ export function AdAnalysisModal({
           }),
         )}
       >
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <FormField
             label={tx("Price")}
             error={
@@ -119,20 +123,16 @@ export function AdAnalysisModal({
           >
             <CurrencyAmountInput
               currency={watch("currency")?.toUpperCase()}
+              currencies={currencyOptions}
+              currencyLabel={tx("Currency")}
+              onCurrencyChange={(value) =>
+                setValue("currency", value, { shouldDirty: true })
+              }
               inputMode="decimal"
               {...register("price", {
                 setValueAs: parsePrice,
                 validate: (price) => price === undefined || Number.isFinite(price),
               })}
-            />
-          </FormField>
-          <FormField label={tx("Currency")}>
-            <CurrencySelect
-              value={watch("currency") || ""}
-              currencies={currencyOptions}
-              onChange={(value) =>
-                setValue("currency", value, { shouldDirty: true })
-              }
             />
           </FormField>
           <FormField label={tx("Status")}>

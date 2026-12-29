@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { Mic, Paperclip, Square } from "lucide-react";
-import { Button, Input, Modal } from "@/components/ui/primitives";
+import { Button, Input, Modal, FormField } from "@/components/ui/primitives";
+import { SwitchInput } from "@/components/ui/buttons";
 import type { CrmChatCapabilities } from "@telegram-system/shared";
 import { useUiText } from "@/i18n/ui-text";
+import { composerButton, composerIcon } from "./crm-composer-control";
 
 export function CrmChatMediaControls({ capabilities, disabled, onUpload, showVoice = true }: {
   capabilities?: CrmChatCapabilities;
@@ -80,19 +82,19 @@ export function CrmChatMediaControls({ capabilities, disabled, onUpload, showVoi
   if (!capabilities?.canUpload) return null;
   return <>
     <input ref={input} type="file" className="sr-only" aria-label={tx("Choose attachment")} onChange={(event) => { choose(event.target.files?.[0] ?? null); event.target.value = ""; }} />
-    <button type="button" className="order-none inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-neutral-300 hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 disabled:opacity-40" disabled={disabled} onClick={() => input.current?.click()} aria-label={tx("Attach file")} title={tx("Attach file")}><Paperclip size={19} /></button>
-    {showVoice ? <button type="button" className="order-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-neutral-200 hover:bg-neutral-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 disabled:opacity-40" disabled={disabled} onClick={() => setRecordDialog(true)} aria-label={tx("Record audio")} title={tx("Record audio")}><Mic size={19} /></button> : null}
+    <button type="button" className={`order-none ${composerButton} ${composerIcon}`} disabled={disabled} onClick={() => input.current?.click()} aria-label={tx("Attach file")} title={tx("Attach file")}><Paperclip size={19} /></button>
+    {showVoice ? <button type="button" className={`order-3 ${composerButton} ${composerIcon}`} disabled={disabled} onClick={() => setRecordDialog(true)} aria-label={tx("Record audio")} title={tx("Record audio")}><Mic size={19} /></button> : null}
     {error ? <p role="alert" className="basis-full text-xs text-rose-300">{error}</p> : null}
     <Modal open={recordDialog} onClose={cancelRecording} title={tx("Record audio")} size="sm">
       <p className="mb-3 text-sm text-neutral-300">{tx("Record up to 60 seconds, then listen before sending.")}</p>
-      {!nativeVoice ? <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={fileFallback} onChange={(event) => setFileFallback(event.target.checked)} disabled={recording} />{tx("This browser cannot record Telegram voice. Record and send an audio file instead.")}</label> : null}
+      {!nativeVoice ? <label className="mb-3 flex items-start gap-2 text-sm"><SwitchInput checked={fileFallback} onChange={(event) => setFileFallback(event.target.checked)} disabled={recording} />{tx("This browser cannot record Telegram voice. Record and send an audio file instead.")}</label> : null}
       <div className="flex flex-wrap gap-2"><Button disabled={recording || (!nativeVoice && !fileFallback)} onClick={() => void start()}>{tx("Start recording")}</Button><Button variant="secondary" disabled={!recording} onClick={() => recorder.current?.stop()}><Square size={16} />{tx("Stop")}</Button><Button variant="secondary" onClick={cancelRecording}>{tx("Cancel recording")}</Button></div>
     </Modal>
     <Modal open={!!file} onClose={() => { if (!uploading) discardFile(); }} title={voice ? tx("Voice preview") : tx("Attachment preview")} size="sm">
       <p className="mb-2 break-all text-sm">{file?.name} · {file?.type || tx("Unknown type")} · {((file?.size ?? 0) / 1024).toFixed(1)}{" "}{tx("KB")}</p>
       {preview && file?.type.startsWith("image/") ? <Image unoptimized width={600} height={400} src={preview} alt={tx("Attachment preview")} className="mb-3 max-h-60 w-full object-contain" /> : null}
       {preview && file?.type.startsWith("audio/") ? <audio controls preload="none" src={preview} className="mb-3 w-full" /> : null}
-      <label className="mb-3 block text-sm">{tx("Caption (manual text)")}<Input value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={1024} disabled={uploading} /></label>
+      <FormField as="label" className="mb-3" label={tx("Caption (manual text)")}><Input value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={1024} disabled={uploading} /></FormField>
       <div className="flex flex-wrap gap-2"><Button disabled={disabled || uploading} onClick={() => void upload()}>{uploading ? tx("Uploading…") : voice ? tx("Send voice") : tx("Send attachment")}</Button><Button variant="secondary" onClick={() => uploading ? abort.current?.abort() : discardFile()}>{uploading ? tx("Cancel upload") : tx("Cancel")}</Button></div>
       {uploading ? <p role="status" className="mt-2 text-xs text-neutral-400">{tx("Uploading; server confirmation is required. Cancelling may leave the result unknown.")}</p> : null}
     </Modal>

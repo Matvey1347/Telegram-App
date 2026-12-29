@@ -374,6 +374,7 @@ function TelegramChannelsContent() {
           onDelete={setDeletingNetwork}
           onSave={(network, payload) => updateNetworkMutation.mutate({ network, payload })}
           saving={updateNetworkMutation.isPending}
+          pendingDefault={updateNetworkMutation.isPending ? (updateNetworkMutation.variables?.payload.isDefaultForVp !== undefined ? "isDefaultForVp" : updateNetworkMutation.variables?.payload.isDefaultForLeads !== undefined ? "isDefaultForLeads" : undefined) : undefined}
         />
       ) : tab === "networks" ? (
         <TelegramNetworksSection
@@ -460,9 +461,15 @@ function TelegramChannelsContent() {
         label={tx("Delete")}
       />
       <NetworkFormModal
+        v2={v2}
         open={networkFormOpen}
-        network={editingNetwork}
+        network={networks.find((network) => network.id === editingNetwork?.id) ?? editingNetwork}
         channels={ownChannels}
+        pendingDefault={updateNetworkMutation.isPending ? (updateNetworkMutation.variables?.payload.isDefaultForVp !== undefined ? "isDefaultForVp" : updateNetworkMutation.variables?.payload.isDefaultForLeads !== undefined ? "isDefaultForLeads" : undefined) : undefined}
+        onDefaultChange={(field, value) => {
+          const network = networks.find((item) => item.id === editingNetwork?.id);
+          if (network) updateNetworkMutation.mutate({ network, payload: { [field]: value } });
+        }}
         isSubmitting={
           createNetworkMutation.isPending || updateNetworkMutation.isPending
         }

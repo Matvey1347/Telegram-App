@@ -105,7 +105,7 @@ describe('TelegramCrmTagCommandService', () => {
     const remove = jest.fn().mockResolvedValue({ audienceKey: 'внеш' });
     const upsert = jest.fn();
     const tx = {
-      telegramAdvertiserTag: { delete: remove },
+      telegramAdvertiserTag: { findFirst: jest.fn().mockResolvedValue(null), delete: remove },
       telegramAdCrmWorkspaceSettings: { upsert },
       $executeRaw: jest.fn(),
     };
@@ -141,6 +141,7 @@ describe('TelegramCrmTagCommandService', () => {
   it('accepts a repeated deletion without changing import settings or invalidating the cache', async () => {
     const tx = {
       telegramAdvertiserTag: {
+        findFirst: jest.fn().mockResolvedValue(null),
         delete: jest.fn().mockRejectedValue(
           new Prisma.PrismaClientKnownRequestError('Tag missing', {
             code: 'P2025',
@@ -256,6 +257,7 @@ describe('TelegramCrmTagCommandService', () => {
   it('replaces manual tags while preserving automatically managed purchase tags', async () => {
     const tx = {
       $executeRaw: jest.fn(),
+      telegramAdvertiser: { findFirst: jest.fn().mockResolvedValue(null) },
       telegramAdvertiserTag: {
         findMany: jest.fn().mockResolvedValue([{ id: 'workflow-tag' }]),
       },

@@ -26,7 +26,7 @@ export class TelegramChannelNetworkOptionsService {
     const [workspace, networks] = await Promise.all([
       this.prisma.workspace.findUnique({
         where: { id: workspaceId },
-        select: { systemNetworkExcludedChannelIds: true, defaultVpNetworkId: true },
+        select: { systemNetworkExcludedChannelIds: true, defaultVpNetworkId: true, defaultLeadsNetworkId: true },
       }),
       this.prisma.telegramChannelNetwork.findMany({
         where: { workspaceId, channels: { some: {} } },
@@ -66,6 +66,7 @@ export class TelegramChannelNetworkOptionsService {
               id: SYSTEM_ALL_NETWORK_ID,
               name: 'All',
               isDefaultForVp: workspace?.defaultVpNetworkId === SYSTEM_ALL_NETWORK_ID,
+              isDefaultForLeads: workspace?.defaultLeadsNetworkId === SYSTEM_ALL_NETWORK_ID,
               iconPresentation: SYSTEM_ALL_ICON,
               channels: allChannels.map(({ id }) => ({ id })),
             },
@@ -75,6 +76,7 @@ export class TelegramChannelNetworkOptionsService {
         id: network.id,
         name: network.name,
         isDefaultForVp: workspace?.defaultVpNetworkId === network.id,
+        isDefaultForLeads: workspace?.defaultLeadsNetworkId === network.id,
         iconPresentation: iconToResolvedEmoji(network.icon),
         channels: network.channels.map(({ telegramChannelId }) => ({
           id: telegramChannelId,

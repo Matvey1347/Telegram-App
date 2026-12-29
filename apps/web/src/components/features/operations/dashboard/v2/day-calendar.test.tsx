@@ -52,6 +52,14 @@ describe("day calendar", () => {
     ]);
   });
 
+  it("attaches advertised channel pictures only to their placements", () => {
+    const items = calendarItems({ placements: [ad(), ad({ id: "other" })], publications: [], advertisedChannels: [
+      { title: "Mirror", photoUrl: "https://example.test/mirror.jpg", placementIds: ["ad-1"] },
+    ] });
+    expect(items.find(({ id }) => id === "ad-1")?.advertisedChannels).toEqual([{ title: "Mirror", photoUrl: "https://example.test/mirror.jpg" }]);
+    expect(items.find(({ id }) => id === "other")?.advertisedChannels).toEqual([]);
+  });
+
   it("writes the agreed format as top/feed", () => {
     expect(chosenFormat(ad(), true)).toBe("1/24");
     expect(chosenFormat(ad({ topMinutes: 30 }), true)).toBe("30 мин/24");
@@ -65,7 +73,7 @@ describe("day calendar", () => {
     [{ publishedAt: "2026-12-22T08:00:00.000Z", deletedAt: "2026-12-22T10:00:00.000Z", violation: true, reason: "FEED_SHORT" }, "bad", "в ленте 2 ч вместо 24 ч"],
     [{ actualTopMinutes: 75, violation: false }, "ok", "в топе 1 ч 15 мин"],
     [{ reason: "UNSYNCED" }, "unknown", "время в топе неизвестно: нет свежих данных"],
-    [{ actualTopMinutes: 90, reason: "UNSYNCED" }, "unknown", "время в топе неизвестно: нет свежих данных, в топе 1 ч 30 мин"],
+    [{ actualTopMinutes: 90, reason: "UNSYNCED" }, "unknown", "в топе 1 ч 30 мин"],
     [{ reason: "NO_NEXT_POST" }, "unknown", "следующего поста ещё нет"],
     [{ topMinutes: null, reason: "NO_FORMAT" }, "unknown", "формат не указан"],
     [{ reason: "UNPUBLISHED" }, "unknown", "не вышла вовремя"],
@@ -87,6 +95,20 @@ describe("board channels", () => {
     const [first, second] = [board().result.current.days, board(5).result.current.days];
     expect(new Set([...first, ...second]).size).toBe(10);
     expect(Date.parse(second[0]) - Date.parse(first.at(-1)!)).toBe(86_400_000);
+  });
+
+  it("keeps a selected date when today changes at midnight", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-22T23:59:00Z"));
+      const { result } = renderHook(() => useDayCalendar(0, "2026-12-01"), {
+        wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>,
+      });
+      expect(result.current.days[0]).toBe("2026-12-01");
+      act(() => vi.advanceTimersByTime(120_000));
+      expect(result.current.now.toISOString()).toBe("2026-12-23T00:00:00.050Z");
+      expect(result.current.days[0]).toBe("2026-12-01");
+    } finally { vi.useRealTimers(); }
   });
 
   it("leaves channels marked as test ones out, whatever their name is, and keeps a network together", async () => {
@@ -169,7 +191,7 @@ describe("board channels", () => {
       expect(result.current.now.getTime()).toBeGreaterThanOrEqual(Date.parse("2026-12-22T10:00:00Z"));
       act(() => { vi.advanceTimersByTime(3_600_000); });
       expect(result.current.now.getTime()).toBeGreaterThanOrEqual(Date.parse("2026-12-22T11:00:00Z"));
-      expect(vi.getTimerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(1); // The next local midnight still needs one wake-up.
     } finally { read.mockReturnValue({}); vi.useRealTimers(); }
   });
 

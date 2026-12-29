@@ -291,7 +291,8 @@ const common = {
   "crmDetails.sharedStatusChanged": "The choice could not be applied. The client may have changed; check and choose again.",
   "crmDetails.sharedBoardBlocked": "This client contains several people. Change the status in the chat or client details.",
   "crmDetails.retry": "Retry",
-  "crmDetails.noClient": "Link the conversation to a client to change the status, tags and channels.",
+  "crmDetails.noClient": "Link the conversation to a client to change the status and tags.",
+  "crmDetails.leadPrice": "Price per lead",
   "crmDetails.createClient": "Create client",
   "crmDetails.createFailed": "The client could not be created. Try again.",
   "crmInbox.folders.label": "Chat statuses",
@@ -572,6 +573,8 @@ const common = {
     "Publication time must be in the future.",
   "telegramPosts.errors.scheduleDuplicate":
     "An identical post is already scheduled for this channel at this time. Change the time or the text.",
+  "telegramPosts.errors.sendUnconfirmed":
+    "Telegram has not confirmed yet whether the current post was published. It was kept. Wait for the automatic check, then replace it.",
   "telegramPosts.errors.scheduleInProgress":
     "This post is already being scheduled. Wait a minute and check the result.",
   "telegramPosts.errors.changedDuringScheduling":

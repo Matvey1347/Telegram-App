@@ -17,6 +17,7 @@ import { networkName } from "./network-name";
 import { periodSay } from "./traffic-block-v2";
 import { useBrief } from "./use-brief";
 import { useChannelText } from "./use-channel-text";
+import { NetworkDefaultBadge } from "../network-default-badge";
 
 function NetworkPreview({ network }: { network: TelegramChannelNetwork }) {
   return network.iconPresentation
@@ -36,6 +37,14 @@ function Mosaic({ channels }: { channels: TelegramChannelNetwork["channels"] }) 
   );
 }
 
+function DefaultLabels({ network }: { network: TelegramChannelNetwork }) {
+  const { t } = useChannelText();
+  return <>
+    {network.isDefaultForVp ? <NetworkDefaultBadge kind="vp" label={t("ВП", "MP")} description={t("По умолчанию для ВП", "Default for mutual promotions")} /> : null}
+    {network.isDefaultForLeads ? <NetworkDefaultBadge kind="leads" label={t("Залив", "Leads")} description={t("По умолчанию для заливов", "Default for lead deals")} /> : null}
+  </>;
+}
+
 function NetworkRowV2({ network, onOpen }: { network: TelegramChannelNetwork; onOpen: () => void }) {
   const text = useChannelText();
   const { t, num, subscribers, channels } = text;
@@ -47,8 +56,8 @@ function NetworkRowV2({ network, onOpen }: { network: TelegramChannelNetwork; on
       <NetworkPreview network={network} />
       <span className={styles.grow}>
         <span className={styles.line}>
-          <span className={styles.name}>
-            {networkName(network, text)}
+          <span className={styles.networkTitle}>
+            <span className={styles.name}>{networkName(network, text)}</span><DefaultLabels network={network} />
           </span>
           <b>{num(summary.totalSubscribers)}</b>
         </span>
@@ -88,9 +97,10 @@ function NetworkCardV2({ network, onOpen }: { network: TelegramChannelNetwork; o
       <div className={styles.top}>
         <NetworkPreview network={network} />
         <div className={styles.grow}>
-          <button type="button" title={name} className={`${styles.name} ${styles.open}`} onClick={onOpen}>
-            {name}
-          </button>
+          <div className={styles.networkTitle}>
+            <button type="button" title={name} className={`${styles.name} ${styles.open}`} onClick={onOpen}>{name}</button>
+            <DefaultLabels network={network} />
+          </div>
           <small className={styles.figures}>
             <span>{num(summary.totalSubscribers)}</span>
             {pending == null ? null : (

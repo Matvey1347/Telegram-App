@@ -16,6 +16,7 @@ import { loadCampaignListHistorySummaries } from '../ad-campaigns/ad-campaign-li
 import { countCampaignLinks, type CountedCampaign } from '../ad-campaigns/ad-campaign-effective-windows';
 import { valueCampaignResults, type CampaignMoneyInput } from '../ad-campaigns/ad-campaign-result-money';
 import { campaignAttributed, type HypothesisValuation } from './ad-hypothesis-summary';
+import { withMembershipObservations } from './ad-hypothesis-membership';
 import { AD_HYPOTHESIS_LIST_SELECT } from './ad-hypothesis-read-selects';
 import { AdHypothesisQueryDto } from './dto/ad-hypothesis-query.dto';
 import {
@@ -212,7 +213,7 @@ export class AdSystemHypothesesService {
       }),
     ]);
     const counted = await countCampaignLinks(this.prisma, workspaceId, campaigns);
-    return { requestedChannelIds, channels, networks, campaigns: await withMembershipObservations(this.membership, workspaceId, counted) };
+    return { requestedChannelIds, channels, networks, campaigns: await withMembershipObservations(this.prisma, this.membership, workspaceId, counted) };
   }
 
   async listPage(
@@ -277,32 +278,11 @@ export async function countHypothesisCampaigns<H extends { campaigns?: Array<{ a
 ): Promise<H[]> {
   const stored: any[] = hypotheses.flatMap((row) => (row.campaigns ?? []).map(({ adCampaign }) => adCampaign));
   const campaigns = await countCampaignLinks(prisma, workspaceId, stored);
-  const counted = new Map((await withMembershipObservations(membership, workspaceId, campaigns)).map((row) => [row.id, row]));
+  const counted = new Map((await withMembershipObservations(prisma, membership, workspaceId, campaigns)).map((row) => [row.id, row]));
   return hypotheses.map((row) => ({
     ...row,
     campaigns: (row.campaigns ?? []).map((link) => ({ ...link, adCampaign: counted.get(link.adCampaign.id) })),
   }));
-}
-
-/** A rate can only use recorded joins and leaves as one cohort. Narrowed
- * campaign windows cannot safely use whole-link membership records. */
-async function withMembershipObservations<C extends { inviteLinks?: Array<{ id: string }>; linksNarrowed?: boolean }>(
-  membership: TelegramInviteMembershipService, workspaceId: string, campaigns: C[],
-) {
-  const ids = [...new Set(campaigns.filter((campaign) => !campaign.linksNarrowed)
-    .flatMap((campaign) => (campaign.inviteLinks ?? []).map(({ id }) => id)))];
-  if (!ids.length) return campaigns.map((campaign) => ({ ...campaign, membershipObservation: null }));
-  const totals = await membership.statsForLinks(workspaceId, ids);
-  return campaigns.map((campaign) => {
-    const observations = campaign.linksNarrowed ? [] : (campaign.inviteLinks ?? []).flatMap(({ id }) => {
-      const item = totals.get(id);
-      return item && item.joined > 0 ? [item] : [];
-    });
-    return { ...campaign, membershipObservation: observations.length ? {
-      joined: observations.reduce((sum, item) => sum + item.joined, 0),
-      left: observations.reduce((sum, item) => sum + item.left, 0),
-    } : null };
-  });
 }
 
 export function buildSystemHypothesisRows(

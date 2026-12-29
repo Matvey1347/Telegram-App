@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { StepField } from "@/components/ui/v2/step-parts";
 import { IconNameField } from "@/components/ui/v2/icon-name-field";
@@ -9,6 +9,7 @@ import { MemberSelect } from "@/components/features/workspace/member-select";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import type { Account, ResolvedEmoji, TransactionCategory, TransactionType, Transfer } from "@/lib/api";
 import { CurrencySelect, DateInput, FormField, Input, Modal, Select } from "@/components/ui/primitives";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { entityOptionIcon } from "@/components/ui/option-icon";
 import { ModalActions } from "./finance-modal-actions";
@@ -28,10 +29,12 @@ export type AccountFormValues = { name: string; currency: string; initialBalance
 export function AccountModal({ open, initial, currencies, onClose, onSubmit, saving = false, v2 = false }: { open: boolean; initial?: Account; currencies: string[]; onClose: () => void; onSubmit: (value: AccountFormValues) => void; saving?: boolean; v2?: boolean }) {
   const i18n = useOptionalI18n();
   const label = (key: TranslationKey, fallback: string) => i18n?.t(key) ?? fallback;
-  const defaults = initial ? { name: initial.name, currency: initial.currency, initialBalance: Number(initial.initialBalance), iconId: initial.iconId, assignedMemberId: initial.assignedMemberId } : { name: "", currency: currencies[0] || "USD", initialBalance: 0, iconId: null, assignedMemberId: null };
+  const displayCurrency = useFinanceValuationCurrency();
+  const startCurrency = displayCurrency && currencies.includes(displayCurrency) ? displayCurrency : currencies[0] || "USD";
+  const defaults = initial ? { name: initial.name, currency: initial.currency, initialBalance: Number(initial.initialBalance), iconId: initial.iconId, assignedMemberId: initial.assignedMemberId } : { name: "", currency: startCurrency, initialBalance: 0, iconId: null, assignedMemberId: null };
   const formId = useId();
   const { register, handleSubmit, reset, watch, setValue, formState: { errors, isDirty } } = useForm<AccountFormValues>({ defaultValues: defaults });
-  useEffect(() => { if (open && !isDirty) reset(defaults); }, [open, initial, currencies, isDirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open && !isDirty) reset(defaults); }, [open, initial, currencies, startCurrency, isDirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const iconId = watch("iconId") ?? null;
   const picker = { iconId, icon: iconId && iconId === initial?.iconId ? initial.iconPresentation : null, onChange: (iconId: string | null) => setValue("iconId", iconId) };
   const name = register("name", { required: true });
@@ -62,14 +65,16 @@ export function AccountModal({ open, initial, currencies, onClose, onSubmit, sav
 
 export type CategoryFormValues = { name: string; type: TransactionType; iconId?: string | null };
 export function CategoryModal({ open, initial, initialType, onClose, onSubmit, saving = false, v2 = false }: { open: boolean; initial?: TransactionCategory; initialType: TransactionType; onClose: () => void; onSubmit: (value: CategoryFormValues) => void; saving?: boolean; v2?: boolean }) {
+  const [iconPending, setIconPending] = useState(false);
   const i18n = useOptionalI18n();
   const label = (key: TranslationKey, fallback: string) => i18n?.t(key) ?? fallback;
   const defaults = { name: initial?.name || "", type: initial?.type || initialType, iconId: initial?.iconId };
   const formId = useId();
   const { register, handleSubmit, reset, watch, setValue } = useForm<CategoryFormValues>({ defaultValues: defaults });
   useEffect(() => { if (open) reset(defaults); }, [open, initial, initialType]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!open) setIconPending(false); }, [open]);
   const iconId = watch("iconId") ?? null;
-  const picker = { iconId, icon: iconId && iconId === initial?.iconId ? initial.iconPresentation as ResolvedEmoji | null : null, onChange: (iconId: string | null) => setValue("iconId", iconId) };
+  const picker = { iconId, icon: iconId && iconId === initial?.iconId ? initial.iconPresentation as ResolvedEmoji | null : null, onChange: (iconId: string | null) => setValue("iconId", iconId), onPendingChange: setIconPending, disabled: iconPending };
   const name = initial?.isSystem ? undefined : register("name", { required: true });
   const typeLabel = label("money.formType", "Type");
   const typeSelect = initial ? null : (
@@ -78,7 +83,7 @@ export function CategoryModal({ open, initial, initialType, onClose, onSubmit, s
       <option value="income">{label("money.income", "Income")}</option>
     </Select>
   );
-  return <Modal open={open} onClose={onClose} title={initial ? label("money.formEditCategory", "Edit category") : label("money.formCreateCategory", "Create category")} titleIcon={featureModalIcon("category")} size="xs" loading={saving} footer={<ModalActions formId={formId} onClose={onClose} saving={saving} />}><form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
+  return <Modal open={open} onClose={onClose} title={initial ? label("money.formEditCategory", "Edit category") : label("money.formCreateCategory", "Create category")} titleIcon={featureModalIcon("category")} size="xs" loading={saving} footer={<ModalActions formId={formId} onClose={onClose} saving={saving} disabled={iconPending} />}><form id={formId} className="space-y-3" onSubmit={(event) => { if (iconPending) event.preventDefault(); else void handleSubmit(onSubmit)(event); }}>
     {v2 && name ? <IconNameField label={label("money.formName", "Name")} picker={picker} input={{ ...name, required: true }} /> : <>
       <IconPicker {...picker} />
       {name && <FormField label={label("money.formName", "Name")} required><Input {...name} /></FormField>}

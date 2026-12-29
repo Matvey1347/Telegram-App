@@ -24,9 +24,11 @@ beforeEach(() => {
 });
 
 describe("cancelling one placement", () => {
-  it("reads the placement again and does not cancel one that got a post meanwhile", async () => {
-    vi.mocked(telegramAdSalesApi.getSale).mockResolvedValueOnce({ ...sale, placements: [{ ...sale.placements[0], managedPostId: "post" }] });
-    await expect(act(sale, "cancel", sale.placements[0])).rejects.toThrow(/has a post/);
+  const withPost = (post: object) => ({ ...sale, placements: [{ ...sale.placements[0], ...post }] }) as TelegramAdSale;
+
+  it("reads the placement again and does not cancel one that got another post meanwhile", async () => {
+    vi.mocked(telegramAdSalesApi.getSale).mockResolvedValueOnce(withPost({ managedPostId: "post" }));
+    await expect(act(sale, "cancel", sale.placements[0])).rejects.toThrow(/updated|changed|reload/i);
     vi.mocked(telegramAdSalesApi.getSale).mockRejectedValueOnce(new Error("offline"));
     await expect(act(sale, "cancel", sale.placements[0])).rejects.toThrow();
     expect(telegramAdSalesApi.cancelPlacement).not.toHaveBeenCalled();
@@ -38,6 +40,21 @@ describe("cancelling one placement", () => {
     await expect(act(sale, "cancel", sale.placements[0])).rejects.toThrow(/updated|changed|reload/i);
     expect(telegramAdSalesApi.cancelPlacement).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("cancels a placement together with its waiting post in one request", async () => {
+    const waiting = withPost({ managedPostId: "post" });
+    vi.mocked(telegramAdSalesApi.getSale).mockResolvedValueOnce(waiting);
+    await act(waiting, "cancel", waiting.placements[0]);
+    expect(telegramAdSalesApi.cancelPlacement).toHaveBeenCalledExactlyOnceWith("sale", "p", {}, true);
+    expect(telegramChannelsApi.deleteManagedPost).not.toHaveBeenCalled();
+  });
+
+  it("does not cancel a placement whose post is out", async () => {
+    const live = withPost({ managedPostId: "post", telegramPostId: "message" });
+    vi.mocked(telegramAdSalesApi.getSale).mockResolvedValueOnce(live);
+    await expect(act(live, "cancel", live.placements[0])).rejects.toThrow(/has a post/);
+    expect(telegramAdSalesApi.cancelPlacement).not.toHaveBeenCalled();
   });
 
   it("cancels a placement without a post and touches no post", async () => {

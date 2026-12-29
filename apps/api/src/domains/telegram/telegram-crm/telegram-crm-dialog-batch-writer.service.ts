@@ -591,7 +591,7 @@ export class TelegramCrmDialogBatchWriter {
       );
     if (hasFolderData || result.linksChanged) {
       try {
-        await reconcileLeadsFolderStatus(
+        const changed = await reconcileLeadsFolderStatus(
           this.prisma,
           {
             workspaceId: context.workspaceId,
@@ -600,6 +600,8 @@ export class TelegramCrmDialogBatchWriter {
           result.conversationIds,
           context.folders !== undefined,
         );
+        if (changed)
+          this.messages.invalidateContactReadCache(context.workspaceId);
       } catch {
         this.logger.warn(
           'CRM folder status reconciliation failed; scheduling retry',

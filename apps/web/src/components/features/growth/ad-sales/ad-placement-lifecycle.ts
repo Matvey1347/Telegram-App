@@ -16,6 +16,11 @@ export function hasLinkedPlacementPost(placement: LifecyclePlacement) {
   );
 }
 
+/** The server takes a waiting post off together with its placement; a message that is out it leaves alone. */
+export function hasLivePlacementPost(placement: LifecyclePlacement) {
+  return Boolean(placement.telegramPostId || placement.publishedAt);
+}
+
 function durationLabel(remaining: number, t: DealText) {
   const seconds = Math.floor(remaining / 1_000);
   const days = Math.floor(seconds / 86_400);

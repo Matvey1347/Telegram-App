@@ -1,17 +1,16 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Archive, ArchiveRestore, Pencil } from "lucide-react";
 import { clientLinkHref, type TelegramAdvertiserLink } from "@telegram-system/shared";
-import { Button, DateInput, Input } from "@/components/ui/primitives";
+import { Button, IconButton, Input } from "@/components/ui/primitives";
 import { StepField } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import { useClientChange, useLinkText, type LinkTextKey } from "./crm-client-link-text";
 import { EmojiNameInput } from "./crm-client-name-input";
-import { DeleteButton, RowButton } from "./crm-client-row-button";
+import { DeleteButton } from "./crm-client-row-button";
 
-type LinkDraft = { title: string; url: string; addedOn: string };
+type LinkDraft = { title: string; url: string };
 
 /** One field a line: a name and an address are read whole while they are edited. */
 const linkFormClass = "grid gap-3";
@@ -28,17 +27,14 @@ function LinkFields({ value, inChannel, onChange }: { value: LinkDraft; inChanne
   const setTitle = (title: string) => onChange({ ...value, title });
   return (
     <>
-      <StepField plain label={label}>
-        {inChannel ? <EmojiNameInput value={value.title} label={label} onChange={setTitle} />
-          : <Input value={value.title} maxLength={160} aria-label={label} onChange={(event) => setTitle(event.target.value)} />}
-      </StepField>
+      {inChannel ? <EmojiNameInput value={value.title} label={label} onChange={setTitle} /> : (
+        <StepField plain label={label}>
+          <Input value={value.title} maxLength={160} aria-label={label} onChange={(event) => setTitle(event.target.value)} />
+        </StepField>
+      )}
       <StepField label={t("crmClients.links.url")}>
         <Input value={value.url} maxLength={512} aria-label={t("crmClients.links.url")} placeholder="https://t.me/…" inputMode="url"
           onChange={(event) => onChange({ ...value, url: event.target.value })} />
-      </StepField>
-      <StepField plain label={t("crmClients.links.addedOn")}>
-        <DateInput value={value.addedOn} aria-label={t("crmClients.links.addedOn")} triggerLabel={t("crmClients.links.pickDate")}
-          onChange={(event) => onChange({ ...value, addedOn: event.target.value })} />
       </StepField>
     </>
   );
@@ -74,7 +70,6 @@ export function LinkRow({ link, canEdit, archived, inChannel = false }: {
         ? inChannel ? { name: now.title.trim() || null } : { channelName: now.title.trim() }
         : {}),
       ...(now.url.trim() !== was.url ? { url: now.url.trim() } : {}),
-      ...(now.addedOn && now.addedOn !== was.addedOn ? { addedOn: now.addedOn } : {}),
     };
     if (!Object.keys(values).length) return setDraft(null);
     change.mutate(() => telegramAdSalesApi.updateAdvertiserLink(link.advertiserId, link.id, values), {
@@ -109,18 +104,18 @@ export function LinkRow({ link, canEdit, archived, inChannel = false }: {
       </div>
       {canEdit && !archived ? (
         <>
-          <RowButton label={t("crmClients.links.edit", { name })} icon={<Pencil size={14} aria-hidden="true" />} disabled={change.isPending}
+          <IconButton kind="edit" size="sm" aria-label={t("crmClients.links.edit", { name })} title={t("crmClients.links.edit", { name })} disabled={change.isPending}
             onClick={() => {
-              const now = { title: (inChannel ? link.name : link.channelName) ?? "", url: link.url, addedOn: link.addedOn };
+              const now = { title: (inChannel ? link.name : link.channelName) ?? "", url: link.url };
               change.reset();
               setDraft({ was: now, now });
             }} />
-          <RowButton label={t("crmClients.links.archive", { name })} icon={<Archive size={14} aria-hidden="true" />} disabled={change.isPending}
+          <IconButton kind="archive" size="sm" aria-label={t("crmClients.links.archive", { name })} title={t("crmClients.links.archive", { name })} disabled={change.isPending}
             onClick={() => change.mutate(() => telegramAdSalesApi.archiveAdvertiserLink(link.advertiserId, link.id))} />
         </>
       ) : null}
       {canEdit && archived ? (
-        <RowButton label={t("crmClients.links.restore", { name })} icon={<ArchiveRestore size={14} aria-hidden="true" />} disabled={change.isPending}
+        <IconButton kind="restore" size="sm" aria-label={t("crmClients.links.restore", { name })} title={t("crmClients.links.restore", { name })} disabled={change.isPending}
           onClick={() => change.mutate(() => telegramAdSalesApi.restoreAdvertiserLink(link.advertiserId, link.id))} />
       ) : null}
       {canEdit ? (
@@ -131,7 +126,7 @@ export function LinkRow({ link, canEdit, archived, inChannel = false }: {
   );
 }
 
-const emptyDraft: LinkDraft = { title: "", url: "", addedOn: "" };
+const emptyDraft: LinkDraft = { title: "", url: "" };
 
 /** A new link: into the given channel, or with the channel's name typed by hand. */
 export function AddLinkForm({ advertiserId, channelId, onDone }: { advertiserId: string; channelId?: string; onDone?: () => void }) {
@@ -145,7 +140,6 @@ export function AddLinkForm({ advertiserId, channelId, onDone }: { advertiserId:
       () => telegramAdSalesApi.createAdvertiserLink(advertiserId, {
         ...(channelId ? { channelId, ...(title ? { name: title } : {}) } : { channelName: title }),
         url: draft.url.trim(),
-        ...(draft.addedOn ? { addedOn: draft.addedOn } : {}),
       }),
       { onSuccess: () => { setDraft(emptyDraft); onDone?.(); } },
     );

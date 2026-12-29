@@ -1,4 +1,5 @@
 import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
+import { channelPostEnding } from './telegram-managed-post-ending';
 import { dispatchOrdinaryAutopilotRequest } from './telegram-ai-posting-dispatch';
 import { HOLIDAY_POSTCARD_RUBRIC, upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
@@ -46,7 +47,7 @@ import {
   readTelegramAiPostingPlannedForms,
 } from './telegram-ai-posting-topic-plan';
 import { telegramAiPostingOperationFromError } from './telegram-ai-posting-test-run-errors';
-import { appendChannelEndingSignature, MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
+import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import {
   assertTelegramAiPostingRunActive, claimTelegramAiPostingRetrySlot, createTelegramAiPostingGenerationRun, readTelegramAiPostingGenerationSettings,
   settleTelegramAiPostingRetrySlot, type TelegramAiPostingRetrySlot,
@@ -54,7 +55,6 @@ import {
 import { readAiPostingEditorialHistory } from './telegram-ai-posting-editorial-history';
 import { readTelegramAiPostingVisualDirection, telegramAiPostingVisualDirection, telegramAiPostingVisualMotif } from './telegram-ai-posting-visual-direction';
 import { telegramAiPostingHybridMediaMode } from './telegram-ai-posting-hybrid-media';
-import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 const normalize = (value: string) =>
   value
     .normalize('NFKD')
@@ -305,21 +305,7 @@ export class TelegramAiPostingGeneratorService {
     );
     const generationConfig: Record<string, any> = {
       ...config,
-      ending: typeof config.ending === 'string' && config.ending.trim()
-        ? config.ending
-        : appendChannelEndingSignature('', {
-            title: channel?.title,
-            username: channel?.username,
-            mainInviteLink: channel?.defaultInviteLink?.isRevoked
-              ? null
-              : channel?.defaultInviteLink?.url,
-            publicInviteLink: channel?.publicInviteLink?.isRevoked
-              ? null
-              : channel?.publicInviteLink?.url,
-            inviteLink: channel?.inviteLink,
-            description: channel?.description,
-            presentationIconPresentation: iconToResolvedEmoji(channel?.presentationIcon ?? null),
-          }),
+      ending: channelPostEnding(config.ending, channel),
       learningBlock,
       language:
         detectedLanguage ||

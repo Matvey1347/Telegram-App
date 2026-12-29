@@ -315,6 +315,14 @@ export class CrossPromotionPlanSchedulingService {
       throw new BadRequestException(
         'Partner post has no Telegram publications',
       );
+    await this.plans.assertReplaceable(
+      userId,
+      previous.map((item) => item.managedPostId),
+      publication.placements.map((placement) => ({
+        telegramChannelId: placement.telegramChannelId,
+        post: managedPostPayload(dto, publication.post, placement),
+      })),
+    );
     const context = await this.plans.removalContext(userId, id);
     const previousIds = new Set(previous.map((item) => item.managedPostId));
     const remotePostIds = context.remotePostIds.filter((item) =>
@@ -460,6 +468,18 @@ export class CrossPromotionPlanSchedulingService {
       [Date.parse(nextPlacement.scheduledAt)],
       REPLACEMENT_LEAD_MS,
     );
+    // Before the claim: a refusal leaves the plan and the old post as they are.
+    await this.plans.assertReplaceable(
+      userId,
+      [previous.managedPostId],
+      [
+        {
+          telegramChannelId: channelId,
+          scheduledAt: new Date(nextPlacement.scheduledAt),
+          post: managedPostPayload(dto, publication.post, nextPlacement),
+        },
+      ],
+    );
     const token = await this.plans.claimChannelRescheduling(userId, id);
     let created: ScheduledPost | undefined;
     try {
@@ -486,6 +506,7 @@ export class CrossPromotionPlanSchedulingService {
         userId,
         channelId,
         previous.managedPostId,
+        { onlySettled: true },
       );
       const group = await this.systemPostGroups.ensureMutualPromotionGroup(
         userId,

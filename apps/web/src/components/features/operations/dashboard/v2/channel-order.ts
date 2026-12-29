@@ -1,7 +1,6 @@
 import type { TelegramChannelNetworkOption } from "@telegram-system/shared";
+import { ALL_CHANNELS } from "@/lib/features/telegram/exact-network";
 
-/** The API's own network of every channel. The owner can take channels out of it, so its size says nothing. */
-const ALL_CHANNELS = "system-all";
 
 type Sized = { id: string; currentSubscribersCount?: number | null };
 

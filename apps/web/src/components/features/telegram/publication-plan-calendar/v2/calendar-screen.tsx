@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight, Ellipsis, RefreshCw, X } from "lucide-react"
 import { useQuery } from "@tanstack/react-query";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import { Button, Modal, PageHeader, SegmentedControl, Select } from "@/components/ui/v2/primitives";
-import { DateInput, ErrorState, LoadingState } from "@/components/ui/primitives";
+import { DateInput, ErrorState, LoadingState, FormField } from "@/components/ui/primitives";
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -127,7 +127,7 @@ export function CalendarScreen() {
           const network=networks.data?.find(n=>n.id===e.target.value);
           setIds(network?.channels.map(c=>c.id).filter(id=>channels.some(c=>c.id===id))??[]);close();
         }}><option value="">{ru?"Все каналы":"All channels"}</option>{networks.data.map(n=><option data-icon-fallback="🌐" key={n.id} value={n.id}>{n.name}</option>)}</Select>}
-        <label>{ru?"Перейти к дате":"Jump to date"}<DateInput value={jump} onChange={e=>setJump(e.target.value)}/></label>
+        <FormField as="label" label={ru?"Перейти к дате":"Jump to date"}><DateInput value={jump} onChange={e=>setJump(e.target.value)}/></FormField>
         <Button disabled={!jump} onClick={()=>{go(jump);close();}}>{ru?"Показать этот день":"Show this day"}</Button>
         <Button variant="secondary" onClick={()=>{refresh();close();}}><RefreshCw size={16}/>{ru?"Обновить данные":"Refresh calendar"}</Button>
       </div>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkPolicy, liveWeeklyQuota } from "./limits-policy.mjs";
+import { checkPolicy, effectiveWeeklyReserve, liveWeeklyQuota } from "./limits-policy.mjs";
 import { CODEX_READ_SOURCE } from "./codex-quota-read.mjs";
 import { routeCandidates } from "./delegate.mjs";
 
@@ -20,6 +20,16 @@ test("Pro keeps at least 15 percent and refuses an unknown or expired weekly quo
   assert.match(checkPolicy({ instance: "pro", family: "codex", now,
     config: { ...config, codexPlusOpen: true }, usage: { codexQuotaReads: { pro: { denied: true } },
       accounts: [{ id: "owner", plan: "pro", observedAt: now.toISOString(), weeklyPct: 20 }] } }), /живое чтение/);
+});
+
+test("zero is honored only for a confirmed unprotected Pro", () => {
+  const policy = { minFreeWeeklyPct: 0 };
+  const reserve = (instance, plan, cfg = config) => effectiveWeeklyReserve({ family: "codex", instance, plan, policy, config: cfg });
+  assert.equal(reserve("pro", "pro"), 0);
+  assert.equal(reserve("pro", undefined), 15);
+  assert.equal(reserve("pro", "plus", { codexInstanceAccounts: { pro: "owner" } }), 10);
+  assert.equal(reserve("pro", "pro", { codexInstanceAccounts: { pro: "owner", codex_4: "owner" } }), 15);
+  assert.equal(effectiveWeeklyReserve({ family: "claude", policy: { minFreeWeeklyPct: 30 } }), 30);
 });
 
 test("Claude remains an eligible fallback when its pace is exceeded", () => {

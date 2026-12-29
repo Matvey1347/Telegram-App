@@ -123,3 +123,9 @@ img.emoji { width: 18px; height: 18px; }
   .row:hover { background: var(--color-neutral-950); }
 }
 @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+
+
+
+.networkTitle { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.networkTitle .name { flex: 0 1 auto; min-width: 0; }
+.networkTitle .requests { flex: none; white-space: nowrap; font-size: 11px; }

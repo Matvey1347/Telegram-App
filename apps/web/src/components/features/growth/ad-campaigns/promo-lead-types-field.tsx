@@ -6,6 +6,8 @@ import { FormField, Input } from "@/components/ui/primitives";
 import { promosApi } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { StepField } from "@/components/ui/v2/step-parts";
+import { useAppearance } from "@/providers/appearance-provider";
 
 /** Types from the workspace's own list: pick any, or write a new one. */
 export function PromoLeadTypesField({
@@ -16,6 +18,7 @@ export function PromoLeadTypesField({
   onChange: (types: string[]) => void;
 }) {
   const i18n = useOptionalI18n();
+  const v2 = useAppearance().appearance.design === "v2";
   const [written, setWritten] = useState("");
   const known = useQuery({
     queryKey: ["promos", "lead-types"],
@@ -48,6 +51,19 @@ export function PromoLeadTypesField({
   const typesLabel = i18n?.t("ads.promo_types") ?? "Types";
   const newType = i18n?.t("ads.promo_new_type") ?? "New type";
   const hint = i18n?.t("ads.promo_types_hint") ?? "Pick a type or write a new one. A creative pinned to a client needs none.";
+  const input = <Input
+    aria-label={newType}
+    placeholder={v2 ? undefined : newType}
+    maxLength={40}
+    value={written}
+    onChange={(event) => setWritten(event.target.value)}
+    onBlur={add}
+    onKeyDown={(event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      add();
+    }}
+  />;
 
   return (
     <FormField label={typesLabel}>
@@ -68,19 +84,7 @@ export function PromoLeadTypesField({
             ))}
           </div>
         ) : null}
-        <Input
-          aria-label={newType}
-          placeholder={newType}
-          maxLength={40}
-          value={written}
-          onChange={(event) => setWritten(event.target.value)}
-          onBlur={add}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return;
-            event.preventDefault();
-            add();
-          }}
-        />
+        {v2 ? <StepField label={newType}>{input}</StepField> : input}
         <p className="text-xs text-neutral-400">
           {hint}
         </p>

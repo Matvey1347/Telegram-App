@@ -121,6 +121,7 @@ it("retains the Hypotheses channel control and applies search through the v2 dia
   fireEvent.click(screen.getByRole("button", { name: "common.filters" }));
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).getByText("ads.channel_source")).toBeVisible();
+  expect(within(dialog).getByRole("button", { name: "ads.channel_source" })).toBeVisible();
   fireEvent.change(within(dialog).getByPlaceholderText("ads.hypothesis_search"), { target: { value: "test" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "common.done" }));
   expect(screen.getByRole("button", { name: "common.clear: test" })).toBeVisible();

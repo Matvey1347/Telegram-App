@@ -159,14 +159,14 @@ describe("AiPostingPage", () => {
     expect(screen.getByRole("region", { name: "Настройки AI Posting" })).not.toContainElement(analysis);
   });
 
-  it("keeps the new design to the settings tabs on the right and the bare number of posts", async () => {
+  it("shows the number of posts label in the field in the new design", async () => {
     renderPage(true, "Channel", "v2");
     const tabs = await screen.findByRole("group", { name: "Разделы AI Posting" });
     expect(tabs).toHaveClass("@min-[54rem]:ml-auto");
     expect(tabs.parentElement?.lastElementChild).toBe(tabs);
     expect(screen.queryByRole("button", { name: "Детальный анализ канала" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Bot API/ })).toBeNull();
-    expect(screen.queryByText("Число постов")).toBeNull();
+    expect(screen.getByText("Число постов")).toBeVisible();
     expect(screen.getByRole("textbox", { name: "Число постов" })).toBeVisible();
   });
 

@@ -78,7 +78,8 @@ apply to every agent (Claude, Codex, others) and to humans.
   deploy from `main` by themselves. Vercel only keeps the `nexeloq.com` redirect;
   its automatic deployments are off (`vercel.json`, hobby limit of 100 a day), so
   do not turn them on. Lag check: `node tools/agents/web-lag.mjs` (the dispatcher
-  runs it and messages the owner after 60 minutes). Urgent manual deploy: deploy
+  runs it and messages the owner after 60 minutes, or when `git fetch` fails two
+  passes in a row; the reasons are in `dispatch.log`). Urgent manual deploy: deploy
   the latest commit of the web service in Railway.
 - Rollback: redeploy the previous successful deployment in Railway, then revert
   the PR on `main`. Record the incident in the task's issue.
@@ -252,6 +253,9 @@ data stay untouched. API base
 `x-workspace-id` header (the id is noted in `.env.users`, comment «test workspace
 Nexeloq»). Read credentials inside the executing process, never in argv. For a signed-in
 prod browser run `tools/agents/nexeloq-test-login.mjs`: [NEXELOQ_TEST_LOGIN.md](NEXELOQ_TEST_LOGIN.md). The
+T3 preview browser has a separate profile: use `--preview-file` and the preview
+instructions in that document to sign in as Test Agent, then remove the temporary
+file. Never print its contents or put credentials in argv or URLs. The
 test MTProto account (@tgManage770) must be connected in `Test`; if it is not,
 request the phone and login code from the owner via `request_secret`.
 
@@ -284,6 +288,8 @@ in the owner's personal Groshly account: they distort the owner's real balances
 and debts. If a test record ever lands there, delete it by marker (`ZZ-*`)
 through the app, record the IDs and check that balances and debts reconcile.
 Agents sign in to prod Groshly as that account with `tools/agents/groshly-test-login.mjs`: [GROSHLY_TEST_LOGIN.md](GROSHLY_TEST_LOGIN.md).
+For T3 preview use `--preview-bridge` and the preview instructions there; verify
+the test admin and confirm the login message was removed before testing.
 
 ## Runtime cost efficiency
 

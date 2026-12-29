@@ -88,13 +88,27 @@ describe("a leads creative", () => {
     expect(screen.getByText("Types").parentElement).not.toHaveTextContent("*");
   });
 
+  it("names the client selector by its visible label and selection", () => {
+    form({ defaultIsLeads: true });
+    expect(screen.getByRole("button", { name: "Only for one client: No client" })).toBeVisible();
+  });
+
+  it("keeps the new type label visible while typing in v2", async () => {
+    const user = userEvent.setup();
+    form({ defaultIsLeads: true });
+    const input = screen.getByRole("textbox", { name: "New type" });
+    await user.type(input, "Sport");
+    expect(screen.getByText("New type")).toBeVisible();
+    expect(input).toHaveValue("Sport");
+  });
+
   it("saves with a client and no types", async () => {
     const user = userEvent.setup();
     mocks.searchAdvertisers.mockResolvedValue([{ id: "lead", displayName: "Lead client" }]);
     const onSubmit = form({ defaultIsLeads: true });
     await user.type(screen.getByRole("textbox", { name: /Internal title/ }), "Залив");
     expect(save()).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "No client" }));
+    await user.click(screen.getByRole("button", { name: "Only for one client: No client" }));
     await user.click(await screen.findByRole("button", { name: /Lead client/ }));
     await user.click(save());
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({

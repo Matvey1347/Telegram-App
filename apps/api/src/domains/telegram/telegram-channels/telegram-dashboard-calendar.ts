@@ -11,6 +11,7 @@ import type {
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from '../telegram-ad-sales/domain/sales-text';
+import { readDealAdvertisedChannels } from '../telegram-ad-sales/telegram-advertised-channel';
 import { withOwnPosts } from '../telegram-ad-sales/telegram-ad-sales-own-posts';
 import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
@@ -42,6 +43,9 @@ const saleSelect = {
   advertiser: { select: partnerSelect },
   financeSkipped: true,
   dealKind: true,
+  leadUnitPrice: true,
+  leadCount: true,
+  settlementCurrency: true,
   placements: { select: { agreedPrice: true } },
   payments: { where: { status: 'ACTIVE' }, select: { amount: true } },
 } satisfies Prisma.TelegramAdSaleSelect;
@@ -79,7 +83,6 @@ export async function readDashboardCalendar(
   const limit = 5000;
   const seesAll = canReadSales && access.promotions;
   const [channels, adRows, managed, history, carriedTops] = await Promise.all([
-
     db.telegramChannel.findMany({
       where: { workspaceId, id: { in: ids } },
       select: {
@@ -103,7 +106,9 @@ export async function readDashboardCalendar(
         managedPostId: true,
         telegramPostId: true,
         managedPost: { select: { workspaceId: true, telegramChannelId: true } },
-        telegramPost: { select: { workspaceId: true, telegramChannelId: true } },
+        telegramPost: {
+          select: { workspaceId: true, telegramChannelId: true },
+        },
         id: true,
         telegramChannelId: true,
         telegramAdSaleId: true,
@@ -129,6 +134,12 @@ export async function readDashboardCalendar(
         ...scope,
         OR: [
           { status: { in: ['SCHEDULED', 'PUBLISHING'] }, scheduledAt: range },
+          // It will still go out, so it holds its time.
+          {
+            status: 'FAILED',
+            deliveryNextAttemptAt: { not: null },
+            scheduledAt: range,
+          },
           { publishedAt: range },
         ],
       },
@@ -414,6 +425,24 @@ export async function readDashboardCalendar(
       ];
     }),
   );
+  const advertisedChannels = await readDealAdvertisedChannels(
+    db,
+    workspaceId,
+    canReadSales
+      ? timed
+          .filter(
+            ({ ad, at }) =>
+              ad.sale.dealKind === 'LEADS' &&
+              ((at >= from && at < to) ||
+                (ad.scheduledAt >= from && ad.scheduledAt < to)),
+          )
+          .map(({ ad }) => ad.id)
+      : [],
+  );
+  const advertised = new Map<string, string[]>();
+  for (const channel of advertisedChannels)
+    for (const id of channel.placementIds)
+      advertised.set(id, [...(advertised.get(id) ?? []), channel.title]);
   const now = Date.now();
   const placements: TelegramDashboardCalendar['placements'] = [];
   // Sweep backwards once so lookahead is channel-local and linear after sorting.
@@ -462,10 +491,9 @@ export async function readDashboardCalendar(
     const topShort =
       topMinutes != null &&
       elapsed + DELIVERY_TOLERANCE_MS < topMinutes * 60000;
+    // Our post and the next one known to us are enough to count the time on top (#227).
     const duration =
-      !overdue && (synced || topShort) && Number.isFinite(elapsed)
-        ? elapsed / 60000
-        : null;
+      !overdue && Number.isFinite(elapsed) ? elapsed / 60000 : null;
     const actual =
       published && (until < covered || next?.status === 'PUBLISHED');
     let reason: TelegramDashboardCalendar['placements'][number]['reason'] =
@@ -486,6 +514,15 @@ export async function readDashboardCalendar(
       id: ad.id,
       title,
       paid: isSalePaid(ad.sale),
+      leads:
+        ad.sale.dealKind === 'LEADS'
+          ? {
+              count: ad.sale.leadCount,
+              unitPrice: ad.sale.leadUnitPrice?.toString() ?? null,
+              currency: ad.sale.settlementCurrency,
+              channel: advertised.get(ad.id)?.join(', ') ?? null,
+            }
+          : null,
       price: ad.agreedPrice.toFixed(2),
       currency: ad.currency,
       partner: presentPartner(
@@ -522,6 +559,7 @@ export async function readDashboardCalendar(
   return {
     adSlotsByChannel,
     placements: placements.reverse(),
+    advertisedChannels,
     carriedTops,
     publications: publications.filter(
       (p) =>

@@ -4,7 +4,7 @@ import type {
   LeadCandidateDraftView,
   LeadCandidateDraftPatch,
 } from "@telegram-system/shared";
-import { Button, Textarea } from "@/components/ui/primitives";
+import { Button, Textarea, FormField } from "@/components/ui/primitives";
 import { aiMoney } from "@/components/features/operations/ai/ai-format";
 import { displayLeadDate } from "./lead-utils";
 import { useQualificationText } from "./qualification-copy";
@@ -40,10 +40,9 @@ export function LeadCandidateDraft({
           {draft.operation?.pricingStatus ?? tx("UNKNOWN")}
         </span>
       </div>
-      <label className="block text-xs">
-        {t(tx("Prepared first message"))}
+      <FormField as="label" label={t(tx("Prepared first message"))}>
         <Textarea
-          className="mt-2 min-h-36"
+          className="min-h-36"
           aria-label={t(tx("Prepared first message"))}
           maxLength={3000}
           rows={6}
@@ -54,7 +53,7 @@ export function LeadCandidateDraft({
           }}
           disabled={!draft.canEdit || pending}
         />
-      </label>
+      </FormField>
       <p className="text-xs text-neutral-400">
         {draft.tone} · {draft.language} · {t("Expires")}{" "}
         {displayLeadDate(draft.expiresAt, tx, uiLocale)}

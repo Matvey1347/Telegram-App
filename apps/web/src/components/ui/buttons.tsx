@@ -1,6 +1,6 @@
 "use client";
 
-import { LoaderCircle, Pencil, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, LoaderCircle, Pencil, Trash2 } from "lucide-react";
 import { CreateActionIcon } from "./create-action-icon";
 
 export function Button({
@@ -34,14 +34,23 @@ export function Button({
     </button>
   );
 }
+/** Shared visual track; also used inside rows that already act as the switch. */
+export function SwitchTrack({ checked }: { checked: boolean }) {
+  return <span aria-hidden="true" data-shared-switch className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${checked ? "bg-emerald-600" : "bg-neutral-600"}`}>
+    <span className={`absolute h-5 w-5 rounded-full bg-[#fff] shadow-sm transition-all ${checked ? "left-[25px]" : "left-[3px]"}`} />
+  </span>;
+}
+/** Native checkbox semantics for settings already wrapped by a label. */
+export function SwitchInput({ checked = false, disabled, ...props }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type">) {
+  return <span className={`relative inline-flex shrink-0 ${disabled ? "opacity-60" : ""}`}>
+    <input {...props} type="checkbox" checked={checked} disabled={disabled}
+      className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed forced-colors:opacity-100" />
+    <span className="rounded-full peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-emerald-500"><SwitchTrack checked={checked} /></span>
+  </span>;
+}
 export function ToggleRow({
-  checked,
-  onChange,
-  label,
-  description,
-  disabled = false,
-  className = "",
-  activeTone = "emerald",
+  checked, onChange, label, description, disabled = false, className = "",
+  compact = false, loading = false, switchRole = false,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -49,63 +58,57 @@ export function ToggleRow({
   description?: string;
   disabled?: boolean;
   className?: string;
+  /** Retained for existing callers; switches use the shared green action colour. */
   activeTone?: "blue" | "emerald";
+  compact?: boolean;
+  loading?: boolean;
+  switchRole?: boolean;
 }) {
-  const activeClass =
-    activeTone === "blue"
-      ? "border-blue-500/70 bg-blue-500/20"
-      : "border-emerald-500/70 bg-emerald-500/20";
   return (
-    <div
-      className={`flex items-center justify-between gap-3 rounded-lg border border-neutral-800 bg-neutral-950/40 p-3 ${className}`}
-    >
+    <div className={`flex min-h-11 items-center justify-between gap-3 ${compact ? "py-1" : "rounded-lg border border-neutral-800 bg-neutral-950/40 p-3"} ${className}`}>
       <div className="min-w-0">
         <p className="text-sm font-medium text-white">{label}</p>
-        {description ? (
-          <p className="mt-1 text-sm text-neutral-400">{description}</p>
-        ) : null}
+        {description ? <p className="mt-1 text-sm text-neutral-400">{description}</p> : null}
       </div>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border transition after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] disabled:opacity-50 ${
-          checked ? activeClass : "border-neutral-700 bg-neutral-900"
-        }`}
-        aria-pressed={checked}
-        aria-label={label}
-      >
-        <span
-          className={`absolute h-6 w-6 rounded-full bg-white transition ${
-            checked ? "left-7" : "left-1"
-          }`}
-        />
-      </button>
+      <div className="flex shrink-0 items-center gap-2">
+        {loading ? <LoaderCircle aria-hidden="true" size={16} className="animate-spin text-emerald-500" /> : null}
+        <button type="button" disabled={disabled || loading} onClick={() => onChange(!checked)}
+          role={switchRole ? "switch" : undefined} aria-checked={switchRole ? checked : undefined}
+          aria-pressed={switchRole ? undefined : checked} aria-busy={loading || undefined} aria-label={label}
+          className="relative inline-flex shrink-0 items-center rounded-full after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:opacity-60">
+          <SwitchTrack checked={checked} />
+        </button>
+      </div>
     </div>
   );
 }
 
 const iconButtonSizes = { sm: "h-8 w-8", md: "h-10 w-10", lg: "h-12 w-12" } as const;
 
-/** The one edit/delete icon button for the whole site: edit is blue like every primary action, delete is red outlined. */
+const iconButtonKinds = {
+  edit: { Glyph: Pencil, styles: "bg-blue-600 text-white hover:bg-blue-500" },
+  delete: { Glyph: Trash2, styles: "border border-red-700 text-red-300 hover:bg-red-950" },
+  archive: { Glyph: Archive, styles: "border border-neutral-700 text-neutral-200 hover:bg-neutral-800" },
+  restore: { Glyph: ArchiveRestore, styles: "border border-neutral-700 text-neutral-200 hover:bg-neutral-800" },
+} as const;
+
+/** The one row icon button for the whole site: edit is blue like every primary action, delete is red outlined, archive and restore are neutral. */
 export function IconButton({
   kind = "edit",
   size = "md",
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  kind?: "edit" | "delete";
+  kind?: keyof typeof iconButtonKinds;
   size?: keyof typeof iconButtonSizes;
 }) {
-  const styles = kind === "delete"
-    ? "border border-red-700 text-red-300 hover:bg-red-950"
-    : "bg-blue-600 text-white hover:bg-blue-500";
+  const { Glyph, styles } = iconButtonKinds[kind];
   return (
     <button
       type="button"
       {...props}
       className={`inline-flex ${iconButtonSizes[size]} shrink-0 cursor-pointer items-center justify-center rounded-lg p-0 disabled:opacity-50 ${styles} ${props.className ?? ""}`}
     >
-      {kind === "delete" ? <Trash2 size={size === "sm" ? 14 : 16} /> : <Pencil size={size === "sm" ? 14 : 16} />}
+      <Glyph size={size === "sm" ? 14 : 16} />
     </button>
   );
 }

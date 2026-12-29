@@ -3,6 +3,9 @@
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
 .head h2 { margin: 8px auto 8px 0; font-size: 17px; font-weight: 640; letter-spacing: -.025em; }
 .link { min-height: 44px; display: inline-flex; align-items: center; color: var(--color-blue-300); font-size: 15px; font-weight: 550; cursor: pointer; }
+.navigation { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.navigation > button { min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--soft); color: var(--color-neutral-300); cursor: pointer; }
+.calendarLoading { min-height: 180px; }
 .days { display: flex; gap: 6px; margin-bottom: 10px; }
 .days button { flex: 1; min-height: 44px; border-radius: 12px; background: var(--soft); color: var(--color-neutral-300); font-size: 13px; font-weight: 560; white-space: nowrap; cursor: pointer; }
 .days button[aria-pressed="true"] { background: var(--color-blue-600); color: #fff; }
@@ -49,7 +52,7 @@
 .entry[data-tall] :is(.face, .more) { display: block; }
 .entry[data-bad="true"] { padding-inline: 4px; }
 .facts > .closes { white-space: normal; text-align: center; }
-.facts > .closesFull { display: none; }
+.facts > .closesFull, .verb { display: none; }
 @container (max-width: 60px) {
   .facts b { font-size: 11px; letter-spacing: -.03em; }
   .entry:not([data-tall]) .roomy { display: none; }
@@ -60,6 +63,8 @@
   .facts > .closesFull { display: block; flex: 1 0 100%; text-align: left; }
   .entry[data-tall] .facts > .closesFull { text-align: center; }
 }
+/* The longest reason with its verb takes 247px beside the photo; narrower, the verb gives way, not the end of the line. */
+@container (min-width: 300px) { .verb { display: inline; } }
 @container (min-width: 110px) {
   .entry:not([data-tall]):has(.face) { grid-template-columns: 28px minmax(0, auto); gap: 8px; align-items: center; padding-inline: 8px; }
   .entry:not([data-tall]) .face { display: block; }
@@ -73,9 +78,15 @@
 .tipHead { display: flex; align-items: center; gap: 8px; padding-bottom: 3px; font-size: 14px; }
 .tipHead > span:first-child:not(:only-child) { flex: none; width: 30px; height: 30px; font-size: 13px; }
 .tipHead small { display: block; color: var(--color-neutral-400); font-size: 12px; }
-.tipRow { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; }
+.tipRow { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; }
 .tipRow > span { color: var(--color-neutral-400); }
-.tipRow b { font-weight: 560; }
+.tipRow b { min-width: 0; font-weight: 560; }
+.tipIdentity { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.tipIdentity > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tipChannels { display: grid; gap: 4px; min-width: 0; }
+.tipChannelAvatar { display: inline-flex; flex: none; width: 20px; height: 20px; font-size: 10px; }
+.tipChannelAvatar > span { width: 20px; height: 20px; font-size: 10px; }
+.tipPaid { display: inline-block; padding: 1px 5px; border-radius: 6px; background: #14532d; color: #bbf7d0; }
 .tipRow[data-bad], .tipRow[data-bad] > span { color: var(--color-rose-300); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; color: var(--color-neutral-500); font-size: 12px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -96,9 +107,9 @@
 .week .entry, .week .past { min-height: 46px; font-size: 11px; }
 .week .past { display: grid; place-items: center; color: var(--color-neutral-500); }
 .week [data-bad="true"] { background: var(--color-rose-950); color: var(--color-rose-300); }
-/* The date field is a full-width button: it gives way, the time keeps its width. */
+/* The date field is a full-width button: it gives way, the time keeps room for "16:17" at the 16px phone font. */
 .custom > :first-child { flex: 1; min-width: 0; }
-.custom > :nth-child(2) { flex: none; width: 98px; }
+.custom > :nth-child(2) { flex: none; width: 108px; }
 .custom button:disabled { opacity: .5; }
 
 .conflictPosts { display: grid; gap: 8px; padding: 16px; }

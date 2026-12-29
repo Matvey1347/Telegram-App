@@ -63,7 +63,7 @@ module.exports = {
     for (const number of [1, 2]) {
       await tap(row(number).getByRole('button', { name: /^Add the post for this placement/ }));
       await tap(row(number).getByRole('radio', { name: /Write here/ }));
-      await row(number).getByPlaceholder('Write or edit the Telegram post…').fill('Partner text ' + number);
+      await row(number).getByPlaceholder('Post text').fill('Partner text ' + number);
     }
     await shot('post');
     await tap(row(2).getByRole('button', { name: /^Publication 2/ }));

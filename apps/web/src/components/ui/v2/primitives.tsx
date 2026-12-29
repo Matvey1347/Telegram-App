@@ -7,6 +7,7 @@ import { Input as TextInput } from "../text-fields";
 
 export { Modal } from "./modal";
 export { Select } from "./select";
+export { FormField } from "../text-fields";
 
 export function Button({ loading, variant = "primary", className = "", children, ...props }:
   ComponentProps<"button"> & { loading?: boolean; variant?: "primary" | "secondary" | "danger" | "danger-soft" }) {
@@ -29,12 +30,6 @@ export function Input({ className = "", ...props }: ComponentProps<typeof TextIn
 
 export function Textarea({ className = "", ...props }: ComponentProps<"textarea">) {
   return <textarea {...props} className={`nx-field ${className}`} />;
-}
-
-export function FormField({ label, required, error, children }: ComponentProps<typeof import("../text-fields").FormField>) {
-  return <label className="block text-sm text-neutral-300">{label}{required && " *"}
-    {children}{error && <span role="alert" className="block text-rose-300">{error}</span>}
-  </label>;
 }
 
 export function SegmentedControl<T extends string>({ options, value, onChange, disabled, ariaLabel, tabs }:

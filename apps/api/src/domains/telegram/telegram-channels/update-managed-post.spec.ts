@@ -796,7 +796,7 @@ describe('TelegramChannelsService updateManagedPost', () => {
     expect(botCall).toHaveBeenCalledWith('bot-token', 'sendRichMessage', {
       chat_id: '-100123',
       rich_message: {
-        html: '<img src="https://cdn.example.com/post.jpg?size=large&amp;fit=cover"/>\n<h1>Quote</h1>\n\n<table bordered><tr><th>Header 1</th><th>Header 2</th></tr><tr><td>Cell 1</td><td>Cell 2</td></tr></table>',
+        html: '<img src="https://cdn.example.com/post.jpg?size=large&amp;fit=cover"/>\n<h1>Quote</h1><p>⠀</p><table bordered><tr><th>Header 1</th><th>Header 2</th></tr><tr><td>Cell 1</td><td>Cell 2</td></tr></table>',
       },
     });
     expect(deletePublishedMessages).toHaveBeenCalledWith(

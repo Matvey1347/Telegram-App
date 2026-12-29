@@ -28,6 +28,7 @@ import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import { useAdSaleQuotePreview } from "./ad-sale-quote-preview";
 import { creativeProblem, placementLinkId } from "./ad-sale-client-link";
 import { useOwnLinks } from "./use-own-links";
+import { useLeadsDefaultChannels } from "./use-leads-default-channels";
 import {
   defaultAdSaleAccountId,
   useAdSaleModalSession,
@@ -107,6 +108,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     networkPricing,
     trackSellerChoice: clientByName,
   });
+  const chooseLeads = useLeadsDefaultChannels({ leads, setLeads, draftId, channelSelectionMode, setChannelSelectionMode,
+    selectedNetworkId, selectedChannelIds, setSelectedChannelIds }, channels);
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);
   // Every window keeps it, also one without the switch: a shared draft must not turn into money that never came.
   const paymentLater = !externalSale && !financeSkipped && laterChosen;
@@ -500,7 +503,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     );
   // prettier-ignore
   return {
-    leads, setLeads, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads: chooseLeads, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,

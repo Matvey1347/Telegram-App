@@ -156,7 +156,7 @@ function stopReason({ instances, accountId, reading, config, misses, now }) {
   }
   // Unknown plans are treated as Pro, including when a live read fails.
   const reserve = effectiveWeeklyReserve({ family: "codex", instance: instances[0], policy: config.accounts?.[accountId], config, plan: reading?.plan });
-  if (reading?.denied || reading?.weeklyPct >= 100 - reserve - STOP_MARGIN) return "weekly reserve is near";
+  if (reading?.denied || reading?.weeklyPct >= 100 - reserve - (reserve === 0 ? 0 : STOP_MARGIN)) return "weekly reserve is near";
   if (!liveWeeklyQuota(reading, now)) {
     misses[accountId] = (misses[accountId] ?? 0) + 1;
     return misses[accountId] >= MAX_MISSES ? "no live reading" : null;

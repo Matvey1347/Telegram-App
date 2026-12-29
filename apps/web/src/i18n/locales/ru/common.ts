@@ -282,7 +282,8 @@ const common = {
   "crmDetails.sharedStatusChanged": "Не удалось применить выбор. Состав карточки мог измениться; проверьте его и выберите снова.",
   "crmDetails.sharedBoardBlocked": "У этого клиента несколько людей, измените статус в чате или в карточке.",
   "crmDetails.retry": "Повторить",
-  "crmDetails.noClient": "Свяжите переписку с клиентом, чтобы менять статус, теги и каналы.",
+  "crmDetails.noClient": "Свяжите переписку с клиентом, чтобы менять статус и теги.",
+  "crmDetails.leadPrice": "Цена за заявку",
   "crmDetails.createClient": "Создать клиента",
   "crmDetails.createFailed": "Не удалось создать клиента. Попробуйте ещё раз.",
   "crmInbox.folders.label": "Статусы чатов",
@@ -638,6 +639,8 @@ const common = {
     "Время публикации должно быть в будущем.",
   "telegramPosts.errors.scheduleDuplicate":
     "Такой же пост уже запланирован в этот канал на это время. Измените время или текст поста.",
+  "telegramPosts.errors.sendUnconfirmed":
+    "Telegram ещё не подтвердил, вышел ли текущий пост. Он сохранён. Дождитесь автоматической сверки и замените его после неё.",
   "telegramPosts.errors.scheduleInProgress":
     "Этот пост уже планируется, подождите минуту и проверьте результат.",
   "telegramPosts.errors.changedDuringScheduling":

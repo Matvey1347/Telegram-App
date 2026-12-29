@@ -300,8 +300,9 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
           ) : null}
         </div>
         <div className="grid w-full gap-3 md:grid-cols-2">
-          <FormField label={t("telegram.posts.editor.title")} required>
+          <FormField as="label" label={t("telegram.posts.editor.title")} required>
             <Input
+              aria-required="true"
               value={title}
               disabled={busy}
               onChange={(event) => {

@@ -9,7 +9,7 @@ export function CampaignPerformanceCard({ status, title, children, testId }: {
   testId?: string;
 }) {
   return (
-    <div data-testid={testId} title={title} className={`w-fit max-w-full rounded-lg border p-2.5 ${performanceCardClass(status)}`}>
+    <div data-testid={testId} title={title} className={`campaign-performance-card w-fit max-w-full rounded-lg border p-2.5 ${performanceCardClass(status)}`}>
       {children}
     </div>
   );

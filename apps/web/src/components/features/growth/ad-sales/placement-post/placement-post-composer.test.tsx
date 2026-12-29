@@ -69,6 +69,9 @@ describe("PlacementPostComposer", () => {
   it("opens the custom post editor from the toggle", async () => {
     const { onChange } = renderComposer();
 
+    expect(screen.getByRole("switch", { name: "Create advertising post from scratch" }).querySelector("[data-shared-switch]"))
+      .toHaveClass("bg-neutral-600");
+
     await userEvent.click(
       screen.getByRole("switch", {
         name: "Create advertising post from scratch",

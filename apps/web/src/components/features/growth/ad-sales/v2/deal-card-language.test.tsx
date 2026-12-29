@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { TelegramAdSale, TelegramAdSaleListItem } from "@telegram-system/shared";
@@ -53,7 +53,7 @@ const words = () => screen.getAllByRole("dialog", { hidden: true }).flatMap((dia
 const latin = words;
 
 describe("deal card language", () => {
-  it("shows no English in the Russian v2 card, its payment, client and placement parts", () => {
+  it("shows no English in the Russian v2 card, its payment, client and placement parts", async () => {
     const { unmount } = openCard("v2");
     expect(screen.getByRole("heading", { name: "Сделка" })).toBeInTheDocument();
     expect(screen.getByText("получено")).toBeInTheDocument();
@@ -83,11 +83,12 @@ describe("deal card language", () => {
     fireEvent.click(screen.getByRole("button", { name: "Добавить: Пост" }));
     fireEvent.click(screen.getAllByRole("button", { name: /^Канал/ })[0]);
     expect(screen.getByRole("heading", { name: "Где пост?" })).toBeInTheDocument();
-    for (const name of [/^Выбрать готовый/, /^Вставить ссылку/, /^Из бота/]) {
+    for (const name of [/^Уже вышедший пост/, /^Добавить позже/, /^Без поста/, /^Написать здесь/, /^Из бота/]) {
       fireEvent.click(screen.getByRole("radio", { name }));
-      expect(latin().filter((word) => !/^(MP|WebM|GIF|https|me)$/.test(word))).toEqual([]);
+      // The texts of the editor are loaded when it opens.
+      await waitFor(() => expect(latin().filter((word) => !/^(MP|WebM|GIF|https|me|CH)$/.test(word))).toEqual([]));
     }
-    expect(screen.getByRole("button", { name: "Получить из бота" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Получить пост из бота" })).toBeInTheDocument();
     expect(latin()).toEqual([]);
     unmount();
     openCard("v2", { ...deal, totalPaidAmount: "0", outstandingAmount: "20", payments: [] } as unknown as TelegramAdSale);

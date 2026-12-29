@@ -12,16 +12,18 @@ import {
 
 type ChannelScope = { workspaceId: string; telegramChannelId: string };
 
+/** Ordinary posts: no ad sale, VP, batch or system group. */
+export const ORGANIC_MANAGED_POST = {
+  adSalePlacements: { none: {} },
+  mutualPromotionDelivery: { is: null },
+  postBatchDelivery: { is: null },
+  OR: [{ group: null }, { group: { isSystem: false, systemKey: null } }],
+} satisfies Prisma.TelegramManagedPostWhereInput;
+
 export function organicManagedPostWhere(
   scope: ChannelScope,
 ): Prisma.TelegramManagedPostWhereInput {
-  return {
-    ...scope,
-    adSalePlacements: { none: {} },
-    mutualPromotionDelivery: { is: null },
-    postBatchDelivery: { is: null },
-    OR: [{ group: null }, { group: { isSystem: false, systemKey: null } }],
-  };
+  return { ...scope, ...ORGANIC_MANAGED_POST };
 }
 
 export function editorialDraftWhere(

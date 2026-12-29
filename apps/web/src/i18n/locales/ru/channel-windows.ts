@@ -325,6 +325,7 @@ const channelWindows = {
   "channelWindows.post.mediaRemove": "Убрать медиа",
   "channelWindows.post.mediaUploading": "Загружаем медиа…",
   "channelWindows.post.mediaUrl": "Прямая ссылка на фото, видео или GIF",
+  "channelWindows.post.mediaUrlLabel": "Ссылка на медиа",
   "channelWindows.post.mediaAdd": "Добавить",
   "channelWindows.post.mediaLimit": "До {count} фото и видео. GIF отправляется отдельно.",
   "channelWindows.post.kindPhoto": "Фото",

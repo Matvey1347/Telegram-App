@@ -614,6 +614,39 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     expect(rows[0]).toMatchObject({ status: 'STARTED', attemptCount: 1 });
   });
 
+  it('retries the original rich payload after a renderer change', async () => {
+    const oldPayload = {
+      method: 'sendRichMessage',
+      body: { rich_message: { html: '<p>old</p>' } },
+    };
+    const newPayload = {
+      method: 'sendRichMessage',
+      body: { rich_message: { html: '<p>new</p>' } },
+    };
+    const { ordinal, payloadHash: _hash, ...base } = input();
+    await db.telegramManagedPostSendOperation.create({
+      data: {
+        ...base,
+        ordinal,
+        payloadHash: managedPostSendPayloadHash(oldPayload),
+        status: 'READY',
+      },
+    });
+    const newSend = jest.fn().mockResolvedValue({ message_id: 42 });
+    const oldSend = jest.fn().mockResolvedValue({ message_id: 42 });
+    await expect(
+      journal.forPost(base)(
+        ordinal,
+        newPayload,
+        newSend,
+        (result) => [String((result as { message_id: number }).message_id)],
+        { payload: oldPayload, call: oldSend },
+      ),
+    ).resolves.toEqual(['42']);
+    expect(oldSend).toHaveBeenCalledTimes(1);
+    expect(newSend).not.toHaveBeenCalled();
+  });
+
   it('switches a refused sender only while holding the post delivery claim', async () => {
     await journal.begin(input());
     await journal.rejected(

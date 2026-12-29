@@ -69,6 +69,15 @@ the write), so `deleteAt` and VP delivery confirmation survive a losing parallel
 call. A manual publish against another owner's live claim gets 409 before any
 write. The per-post claim stays atomic; nothing waits or queues.
 
+## Replacing a VP post
+
+`assertReplaceable` runs before the old post is removed and before the plan is
+claimed. It refuses an old post whose send is `STARTED`/`UNKNOWN` (409
+`TELEGRAM_POST_SEND_UNCONFIRMED`, the post and its journal stay) and a new post
+without content, with unusable media or a dead link, or identical to one already scheduled at that
+time. The row delete repeats the send condition (`onlySettled`), so a send that
+became uncertain meanwhile also keeps the post.
+
 ## Durable recovery and remote uncertainty
 
 Each immediate send now has an immutable post/ordinal/payload/source identity.
@@ -420,6 +429,21 @@ adds an admission insert, a version read, a bounded channel/time lookup and a
 release. At 100 new schedules that is about 400 database statements with the existing Telegram
 request count. Idle compute and the due publication lane do no additional work.
 Only unresolved admissions remain stored until reconciliation.
+
+## Channel ending and watermark (task 240)
+
+Scheduling a draft and "publish now" first give an ordinary post the ending and
+the avatar watermark of its channel (`telegram-managed-post-branding.service.ts`).
+Ads, VP, batch and bot-ad posts are excluded by the query, and a due delivery
+(`managedPostDeliveryContext`) never enters this step. The step is fail-open:
+the watermark has 10 seconds, and any error is logged and the post goes out as
+it is. A photo counts as watermarked only when it is stored under
+`telegram/post-images/`; photos a person uploads or
+sends to the System Bot go to `telegram/post-uploads/`. Older uploads, and AI
+images made while the watermark was off, are already under `post-images/` and
+are left as they are.
+A closing line that only carries another link of the same channel is replaced by
+the current ending, so an outdated link does not survive scheduling.
 
 ## Moving a scheduled post by intent
 
@@ -834,3 +858,15 @@ uses the same reservation through the save transaction. Rich edits
 validate the caption and prepare a replacement photo before saving.
 Queued and failed retryable Rich posts refuse payload edits once a send
 operation has been recorded.
+
+## Cancelling an advertising placement
+
+`cancelPlacement` marks the cancellation (`TelegramAdPlacementCancellation`) in the Serializable
+transaction that proves the placement is unpaid and unpublished, takes the post off, and only then
+sets `CANCELLED`. The mark refuses payments and new links to that post; publication never reads it.
+After an error `settleNativeCancellation` decides: an untouched or still queued post keeps the
+placement ready; a message absent from the original sender's queue and from the complete channel
+history finishes the cancellation, but only when the queue was read at least 15 seconds before the
+planned time (later it may be going out); anything else leaves the mark, tells the user, and the next
+attempt settles it. Regressions: `telegram-ad-placement-cancellation.postgres.integration.spec.ts`
+and `telegram-managed-post-cancellation-outcome.spec.ts`.

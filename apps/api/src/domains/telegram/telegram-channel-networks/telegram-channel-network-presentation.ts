@@ -84,7 +84,10 @@ type ChannelNetworkInput = {
   createdByUserId?: string | null;
   createdByUser?: unknown;
   isSystem?: boolean;
-  workspace?: { defaultVpNetworkId: string | null };
+  workspace?: {
+    defaultVpNetworkId: string | null;
+    defaultLeadsNetworkId: string | null;
+  };
   excludedTelegramChannelIds?: string[];
   channels: Array<{ telegramChannel: ChannelNetworkChannelInput }>;
 };
@@ -201,6 +204,7 @@ export function presentChannelNetwork(
     createdByUser: network.createdByUser,
     isSystem: Boolean(network.isSystem),
     isDefaultForVp: network.workspace?.defaultVpNetworkId === network.id,
+    isDefaultForLeads: network.workspace?.defaultLeadsNetworkId === network.id,
     systemKey: network.isSystem ? 'ALL' : null,
     canEdit: true,
     canDelete: !network.isSystem,

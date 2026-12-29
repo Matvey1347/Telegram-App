@@ -13,6 +13,10 @@ export class UpdateTelegramChannelNetworkDto {
   @IsBoolean()
   isDefaultForVp?: boolean;
 
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  isDefaultForLeads?: boolean;
+
   @IsOptional() @IsString() assignedMemberId?: string | null;
   @IsOptional() @IsString() iconId?: string | null;
   @IsOptional()
