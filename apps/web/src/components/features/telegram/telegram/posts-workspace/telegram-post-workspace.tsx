@@ -20,6 +20,7 @@ import {
   TelegramPostPreview,
 } from "./telegram-post-workspace-lazy-views";
 import { MovePostModal } from "../managed-post-move-modal";
+import { invalidateManagedPostScheduleReadsForChannels } from "../managed-post-cache";
 import { Plus } from "lucide-react";
 import { formatManagedPostRevisionReason } from "./telegram-post-workspace-model";
 import { useTelegramPostWorkspace } from "./use-telegram-post-workspace";
@@ -236,6 +237,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
           onMoved={async (result, targetId) => {
             setMovingPost(null);
             await Promise.all([
+              invalidateManagedPostScheduleReadsForChannels(queryClient, [channelId, targetId]),
               queryClient.invalidateQueries({
                 queryKey: telegramPostKeys.managedLists(channelId),
               }),

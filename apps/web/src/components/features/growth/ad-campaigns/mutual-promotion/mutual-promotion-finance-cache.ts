@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { MutualPromotionFolderDetail } from "@telegram-system/shared";
+import { invalidateCalendarChannels } from "@/lib/features/telegram/calendar-cache";
 import {
   accountKeys,
   dashboardKeys,
@@ -14,6 +15,9 @@ export async function reconcileMutualPromotionFolder(
 ) {
   queryClient.setQueryData(mutualPromotionFolderKeys.detail(folder.id), folder);
   await Promise.all([
+    // A changed folder may have removed a participant, so its response alone
+    // cannot identify every affected channel.
+    invalidateCalendarChannels(queryClient),
     queryClient.invalidateQueries({
       queryKey: mutualPromotionFolderKeys.detail(folder.id),
       predicate: (query) => query.queryKey.length > 3,

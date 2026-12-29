@@ -297,10 +297,13 @@ export class TelegramChannelCatalogListService {
             source: publishingCapabilities.source
               ? {
                   ...publishingCapabilities.source,
-                  avatarUrl: promotionAvatarUrl(
-                    avatars,
-                    publishingCapabilities.source.avatarUrl,
-                  ),
+                  avatarUrl:
+                    promotionAvatarUrl(
+                      avatars,
+                      publishingCapabilities.source.avatarUrl,
+                    ) ??
+                    publishingCapabilities.source.avatarUrl ??
+                    null,
                 }
               : null,
           },

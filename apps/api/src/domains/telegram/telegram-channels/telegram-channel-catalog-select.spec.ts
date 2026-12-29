@@ -30,16 +30,14 @@ describe('TelegramChannelCatalogListService.selectOptions', () => {
     const service = new TelegramChannelCatalogListService(
       {
         telegramChannel: {
-          findMany: jest
-            .fn()
-            .mockResolvedValue([
-              {
-                id: 'c1',
-                title: 'Channel',
-                adminLinks: [],
-                presentationIcon: null,
-              },
-            ]),
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'c1',
+              title: 'Channel',
+              adminLinks: [],
+              presentationIcon: null,
+            },
+          ]),
         },
       } as never,
       {
@@ -65,6 +63,13 @@ describe('TelegramChannelCatalogListService.selectOptions', () => {
     );
     expect(row.publishingCapabilities.source?.avatarUrl?.length).toBeLessThan(
       avatarUrl.length,
+    );
+    capabilities.source.avatarUrl = 'data:image/gif;base64,abc';
+    const [unsupported] = await service.selectOptions('user-1', {
+      owned: true,
+    });
+    expect(unsupported.publishingCapabilities.source?.avatarUrl).toBe(
+      capabilities.source.avatarUrl,
     );
   });
   it('returns every active channel in one compact owned-channel query', async () => {

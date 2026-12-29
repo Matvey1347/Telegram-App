@@ -48,8 +48,10 @@ export function useDayCalendar(skip = 0, selected?: string | null) {
     carriedTops: calendar.data?.carriedTops,
     // Rows must not jump under a finger. Without networks the board still works, ordered by size.
     loading: channelsQuery.isLoading || settling || calendar.isLoading,
-    failed: channelsQuery.isError || calendar.isError,
-    retry: () => void (channelsQuery.isError ? channelsQuery.refetch() : calendar.refetch()),
+    checking: calendar.isFetching || calendar.isPaused,
+    needsRetry: Boolean((channelsQuery.isError || calendar.isError) && channelsQuery.data && calendar.data),
+    failed: (channelsQuery.isError && !channelsQuery.data) || (calendar.isError && !calendar.data),
+    retry: () => { if (channelsQuery.isError) void channelsQuery.refetch(); if (calendar.isError) void calendar.refetch(); },
   };
 }
 

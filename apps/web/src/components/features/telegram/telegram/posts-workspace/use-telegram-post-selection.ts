@@ -1,6 +1,7 @@
 "use client";
 
 import { wantsNewTab } from "../managed-post-identity";
+import { invalidateManagedPostScheduleReads } from "../managed-post-cache";
 
 import { useEffect, useMemo } from "react";
 import {
@@ -384,6 +385,7 @@ export function useTelegramPostSelection(input: Input) {
       changeStatusTab("DRAFT");
       selectPost(post);
       await Promise.all([
+        invalidateManagedPostScheduleReads(queryClient, channelId),
         queryClient.invalidateQueries({
           queryKey: telegramPostKeys.managedLists(channelId),
         }),

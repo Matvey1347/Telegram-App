@@ -12,6 +12,7 @@ import type {
 } from "@telegram-system/shared";
 import { accountsApi, authApi, telegramChannelsApi, telegramSystemBotApi } from "@/lib/api";
 import { mutualPromotionFoldersApi } from "@/lib/features/growth/mutual-promotion-folders-api";
+import { invalidateCalendarChannels } from "@/lib/features/telegram/calendar-cache";
 import {
   accountKeys,
   authKeys,
@@ -222,6 +223,7 @@ export function MutualPromotionFolderModals({
       );
       queryClient.removeQueries({ queryKey: mutualPromotionFolderKeys.detail(id) });
       await Promise.all([
+        invalidateCalendarChannels(queryClient, deletedFolder?.participants.map((participant) => participant.telegramChannelId)),
         queryClient.invalidateQueries({ queryKey: [...mutualPromotionFolderKeys.all, "list"] }),
         queryClient.invalidateQueries({
           queryKey: telegramChannelKeys.lists(),

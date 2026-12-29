@@ -13,8 +13,9 @@ import {
   shouldRetryQuery,
 } from "@/lib/http/development-query-retry";
 import { publicWebEnvironment } from "@/config/public-env";
-import { AUTH_TOKEN_KEY, SESSION_HINT, sessionHint } from "@/lib/features/identity/auth";
+import { AUTH_TOKEN_KEY, QUERY_PERSIST_STORAGE_KEY, SESSION_HINT, sessionHint } from "@/lib/features/identity/auth";
 import { accountKeys, workspaceKeys } from "@/lib/query-keys";
+import { isCurrentCalendarRange, isPersistedDashboardRead } from "@/lib/features/telegram/persisted-calendar-query";
 
 const PERSISTED_QUERY_KEYS = [
   "account-me",
@@ -128,7 +129,7 @@ const workspaceScopedQueryKeys = new Set<string>([
   "workspace-jobs",
 ]);
 
-export const QUERY_PERSIST_STORAGE_KEY = "telegram-system-react-query-cache";
+export { QUERY_PERSIST_STORAGE_KEY };
 
 /** Storage that refuses writes without a session, so the throttled persister
  * cannot re-save the cache right after a 401 cleared it. */
@@ -154,27 +155,8 @@ export function isPersistedQuery(queryKey: readonly unknown[]) {
   const [root] = queryKey;
   if (root === "telegram-publication-schedules") {
     if (queryKey[1] === "list" || queryKey[1] === "assignment") return true;
-    if (queryKey[1] === "occurrences" && queryKey.length === 6) {
-      const range = queryKey[3] as { from?: unknown; to?: unknown } | undefined;
-      const from = typeof range?.from === "string" ? Date.parse(range.from) : NaN;
-      const to = typeof range?.to === "string" ? Date.parse(range.to) : NaN;
-      const windowMs = 45 * 24 * 60 * 60_000;
-      return typeof queryKey[2] === "string" && !!queryKey[2] &&
-        typeof queryKey[4] === "string" && !!queryKey[4] && typeof queryKey[5] === "string" && !!queryKey[5] &&
-        Number.isFinite(from) && Number.isFinite(to) && to > from && to - from <= windowMs &&
-        from >= Date.now() - windowMs && to <= Date.now() + windowMs;
-    }
-    if (queryKey[1] === "calendar" && queryKey[2] === "dashboard") {
-      const range = queryKey[5] as { from?: unknown; to?: unknown } | undefined;
-      const from = typeof range?.from === "string" ? Date.parse(range.from) : NaN;
-      const to = typeof range?.to === "string" ? Date.parse(range.to) : NaN;
-      const windowMs = 45 * 24 * 60 * 60_000;
-      return queryKey.length === 7 && typeof queryKey[3] === "string" && !!queryKey[3] &&
-        Array.isArray(queryKey[4]) && queryKey[4].length > 0 && queryKey[4].length <= 100 &&
-        typeof queryKey[6] === "string" && !!queryKey[6] && Number.isFinite(from) &&
-        Number.isFinite(to) && to > from && to - from <= windowMs &&
-        from >= Date.now() - windowMs && to <= Date.now() + windowMs;
-    }
+    const dashboardRead = isPersistedDashboardRead(queryKey);
+    if (dashboardRead !== null) return dashboardRead;
     if (
       queryKey[1] !== "calendar" ||
       (queryKey.length !== 4 && queryKey.length !== 5)
@@ -184,19 +166,7 @@ export function isPersistedQuery(queryKey: readonly unknown[]) {
     // Calendar navigation can create many historical range keys. Persist only
     // month-sized windows near today; slot availability reads may span 100
     // channels and 62 days, so they stay in the in-session query cache.
-    const range = queryKey[3] as { from?: unknown; to?: unknown } | undefined;
-    const from = typeof range?.from === "string" ? Date.parse(range.from) : NaN;
-    const to = typeof range?.to === "string" ? Date.parse(range.to) : NaN;
-    const now = Date.now();
-    const windowMs = 45 * 24 * 60 * 60_000;
-    return (
-      Number.isFinite(from) &&
-      Number.isFinite(to) &&
-      to > from &&
-      to - from <= windowMs &&
-      from >= now - windowMs &&
-      to <= now + windowMs
-    );
+    return isCurrentCalendarRange(queryKey[3]);
   }
   if (root === "telegram-managed-posts-calendar") {
     const from =
