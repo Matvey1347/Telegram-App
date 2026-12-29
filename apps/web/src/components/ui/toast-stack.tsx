@@ -21,10 +21,10 @@ export type ToastItem = {
 
 /**
  * Compact result alerts: one small row (two lines at most), no progress bar.
- * On phones the stack sits at the top so it never covers modal footer buttons.
+ * On phones the stack sits above the bottom navigation and respects safe areas.
  */
 export const TOAST_HOST_CLASS =
-  "fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[200] flex flex-col gap-1.5 pointer-events-none sm:inset-x-auto sm:bottom-4 sm:right-4 sm:top-auto sm:w-full sm:max-w-sm";
+  "fixed left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(5rem+env(safe-area-inset-bottom))] z-[200] flex flex-col gap-1.5 pointer-events-none lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-auto lg:w-full lg:max-w-sm";
 
 export function ToastStack({
   items,
