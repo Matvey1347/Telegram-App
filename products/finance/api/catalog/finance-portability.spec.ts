@@ -177,7 +177,11 @@ describe('exportFinanceData', () => {
       },
       include: {
         items: true,
-        recurringPaymentOccurrence: { select: { recurringPaymentId: true } },
+        recurringPaymentOccurrence: { select: {
+          recurringPaymentId: true, scheduledFor: true, scheduledAmount: true,
+          paidAmount: true, currency: true, advancesSchedule: true,
+          confirmedAt: true, futureAmountAppliedAt: true,
+        } },
       },
     });
     expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
@@ -209,7 +213,11 @@ describe('exportFinanceData', () => {
     models.financeTransaction.findMany.mockResolvedValueOnce([...existing, {
       id: 'old-payment', accountId: 'old-account', categoryId: null, type: 'EXPENSE', purpose: 'ORDINARY',
       amount: new Prisma.Decimal(5), economicAmount: new Prisma.Decimal(5), occurredAt: new Date('2026-09-01T00:00:00Z'),
-      description: null, merchantDisplay: null, items: [], recurringPaymentOccurrence: { recurringPaymentId: 'payment' },
+      description: null, merchantDisplay: null, items: [], recurringPaymentOccurrence: {
+        recurringPaymentId: 'payment', scheduledFor: new Date('2026-09-01T00:00:00Z'),
+        scheduledAmount: new Prisma.Decimal(5), paidAmount: new Prisma.Decimal(5), currency: 'UAH',
+        advancesSchedule: true, confirmedAt: new Date('2026-09-01T00:00:00Z'), futureAmountAppliedAt: null,
+      },
     }] as never);
     models.financeRecurringPayment.findMany.mockResolvedValueOnce([{
       id: 'payment', accountId: 'new-account', categoryId: null, name: 'Payment', amount: new Prisma.Decimal(5),

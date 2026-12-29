@@ -328,10 +328,13 @@ export async function writeFinanceObligationImport(input: {
         id: randomUUID(),
         recurringPaymentId: paymentIdByRef.get(row.recurringPaymentRef)!,
         transactionId: input.transactionIds.get(row.ref)!,
-        scheduledFor: new Date(row.occurredAt),
-        scheduledAmount: decimal(payment.amount),
-        paidAmount: decimal(row.amount),
-        currency: accountByRef.get(row.accountRef)!.currency,
+        scheduledFor: new Date(row.recurringPaymentOccurrence?.scheduledFor ?? row.occurredAt),
+        scheduledAmount: decimal(row.recurringPaymentOccurrence?.scheduledAmount ?? payment.amount),
+        paidAmount: decimal(row.recurringPaymentOccurrence?.paidAmount ?? row.amount),
+        currency: row.recurringPaymentOccurrence?.currency ?? accountByRef.get(row.accountRef)!.currency,
+        advancesSchedule: row.recurringPaymentOccurrence?.advancesSchedule ?? true,
+        confirmedAt: new Date(row.recurringPaymentOccurrence?.confirmedAt ?? row.occurredAt),
+        futureAmountAppliedAt: optionalDate(row.recurringPaymentOccurrence?.futureAmountAppliedAt),
       };
     });
   for (const batch of batches(historicOccurrences)) {
@@ -341,7 +344,6 @@ export async function writeFinanceObligationImport(input: {
         ...row,
         profileId,
         configVersion: 1,
-        confirmedAt: row.scheduledFor,
       })),
     });
   }

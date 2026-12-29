@@ -368,6 +368,35 @@ describe('validateFinanceImportDocument', () => {
     expect(validateFinanceImportDocument(document)).toEqual(document);
   });
 
+  it('validates occurrence metadata and distinguishes early payments', () => {
+    const doc = completeDocument();
+    const occurrence = {
+      scheduledFor: '2026-09-10T09:00:00.000Z', scheduledAmount: '200',
+      paidAmount: '190', currency: 'UAH', advancesSchedule: false,
+      confirmedAt: '2026-09-05T09:00:00.000Z', futureAmountAppliedAt: null,
+    };
+    const payment = {
+      ref: 'early', accountRef: 'cash', recurringPaymentRef: 'subscription',
+      type: 'EXPENSE' as const, amount: '190', occurredAt: '2026-09-05T09:00:00.000Z',
+      recurringPaymentOccurrence: occurrence,
+    };
+    doc.data.transactions!.push(payment, {
+      ...payment, ref: 'due', recurringPaymentOccurrence: { ...occurrence, advancesSchedule: true },
+    });
+    expect(validateFinanceImportDocument(doc)).toEqual(doc);
+    doc.data.transactions![1].recurringPaymentOccurrence!.paidAmount = '999';
+    expect(errorPath(doc).path).toBe('data.transactions[1].recurringPaymentOccurrence.paidAmount');
+    expect(validateFinanceImportDocument(doc, { allowHistoricalAmountMismatch: true })).toEqual(doc);
+    doc.data.transactions![1].recurringPaymentOccurrence!.paidAmount = '190.00';
+    delete (doc.data.transactions![1].recurringPaymentOccurrence as { futureAmountAppliedAt?: string | null }).futureAmountAppliedAt;
+    expect(errorPath(doc).path).toBe('data.transactions[1].recurringPaymentOccurrence.futureAmountAppliedAt');
+    doc.data.transactions![1].recurringPaymentOccurrence!.futureAmountAppliedAt = null;
+    doc.data.transactions![2].recurringPaymentOccurrence!.advancesSchedule = false;
+    expect(errorPath(doc).path).toBe('data.transactions[2].occurredAt');
+    doc.data.transactions![2].recurringPaymentRef = undefined;
+    expect(errorPath(doc).path).toBe('data.transactions[2].recurringPaymentOccurrence');
+  });
+
   it('accepts subscription history links and rejects a non-expense history row', () => {
     const valid = completeDocument();
     valid.data.transactions!.push({

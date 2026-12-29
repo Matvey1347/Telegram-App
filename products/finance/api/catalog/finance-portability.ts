@@ -66,7 +66,11 @@ export async function financeDataSnapshot(
       },
       include: {
         items: true,
-        recurringPaymentOccurrence: { select: { recurringPaymentId: true } },
+        recurringPaymentOccurrence: { select: {
+          recurringPaymentId: true, scheduledFor: true, scheduledAmount: true,
+          paidAmount: true, currency: true, advancesSchedule: true,
+          confirmedAt: true, futureAmountAppliedAt: true,
+        } },
       },
     }),
     prisma.financeTransfer.findMany({
@@ -127,6 +131,15 @@ export async function financeDataSnapshot(
         accountRef: row.accountId,
         categoryRef: row.categoryId,
         recurringPaymentRef: row.recurringPaymentOccurrence?.recurringPaymentId,
+        recurringPaymentOccurrence: row.recurringPaymentOccurrence ? {
+          scheduledFor: row.recurringPaymentOccurrence.scheduledFor.toISOString(),
+          scheduledAmount: decimal(row.recurringPaymentOccurrence.scheduledAmount),
+          paidAmount: decimal(row.recurringPaymentOccurrence.paidAmount),
+          currency: row.recurringPaymentOccurrence.currency,
+          advancesSchedule: row.recurringPaymentOccurrence.advancesSchedule,
+          confirmedAt: row.recurringPaymentOccurrence.confirmedAt.toISOString(),
+          futureAmountAppliedAt: iso(row.recurringPaymentOccurrence.futureAmountAppliedAt),
+        } : undefined,
         type: row.type,
         amount: decimal(row.amount),
         economicAmount: decimal(row.economicAmount ?? row.amount),
@@ -299,7 +312,7 @@ export function exportFinanceData(prisma: PrismaService, profileId: string) {
       const document = await financeDataSnapshot(tx, profileId);
       if (document.version === 2 && document.data.debtGrowths?.length) {
         try {
-          validateFinanceImportDocument(document);
+          validateFinanceImportDocument(document, { allowHistoricalAmountMismatch: true });
         } catch (cause) {
           const detail = cause instanceof BadRequestException ? cause.getResponse() : null;
           if (detail && typeof detail === 'object' && 'code' in detail && detail.code === 'FINANCE_IMPORT_INVALID') {
