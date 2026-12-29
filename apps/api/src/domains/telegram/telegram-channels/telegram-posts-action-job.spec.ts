@@ -242,6 +242,18 @@ describe('TelegramPostsActionJob', () => {
     expect(codes(result)).toEqual({ a: 'TELEGRAM_POST_GROUP_NOT_FOUND' });
   });
 
+  it('leaves the groups alone when it is stopped after the last post', async () => {
+    const h = setup(DELETE, [row('a', 'DRAFT')], {}, [
+      { id: 'g1', title: 'Group' },
+    ]);
+    h.checkpoint
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new WorkspaceJobStop('cancel'));
+    await expect(h.run()).rejects.toBeInstanceOf(WorkspaceJobStop);
+    expect(h.acted).toEqual(['a']);
+    expect(h.deleteGroup).not.toHaveBeenCalled();
+  });
+
   it('deletes the groups after the posts and says which one is refused', async () => {
     const groups = ['g1', 'g2', 'system'].map((id) => ({ id, title: id }));
     const h = setup(DELETE, [row('a', 'DRAFT')], {}, groups);

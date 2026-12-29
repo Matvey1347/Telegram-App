@@ -101,6 +101,8 @@ export class TelegramChannelSyncJob implements OnModuleInit {
       );
     this.registry.register({
       kind: SYNC_CHANNEL_KIND,
+      // Reads for minutes: posts and ads must not wait for it.
+      background: true,
       authorize: async (userId, job, action) =>
         action === 'view' || (await authorize(userId, job)),
       run: async (context) =>
@@ -134,6 +136,11 @@ export class TelegramChannelSyncJob implements OnModuleInit {
     }
     const report = (completed: number) =>
       progress({ phase: 'SYNCING', completed });
+    // The process ended between the last mark and the final status.
+    if (!left.length) {
+      await report(sections.length);
+      return { status: 'SUCCEEDED' };
+    }
     const done = sections.length - left.length;
     const selection = Object.fromEntries(
       Object.values(SYNC_STEP_SECTIONS).map((section) => [
