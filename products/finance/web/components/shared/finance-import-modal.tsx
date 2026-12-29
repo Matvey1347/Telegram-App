@@ -2,60 +2,31 @@
 
 import { Check, Clipboard, FileJson, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type {
-  ConsumerFinanceImportProgress,
-} from "@telegram-system/shared";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   CONSUMER_FINANCE_IMPORT_MAX_BYTES,
-  importConsumerFinanceData,
 } from "@consumer-finance/web/lib/api/consumer-finance-portability-api";
-import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import { Button, Modal } from "@consumer-finance/web/components/ui";
-import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
+import { useFinanceImport } from "@consumer-finance/web/components/hooks/use-finance-import";
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeSettingsCopy } from "@consumer-finance/web/components/i18n/settings";
 import { FINANCE_REPLACEMENT_PAUSED } from "@consumer-finance/web/components/portability/finance-replacement-pause";
 import { financeImportInstructions } from "@consumer-finance/web/components/shared/finance-import-instructions";
 
-type ImportError = Error & { path?: string; code?: string };
-
-async function prepareReplacementCommand(
-  file: File,
-  storageKey: string,
-  attempt: { current: { digest: string; command: string } | null },
-) {
-  const bytes = await file.arrayBuffer();
-  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-  if (attempt.current?.digest === digest) return attempt.current.command;
-  let command = `${crypto.randomUUID()}:${digest}`;
-  try {
-    const saved = sessionStorage.getItem(storageKey);
-    if (saved?.endsWith(`:${digest}`)) command = saved;
-    sessionStorage.setItem(storageKey, command);
-  } catch { /* Private browsing can disable session storage. */ }
-  attempt.current = { digest, command };
-  return command;
-}
-
 export function FinanceImportModal({
   open,
   botId,
   locale,
+  onResume,
   onClose,
 }: {
   open: boolean;
   botId: string;
   locale: FinanceLocale;
+  /** An import started before this page is still running: the window has its progress to show. */
+  onResume: () => void;
   onClose: () => void;
 }) {
   const copy = financeSettingsCopy(locale);
-  const queryClient = useQueryClient();
-  const { pushToast } = useFinanceFeedback();
-  const abortRef = useRef<AbortController | null>(null);
-  const replacementRef = useRef<{ digest: string; command: string } | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
@@ -63,10 +34,6 @@ export function FinanceImportModal({
   const [mode, setMode] = useState<"ADD" | "REPLACE">("ADD");
   const [dragging, setDragging] = useState(false);
   const [copyDone, setCopyDone] = useState(false);
-  const [progress, setProgress] =
-    useState<ConsumerFinanceImportProgress | null>(null);
-  const [step, setStep] = useState({ current: 0, total: 15 });
-  const [importing, setImporting] = useState(false);
   const instructions = useMemo(
     () => financeImportInstructions(locale),
     [locale],
@@ -74,7 +41,6 @@ export function FinanceImportModal({
 
   useEffect(
     () => () => {
-      abortRef.current?.abort();
       if (copiedTimerRef.current !== null)
         window.clearTimeout(copiedTimerRef.current);
     },
@@ -83,7 +49,6 @@ export function FinanceImportModal({
 
   const selectFile = async (next: File | null) => {
     if (importing) return;
-    setProgress(null);
     setFileError("");
     setFile(null);
     if (!next) return;
@@ -113,83 +78,36 @@ export function FinanceImportModal({
     }
   };
 
-  const runImport = async () => {
-    if (!file || !confirmed || importing) return;
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setImporting(true);
-    setStep({ current: 0, total: 15 });
-    try {
-      const storageKey = `finance-replacement:${botId}`;
-      const replacementCommand = mode === "REPLACE"
-        ? await prepareReplacementCommand(file, storageKey, replacementRef)
-        : undefined;
-      const imported = await importConsumerFinanceData({
-        botId,
-        file,
-        mode,
-        ...(replacementCommand ? { replacementCommand } : {}),
-        signal: controller.signal,
-        onProgress: (next, current, total) => {
-          setProgress(next);
-          setStep({ current, total });
-        },
-      });
-      if (replacementCommand) {
-        replacementRef.current = null;
-        try {
-          if (sessionStorage.getItem(storageKey) === replacementCommand) {
-            sessionStorage.removeItem(storageKey);
-          }
-        } catch { /* The in-memory attempt remains usable without storage. */ }
-      }
-      setFile(null);
-      setConfirmed(false);
-      setProgress(null);
-      await queryClient.invalidateQueries({
-        queryKey: consumerFinanceKeys.root(botId),
-      });
-      pushToast(
-        `${copy.importComplete}. ${
-          imported.duplicate
-            ? copy.importDuplicate
-            : `${copy.importedRecords}: ${imported.imported}`
-        }`,
-        "success",
-      );
-      close();
-    } catch (reason) {
-      if (reason instanceof Error && reason.name === "AbortError") {
-        setProgress(null);
-        setStep({ current: 0, total: 15 });
-        return;
-      }
-      const err = reason as ImportError;
-      const message = err.code === "FINANCE_IMPORT_CATEGORY_PREFERENCES_UNMATCHED"
-        ? copy.importCategoryPreferencesError
-        : `${err.path ? `${err.path}: ` : ""}${err.message}`;
-      pushToast(`${copy.importError}: ${message}`, "error");
-    } finally {
-      abortRef.current = null;
-      setImporting(false);
-    }
-  };
-
-  const close = () => {
-    abortRef.current?.abort();
+  const reset = () => {
     setFile(null);
     setFileError("");
     setConfirmed(false);
     setMode("ADD");
-    setProgress(null);
     setCopyDone(false);
     if (copiedTimerRef.current !== null) {
       window.clearTimeout(copiedTimerRef.current);
       copiedTimerRef.current = null;
     }
+  };
+  const { importing, cancelling, run, start, cancel } = useFinanceImport({
+    botId,
+    locale,
+    onResume,
+    onDone: () => {
+      reset();
+      onClose();
+    },
+  });
+  /** Closing the window leaves the import running; a refused file is still here when it opens again. */
+  const close = () => {
+    if (!importing) reset();
     onClose();
   };
-  const percent = Math.round((step.current / Math.max(step.total, 1)) * 100);
+  const progress = run?.progress;
+  const shownFile = file?.name ?? run?.fileName;
+  const percent = progress
+    ? Math.round((progress.current / Math.max(progress.total, 1)) * 100)
+    : 0;
 
   return (
     <Modal
@@ -203,7 +121,8 @@ export function FinanceImportModal({
           {importing ? (
             <Button
               variant="secondary"
-              onClick={() => abortRef.current?.abort()}
+              loading={cancelling}
+              onClick={cancel}
             >
               {copy.cancelImport}
             </Button>
@@ -215,7 +134,7 @@ export function FinanceImportModal({
           <Button
             loading={importing}
             disabled={!file || !confirmed || importing}
-            onClick={() => void runImport()}
+            onClick={() => file && void start(file, mode)}
           >
             <Upload size={16} />
             {importing ? copy.importingData : copy.startImport}
@@ -279,15 +198,17 @@ export function FinanceImportModal({
                   void selectFile(event.currentTarget.files?.[0] ?? null)
                 }
               />
-              {file ? (
+              {shownFile ? (
                 <>
                   <FileJson size={32} className="text-emerald-300" />
                   <span className="mt-3 max-w-full truncate text-sm font-medium text-white">
-                    {file.name}
+                    {shownFile}
                   </span>
-                  <span className="mt-1 text-xs text-neutral-500">
-                    {(file.size / 1024).toFixed(1)} KB
-                  </span>
+                  {file ? (
+                    <span className="mt-1 text-xs text-neutral-500">
+                      {(file.size / 1024).toFixed(1)} KB
+                    </span>
+                  ) : null}
                 </>
               ) : (
                 <>
@@ -371,7 +292,7 @@ export function FinanceImportModal({
               </span>
             </label>
 
-          {progress || importing ? (
+          {importing ? (
             <div
               role="status"
               aria-live="polite"
@@ -388,8 +309,11 @@ export function FinanceImportModal({
                 />
               </div>
               <p className="mt-2 text-xs text-neutral-400">
-                {copy.importPhases[progress?.phase ?? "VALIDATING"]} ·{" "}
-                {copy.importSections[progress?.section ?? "document"]}
+                {copy.importPhases[progress?.item.phase ?? "VALIDATING"]} ·{" "}
+                {copy.importSections[progress?.item.section ?? "document"]}
+              </p>
+              <p className="mt-1 text-xs text-neutral-400">
+                {copy.importGoesOn}
               </p>
             </div>
           ) : null}

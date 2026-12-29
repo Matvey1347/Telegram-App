@@ -104,6 +104,7 @@ import { FinanceInvestmentValuationService } from '@consumer-finance/api/investm
 import { FinanceInvestmentCashFlowService } from '@consumer-finance/api/investments/finance-investment-cash-flow.service';
 import { FinanceSavingsGoalService } from '@consumer-finance/api/savings/finance-savings-goal.service';
 import { FinanceImportController } from '@consumer-finance/api/portability/finance-import.controller';
+import { FinanceImportRunsService } from '@consumer-finance/api/portability/finance-import-runs.service';
 import { FinanceImportService } from '@consumer-finance/api/portability/finance-import.service';
 import { FinanceConsumerAuthGuard } from '@consumer-finance/api/portability/finance-consumer-auth.guard';
 import { FinanceCustomIconController } from '@consumer-finance/api/catalog/finance-custom-icon.controller';
@@ -175,6 +176,7 @@ import { BotAdsModule } from '../telegram-bot-ads/bot-ads.module';
     FinanceSavingsReadService,
     FinanceSavingsAllocationService,
     FinanceSavingsGoalService,
+    FinanceImportRunsService,
     FinanceImportService,
     FinanceCustomIconService,
     ConfiguredBotAnalyticsService,

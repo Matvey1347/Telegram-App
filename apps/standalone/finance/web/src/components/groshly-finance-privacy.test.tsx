@@ -51,7 +51,7 @@ vi.mock("@consumer-finance/web/lib/api/consumer-finance-investments-api", () => 
 }));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-portability-api", async (original) => ({
   ...await original<object>(),
-  importConsumerFinanceData: api.importData,
+  consumerFinancePortabilityApi: { startImport: api.importData, currentImport: vi.fn().mockResolvedValue(null) },
 }));
 
 const Preview = GroshlyApp as ComponentType<{
@@ -102,7 +102,7 @@ describe("Groshly Finance privacy", () => {
     };
     api.portabilityHistory.mockResolvedValue({ items: [historyItem] });
     api.exportData.mockResolvedValue(backup);
-    api.importData.mockResolvedValue({ importId: "import-2", duplicate: false, imported: 1, counts: {}, warnings: [] });
+    api.importData.mockResolvedValue({ id: "run-1", state: "SUCCEEDED", mode: "ADD", fileName: "backup.json", result: { importId: "import-2", duplicate: false, imported: 1, counts: {}, warnings: [] } });
     api.rollbackImport.mockResolvedValue({ importId: "rollback-1", restoredFromImportId: "import-1", duplicate: false, imported: 1, counts: {}, warnings: [] });
     const clickDownload = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const createObjectURL = vi.fn().mockReturnValue("blob:finance-export");
@@ -133,7 +133,7 @@ describe("Groshly Finance privacy", () => {
     await within(importer).findByText("backup.json");
     fireEvent.click(within(importer).getByRole("checkbox"));
     fireEvent.click(within(importer).getByRole("button", { name: "Start import" }));
-    await waitFor(() => expect(api.importData).toHaveBeenCalledWith(expect.objectContaining({ botId: "finance-bot", file, mode: "ADD" })));
+    await waitFor(() => expect(api.importData).toHaveBeenCalledWith({ botId: "finance-bot", file, mode: "ADD" }));
     expect(await screen.findByText(/Imported records: 1/)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Import Finance data" })).not.toBeInTheDocument());
 
