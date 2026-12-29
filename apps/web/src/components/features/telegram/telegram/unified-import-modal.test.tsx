@@ -781,6 +781,53 @@ describe("UnifiedImportModal", () => {
     expect(telegramChannelsApi.applyUnifiedImportJob).toHaveBeenCalledTimes(1);
   });
 
+  it("takes the job of a lost answer although it has ended meanwhile", async () => {
+    vi.mocked(telegramChannelsApi.applyUnifiedImportJob)
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockResolvedValue({ job: job({ status: "SUCCEEDED" }), replayed: true });
+    const { onClose } = await startImport();
+    expect(await screen.findByRole("alert")).toBeVisible();
+    await pressImport();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    const keys = vi
+      .mocked(telegramChannelsApi.applyUnifiedImportJob)
+      .mock.calls.map((call) => call[3]);
+    expect(keys).toEqual([keys[0], keys[0]]);
+  });
+
+  it("reads an outcome that did not come instead of importing again", async () => {
+    vi.mocked(telegramChannelsApi.applyUnifiedImportJob).mockImplementation(
+      async (_channelId, manifest) => {
+        vi.mocked(telegramChannelsApi.unifiedImportOutcome)
+          .mockRejectedValueOnce(new Error("Network Error"))
+          .mockResolvedValue({
+            manifest: {
+              ...manifest,
+              posts: manifest.posts?.map((post) => ({
+                ...post,
+                imported: true,
+              })),
+            },
+          });
+        return { job: job(), replayed: false };
+      },
+    );
+    const { onApplied, finish } = await startImport();
+    await screen.findByText(/You may close the window/);
+    onApplied.mockRejectedValueOnce(new Error("No lists"));
+    await finish(partial);
+    expect(await screen.findByText(/nothing is imported twice/)).toBeVisible();
+    await pressImport();
+    await waitFor(() =>
+      expect(telegramChannelsApi.unifiedImportOutcome).toHaveBeenCalledTimes(2),
+    );
+    expect(
+      await screen.findByText(/Publication time must be in the future/),
+    ).toBeVisible();
+    expect(telegramChannelsApi.applyUnifiedImportJob).toHaveBeenCalledTimes(1);
+    expect(retry).not.toHaveBeenCalled();
+  });
+
   it("imports a corrected file as a new job", async () => {
     vi.mocked(telegramChannelsApi.applyUnifiedImportJob).mockResolvedValue({
       job: job(),
