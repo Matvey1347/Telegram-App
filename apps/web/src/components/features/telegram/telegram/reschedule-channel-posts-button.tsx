@@ -49,8 +49,9 @@ export function RescheduleChannelPostsButton({
     setErrorText("");
     setStage("asking");
     try {
-      // The same job again takes only the posts that are left.
-      const job = ended?.canRetry
+      // The same job again takes only the posts that are left. With none left
+      // that could end differently, the channel is checked anew.
+      const job = ended?.canRetry && ended.failures.some((f) => f.retryable)
         ? await retry(ended.id)
         : await admit(
             channelId,
@@ -93,7 +94,12 @@ export function RescheduleChannelPostsButton({
         variant="secondary"
         className="h-[42px] shrink-0"
         data-reschedule-trigger
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          // Posts may have been planned since: this is a new check.
+          setEnded(null);
+          setErrorText("");
+          setOpen(true);
+        }}
         disabled={stage !== "idle"}
       >
         <CalendarClock size={17} /> {t("telegram.posts.support.rescheduleAll")}
