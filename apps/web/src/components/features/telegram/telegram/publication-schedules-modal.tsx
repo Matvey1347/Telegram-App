@@ -233,7 +233,7 @@ export function PublicationSchedulesModal({
           <ModalBackButton label={say("publicationSchedules.back")} onClick={closeEditor} />
         ) : undefined}
         headerAction={v2 && !editorOpen ? (
-          <Button type="button" onClick={startNew} aria-label={say("publicationSchedules.new")} className="max-[359px]:w-full">
+          <Button type="button" onClick={startNew} aria-label={say("publicationSchedules.new")} className="max-[400px]:w-full">
             <Plus size={16} className="hidden sm:block" /> <span>{say("publicationSchedules.new")}</span>
           </Button>
         ) : undefined}
