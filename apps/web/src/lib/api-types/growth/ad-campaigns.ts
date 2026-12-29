@@ -32,6 +32,8 @@ export type Promo = {
   imageUrls?: string[];
   mediaItems?: TelegramPostMediaItem[];
   buttonRows?: TelegramPostButtonRows;
+  /** Why a promo has no post; null for an older one and for one with a post. */
+  postPlan?: "LATER" | "NONE" | null;
   defaultInviteLinkId?: string | null;
   defaultInviteLink?: TelegramInviteLink | null;
   status: "draft" | "active" | "archived";

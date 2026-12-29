@@ -68,9 +68,33 @@ it("creates a promo without a post when explicitly selected", async () => {
   write("Kept draft");
   pick(/^No post/);
   await submit(/^Create promo/);
-  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ title: "My promo", text: "" }));
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ title: "My promo", text: "", postPlan: "NONE" }));
   pick(/^Write here/);
   expect(text()).toHaveValue("Kept draft");
+});
+
+it("opens a promo saved without a post on that answer, and changes it only when asked", async () => {
+  render(form({ ...promo(""), postPlan: "NONE" }));
+  expect(screen.getByRole("radio", { name: /^No post/ })).toBeChecked();
+  await submit(/^Save promo/);
+  expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ postPlan: "NONE" }));
+  pick(/^Add later/);
+  await submit(/^Save promo/);
+  expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ postPlan: "LATER" }));
+  // Nothing written is a post still to come, not "no post".
+  pick(/^Write here/);
+  await submit(/^Save promo/);
+  expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ postPlan: "LATER" }));
+  write("Written after all");
+  await submit(/^Save promo/);
+  expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ text: "Written after all" }));
+  expect(onSubmit).toHaveBeenLastCalledWith(expect.not.objectContaining({ postPlan: expect.anything() }));
+});
+
+it("the classic window never answers for the post", async () => {
+  render(form({ ...promo(""), postPlan: "NONE" }, true, "classic"));
+  await submit(/^Save promo/);
+  expect(onSubmit).toHaveBeenCalledWith(expect.not.objectContaining({ postPlan: expect.anything() }));
 });
 
 it("saves a promo without its post when it comes later", async () => {

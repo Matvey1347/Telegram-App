@@ -8,6 +8,7 @@ const postChoice = {
   "postChoice.laterHint": "saved without a post, it will not go out by itself",
   "postChoice.none": "No post",
   "postChoice.noneHint": "another service publishes it",
+  "postChoice.promoNoneHint": "the promo stays without text and media",
   "postChoice.creative": "Saved creative",
   "postChoice.creativeHint": "from the workspace creatives",
   "postChoice.chooseCreative": "Choose a creative",
