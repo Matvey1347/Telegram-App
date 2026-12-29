@@ -86,9 +86,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
         : sellerNote ? [[t("newSale.seller"), named(<SummaryIcon Icon={UserRound} />, sellerNote)] as const] : [])],
     lead: [[t("adSale.pricePerLead"), named(<SummaryIcon Icon={Tag} />, sale.leadPricing.price ? money(Number(sale.leadPricing.price.replace(",", "."))) : "—")],
       [t("adSale.leadCount"), named(<SummaryIcon Icon={Users} />, sale.leadPricing.count || "—")],
-      ...(lead.invalid ? [] : [[t("newSale.total"), named(<SummaryIcon Icon={Banknote} />, money(Number(lead.total)))] as const]),
-      ...(link && (link.linkId || ownLinks) ? [[t("newSale.link.title"), named(<SummaryIcon Icon={Link2} />,
-        [link.linkId ? channelName(link.label) : t("newSale.link.none"), ownLinks ? t("newSale.link.ownCount", { count: ownLinks }) : ""].filter(Boolean).join(" · "))] as const] : [])],
+      ...(lead.invalid ? [] : [[t("newSale.total"), named(<SummaryIcon Icon={Banknote} />, money(Number(lead.total)))] as const])],
     owner: [[t("newSale.owner"), sale.externalChannelOwner.trim() && named(<SummaryAvatar channel name={sale.externalChannelOwner.trim()} />, sale.externalChannelOwner)]],
     where: [[t("newSale.channelsLabel"), named(network?.iconPresentation ? <SummaryEmoji icon={network.iconPresentation} name={network.name} />
       : <SummaryChannels channels={chosen} />, where)]],
@@ -100,6 +98,8 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
           : <SummaryIcon Icon={Wallet} />, accountDisplayName(account)) : "—"],
         sale.paymentLater ? [t("newSale.payment"), named(<SummaryIcon Icon={Clock} />, t("newSale.later"))] : [t("newSale.paidAt"), named(<SummaryIcon Icon={CalendarCheck} />, `${dayLabel(i18n, sale.paymentDate, today)} ${sale.paymentTime}`)]],
     post: [[t("newSale.post"), <div key="post" className="grid gap-1.5">{posts.map(({ text, Icon }) =>
-      <SummaryValue key={text} icon={<SummaryIcon Icon={Icon} />}>{text}</SummaryValue>)}</div>]],
+      <SummaryValue key={text} icon={<SummaryIcon Icon={Icon} />}>{text}</SummaryValue>)}</div>],
+      ...(sale.leads && link && (link.linkId || ownLinks) ? [[t("newSale.link.title"), named(<SummaryIcon Icon={Link2} />,
+        [link.linkId ? channelName(link.label) : t("newSale.link.none"), ownLinks ? t("newSale.link.ownCount", { count: ownLinks }) : ""].filter(Boolean).join(" · "))] as const] : [])],
   };
 }

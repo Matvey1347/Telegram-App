@@ -90,6 +90,7 @@ export function CalendarPostTimePicker({
     <>
       <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         <CustomSelect
+          frameLabel={t("telegram.posts.groups.chooseSlot")}
           value={selectedChoice}
           onChange={(value) =>
             onTimeChoiceChange((current) => ({
@@ -134,6 +135,7 @@ export function CalendarPostTimePicker({
         {selectedChoice === "custom" ? (
           <TimeInput
             className="col-span-2"
+            aria-label={t("telegram.posts.calendar.customTime")}
             value={customTime}
             onChange={(event) =>
               onCustomTimeChange((current) => ({

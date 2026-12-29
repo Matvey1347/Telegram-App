@@ -95,6 +95,59 @@ const placed = (...ids: Array<string | null>) =>
     await db?.$disconnect();
   });
 
+  it('finds links on the Telegram peer card only for this sale and workspace', async () => {
+    const buyer = await client(),
+      peer = await client(),
+      foreign = await client(otherWorkspaceId);
+    await db.telegramAdvertiserContact.create({
+      data: {
+        workspaceId,
+        advertiserId: buyer,
+        type: 'TELEGRAM_USERNAME',
+        value: '@Buyer245',
+        normalizedValue: 'buyer245',
+      },
+    });
+    for (const [contactId, space] of [
+      [peer, workspaceId],
+      [foreign, otherWorkspaceId],
+    ])
+      await db.telegramCrmPeer.create({
+        data: {
+          workspaceId: space,
+          contactId,
+          telegramUserId: '245',
+          username: 'Buyer245',
+        },
+      });
+    const saved = await add(peer, 't.me/+FromChannel');
+    await add(await client(), 't.me/+SomeoneElse');
+    expect(await service.list('user', buyer)).toEqual([]);
+    expect(await service.list('user', buyer, now, false, {})).toEqual([saved]);
+    expect(
+      await service.list('user', buyer, now, false, {
+        ownerMemberId: 'another',
+      }),
+    ).toEqual([]);
+    await assertClientLinks(db, workspaceId, buyer, placed(saved.id));
+    await expect(
+      assertClientLinks(
+        db,
+        workspaceId,
+        buyer,
+        placed(saved.id),
+        () => Promise.resolve('another'),
+      ),
+    ).rejects.toThrow();
+    await db.telegramAdvertiserContact.updateMany({
+      where: { advertiserId: buyer },
+      data: { identityState: 'RELEASED' },
+    });
+    await expect(
+      assertClientLinks(db, workspaceId, buyer, placed(saved.id)),
+    ).rejects.toThrow();
+  });
+
   it('keeps one link per client however it is written, also in a race', async () => {
     const dima = await client();
     const first = await add(dima, 'https://t.me/+AbC123', ' Новости Димы ');

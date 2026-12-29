@@ -4,17 +4,19 @@ import { type PropsWithChildren, forwardRef, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { uiCopy } from "@/lib/ui-i18n";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { FieldLabelScope, FramedControl, useFrameLabel, type FrameLabelProps } from "./field-frame";
 
 export const Input = forwardRef<
   HTMLInputElement,
-  React.InputHTMLAttributes<HTMLInputElement> & {
+  React.InputHTMLAttributes<HTMLInputElement> & FrameLabelProps & {
     passwordToggleLabels?: { show: string; hide: string };
   }
->(function Input({ className, type, passwordToggleLabels, ...props }, ref) {
+>(function Input({ className, type, passwordToggleLabels, frameLabel, ...props }, ref) {
   const ui = uiCopy(useOptionalI18n()?.locale);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const isPassword = type === "password";
-  const input = (
+  const label = useFrameLabel(frameLabel, props["aria-label"] ?? props.placeholder);
+  const field = (className?: string) => (
     <input
       {...props}
       ref={ref}
@@ -24,6 +26,7 @@ export const Input = forwardRef<
     />
   );
 
+  const input = <FramedControl label={label} placeholder={props.placeholder} className={className}>{field}</FramedControl>;
   if (!isPassword) return input;
   return (
     <span className="relative block">
@@ -46,14 +49,15 @@ export const Input = forwardRef<
   );
 });
 
-export function Textarea(
-  props: React.TextareaHTMLAttributes<HTMLTextAreaElement>,
-) {
+export function Textarea({ frameLabel, className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & FrameLabelProps) {
+  const label = useFrameLabel(frameLabel, props["aria-label"] ?? props.placeholder);
   return (
-    <textarea
-      {...props}
-      className={`w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white outline-none ring-blue-500 focus:ring ${props.className ?? ""}`}
-    />
+    <FramedControl label={label} placeholder={props.placeholder} className={className}>
+      {(className) => <textarea
+        {...props}
+        className={`w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white outline-none ring-blue-500 focus:ring ${className}`}
+      />}
+    </FramedControl>
   );
 }
 
@@ -79,7 +83,7 @@ export function FormField({
         {label}
         {required ? <span className="ml-1 text-red-400">*</span> : null}
       </span>
-      {children}
+      <FieldLabelScope>{children}</FieldLabelScope>
       {error ? <p className="mt-1 text-xs text-red-400">{error}</p> : null}
     </Root>
   );

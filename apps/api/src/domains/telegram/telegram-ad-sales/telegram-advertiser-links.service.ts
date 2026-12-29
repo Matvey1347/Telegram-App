@@ -21,6 +21,9 @@ import {
   saveLink,
 } from './telegram-advertiser-link-values';
 
+import { saleCardIds } from './telegram-advertiser-link-rules';
+import { addInviteHistory } from './telegram-advertiser-history-link';
+
 /** The links a client gave us; the caller has already checked CRM access. */
 @Injectable()
 export class TelegramAdvertiserLinksService {
@@ -34,17 +37,34 @@ export class TelegramAdvertiserLinksService {
     advertiserId: string,
     now = new Date(),
     archived = false,
+    saleScope?: { ownerMemberId?: string },
   ) {
     const workspaceId = await this.client(userId, advertiserId);
     const rows = await this.prisma.telegramAdvertiserLink.findMany({
       where: {
         workspaceId,
-        advertiserId,
+        advertiserId: saleScope
+          ? {
+              in: await saleCardIds(
+                this.prisma,
+                workspaceId,
+                advertiserId,
+                saleScope.ownerMemberId,
+              ),
+            }
+          : advertiserId,
         ...(archived ? { NOT: liveLink } : liveLink),
       },
       select: linkSelect,
       orderBy: [{ addedOn: 'desc' }, { id: 'desc' }],
     });
+    if (saleScope)
+      await addInviteHistory(
+        this.prisma,
+        workspaceId,
+        rows.filter((row) => row.advertiserChannelId),
+        now,
+      );
     return rows
       .map((row) => ({ row, usage: linkUsage(row.placements, now) }))
       .sort((a, b) => compareByFreshness(a.usage, b.usage))

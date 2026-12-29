@@ -1,6 +1,7 @@
 "use client";
 
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
+import { FrameLabel, framedName, useFrameLabel, type FrameLabelProps } from "./field-frame";
 import { OptionIcon, SelectOptionActions, contentMenuWidth, floatingMenuStyle } from "./select-shared";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
@@ -36,6 +37,7 @@ export function CustomSelect({
   onChange,
   options,
   ariaLabel,
+  frameLabel,
   placeholder,
   disabled = false,
   dropdownDirection = "down",
@@ -56,7 +58,7 @@ export function CustomSelect({
   onEditOption,
   onDeleteOption,
   className = "",
-}: {
+}: FrameLabelProps & {
   value?: string;
   onChange: (value: string) => void;
   options: SelectOption[];
@@ -87,6 +89,7 @@ export function CustomSelect({
     ui = uiCopy(uiLocale ?? i18n?.locale);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const label = useFrameLabel(frameLabel, ariaLabel);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
@@ -181,10 +184,11 @@ export function CustomSelect({
 
   return (
     <div ref={rootRef} className={`relative min-w-0 max-w-full ${className}`}>
+      <FrameLabel label={label} />
       <button
         ref={triggerRef}
         type="button"
-        aria-label={ariaLabel}
+        aria-label={framedName(ariaLabel, label, selected?.label ?? placeholder ?? ui.select)}
         disabled={disabled}
         onClick={() => {
           if (open) resetSearch();

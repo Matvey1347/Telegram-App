@@ -2,7 +2,7 @@
 
 import { Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button, Textarea } from "@/components/ui/primitives";
+import { Button, FormField, Textarea } from "@/components/ui/primitives";
 import { useAppToast } from "@/providers/toast-provider";
 import { loadCreativeEncyclopediaText } from "./creative-copy";
 import type { CreativeLabels } from "./creative-labels";
@@ -104,8 +104,7 @@ export function CreativeCopyButton({
             textarea?.select();
           }}
         >
-          <span>{labels.copyFallback}</span>
-          <Textarea readOnly value={manualText} rows={5} />
+          <FormField label={labels.copyFallback}><Textarea readOnly value={manualText} rows={5} /></FormField>
         </label>
       ) : null}
     </div>

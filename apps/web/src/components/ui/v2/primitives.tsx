@@ -3,7 +3,7 @@
 import { LoaderCircle, Plus, X } from "lucide-react";
 import { useEffect, useEffectEvent, type ComponentProps, type ReactNode } from "react";
 import { CardActionsMenu } from "../card-actions-menu";
-import { Input as TextInput } from "../text-fields";
+import { Input as TextInput, Textarea as SharedTextarea } from "../text-fields";
 
 export { Modal } from "./modal";
 export { Select } from "./select";
@@ -28,8 +28,8 @@ export function Input({ className = "", ...props }: ComponentProps<typeof TextIn
   return <TextInput {...props} className={`nx-field ${className}`} />;
 }
 
-export function Textarea({ className = "", ...props }: ComponentProps<"textarea">) {
-  return <textarea {...props} className={`nx-field ${className}`} />;
+export function Textarea({ className = "", ...props }: ComponentProps<typeof SharedTextarea>) {
+  return <SharedTextarea {...props} className={`nx-field ${className}`} />;
 }
 
 export function SegmentedControl<T extends string>({ options, value, onChange, disabled, ariaLabel, tabs }:

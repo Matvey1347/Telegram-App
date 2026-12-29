@@ -6,6 +6,8 @@ import { postAddresses, postLeadsTo } from "./v2/new-sale/post-link";
 export type AdSaleClientLink = {
   advertiserId: string;
   linkId: string;
+  /** Unlike older sale-wide choices, this link belongs only to its post. */
+  fromPost?: boolean;
   /** The client's channel of `linkId`, for the review. */
   label: string;
   /** Placements with a link of their own by placement key; "" is no link. */
@@ -25,6 +27,14 @@ export function placementLinkId(
 ) {
   if (!choice || choice.advertiserId !== advertiserId) return undefined;
   return (ownLink(choice, placementKey, placements) ?? choice.linkId) || undefined;
+}
+
+export function activePostLinks(choice: AdSaleClientLink | null, placements: Array<{ key: string; managedPostDraft?: PlacementManagedPostDraft | null }>) {
+  if (!choice?.fromPost) return choice;
+  const replaced = placements.filter(item => !item.managedPostDraft?.creativeLink);
+  if (!replaced.length) return choice;
+  if (replaced.length === placements.length) return null;
+  return { ...choice, own: { ...choice.own, ...Object.fromEntries(replaced.map(item => [item.key, ""])) } };
 }
 
 export type LinkedPlacement = { key: string; channelId: string };
@@ -104,7 +114,7 @@ export function creativeProblem(sale: {
   if (!sale.leads || sale.postMode === "none") return null;
   const keys = sale.placements.map((placement) => placement.key);
   for (const { key, managedPostDraft: post } of sale.placements) {
-    if (!post?.promoId) continue;
+    if (!post?.promoId && !post?.creativeLink) continue;
     const client = creativeClient(sale.clientLink, sale.selectedAdvertiserId, sale.postMode === "individual" ? [key] : keys, keys.length);
     if (client.mixed) return "newSale.creativeMixedLinks" as const;
     if (post.creativeFor !== creativeKey(client) || (client.linkId && !post.creativeLink)) return "newSale.creativeStale" as const;

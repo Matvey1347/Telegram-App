@@ -37,7 +37,7 @@ html[data-design="v2"] :has(> [data-app-modal]) { background: #07190f66; backdro
 html[data-design="v2"] .nx-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-height: 92%; background: var(--surface); border-radius: 22px 22px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 12px 48px #07190f26; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] { height: 92%; }
 /* Close on the left, the title in the middle of the window, an action of the window on the right. */
-html[data-design="v2"] .nx-head { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(72px, 1fr); align-items: center; gap: 12px; min-height: 52px; }
+html[data-design="v2"] .nx-head { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(72px, 1fr); align-items: center; gap: 12px; min-height: 52px; }
 html[data-design="v2"] .nx-head:has(> fieldset:first-child) { display: flex; }
 html[data-design="v2"] .nx-head > button { justify-self: start; }
 html[data-design="v2"] .nx-head > h2 + fieldset > * { justify-self: end; }
@@ -45,7 +45,8 @@ html[data-design="v2"] .nx-head button { color: var(--color-blue-300); font-size
 /* Room for the focus outline: the word itself stays on the edge of the sheet. */
 html[data-design="v2"] .nx-head > button { flex: none; padding-inline: 8px; margin-inline-start: -8px; }
 html[data-design="v2"] .nx-head h2 { font-size: 18px; font-weight: 640; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
-html[data-design="v2"] .nx-body { flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; }
+/* It scrolls a little above its content, so the label over the border of the first field is not cut off; the header stays above it. */
+html[data-design="v2"] .nx-body { flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; margin-top: -8px; padding-top: 8px; }
 html[data-design="v2"] .nx-footer { border: none; padding: 12px 0 0; margin: 0; min-width: 0; }
 /* Step window: title in the middle, steps as thin bars, a footer that never scrolls away. */
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(72px, 1fr); min-height: 52px; padding: 0; }
@@ -91,6 +92,13 @@ html[data-design="v2"] .nx-form-label + textarea { padding-top: 12px; }
 /* A hint button or a label inside the label still answers the pointer. */
 html[data-design="v2"] .nx-form-label :is(a, button, label) { pointer-events: auto; }
 html[data-design="v2"] .nx-form-field:focus-within > .nx-form-label { color: var(--color-blue-300); }
+/* A field with no label around it carries its own (field-frame.tsx). The label takes no place, so the row does not move. */
+html[data-design="v2"] .nx-frame-label { display: block; height: 0; pointer-events: none; }
+html[data-design="v2"] .nx-frame-label > span { position: relative; z-index: 1; top: -8px; display: block; width: fit-content; max-width: calc(100% - 20px); height: 16px; margin-inline: 10px; padding: 0 4px; font-size: 12.5px; font-weight: 450; line-height: 16px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); background: linear-gradient(var(--surface), var(--surface)) center / 100% 4px no-repeat; }
+html[data-design="v2"] :has(> .nx-frame-label):focus-within > .nx-frame-label > span { color: var(--color-blue-300); }
+html[data-design="v2"] .nx-frame-label + * { border-radius: 12px; }
+/* A placeholder with the same words says nothing new. */
+html[data-design="v2"] .nx-frame-label[data-repeats] + :is(input, textarea)::placeholder { color: transparent; }
 /* The whole box opens its select or calendar, not only the line of the value. */
 html[data-design="v2"] .nx-box-control button::after { content: ""; position: absolute; inset: 0; }
 html[data-design="v2"] .nx-box-control :has(> button) { position: static; }
@@ -110,7 +118,7 @@ html[data-design="v2"] .nx-qty { flex: none; width: 72px; min-height: 46px; padd
 html[data-design="v2"] .nx-chips [data-partial] { border: 1px dashed var(--action); }
 html[data-design="v2"] .nx-exit .nx-btn { padding-inline: 8px; font-size: 14px; }
 html[data-design="v2"] .nx-count { font-size: 13px; text-align: right; color: var(--text-muted); }
-html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-body { margin-inline: -16px; padding: 0 16px 16px; }
+html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-body { margin-inline: -16px; padding: 8px 16px 16px; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-footer { margin-inline: -16px; padding: 10px 16px 0; border-top: 1px solid var(--nx-line); }
 html[data-design="v2"] .nx-steps { display: flex; gap: 4px; margin-bottom: -10px; }
 html[data-design="v2"] .nx-steps button { position: relative; flex: 1; min-width: 0; height: 44px; }

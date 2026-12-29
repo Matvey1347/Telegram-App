@@ -27,6 +27,7 @@ import {
   LoadingState,
   Modal,
   ToggleRow,
+  FormField,
 } from "@/components/ui/primitives";
 import { publicationNotificationsApi } from "@/lib/features/operations/publication-notifications-api";
 import { publicationNotificationKeys } from "@/lib/query-keys";
@@ -205,8 +206,7 @@ export function PublicationNotificationSettings({
                 return (
                   <div key={field} className={v2 ? "flex items-center gap-2" : "flex flex-wrap items-end gap-2 rounded-lg border border-neutral-800 p-3"}>
                     {v2 ? (
-                      <div className="nx-box min-w-0 flex-1">
-                        <span>{copy[preview]}</span>
+                      <div className="min-w-0 flex-1">
                         <Select aria-label={copy[preview]} value={value[field]} disabled={save.isPending}
                           onChange={(event) => change(event.target.value)}>
                           {options.map((option) => (
@@ -249,8 +249,7 @@ export function PublicationNotificationSettings({
                   />
                   {channels.length > 0 && v2 ? (
                     <div className="space-y-1.5">
-                      <p className="text-sm font-medium">{copy.exclude} · {value.excludedChannelIds.length}</p>
-                      <MultiSelect ariaLabel={copy.exclude} placeholder={copy.all} searchPlaceholder={copy.search}
+                      <MultiSelect ariaLabel={copy.exclude} frameLabel={`${copy.exclude} · ${value.excludedChannelIds.length}`} placeholder={copy.all} searchPlaceholder={copy.search}
                         className="[&>button]:min-h-11 [&>button]:rounded-xl"
                         value={value.excludedChannelIds} disabled={save.isPending}
                         options={channels.map(({ id, title, iconPresentation }) => ({
@@ -338,11 +337,9 @@ export function PublicationNotificationSettings({
       >
         <div className="space-y-4">
           {channels.length > 0 && (
-            <div className="block text-sm font-medium text-neutral-300">
-              {copy.channel}
+            <FormField label={copy.channel}>
               <CustomSelect
                 ariaLabel={copy.channel}
-                className="mt-1"
                 value={selectedChannelId}
                 onChange={setChannelId}
                 options={channels.map(({ id, title, iconPresentation }) => ({
@@ -351,7 +348,7 @@ export function PublicationNotificationSettings({
                   iconPresentation: iconPresentation ?? undefined,
                 }))}
               />
-            </div>
+            </FormField>
           )}
           <p className="text-sm text-neutral-400">
             {copy.sample}

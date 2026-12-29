@@ -37,7 +37,6 @@ function MembersEditor({ network, candidates, text, onSave, saving, pendingDefau
   const few = !network.isSystem && ids.length < 2;
   return (
     <>
-      <h3 className={styles.heading}>{t("Состав сети", "Network membership")}</h3>
       <MultiSelect
         ariaLabel={t("Состав сети", "Network membership")}
         searchPlaceholder={t("Поиск каналов...", "Search channels...")}

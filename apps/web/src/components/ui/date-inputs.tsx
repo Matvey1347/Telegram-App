@@ -3,6 +3,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { FrameLabel, useFrameLabel, type FrameLabelProps } from "./field-frame";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
@@ -57,7 +58,7 @@ function useFixedPopoverPosition(
   return { style, portalHost };
 }
 
-export function DateInput({ triggerLabel, todayDate, ...props }: React.InputHTMLAttributes<HTMLInputElement> & {
+export function DateInput({ triggerLabel, todayDate, frameLabel, ...props }: React.InputHTMLAttributes<HTMLInputElement> & FrameLabelProps & {
   /** Name of the button that opens the calendar; without it "Select <aria-label>". */
   triggerLabel?: string;
   /** Current date in the caller's timezone, when it differs from the browser's. */
@@ -138,9 +139,11 @@ export function DateInput({ triggerLabel, todayDate, ...props }: React.InputHTML
   const display = selectedIso
     ? selectedIso.split("-").reverse().join(".")
     : props.placeholder || ui.selectStartDate;
+  const label = useFrameLabel(frameLabel, props["aria-label"]);
 
   return (
     <div ref={rootRef} className="relative">
+      <FrameLabel label={label} />
       <button
         type="button"
         aria-label={
@@ -255,7 +258,9 @@ export function DateInput({ triggerLabel, todayDate, ...props }: React.InputHTML
   );
 }
 
-type DateRangeInputProps = {
+type DateRangeInputProps = FrameLabelProps & {
+  /** Names the field; the chosen period is read after it. */
+  ariaLabel?: string;
   from?: string;
   to?: string;
   onChange: (range: { from: string; to: string }) => void;
@@ -319,6 +324,8 @@ export function DateRangeInput({
   placeholder,
   uiLocale,
   max,
+  ariaLabel,
+  frameLabel,
 }: DateRangeInputProps) {
   const i18n = useOptionalI18n();
   const effectiveLocale = uiLocale ?? i18n?.locale;
@@ -344,6 +351,7 @@ export function DateRangeInput({
         ? formatDisplayDate(start)
         : `${formatDisplayDate(start)}${end ? ` - ${formatDisplayDate(end)}` : ""}`
       : (placeholder ?? ui.selectPeriod);
+  const label = useFrameLabel(frameLabel, ariaLabel);
   const cells = monthCells(cursor);
 
   const pick = (iso: string) => {
@@ -361,8 +369,10 @@ export function DateRangeInput({
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
+      <FrameLabel label={label} />
       <button
         type="button"
+        aria-label={ariaLabel ? `${ariaLabel}: ${display}` : undefined}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         data-field
