@@ -2284,7 +2284,6 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       { createManagedPostRevisions } as never,
       {} as never,
       publication,
-      {} as never,
     );
     expect(
       (await service.resetChannelScheduledPosts(userId, channelId, [postId]))
