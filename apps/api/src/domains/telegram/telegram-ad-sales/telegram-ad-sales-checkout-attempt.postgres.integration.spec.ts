@@ -216,8 +216,6 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
       telegram,
       dto,
       external,
-      send: (request: CreateTelegramAdSaleCheckoutDto) =>
-        checkout.createWorkflow(user.id, request),
       attempt: () => checkout.findAttempt(workspaceId, key),
       admit: (request: CreateTelegramAdSaleCheckoutDto) =>
         admission.admit(user.id, request, key),
@@ -258,21 +256,16 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
         : [],
     );
 
-  it.each(['dto', 'external'] as const)(
-    'records one paid deal for a sale sent from four tabs at once (%s)',
-    async (kind) => {
-      const f = await fixture();
-      const results = await Promise.allSettled(
-        [1, 2, 3, 4].map(() => f.send(f[kind]())),
-      );
-      expect(results.some((result) => result.status === 'fulfilled')).toBe(
-        true,
-      );
-      // Whatever a tab was told, a repeat finishes the same deal.
-      await f.send(f[kind]());
-      expect(await f.written()).toEqual([1, 1, 1, kind === 'dto' ? 1 : 0]);
-    },
-  );
+  it('records one paid deal without posts for a sale sent from four tabs at once', async () => {
+    const f = await fixture();
+    const results = await Promise.allSettled(
+      [1, 2, 3, 4].map(() => f.admit(f.external())),
+    );
+    expect(results.some((result) => result.status === 'fulfilled')).toBe(true);
+    // Whatever a tab was told, a repeat gets the same deal.
+    await f.admit(f.external());
+    expect(await f.written()).toEqual([1, 1, 1, 0]);
+  });
 
   it.each(['dto', 'external'] as const)(
     'refuses other answers under a used key, however often they are sent (%s)',
@@ -282,14 +275,14 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
         ...request,
         rejectReplay: true,
       }));
-      const raced = await Promise.allSettled([f.send(first), f.send(second)]);
+      const raced = await Promise.allSettled([f.admit(first), f.admit(second)]);
       const [paid] = await f.paid();
       expect([400, 500]).toContain(paid);
       const other = paid === 400 ? second : first;
       const repeats = await Promise.allSettled([
-        f.send(other),
-        f.send(other),
-        f.send({ ...other, rejectReplay: undefined }),
+        f.admit(other),
+        f.admit(other),
+        f.admit({ ...other, rejectReplay: undefined }),
       ]);
       expect(
         raced.filter((result) => result.status === 'fulfilled').length,
@@ -304,37 +297,15 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
 
   it('refuses an equal sale that was sent as a new one, and repeats it when asked to', async () => {
     const f = await fixture();
-    const { sale } = await f.send({ ...f.dto(), rejectReplay: true });
+    const { sale } = await f.admit({ ...f.dto(), rejectReplay: true });
     const again = await Promise.allSettled([
-      f.send({ ...f.dto(), rejectReplay: true }),
+      f.admit({ ...f.dto(), rejectReplay: true }),
     ]);
     expect(refusals(again)).toEqual([AD_SALE_CHECKOUT_KEY_USED]);
-    expect((await f.send(f.dto())).sale.id).toBe(sale.id);
+    expect((await f.admit(f.dto())).sale.id).toBe(sale.id);
+    await f.ended();
     expect(await f.written()).toEqual([1, 1, 1, 1]);
   });
-
-  it.each(['creates', 'schedules'] as const)(
-    'names a deal whose post failed (%s), and the same request finishes it once',
-    async (step) => {
-      const f = await fixture();
-      expect(await f.attempt()).toBeNull();
-      f.telegram[step] = false;
-      expect((await f.send(f.dto())).failures).toHaveLength(1);
-      expect(await f.attempt()).toMatchObject({
-        placements: [{ postReady: false }],
-      });
-      expect(await f.written()).toEqual([1, 1, 1, step === 'creates' ? 0 : 1]);
-      f.telegram[step] = true;
-      expect((await f.send(f.dto())).failures).toEqual([]);
-      expect(await f.attempt()).toMatchObject({
-        placements: [
-          { scheduledAt: f.dto().placements[0].scheduledAt, postReady: true },
-        ],
-      });
-      await f.send(f.dto());
-      expect(await f.written()).toEqual([1, 1, 1, 1]);
-    },
-  );
 
   describe('as a job (#272)', () => {
     it('makes one deal, payment, job and post of a sale sent from four tabs at once', async () => {
@@ -385,7 +356,10 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
         f.telegram[step] = false;
         const { job, sale } = await f.admit(f.dto());
         await f.ended();
-        const [{ id }] = sale.placements;
+        const [{ id, scheduledAt }] = sale.placements;
+        expect(await f.attempt()).toMatchObject({
+          placements: [{ scheduledAt, postReady: false }],
+        });
         // A repeat of the request is not a retry.
         expect(await f.admit(f.dto())).toMatchObject({
           job: { canRetry: true },
@@ -404,6 +378,9 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
           id: job!.id,
           status: 'SUCCEEDED',
           result: { [id]: { post: 'DONE', schedule: 'DONE' } },
+        });
+        expect(await f.attempt()).toMatchObject({
+          placements: [{ scheduledAt, postReady: true }],
         });
         expect(await f.written()).toEqual([1, 1, 1, 1]);
       },

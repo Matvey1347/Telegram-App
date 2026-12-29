@@ -1,5 +1,9 @@
 import type { ExecutionContext } from '@nestjs/common';
-import { ConflictException, RequestMethod } from '@nestjs/common';
+import {
+  ConflictException,
+  GoneException,
+  RequestMethod,
+} from '@nestjs/common';
 import {
   GUARDS_METADATA,
   HTTP_CODE_METADATA,
@@ -99,4 +103,12 @@ describe('POST telegram-ad-sales/checkout-jobs', () => {
     await admit();
     expect(admission.admit).toHaveBeenCalledWith('u1', dto, 'key-0001');
   });
+});
+
+// A page opened before the job route still calls the old one.
+it('tells a page that is out of date to refresh, and saves nothing', () => {
+  const controller = Object.create(
+    TelegramAdSalesController.prototype,
+  ) as TelegramAdSalesController;
+  expect(() => controller.retiredCheckoutStream()).toThrow(GoneException);
 });

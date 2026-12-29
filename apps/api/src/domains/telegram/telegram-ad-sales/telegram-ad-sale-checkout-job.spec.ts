@@ -29,7 +29,11 @@ const placement = (
 });
 
 /** A sale that the fake service changes the way the real one does. */
-function setup(placements: Placement[], admittedMinutesAgo = 0) {
+function setup(
+  placements: Placement[],
+  admittedMinutesAgo = 0,
+  draft: object = {},
+) {
   const calls: string[] = [];
   const find = (id: string) => placements.find((item) => item.id === id)!;
   const sales = {
@@ -81,7 +85,7 @@ function setup(placements: Placement[], admittedMinutesAgo = 0) {
           payload: {
             admittedAt: at(-admittedMinutesAgo),
             drafts: Object.fromEntries(
-              placements.map(({ id }) => [id, { text: id }]),
+              placements.map(({ id }) => [id, { text: id, ...draft }]),
             ),
           },
         } as never,
@@ -117,6 +121,23 @@ describe('TelegramAdSaleCheckoutJob', () => {
       completed: 4,
       failed: 0,
     });
+  });
+
+  it('gives the post the media and buttons that were chosen', async () => {
+    const draft = {
+      mediaItems: [{ kind: 'PHOTO', url: 'https://cdn.test/first.jpg' }],
+      buttonRows: [[{ text: 'Join', url: 'https://example.com/course' }]],
+    };
+    const { run, sales } = setup([placement('p1')], 0, draft);
+
+    await run();
+
+    expect(sales.createManagedPostFromPlacement).toHaveBeenCalledWith(
+      'u1',
+      's1',
+      'p1',
+      { text: 'p1', ...draft },
+    );
   });
 
   it('skips what an earlier run already did', async () => {
