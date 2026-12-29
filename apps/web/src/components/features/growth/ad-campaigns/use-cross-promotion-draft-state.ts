@@ -343,7 +343,7 @@ export function useCrossPromotionDraftState({
     };
     setters[field](after);
   };
-  const canSeedDefaultNetwork = kind === "DIRECT_MUTUAL" && !initial && !initialDraftId && !slot?.channelId;
+  const canSeedDefaultNetwork = kind === "DIRECT_MUTUAL" && !initial && !initialDraftId;
   const refreshingDefault = canSeedDefaultNetwork && publisherDefaults?.networkOptionsState === "refreshing";
   const background = useOptionalBackgroundModal();
   const workspaceId = background?.workspaceId || selectedWorkspaceDraftScope();
@@ -364,7 +364,8 @@ export function useCrossPromotionDraftState({
       title: "",
       publisherMode: "channels",
       publisherNetworkId: "",
-      publisherIds: slot?.channelId ? [slot.channelId] : defaultPublisherIds,
+      // The channel of a calendar place grows to the default network if it belongs to it.
+      publisherIds: slot?.channelId && !defaultPublisherIds.includes(slot.channelId) ? [slot.channelId] : defaultPublisherIds,
       partnerIds: [],
       partnerAdvertiserId: null,
       partnerContact: "",
