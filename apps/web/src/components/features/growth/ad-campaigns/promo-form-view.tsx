@@ -1,7 +1,7 @@
 "use client";
 
 import { BriefcaseBusiness, Megaphone, UserPlus } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { Icon, Promo, TelegramChannel } from "@/lib/api";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -95,6 +95,7 @@ export function PromoFormView(props: {
 }) {
   const p = props;
   const v2 = useAppearance().appearance.design === "v2";
+  const [iconPending, setIconPending] = useState(false);
   const i18n = useOptionalI18n();
   const tr = (key: TranslationKey, fallback: string) =>
     {
@@ -122,7 +123,7 @@ export function PromoFormView(props: {
     >
       <Panel className="space-y-3">
         {v2 ? <IconNameField label={tr("ads.promo_field_title", "Internal title")}
-          picker={{ iconId: p.iconId, icon: p.icon, onChange: p.onIconChange, buttonLabel: tr("ads.promo_emoji_add", "Add emoji") }}
+          picker={{ iconId: p.iconId, icon: p.icon, onChange: p.onIconChange, onPendingChange: setIconPending, buttonLabel: tr("ads.promo_emoji_add", "Add emoji") }}
           input={{ required: true, value: p.titleValue, onChange: (event) => p.onTitleChange(event.target.value) }}
         /> : <div className="grid min-w-0 gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
           <FormField label={tr("ads.promo_field_emoji", "Emoji")}>
@@ -131,6 +132,7 @@ export function PromoFormView(props: {
               iconId={p.iconId}
               icon={p.icon}
               onChange={p.onIconChange}
+              onPendingChange={setIconPending}
               buttonLabel={tr("ads.promo_emoji_add", "Add emoji")}
               iconOnly
             />
@@ -349,7 +351,7 @@ export function PromoFormView(props: {
             <Button
               type="button"
               loading={Boolean(p.saving)}
-              disabled={!p.titleValue.trim() || unaddressed}
+              disabled={!p.titleValue.trim() || unaddressed || iconPending}
               onClick={p.onSubmit}
             >
               {p.initial ? tr("ads.promo_save", "Save promo") : tr("ads.promo_create", "Create promo")}

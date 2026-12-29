@@ -33,13 +33,14 @@ export function AccountModal({ open, initial, currencies, onClose, onSubmit, sav
   const startCurrency = displayCurrency && currencies.includes(displayCurrency) ? displayCurrency : currencies[0] || "USD";
   const defaults = initial ? { name: initial.name, currency: initial.currency, initialBalance: Number(initial.initialBalance), iconId: initial.iconId, assignedMemberId: initial.assignedMemberId } : { name: "", currency: startCurrency, initialBalance: 0, iconId: null, assignedMemberId: null };
   const formId = useId();
+  const [iconPending, setIconPending] = useState(false);
   const { register, handleSubmit, reset, watch, setValue, formState: { errors, isDirty } } = useForm<AccountFormValues>({ defaultValues: defaults });
   useEffect(() => { if (open && !isDirty) reset(defaults); }, [open, initial, currencies, startCurrency, isDirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const iconId = watch("iconId") ?? null;
-  const picker = { iconId, icon: iconId && iconId === initial?.iconId ? initial.iconPresentation : null, onChange: (iconId: string | null) => setValue("iconId", iconId) };
+  const picker = { iconId, icon: iconId && iconId === initial?.iconId ? initial.iconPresentation : null, onChange: (iconId: string | null) => setValue("iconId", iconId), onPendingChange: setIconPending };
   const name = register("name", { required: true });
   const nameError = errors.name ? label("money.formRequired", "Required field") : undefined;
-  return <Modal open={open} onClose={onClose} title={initial ? label("money.formEditAccount", "Edit account") : label("money.formCreateAccount", "Create account")} titleIcon={featureModalIcon("account")} size="xs" loading={saving} footer={<ModalActions formId={formId} onClose={onClose} saving={saving} />}><form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
+  return <Modal open={open} onClose={onClose} title={initial ? label("money.formEditAccount", "Edit account") : label("money.formCreateAccount", "Create account")} titleIcon={featureModalIcon("account")} size="xs" loading={saving} footer={<ModalActions formId={formId} onClose={onClose} saving={saving} disabled={iconPending} />}><form id={formId} className="space-y-3" onSubmit={(event) => { if (iconPending) event.preventDefault(); else void handleSubmit(onSubmit)(event); }}>
     {v2 ? <IconNameField label={label("money.formName", "Name")} picker={picker} input={{ ...name, required: true }} error={nameError} /> : <>
       <IconPicker {...picker} />
       <FormField label={label("money.formName", "Name")} required error={nameError}><Input {...name} /></FormField>

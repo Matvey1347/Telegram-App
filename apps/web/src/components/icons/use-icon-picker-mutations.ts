@@ -39,8 +39,12 @@ export function useIconPickerMutations({
     reportPending.current?.();
     reportPending.current = null;
   }, []);
-  // A form that closes takes its picker along: the choice is dropped, so the form must not wait for it.
-  useEffect(() => () => { lastChoice.current += 1; finish(); }, [finish]);
+  /** Drops the choice that is still being saved: the user took a ready icon or none, or the form closed. */
+  const dropPending = useCallback(() => {
+    lastChoice.current += 1;
+    finish();
+  }, [finish]);
+  useEffect(() => dropPending, [dropPending]);
 
   const createEmojiMutation = useMutation({
     onMutate: start,
@@ -155,5 +159,5 @@ export function useIconPickerMutations({
     },
   });
 
-  return { createEmojiMutation, createCustomMutation, createTemporaryImageMutation, uploadFile, isUploading };
+  return { createEmojiMutation, createCustomMutation, createTemporaryImageMutation, uploadFile, isUploading, dropPending };
 }

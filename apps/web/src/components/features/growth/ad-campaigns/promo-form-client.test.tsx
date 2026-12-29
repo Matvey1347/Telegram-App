@@ -35,7 +35,8 @@ vi.mock("@/providers/toast-provider", () => ({
   }),
 }));
 vi.mock("@/components/icons/icon-picker", () => ({
-  IconPicker: () => <button type="button">Add emoji</button>,
+  IconPicker: ({ onPendingChange }: { onPendingChange?: (pending: boolean) => void }) =>
+    <button type="button" onClick={() => onPendingChange?.(true)}>Add emoji</button>,
 }));
 
 const look = vi.hoisted(() => ({ design: "v2" }));
@@ -62,6 +63,15 @@ const form = (props: Partial<Parameters<typeof PromoFormModal>[0]>) => {
   );
   return onSubmit;
 };
+
+it("does not save a promo while its new emoji is still being saved", async () => {
+  window.localStorage.clear();
+  form({});
+  await userEvent.type(screen.getByRole("textbox", { name: "Internal title" }), "Promo");
+  expect(screen.getByRole("button", { name: "Create promo" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Add emoji" }));
+  expect(screen.getByRole("button", { name: "Create promo" })).toBeDisabled();
+});
 
 describe("client of a client promo", () => {
   it("finds a saved client by search and saves the promo for that client", async () => {
