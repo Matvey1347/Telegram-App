@@ -22,7 +22,7 @@ const sale = { id: "deal", advertiserId: null, advertiserName: "Ann", status: "C
   settlementCurrency: "USD", updatedAt: "1", totalAgreedAmount: "10", totalPaidAmount: "0", outstandingAmount: "10", payments: [], placements: [{
     id: "news", telegramChannelId: "news", scheduledAt: "2030-03-01T10:00:00.000Z", timezone: "UTC", updatedAt: "1", status: "RESERVED", agreedPrice: "10",
     recommendedPrice: "10", minimumPrice: "0", paidAllocatedAmount: "0", currency: "USD" }] } as unknown as TelegramAdSale;
-const job = (changes: object = {}) => ({ id: "job", kind: "ad_sale.edit", status: "RUNNING", failures: [], ...changes }) as WorkspaceJob;
+const job = (changes: object = {}) => ({ id: "job", kind: "ad_sale.edit", status: "RUNNING", failures: [], ...changes }) as unknown as WorkspaceJob;
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const inWindow = () => screen.queryAllByRole("alert").filter((item) => item.closest("dialog")).map((item) => item.textContent);
 
