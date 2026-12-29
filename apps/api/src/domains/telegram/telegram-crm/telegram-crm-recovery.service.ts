@@ -159,10 +159,7 @@ export class TelegramCrmRecoveryService {
           const imported = await this.batchStore.importDialogs({
             workspaceId: input.account.workspaceId,
             accountId: input.account.id,
-            autoContact: {
-              ownerMemberId: input.account.assignedMemberId,
-              createdByUserId: input.account.createdByUserId,
-            },
+            autoContact: await this.autoContact(input.account),
             dialogs: difference.peers.map((peer) => ({
               peer,
               telegramDialogId: peer.telegramUserId,
@@ -346,10 +343,7 @@ export class TelegramCrmRecoveryService {
     const imported = await this.batchStore.importDialogs({
       workspaceId: account.workspaceId,
       accountId: account.id,
-      autoContact: {
-        ownerMemberId: account.assignedMemberId,
-        createdByUserId: account.createdByUserId,
-      },
+      autoContact: await this.autoContact(account),
       dialogs: peers.map((peer) => ({
         peer,
         telegramDialogId: peer.telegramUserId,
@@ -361,6 +355,25 @@ export class TelegramCrmRecoveryService {
     return imported.importedConversations > 0
       ? peers.map((peer) => peer.telegramUserId)
       : [];
+  }
+
+  private async autoContact(account: CrmRuntimeAccount) {
+    const current = await this.prisma.telegramUserAccountIntegration.findFirst({
+      where: { id: account.id, workspaceId: account.workspaceId },
+      select: { assignedMember: { select: { id: true, userId: true } } },
+    });
+    const actor =
+      current?.assignedMember ??
+      (await this.prisma.workspaceMember.findFirst({
+        where: { workspaceId: account.workspaceId },
+        orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
+        select: { id: true, userId: true },
+      }));
+    return {
+      ownerMemberId: actor?.id ?? null,
+      createdByUserId: actor?.userId ?? null,
+      onlyNewConversations: true,
+    };
   }
 
   private parseCheckpoint(value: string) {

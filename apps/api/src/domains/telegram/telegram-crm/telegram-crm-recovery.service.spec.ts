@@ -203,6 +203,10 @@ describe('CRM difference peer recovery', () => {
     const next = { ...checkpoint, pts: checkpoint.pts + updates.length };
     const state = { incrementalCheckpoint: JSON.stringify(checkpoint) };
     const prisma = {
+      telegramUserAccountIntegration: {
+        findFirst: jest.fn().mockResolvedValue({ assignedMember: { id: 'member-current', userId: 'user-current' } }),
+      },
+      workspaceMember: { findFirst: jest.fn().mockResolvedValue(null) },
       telegramCrmAccountSyncState: {
         findUnique: jest.fn().mockResolvedValue(state),
         upsert: jest.fn(),
@@ -324,8 +328,18 @@ describe('CRM difference peer recovery', () => {
     expect(h.batchStore.importDialogs).toHaveBeenCalledTimes(2);
     for (const [input] of h.batchStore.importDialogs.mock.calls) {
       expect(input).toMatchObject({
-        autoContact: { ownerMemberId: 'member-1', createdByUserId: 'user-1' },
+        autoContact: { ownerMemberId: 'member-current', createdByUserId: 'user-current', onlyNewConversations: true },
       });
+    }
+  });
+
+  it('uses the workspace fallback after the assigned member was removed', async () => {
+    const h = setup();
+    h.prisma.telegramUserAccountIntegration.findFirst.mockResolvedValue({ assignedMember: null });
+    h.prisma.workspaceMember.findFirst.mockResolvedValue({ id: 'fallback', userId: 'fallback-user' });
+    await h.service.recover({ account, handle: h.handle as never, captureQueue: () => [] });
+    for (const [input] of h.batchStore.importDialogs.mock.calls) {
+      expect(input).toMatchObject({ autoContact: { ownerMemberId: 'fallback', createdByUserId: 'fallback-user' } });
     }
   });
 
@@ -373,6 +387,8 @@ it('marks new-peer folder work before import/checkpoint and does not rewrite unc
     }),
   };
   const prisma = {
+    telegramUserAccountIntegration: { findFirst: jest.fn().mockResolvedValue({ assignedMember: null }) },
+    workspaceMember: { findFirst: jest.fn().mockResolvedValue(null) },
     telegramCrmAccountSyncState: {
       findUnique: jest.fn().mockResolvedValue({
         incrementalCheckpoint: JSON.stringify(checkpoint),

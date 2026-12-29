@@ -32,6 +32,7 @@ type BatchContext = {
   autoContact?: {
     ownerMemberId: string | null;
     createdByUserId: string | null;
+    onlyNewConversations?: boolean;
   };
 };
 const serializeCheckpoint = (value: TelegramCrmMtprotoCheckpoint) =>

@@ -31,6 +31,7 @@ export class TelegramCrmDialogBatchWriter {
     autoContact?: {
       ownerMemberId: string | null;
       createdByUserId: string | null;
+      onlyNewConversations?: boolean;
     };
     advanceCheckpoint: (
       tx: Prisma.TransactionClient,
@@ -207,9 +208,26 @@ export class TelegramCrmDialogBatchWriter {
             peer.isBot ? [peer.telegramUserId] : [],
           ),
         );
+        const existingConversationPeers =
+          context.autoContact?.onlyNewConversations && peers.length
+            ? await tx.telegramCrmConversation.findMany({
+                where: {
+                  workspaceId: context.workspaceId,
+                  telegramCrmPeerId: { in: peers.map((peer) => peer.id) },
+                },
+                select: { telegramCrmPeerId: true },
+                distinct: ['telegramCrmPeerId'],
+              })
+            : [];
+        const existingConversationPeerIds = new Set(
+          existingConversationPeers.map((row) => row.telegramCrmPeerId),
+        );
         const unlinkedPeers = context.autoContact
           ? peers.filter(
-              (peer) => !peer.contactId && !botIds.has(peer.telegramUserId),
+              (peer) =>
+                !peer.contactId &&
+                !botIds.has(peer.telegramUserId) &&
+                !existingConversationPeerIds.has(peer.id),
             )
           : [];
         if (unlinkedPeers.length && context.autoContact) {
