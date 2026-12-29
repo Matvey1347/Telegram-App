@@ -2,6 +2,7 @@ import { TelegramSourceType, type TelegramManagedPost } from '@prisma/client';
 import { orderedMtprotoPublishingSources } from '@api/telegram/shared/imports/telegram-publishing-source-order';
 import { parseTelegramCustomEmojiTokens } from '@api/telegram/shared/markup/telegram-custom-emoji-markup';
 import { requiresNativeTelegramRichMessage } from '@api/telegram/shared/markup/telegram-markup';
+import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
 import {
   orderedBotPublishingSources,
   senderKey,
@@ -80,6 +81,34 @@ export function premiumEmojiSender<T extends Source>(
     (delivered ? accounts[0] : undefined);
   if (source && !delivered) delivery.premiumSender = senderKey(source);
   return source;
+}
+
+/**
+ * The rendered post to send. Telegram keeps a custom emoji only with the emoji
+ * its document was made for, and queued posts may still hold the old one for a
+ * channel avatar. The journal keeps the stored text, as for a bot photo.
+ */
+export async function premiumEmojiHtml(
+  prisma: Parameters<typeof normalizeChannelAvatarEmojiAlt>[0],
+  render: {
+    html: string;
+    captionHtml: string;
+    textHtmlParts: string[];
+    followupHtmlParts: string[];
+  },
+) {
+  const { html, captionHtml, textHtmlParts, followupHtmlParts } = render;
+  const delivery = managedPostDeliveryContext.getStore();
+  if (!delivery?.premiumFirst || !delivery.premiumSender)
+    return { html, captionHtml, textHtmlParts, followupHtmlParts };
+  const fix = (part: string) => normalizeChannelAvatarEmojiAlt(prisma, part);
+  const fixAll = (parts: string[] = []) => Promise.all(parts.map(fix));
+  return {
+    html: await fix(html),
+    captionHtml: captionHtml && (await fix(captionHtml)),
+    textHtmlParts: await fixAll(textHtmlParts),
+    followupHtmlParts: await fixAll(followupHtmlParts),
+  };
 }
 
 /**

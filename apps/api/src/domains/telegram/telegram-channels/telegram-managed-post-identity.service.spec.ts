@@ -318,12 +318,13 @@ describe('TelegramManagedPostIdentityService', () => {
   });
 
   it.each([
-    ['RICH_MESSAGE', '📢'],
-    ['MEDIA_WITH_CAPTION', '📢'],
-    ['MEDIA_WITH_CAPTION', '📣'],
+    ['RICH_MESSAGE', '📢', 'BOT'],
+    ['MEDIA_WITH_CAPTION', '📢', 'BOT'],
+    ['MEDIA_WITH_CAPTION', '📣', 'BOT'],
+    ['MEDIA_WITH_CAPTION', '📢', 'MTPROTO'],
   ])(
-    'verifies a Bot API %s (%s) by its exact acknowledged id when the text differs',
-    async (publishMode, alt) => {
+    'verifies a %s (%s) sent via %s by its exact acknowledged id when the text differs',
+    async (publishMode, alt, sourceType) => {
       const photo = publishMode === 'MEDIA_WITH_CAPTION';
       const update = jest.fn().mockResolvedValue({});
       const richMessage = {
@@ -342,7 +343,7 @@ describe('TelegramManagedPostIdentityService', () => {
               telegramChannelId: 'channel',
               status: 'PUBLISHED',
               text: photo ? `![${alt}](tg://emoji?id=42) Post` : '# Heading',
-              sourceType: 'BOT',
+              sourceType,
               sourceId: 'bot',
               sendOperations: photo
                 ? [{ sourceId: 'bot', messageIds: ['10'] }]
