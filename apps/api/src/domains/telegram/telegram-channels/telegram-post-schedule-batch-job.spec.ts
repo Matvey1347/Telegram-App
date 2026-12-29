@@ -5,6 +5,7 @@ import {
   setupBatchSchedule,
 } from './__fixtures__/managed-post-batch-schedule.fixture';
 import { WorkspaceJobStop } from '../../operations/workspace-jobs/workspace-job-registry.service';
+import { TelegramManagedPostGroupBulkService } from './telegram-managed-post-group-bulk.service';
 import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
 import {
   TelegramPostScheduleBatchJob,
@@ -427,6 +428,81 @@ describe('what the job reads about its posts', () => {
         },
       }),
     );
+  });
+});
+
+describe('a group returned to drafts after the job planned its post', () => {
+  it('stays a draft when the job runs again', async () => {
+    const h = setupBatchSchedule(false, 1);
+    const post = h.rows.find(({ id }) => id === 'other-0')!;
+    const copies: { telegramManagedPostId: string; status: string }[] = [];
+    const prisma = {
+      ...h.prisma,
+      postGroup: {
+        findFirst: () =>
+          Promise.resolve({
+            id: 'group',
+            telegramChannelId: 'channel',
+            posts: [{ ...post }],
+          }),
+      },
+      telegramManagedPostRevision: {
+        findMany: () =>
+          Promise.resolve(copies.filter((c) => c.status === 'SCHEDULED')),
+      },
+      $transaction: (work: (tx: unknown) => unknown) =>
+        Promise.resolve(work(prisma)),
+    };
+    const none = {} as never;
+    await new TelegramManagedPostGroupBulkService(
+      prisma as never,
+      { workspace: () => Promise.resolve('workspace') } as never,
+      { normalizePostGroupNumbering: () => Promise.resolve() } as never,
+      { cancelScheduledManagedPost: () => Promise.resolve(undefined) } as never,
+      {
+        createManagedPostRevision: (
+          _tx: unknown,
+          { id, status }: { id: string; status: string },
+        ) => {
+          copies.push({ telegramManagedPostId: id, status });
+          return Promise.resolve();
+        },
+      } as never,
+    ).resetPostGroupToDrafts('user', 'group');
+    expect(post.status).toBe('DRAFT');
+
+    const job = new TelegramPostScheduleBatchJob(prisma as never, none, none);
+    const channel = { workspaceId: 'workspace', telegramChannelId: 'channel' };
+    const result = await job.run(
+      {
+        job: {
+          actorUserId: 'user',
+          subjectId: 'channel',
+          payload: {
+            askedAt: at(0),
+            items: [
+              {
+                postId: 'other-0',
+                title: 'Other',
+                scheduledAt: day(16).toISOString(),
+                previousAt: null,
+              },
+            ],
+          },
+        } as never,
+        checkpoint: () => Promise.resolve(),
+        progress: () => Promise.resolve(),
+      },
+      {
+        bulk: h.service,
+        authorize: () => Promise.resolve(),
+        posts: (ids) => job.readPosts(channel, ids, day(0)),
+      },
+    );
+    expect(post.status).toBe('DRAFT');
+    expect(result.failures?.map(({ error }) => error.code)).toEqual([
+      'TELEGRAM_POST_CHANGED_DURING_SCHEDULING',
+    ]);
   });
 });
 
