@@ -165,6 +165,26 @@ describe("nothing typed is lost without a question", () => {
   const discard = () => fireEvent.click(within(screen.getAllByRole("dialog").at(-1)!).getByRole("button", { name: "Discard changes" }));
   const change = () => { edit("Client"); type("Seller", "m2"); back(); };
 
+  it("keeps the edited seller when a swipe is cancelled in the discard question", () => {
+    open();
+    change();
+    const swipe = (dialog: HTMLElement) => {
+      const handle = dialog.querySelector<HTMLElement>(".nx-menu-grab")!;
+      handle.setPointerCapture = vi.fn();
+      for (const [type, clientY] of [["pointerdown", 10], ["pointermove", 120], ["pointerup", 120]] as const) {
+        fireEvent(handle, Object.assign(new MouseEvent(type, { bubbles: true, clientY }), { isPrimary: true, pointerId: 1 }));
+      }
+    };
+    const sheet = screen.getByRole("dialog");
+    swipe(sheet);
+    expect(asked()).toBeVisible();
+    swipe(screen.getAllByRole("dialog").at(-1)!);
+    expect(screen.getByRole("dialog")).toBe(sheet);
+    expect(props.onClose).not.toHaveBeenCalled();
+    edit("Client");
+    expect(screen.getByLabelText("Seller")).toHaveValue("m2");
+  });
+
   it("closes at once while nothing is typed", () => {
     open();
     fireEvent.click(button("Close"));

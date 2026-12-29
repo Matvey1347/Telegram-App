@@ -1,7 +1,7 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { lazy, useEffect, useRef, useState } from "react";
+import { LazyDealSheet } from "@/components/features/growth/ad-sales/v2/deal-sheet";
 import { Settings } from "lucide-react";
 import { CardActionsMenu, CardMenuLink } from "@/components/ui/card-actions-menu";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
@@ -13,8 +13,8 @@ import { useDayCalendar } from "./use-day-calendar";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 
 // The deal window is large and opens on a tap only.
-const SaleEditor = dynamic(() =>
-  import("@/components/features/telegram/publication-plan-calendar/publication-calendar-event-editor").then((module) => module.PublicationCalendarEventEditor));
+const SaleEditor = lazy(() =>
+  import("@/components/features/telegram/publication-plan-calendar/publication-calendar-event-editor").then((module) => ({ default: module.PublicationCalendarEventEditor })));
 
 /** Home screen of the v2 design. */
 export function TodayV2() {
@@ -31,6 +31,7 @@ export function TodayV2() {
     setSelected(null);
   }, [todayKey]);
   const [saleId, setSaleId] = useState<string | null>(null);
+  const closeSale = () => setSaleId(null);
   const date = new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { weekday: "long", day: "numeric", month: "long", timeZone });
   return (
     <div className={styles.page}>
@@ -46,11 +47,13 @@ export function TodayV2() {
         setSelected(day === today ? null : day);
       }} />
       {saleId && (
-        <SaleEditor
-          event={{ id: saleId, adSaleId: saleId, kind: "AD", channelId: "", scheduledAt: days[0], title: "", slotId: null }}
-          onClose={() => setSaleId(null)}
-          displayCurrency={displayCurrency}
-        />
+        <LazyDealSheet onClose={closeSale}>
+          <SaleEditor
+            event={{ id: saleId, adSaleId: saleId, kind: "AD", channelId: "", scheduledAt: days[0], title: "", slotId: null }}
+            onClose={closeSale}
+            displayCurrency={displayCurrency}
+          />
+        </LazyDealSheet>
       )}
     </div>
   );

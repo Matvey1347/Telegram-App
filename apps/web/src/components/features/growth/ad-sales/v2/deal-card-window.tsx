@@ -3,9 +3,9 @@
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { Skeleton } from "@/components/ui/primitives";
 import { ExitDialog } from "@/components/ui/v2/exit-dialog";
-import { Button, Modal } from "@/components/ui/v2/primitives";
+import { ModalContent } from "@/components/ui/v2/modal";
+import { Button } from "@/components/ui/v2/primitives";
 import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
 import type { AdSaleApplyAllChanges } from "../ad-sale-deal-placement-actions";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
@@ -149,7 +149,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
     {t(missingPosts.length > 1 ? "dealCard.bot.addShared" : "dealCard.bot.addPost")}
   </Button>;
   return (
-    <Modal open stableHeight loading={saving} onClose={root ? close : back}
+    <ModalContent loading={saving} onClose={root ? close : back}
       title={t(overview.leadFields ? "dealCard.leadsTitle" : "dealCard.title")}
       closeLabel={t(root ? "dealCard.close" : "dealCard.back")}
       headerAction={!root && <button type="button" className="!justify-self-end grid size-11 place-items-center -me-3" aria-label={t("dealCard.closeAll")} onClick={close}><X size={20} aria-hidden /></button>}
@@ -181,20 +181,6 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
       <div ref={content} hidden={!root}><DealSummary {...overview} figures={figures} overlaps={overlaps} onView={access.edit ? open : undefined} /></div>
       {children && <NestedWindow>{children}</NestedWindow>}
       <NestedWindow><ExitDialog open={leaving} drafts={false} onSave={() => undefined} onStay={() => setAsking("")} onDiscard={asking === "back" ? leave : exits[asking || "close"]} /></NestedWindow>
-    </Modal>
+    </ModalContent>
   );
-}
-
-/** The same window while the deal loads. */
-export function DealCardLoading({ onClose }: { onClose: () => void }) {
-  const { t } = useDealText();
-  return <Modal open stableHeight onClose={onClose} title={t("dealCard.title")} closeLabel={t("dealCard.close")}>
-    <div role="status" aria-label={t("dealCard.loading")} className="space-y-3">
-      <Skeleton className="mx-auto size-16 rounded-full" />
-      <Skeleton className="mx-auto h-5 w-32" />
-      <Skeleton className="mx-auto h-10 w-44" />
-      <Skeleton className="h-12 w-full rounded-xl" />
-      {[0, 1, 2].map((row) => <Skeleton key={row} className="h-14 w-full rounded-xl" />)}
-    </div>
-  </Modal>;
 }

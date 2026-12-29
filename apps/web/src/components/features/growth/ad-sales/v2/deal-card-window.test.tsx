@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { lazy } from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LazyDealSheet } from "./deal-sheet";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramAdSale } from "@telegram-system/shared";
@@ -47,6 +49,35 @@ beforeEach(() => {
 });
 
 describe("v2 deal window", () => {
+  it("keeps one open sheet while the dashboard editor and the deal load", async () => {
+    let finishLoading!: () => void;
+    const bundle = new Promise<void>((resolve) => { finishLoading = resolve; });
+    const Editor = lazy(async () => {
+      await bundle;
+      return { default: ({ sale }: Pick<Props, "sale">) => card(deal, { sale }) };
+    });
+    const dashboard = (sale: Props["sale"]) => <LazyDealSheet onClose={props.onClose}>
+      <Editor sale={sale} />
+    </LazyDealSheet>;
+    const show = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+    try {
+      const view = render(dashboard(null));
+      const dialog = screen.getByRole("dialog");
+      const sheet = dialog.querySelector("section");
+      expect(within(dialog).getByRole("status")).toBeVisible();
+      await act(async () => finishLoading());
+      expect(screen.getByRole("dialog")).toBe(dialog);
+      view.rerender(dashboard(deal));
+      expect(screen.getByText("Ann Lee")).toBeVisible();
+      expect(within(dialog).getByRole("heading", { name: /10 USD/ })).toHaveFocus();
+      expect(screen.getByRole("dialog")).toBe(dialog);
+      expect(dialog.querySelector("section")).toBe(sheet);
+      expect(show).toHaveBeenCalledTimes(1);
+    } finally {
+      show.mockRestore();
+    }
+  });
+
   it("opens a reserved leads deal with seven linked placements and no lead price yet", () => {
     const sale = { ...deal, dealKind: "LEADS", status: "RESERVED", leadUnitPrice: null, leadCount: null,
       financeSkipped: true, settlementCurrency: "UAH", placements: Array.from({ length: 7 }, (_, index) => ({
