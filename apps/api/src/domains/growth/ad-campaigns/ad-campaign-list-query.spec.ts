@@ -66,7 +66,7 @@ describe('ad campaign server list query', () => {
         'COUNT(*) FILTER (WHERE w."id" IS NOT NULL AND w."joinedCount" IS NULL) > 0 THEN NULL',
       );
       expect(sql).toContain(
-        'SUM(CASE WHEN w."id" IS NULL THEN link."joinedCount" ELSE w."joinedCount" END)',
+        'SUM(LEAST(CASE WHEN w."id" IS NULL THEN link."joinedCount" ELSE w."joinedCount" END, CASE WHEN link."memberLimit" > 0 THEN link."memberLimit" END))',
       );
       expect(sql).toContain('FROM "TelegramInviteLink" link LEFT JOIN "AdCampaignInviteLinkWindow" w');
       expect(sql).toContain(`campaign."id" ${direction}`);

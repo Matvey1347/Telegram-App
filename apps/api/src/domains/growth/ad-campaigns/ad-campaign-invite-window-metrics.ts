@@ -4,7 +4,8 @@ type InviteLinkCounters = {
   id: string;
   joinedCount: number;
   requestedCount: number;
-  memberLimit?: number | null;
+  /** Required, so that a reader that forgets to load it does not compile. */
+  memberLimit: number | null;
   joinedObserved?: boolean | null;
   requestedObserved?: boolean | null;
   joinedObservedAt?: Date | null;

@@ -175,4 +175,24 @@ integration('campaign invite windows in PostgreSQL', () => {
     expect(await sorted()).toEqual([narrowed.id, plain.id]);
     expect(await shown(narrowed.id)).toEqual({ total: 900, links: [[first.id, 900]] });
   });
+
+  it('sorts by the joins the card shows, capped at the member limit of the link', async () => {
+    const limited = await campaign('limited', '2026-12-07');
+    const plain = await campaign('plain', '2026-12-06');
+    const capped = await link(limited.id, 0, 627);
+    await link(plain.id, 0, 100);
+    await db.telegramInviteLink.update({ where: { id: capped.id }, data: { memberLimit: 50 } });
+
+    expect(await shown(limited.id)).toEqual({ total: 50, links: [[capped.id, 50]] });
+    const sorted = (sort: 'joined_desc' | 'joined_asc') => db.$queryRaw<{ id: string }[]>(
+      buildAdCampaignPageIdQuery(workspaceId, { sort }, 0, 10),
+    ).then((rows) => rows.map((row) => row.id));
+    expect(await sorted('joined_desc')).toEqual([plain.id, limited.id]);
+    expect(await sorted('joined_asc')).toEqual([limited.id, plain.id]);
+    // A window set by hand is capped the same way.
+    await window(limited.id, capped.id, 0, 'set-by-user');
+    await db.adCampaignInviteLinkWindow.updateMany({ where: { adCampaignId: limited.id }, data: { joinedCount: 300 } });
+    expect(await shown(limited.id)).toEqual({ total: 50, links: [[capped.id, 50]] });
+    expect(await sorted('joined_desc')).toEqual([plain.id, limited.id]);
+  });
 });
