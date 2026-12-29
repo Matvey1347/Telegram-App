@@ -363,7 +363,7 @@ describe('bot requests from an ad created through the app to its card', () => {
       adCampaign: { create },
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
       advertisingSource: { findMany: jest.fn().mockResolvedValue([]) },
-      telegramInviteLink: { updateMany: jest.fn() },
+      telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
       adCampaignPromo: { deleteMany: jest.fn() },
       transaction: { upsert: jest.fn() },
     };
