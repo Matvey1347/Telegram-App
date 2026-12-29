@@ -1,7 +1,7 @@
 "use client";
 
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
-import { FrameLabel, framedName, useFrameLabel, type FrameLabelProps } from "./field-frame";
+import { FrameLabel, framedName, useFieldName, useFrameLabel, type FrameLabelProps } from "./field-frame";
 import { OptionIcon, SelectOptionActions, contentMenuWidth, floatingMenuStyle } from "./select-shared";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
@@ -90,6 +90,7 @@ export function CustomSelect({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const label = useFrameLabel(frameLabel, ariaLabel);
+  const fieldName = useFieldName();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
@@ -188,7 +189,7 @@ export function CustomSelect({
       <button
         ref={triggerRef}
         type="button"
-        aria-label={framedName(ariaLabel, label, selected?.label ?? placeholder ?? ui.select)}
+        aria-label={framedName(ariaLabel, label ?? fieldName, selected?.label ?? placeholder ?? ui.select)}
         disabled={disabled}
         onClick={() => {
           if (open) resetSearch();
