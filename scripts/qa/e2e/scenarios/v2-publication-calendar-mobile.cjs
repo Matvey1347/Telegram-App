@@ -8,7 +8,7 @@ module.exports = {
     await db.telegramPublicationSchedule.create({ data: {
       workspaceId, isDefault: true, name: marker + ' Очень длинное название расписания публикаций для проверки',
     } });
-    for (const width of [390, 1440]) {
+    for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${ORIGIN}/new/publication-calendar`);
       const period = page.getByRole('button', { name: 'Сколько показать' });
@@ -25,6 +25,8 @@ module.exports = {
       const label = create.locator('span');
       assert.equal(await label.innerText(), 'Новое расписание');
       assert.ok(await label.isVisible(), `create label is visible at ${width}px`);
+      const title = page.getByRole('heading', { name: 'Расписания публикаций' });
+      assert.ok(await title.evaluate((node) => node.scrollWidth <= node.clientWidth), `dialog title fits at ${width}px`);
       const box = await create.boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= width, `create button fits at ${width}px`);
     }
