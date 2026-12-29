@@ -7,6 +7,9 @@ import { ToastProvider } from "@/providers/toast-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { TelegramPostWorkspace } from "./telegram-post-workspace";
 
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJobs: () => ({ track: vi.fn() }),
+}));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/telegram-posts/channel/editor",
   useSearchParams: () => new URLSearchParams(),

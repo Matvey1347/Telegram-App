@@ -593,6 +593,7 @@ const common = {
   "workspaceJobs.kind.ad_sale.cancel_publications": "Отмена публикаций сделки",
   "workspaceJobs.kind.cross_promotion.schedule": "Планирование взаимопиара",
   "workspaceJobs.kind.cross_promotion.remove": "Удаление взаимопиара",
+  "workspaceJobs.kind.posts.schedule_batch": "Планирование публикаций",
   "workspaceJobs.queued": "Ждёт в очереди…",
   "workspaceJobs.stopping": "Останавливаю…",
   "workspaceJobs.phase.VALIDATING": "Проверяю данные",

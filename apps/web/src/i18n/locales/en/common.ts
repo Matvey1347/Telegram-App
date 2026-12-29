@@ -534,6 +534,7 @@ const common = {
   "workspaceJobs.kind.ad_sale.cancel_publications": "Cancelling the publications of a sale",
   "workspaceJobs.kind.cross_promotion.schedule": "Scheduling mutual promotion",
   "workspaceJobs.kind.cross_promotion.remove": "Deleting mutual promotion",
+  "workspaceJobs.kind.posts.schedule_batch": "Scheduling posts",
   "workspaceJobs.queued": "Waiting in the queue…",
   "workspaceJobs.stopping": "Stopping…",
   "workspaceJobs.phase.VALIDATING": "Checking the data",

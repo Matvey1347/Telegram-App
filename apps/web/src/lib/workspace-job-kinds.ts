@@ -89,12 +89,34 @@ const adSaleEdit: WorkspaceJobKindPresentation = {
   ],
 };
 
+/** Posts of one channel that got another time or lost it. */
+const channelPosts = (title: TranslationKey): WorkspaceJobKindPresentation => ({
+  title,
+  refresh: ({ subject }) => [
+    ...(subject
+      ? [
+          telegramPostKeys.managedLists(subject.id),
+          telegramPostKeys.managedCalendar(subject.id),
+          telegramPostKeys.postGroups(subject.id),
+          telegramPostKeys.linkTargets(subject.id),
+          telegramPostKeys.plannerFormats(subject.id),
+          telegramPostKeys.plannerSlots(subject.id),
+          ["telegram-ad-availability", "telegram-posts-overlay", subject.id],
+        ]
+      : [telegramPostKeys.managedRoot(), telegramPostKeys.managedCalendarRoot()]),
+    telegramPublicationScheduleKeys.occurrencesRoot(),
+    telegramPublicationScheduleKeys.occurrencesByChannelsRoot(),
+    telegramPublicationScheduleKeys.calendarRoot(),
+  ],
+});
+
 export const workspaceJobKinds: Partial<
   Record<WorkspaceJobKind, WorkspaceJobKindPresentation>
 > = {
   "ad_sale.checkout": adSaleCheckout,
   "ad_sale.cancel_publications": adSaleCancellation,
   "ad_sale.edit": adSaleEdit,
+  "posts.schedule_batch": channelPosts("workspaceJobs.kind.posts.schedule_batch"),
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,

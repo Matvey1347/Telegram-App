@@ -96,6 +96,18 @@ describe("workspaceJobKinds", () => {
     expect(changed.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(changed.map(() => true));
   });
 
+  it("refreshes the lists and calendars of the channel whose posts were planned", async () => {
+    const changed = [telegramPostKeys.managedList("c1", {}), telegramPostKeys.managedCalendar("c1"), telegramPostKeys.postGroups("c1"), telegramPostKeys.linkTargets("c1"), telegramPublicationScheduleKeys.calendarRoot()];
+    const untouched = [telegramPostKeys.managedList("c2", {}), telegramPostKeys.postGroups("c2")];
+    const client = new QueryClient();
+    for (const key of [...changed, ...untouched]) client.setQueryData(key, []);
+    const job = { subject: { type: "TELEGRAM_CHANNEL", id: "c1", title: "" } } as WorkspaceJob;
+    for (const queryKey of workspaceJobKinds["posts.schedule_batch"]?.refresh(job) ?? []) await client.invalidateQueries({ queryKey });
+    const stale = (key: readonly unknown[]) => client.getQueryState(key)?.isInvalidated;
+    expect(changed.map(stale)).toEqual(changed.map(() => true));
+    expect(untouched.map(stale)).toEqual(untouched.map(() => false));
+  });
+
   it("refreshes what a scheduled mutual promotion changes: plans, channels and the calendar", async () => {
     const client = new QueryClient();
     const changed = [
