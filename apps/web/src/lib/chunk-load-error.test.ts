@@ -17,5 +17,7 @@ describe("recovering a missing chunk", () => {
   it("removes URLs and credentials from diagnostic messages", () => {
     expect(safeErrorMessage("Loading chunk https://example.test/a?token=secret failed; token=secret Bearer abc123")).toBe("Loading chunk failed");
     expect(safeErrorMessage("Password is abcd1234")).toBe("[redacted]");
+    expect(safeErrorMessage("Minified React error #418; token=secret")).toBe("Minified React error #418");
+    expect(safeErrorMessage("undefined is not an object (evaluating secret.token)")).toBe("undefined is not an object");
   });
 });

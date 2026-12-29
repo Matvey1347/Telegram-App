@@ -1,10 +1,12 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { reportBoundaryError } from "./error-recovery";
 
-const log = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock("@/lib/api", () => ({ applicationLogsApi: { createClientLog: log } }));
+afterEach(() => vi.unstubAllGlobals());
 
-it("reports a redacted error and build version through the existing log endpoint", async () => {
+it("reports a safe diagnostic and build version through the existing log endpoint, even during navigation", async () => {
+  const fetchLog = vi.fn<typeof fetch>(async () => new Response(null, { status: 201 }));
+  vi.stubGlobal("fetch", fetchLog);
   await reportBoundaryError(new Error("Loading chunk https://example.test/a?token=abc failed; token=secret"));
-  expect(log).toHaveBeenCalledWith({ message: "Error: Loading chunk failed", metadata: { source: "error-boundary", buildVersion: expect.any(String) } });
+  expect(fetchLog).toHaveBeenCalledWith(expect.stringMatching(/\/application-logs\/client$/), expect.objectContaining({ method: "POST", credentials: "include", keepalive: true }));
+  expect(JSON.parse(String(fetchLog.mock.calls[0][1]?.body))).toEqual({ message: "Error: Loading chunk failed", metadata: { source: "error-boundary", buildVersion: expect.any(String) } });
 });

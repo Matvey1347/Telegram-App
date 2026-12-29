@@ -49,3 +49,11 @@ it("automatically reloads a failed chunk only once in the session", async () => 
   await waitFor(() => expect(screen.getByText("Something went wrong.")).toBeInTheDocument());
   expect(reloadPage).toHaveBeenCalledTimes(1);
 });
+
+it("does not consume the automatic retry while offline", async () => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValueOnce(false);
+  render(<AppError error={new Error("Loading chunk 42 failed")} reset={vi.fn()} />);
+  await waitFor(() => expect(screen.getByText("Something went wrong.")).toBeInTheDocument());
+  expect(reloadPage).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem("nexeloq-chunk-reload")).toBeNull();
+});

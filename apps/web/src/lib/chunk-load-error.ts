@@ -20,5 +20,10 @@ export function safeErrorMessage(value: string) {
   if (/Loading chunk .* failed|ChunkLoadError/i.test(value)) return "Loading chunk failed";
   if (/Failed to fetch dynamically imported module/i.test(value)) return "Failed to fetch dynamically imported module";
   if (/Importing a module script failed/i.test(value)) return "Importing a module script failed";
+  const react = value.match(/Minified React error #(\d+)/i);
+  if (react) return `Minified React error #${react[1]}`;
+  if (/undefined is not an object/i.test(value)) return "undefined is not an object";
+  if (/is not a function/i.test(value)) return "value is not a function";
+  if (/Cannot read properties of (undefined|null)/i.test(value)) return "Cannot read properties of null or undefined";
   return "[redacted]";
 }

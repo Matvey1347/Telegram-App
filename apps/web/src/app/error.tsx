@@ -11,15 +11,17 @@ import styles from "./error.module.css";
 export default function AppError({ error, reset }: { error?: Error; reset: () => void }) {
   const [theme, setTheme] = useState<"light" | "dark" | null>(null);
   const reported = useRef<Error | undefined>(undefined);
+  const pendingReload = useRef(false);
   useEffect(() => {
     if (!error || reported.current === error) return;
     reported.current = error;
     const reporting = reportBoundaryError(error);
     let reload = false;
-    try { reload = claimChunkReload(error, window.sessionStorage); } catch { /* Storage may be disabled. */ }
+    try { reload = navigator.onLine !== false && claimChunkReload(error, window.sessionStorage); } catch { /* Storage may be disabled. */ }
     if (reload) {
+      pendingReload.current = true;
       // Give the existing log endpoint a short chance to receive the error before leaving the page.
-      void Promise.race([reporting, new Promise((resolve) => setTimeout(resolve, 500))]).then(reloadPage);
+      void Promise.race([reporting, new Promise((resolve) => setTimeout(resolve, 500))]).then(() => { if (pendingReload.current) reloadPage(); });
     }
   }, [error]);
   useEffect(() => {
@@ -43,7 +45,14 @@ export default function AppError({ error, reset }: { error?: Error; reset: () =>
       <p>Попробуйте ещё раз или вернитесь назад.</p>
       <div className={styles.actions}>
         <button type="button" onClick={reloadPage}>Повторить</button>
-        <button type="button" onClick={() => window.history.length > 1 ? window.history.back() : window.location.assign("/new")}>Назад</button>
+        <button type="button" onClick={() => {
+          pendingReload.current = false;
+          // The router may be the failed component; start a fresh document.
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+          if (window.history.length <= 1) return window.location.assign("/new");
+          window.addEventListener("popstate", reloadPage, { once: true });
+          window.history.back();
+        }}>Назад</button>
       </div>
     </div>
   </main>;
