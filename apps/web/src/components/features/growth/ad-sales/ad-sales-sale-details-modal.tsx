@@ -1,6 +1,7 @@
 "use client";
 
 import { currencyLabel } from "@/lib/features/finance/currency-label";
+import { saleRevision } from "./ad-sales-sale-revision";
 import { DealKindSwitch, DealLeadFields, pricingDraft, useDealPricing, useRememberedLeadPrice } from "./deal-pricing";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -140,14 +141,6 @@ export function SaleDetailsModal(props: SaleDetailsModalProps) {
     </Modal>
   );
   return <LoadedSaleDetailsModal key={props.sale.id} {...props} sale={props.sale} />;
-}
-
-function saleRevision(sale: TelegramAdSale) {
-  return JSON.stringify([
-    sale.updatedAt,
-    sale.placements.map(({ id, updatedAt, status }) => [id, updatedAt, status]),
-    (sale.payments ?? []).map(({ id, updatedAt, status }) => [id, updatedAt, status]),
-  ]);
 }
 
 function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramAdSale }) {

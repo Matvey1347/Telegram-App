@@ -126,6 +126,24 @@ describe("CrossPromotionPlanCard", () => {
     expect(screen.getByRole("button", { name: /Add post.*Channel other/ })).toBeDisabled();
     expect(screen.getByText("The addition was interrupted. Check the post and time before retrying this publication.")).toBeVisible();
   });
+
+  it("opens the specific partner debt to add its promo", () => {
+    const pending = { id: "partner-debt", side: "PARTNER" as const, placements: [], targetChannelId: "outside", channelTitles: { outside: "Partner channel" }, createdAt: plan.createdAt };
+    const complete = vi.fn();
+    render(<CrossPromotionPlanCard plan={{ ...plan, pendingPlacements: [pending] }} onEdit={vi.fn()} onDelete={vi.fn()} onDismissPending={vi.fn()} onCompletePending={complete} v2 />);
+    fireEvent.click(screen.getByRole("button", { name: /Add post.*Partner channel/ }));
+    expect(complete).toHaveBeenCalledWith(pending);
+  });
+
+  it("offers partner completion without permission to schedule posts", () => {
+    const pendingPlacements = [
+      { id: "mine", side: "MINE" as const, placements: [], createdAt: plan.createdAt },
+      { id: "partner", side: "PARTNER" as const, placements: [], createdAt: plan.createdAt },
+    ];
+    render(<CrossPromotionPlanCard plan={{ ...plan, pendingPlacements }} onEdit={vi.fn()} onDelete={vi.fn()} onDismissPending={vi.fn()} onCompletePending={vi.fn()} canSchedule={false} v2 />);
+    expect(screen.getAllByRole("button", { name: /Add post/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Add post.*Partner publication/ })).toBeVisible();
+  });
   it("shows channel names supplied with a debt even when the channel is not in the plan's results", () => {
     const pending = { id: "pending", side: "PARTNER" as const, placements: [], targetChannelId: "outside", channelTitles: { outside: "Partner channel" }, createdAt: plan.createdAt };
     render(<CrossPromotionPlanCard plan={{ ...plan, pendingPlacements: [pending] }} onEdit={vi.fn()} onDelete={vi.fn()} onDismissPending={vi.fn()} v2 />);

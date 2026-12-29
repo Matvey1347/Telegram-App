@@ -3,11 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { boardDays, boardRange, calendarItems, chosenFormat, formatCheck } from "./day-calendar-model";
+import { boardDays, boardRange, boardStripDays, calendarItems, chosenFormat, formatCheck } from "./day-calendar-model";
 import { useChannelOrder } from "./use-channel-order";
 import { useDayCalendar } from "./use-day-calendar";
 
-const read = vi.hoisted(() => vi.fn(() => ({})));
+const read = vi.hoisted(() => vi.fn((..._args: unknown[]) => ({})));
 const listOptions = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({ telegramChannelNetworksApi: { listOptions } }));
 // The real hook, wrapped so that one test can stand in for it.
@@ -35,6 +35,12 @@ const publication = (over: Partial<DashboardPublication>): DashboardPublication 
 });
 
 describe("day calendar", () => {
+  it("keeps five past days before today in the day-board strip", () => {
+    expect(boardStripDays("UTC", new Date("2026-12-29T11:00:00Z"))).toEqual([
+      "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28",
+      "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02",
+    ]);
+  });
   it("reads five whole local days, also over a clock change", () => {
     const days = boardDays("Europe/Kyiv", new Date("2026-10-22T22:30:00Z"));
     expect(days).toEqual(["2026-10-23", "2026-10-24", "2026-10-25", "2026-10-26", "2026-10-27"]);
@@ -85,7 +91,7 @@ describe("day calendar", () => {
 });
 
 describe("board channels", () => {
-  const board = (skip?: number) => renderHook(() => useDayCalendar(skip), {
+  const board = (skip?: number, selected?: string | null) => renderHook(() => useDayCalendar(skip, selected), {
     wrapper: ({ children }: { children: ReactNode }) =>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>,
   });
@@ -95,6 +101,20 @@ describe("board channels", () => {
     const [first, second] = [board().result.current.days, board(5).result.current.days];
     expect(new Set([...first, ...second]).size).toBe(10);
     expect(Date.parse(second[0]) - Date.parse(first.at(-1)!)).toBe(86_400_000);
+  });
+
+  it("fetches five days from the selected past day", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-29T11:00:00Z"));
+      const defaultWindow = board().result.current;
+      expect(defaultWindow.days).toHaveLength(5);
+      expect(read.mock.calls.at(-1)?.[2]).toEqual({ from: "2026-12-29T00:00:00.000Z", to: "2027-01-03T00:00:00.000Z" });
+
+      const past = board(undefined, "2026-12-28").result.current;
+      expect(past.days[0]).toBe("2026-12-28");
+      expect(read.mock.calls.at(-1)?.[2]).toEqual({ from: "2026-12-28T00:00:00.000Z", to: "2027-01-02T00:00:00.000Z" });
+    } finally { vi.useRealTimers(); }
   });
 
   it("keeps a selected date when today changes at midnight", () => {
