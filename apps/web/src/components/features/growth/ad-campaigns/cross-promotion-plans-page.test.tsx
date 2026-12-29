@@ -92,13 +92,14 @@ vi.mock("./promo-form-modal", () => ({
   PromoFormModal: ({ open, title }: { open: boolean; title: string }) => open ? <div role="dialog" aria-label={title} /> : null,
 }));
 vi.mock("./cross-promotion-plan-card", () => ({
-  CrossPromotionPlanCard: ({ plan, onSendToBot, onEdit, onResume, onDelete, onOpenPromo }: {
+  CrossPromotionPlanCard: ({ plan, onSendToBot, onEdit, onResume, onDelete, onOpenPromo, onDismissPending }: {
     plan: CrossPromotionPlan;
     onSendToBot: (plan: CrossPromotionPlan) => void;
     onEdit: (plan: CrossPromotionPlan) => void;
     onResume?: (plan: CrossPromotionPlan) => void;
     onDelete?: () => void;
     onOpenPromo: (id: string) => void;
+    onDismissPending?: (pending: NonNullable<CrossPromotionPlan["pendingPlacements"]>[number]) => void;
   }) => (
     <>
       <button onClick={() => onSendToBot(plan)} aria-label="Send confirmation to bot">{plan.title}</button>
@@ -106,6 +107,7 @@ vi.mock("./cross-promotion-plan-card", () => ({
       <button onClick={() => onResume?.(plan)}>Continue {plan.id}</button>
       <button onClick={() => onDelete?.()}>Delete {plan.id}</button>
       <button onClick={() => onOpenPromo("promo-1")}>Open promo</button>
+      {plan.pendingPlacements?.map((pending) => <button key={pending.id} onClick={() => onDismissPending?.(pending)}>Dismiss {pending.id}</button>)}
     </>
   ),
 }));
@@ -130,6 +132,38 @@ describe("CrossPromotionPlansPage query loading", () => {
     vi.spyOn(crossPromotionPlansApi, "listAll").mockResolvedValue([]);
     vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([]);
     vi.spyOn(telegramChannelNetworksApi, "listOptions").mockResolvedValue([]);
+  });
+
+  it("confirms before dismissing one pending publication and uses the returned plan", async () => {
+    vi.spyOn(sectionTabs, "useIsV2").mockReturnValue(true);
+    const pending = { id: "pending-1", side: "PARTNER" as const, placements: [], createdAt: "2026-09-13T10:00:00.000Z" };
+    const plan = { id: "plan-1", title: "Exchange", kind: "DIRECT_MUTUAL", status: "ACTIVE", pendingPlacements: [pending] } as unknown as CrossPromotionPlan;
+    const updated = { ...plan, pendingPlacements: [] };
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValueOnce([plan]).mockResolvedValue([updated]);
+    const dismiss = vi.spyOn(crossPromotionPlansApi, "dismissPending").mockResolvedValue(updated);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} /></QueryClientProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Dismiss pending-1" }));
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(screen.getByText(/Exchange · Partner publication 1/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "No longer needed" }));
+    await waitFor(() => expect(dismiss).toHaveBeenCalledWith("plan-1", "pending-1", "Publication removed"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Dismiss pending-1" })).not.toBeInTheDocument());
+  });
+
+  it("refreshes the plan if another session has already closed the debt", async () => {
+    vi.spyOn(sectionTabs, "useIsV2").mockReturnValue(true);
+    const pending = { id: "pending-1", side: "PARTNER" as const, placements: [], createdAt: "2026-09-13T10:00:00.000Z" };
+    const plan = { id: "plan-1", title: "Exchange", kind: "DIRECT_MUTUAL", status: "ACTIVE", pendingPlacements: [pending] } as unknown as CrossPromotionPlan;
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValueOnce([plan]).mockResolvedValue([{ ...plan, pendingPlacements: [] }]);
+    vi.spyOn(crossPromotionPlansApi, "dismissPending").mockRejectedValue(new Error("409"));
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} /></QueryClientProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Dismiss pending-1" }));
+    await userEvent.click(screen.getByRole("button", { name: "No longer needed" }));
+    await waitFor(() => expect(crossPromotionPlansApi.listAll).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Dismiss pending-1" })).not.toBeInTheDocument());
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(pushToast).not.toHaveBeenCalledWith("409", "error");
   });
 
   it.each([

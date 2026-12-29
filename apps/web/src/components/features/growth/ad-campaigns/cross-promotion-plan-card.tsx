@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarClock, Eye, RefreshCw, Send, UserPlus, UsersRound, type LucideIcon } from "lucide-react";
-import type { CrossPromotionPlan } from "@telegram-system/shared";
+import type { CrossPromotionPendingPlacement, CrossPromotionPlan } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramChannelAvatarList } from "@/components/features/telegram/telegram/telegram-channel-avatar-list";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
@@ -14,6 +14,7 @@ import { PromotionTypeBadge } from "./cross-promotion-create-steps";
 import { placementDayMonth, placementDisplayTitle } from "./placement-link-name";
 import { MutualPromotionFolderStatusBadge } from "./mutual-promotion/mutual-promotion-folder-status-badge";
 import { useUiText } from "@/i18n/ui-text";
+import { pendingPlacementLabel } from "./pending-placement-label";
 
 export function CrossPromotionPlanCard({
   plan,
@@ -23,6 +24,7 @@ export function CrossPromotionPlanCard({
   onSendToBot,
   sendingToBot,
   onOpenPromo,
+  onDismissPending,
   v2 = false,
 }: {
   plan: CrossPromotionPlan;
@@ -32,6 +34,7 @@ export function CrossPromotionPlanCard({
   onSendToBot?: (plan: CrossPromotionPlan) => void;
   sendingToBot?: boolean;
   onOpenPromo?: (promoId: string) => void;
+  onDismissPending?: (pending: CrossPromotionPendingPlacement) => void;
   v2?: boolean;
 }) {
   const tx = useUiText();
@@ -157,9 +160,17 @@ export function CrossPromotionPlanCard({
       </div>
 
       {v2 && pending.length > 0 ? (
-        <p className="pointer-events-none relative mx-4 mt-3 text-xs text-amber-200">
-          {tx("Remaining: mine {mine}, partner {partner}", { mine, partner })}
-        </p>
+        <div className="pointer-events-none relative mx-4 mt-3 text-xs text-amber-200">
+          <p className="pointer-events-none">{tx("Remaining: mine {mine}, partner {partner}", { mine, partner })}</p>
+          {pending.some((item) => item.placements.length > 0) ? <p className="pointer-events-none mt-1 text-neutral-400">{tx("The suggested time is not reserved.")}</p> : null}
+          {onDismissPending && canEdit ? pending.map((item) => {
+            const label = pendingPlacementLabel(plan, item, tx, workspaceTimezone);
+            return <div key={item.id} className="mt-1 flex flex-wrap items-center justify-between gap-2 text-neutral-300">
+              <span>{label}</span>
+              <button type="button" disabled={Boolean(plan.activeJob)} className="pointer-events-auto rounded text-amber-200 underline focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50" aria-label={`${tx("No longer needed")}: ${label}`} onClick={() => onDismissPending(item)}>{tx("No longer needed")}</button>
+            </div>;
+          }) : null}
+        </div>
       ) : null}
 
       {plan.additionInterrupted ? (

@@ -81,8 +81,8 @@ profiles:
 See [Finance setup](docs/setup/FINANCE_SETUP.md) for the port map, local
 commands and separate Railway/Neon requirements.
 
-For infrastructure investigation, check existing Railway CLI login and connected
-Vercel access before requesting authentication. Use
+For infrastructure investigation, check existing Railway CLI login before
+requesting authentication. Use
 `npx --yes @railway/cli login` for Railway; do not store its API token in the
 project environment. A
 Neon database URL provides database access but is not a Neon management API
