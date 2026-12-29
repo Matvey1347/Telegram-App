@@ -16,6 +16,10 @@ const refused = (error: unknown) =>
   Number(error.response?.status) >= 400 &&
   Number(error.response?.status) < 500;
 
+/** The server may have taken the work although this page did not hear it. */
+export const answerLost = (error: unknown) =>
+  !refused((error as Error | null)?.cause ?? error);
+
 /**
  * Hands work to the server as a job and the job to the shared job layer, which
  * shows the progress whether or not this page stays open. `request` names
