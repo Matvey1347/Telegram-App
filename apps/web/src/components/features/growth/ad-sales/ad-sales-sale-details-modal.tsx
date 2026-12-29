@@ -8,7 +8,7 @@ import type { TelegramAdPlacementPostPlan, TelegramAdProduct, TelegramAdSale, Te
 import { useDealText } from "../use-deal-text";
 import { canonicalTelegramUsername } from "../crm/crm-client-field";
 import { savedBuyer } from "./ad-sale-buyer";
-import { adFormatRequest, pickFormat, placementFormatId, withEveryFeed } from "./ad-format-choice";
+import { adFormatRequest, pickFormat, placementFormatChoices, placementFormatId, withEveryFeed } from "./ad-format-choice";
 import { type SaleActionKey } from "./sale-status-actions";
 import { Modal, ModalBackButton } from "@/components/ui/primitives";
 import type { Account, TelegramChannel } from "@/lib/api";
@@ -346,6 +346,9 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
                 (candidate) => candidate.name === changes.formatName,
               )
             : undefined;
+        const soldProduct = placement && props.productsByChannelId[placement.telegramChannelId]?.find(
+          (candidate) => candidate.id === placement.telegramAdProductId,
+        );
         if (changes.formatName && !product) {
           throw new Error(t("dealCard.error.formatUnavailable", { format: changes.formatName }));
         }
@@ -357,7 +360,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           }),
           // What is already out keeps the format it was sold in.
           ...(product && placement && canCancelPlacement(placement)
-            ? { telegramAdProductId: pickFormat(placement, product.id, productsByChannelId[placement.telegramChannelId] ?? []) } : {}),
+            ? { telegramAdProductId: soldProduct?.name === changes.formatName ? placementFormatId(placement) : pickFormat(placement, product.id, productsByChannelId[placement.telegramChannelId] ?? []) } : {}),
           ...(changes.topMinutes && placement && canCancelPlacement(placement) ? { topDurationMinutes: changes.topMinutes } : {}),
         };
       });
@@ -692,7 +695,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     currency,
     channelName: channels.get(placement.telegramChannelId)?.title ?? t("dealCard.channelFallback"),
     channelPhotoUrl: channels.get(placement.telegramChannelId)?.photoUrl ?? null,
-    products: productsByChannelId[placement.telegramChannelId] ?? [],
+    products: placementFormatChoices(productsByChannelId[placement.telegramChannelId] ?? [], props.productsByChannelId[placement.telegramChannelId] ?? [], placement, v2),
     onChange: changePlacement,
     onLoadPosts: () => props.onLoadPlacementPosts?.(placement) ?? Promise.resolve([]),
     onSave: (managedPostDraft, postAttachment, postPlan) => save(placement.id, managedPostDraft, postAttachment, undefined, postPlan),

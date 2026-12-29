@@ -101,13 +101,6 @@ export type TelegramAdSaleDraft = {
   updatedAt: string;
 };
 
-export type TelegramAdSaleCheckoutWorkflowFailure = {
-  placementId: string;
-  channelId: string;
-  operation: "CREATE_POST" | "SCHEDULE_POST";
-  message: string;
-};
-
 /** Error code: the key was already used by a sale with other answers. */
 export const AD_SALE_CHECKOUT_KEY_USED = "AD_SALE_CHECKOUT_KEY_USED";
 /** Error code: the sale of this key is recorded with the same answers, but not with the post of the request. */
@@ -139,17 +132,6 @@ export type TelegramAdSaleCheckoutAdmission = {
   /** `null` until the job has finished. */
   result: TelegramAdSaleCheckoutJobResult | null;
   replayed: boolean;
-};
-
-export type TelegramAdSaleCheckoutWorkflowResponse = {
-  sale: TelegramAdSale;
-  summary: {
-    total: number;
-    successful: number;
-    failed: number;
-    skipped: number;
-  };
-  failures: TelegramAdSaleCheckoutWorkflowFailure[];
 };
 
 /** The format fields are the same choice as at the sale; sent only when the format changes. */

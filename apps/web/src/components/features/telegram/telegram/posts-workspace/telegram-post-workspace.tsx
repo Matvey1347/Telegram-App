@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import {
   TelegramPostsPageTabHead,
   TelegramPostsViewNavigation,
@@ -9,6 +10,7 @@ import {
   Modal,
   Input,
   Button,
+  LoadingState,
 } from "@/components/ui/primitives";
 import { telegramChannelsApi } from "@/lib/api";
 import { workspaceKeys, telegramPostKeys } from "@/lib/query-keys";
@@ -19,6 +21,7 @@ import {
   AiPostingPage,
   TelegramPostPreview,
 } from "./telegram-post-workspace-lazy-views";
+import { usePostsAccess } from "../use-posts-access";
 import { MovePostModal } from "../managed-post-move-modal";
 import { invalidateManagedPostScheduleReadsForChannels } from "../managed-post-cache";
 import { Plus } from "lucide-react";
@@ -74,6 +77,14 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
     autoPlannerBusy,
   } = model;
 
+  const access = usePostsAccess();
+  const aiPostingClosed = access.loaded && !access.aiPosting && postView === "ai-posting";
+  useEffect(() => {
+    if (aiPostingClosed) changePostView("calendar");
+    // `changePostView` is a new function on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiPostingClosed]);
+
   const viewNavigation = (
     <TelegramPostsViewNavigation
       view={postView}
@@ -101,9 +112,9 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
       {postView !== "ai-posting" && (
         <div className="mb-4 flex flex-wrap items-center gap-3">
           {viewNavigation}
-          <Button type="button" className="ml-auto" onClick={onRequestNewPost}>
+          {access.create ? <Button type="button" className="ml-auto" onClick={onRequestNewPost}>
             <Plus size={16} /> {t("telegram.posts.newPost")}
-          </Button>
+          </Button> : null}
         </div>
       )}
       <TelegramCalendarImportModal model={model} />
@@ -200,7 +211,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
           );
         }}
       />
-      {postView === "ai-posting" ? (
+      {postView === "ai-posting" && !access.aiPosting ? <LoadingState /> : postView === "ai-posting" ? (
         <AiPostingPage
           viewNavigation={viewNavigation}
           channelId={channelId}

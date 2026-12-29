@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import calendar from "@/i18n/locales/en/telegram/posts/calendar";
 import { TelegramPostCalendarDay } from "./telegram-post-calendar-day";
 
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
 type Model = Parameters<typeof TelegramPostCalendarDay>[0]["model"];

@@ -26,7 +26,7 @@ import {
 } from "./ad-sale-placement-draft";
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import { useAdSaleQuotePreview } from "./ad-sale-quote-preview";
-import { activePostLinks, creativeProblem, placementLinkId } from "./ad-sale-client-link";
+import { creativeProblem, placementLinkId } from "./ad-sale-client-link";
 import { useOwnLinks } from "./use-own-links";
 import { useLeadsDefaultChannels } from "./use-leads-default-channels";
 import {
@@ -82,7 +82,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   });
   // prettier-ignore
   const {
-    leads, setLeads, leadPricing, setLeadPricing, clientLink: savedLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,
@@ -108,7 +108,6 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     networkPricing,
     trackSellerChoice: clientByName,
   });
-  const clientLink = activePostLinks(savedLink, placements);
   const chooseLeads = useLeadsDefaultChannels({ leads, setLeads, draftId, channelSelectionMode, setChannelSelectionMode,
     selectedNetworkId, selectedChannelIds, setSelectedChannelIds, slotChannelId: initialChannelId }, channels);
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);

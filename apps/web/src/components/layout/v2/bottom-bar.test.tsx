@@ -37,10 +37,10 @@ describe("＋ actions", () => {
     expect(createMenuFor(undefined)).toEqual([]);
   });
 
-  // Each key is the one the API requires to create that record.
+  // Each key is the one the API requires to create that record; paid requests need the right to edit a sale too.
   it.each([
     ["adSales.sales.create", ["sale"]],
-    ["adSales.sales.registerPayment", ["pay-leads"]],
+    ["adSales.sales.registerPayment", []],
     ["advertising.create", ["mutual-promotion"]],
     ["posts.create", []],
     ["finance.create", ["finance"]],

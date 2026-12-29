@@ -5,6 +5,7 @@ import { Clock3, FileText, Sparkles } from "lucide-react";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import { SectionTabs, useIsV2 } from "@/components/layout/v2/section-tabs";
 import { PUBLICATION_SUMMARY_PATH } from "@/lib/features/telegram/telegram-posts-url";
+import { usePostsAccess } from "./use-posts-access";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
 
@@ -51,8 +52,9 @@ export function TelegramPostsViewNavigation({
   const tx = useUiText();
   const v2 = useIsV2();
   const i18n = useOptionalI18n();
+  const { aiPosting } = usePostsAccess();
   const tabs = [
-    { view: "ai-posting" as const, icon: Sparkles },
+    ...(aiPosting ? [{ view: "ai-posting" as const, icon: Sparkles }] : []),
     { view: "calendar" as const, icon: Clock3 },
     { view: "editor" as const, icon: FileText },
   ];

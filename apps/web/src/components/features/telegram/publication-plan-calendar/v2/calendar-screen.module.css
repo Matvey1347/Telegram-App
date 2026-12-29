@@ -19,8 +19,8 @@
 .page h1 { line-height:1.15; }
 .page>div:first-of-type { margin-bottom:8px; }
 @media(min-width:1024px) { .page { padding-inline:8px; } .page>div:first-of-type { margin-bottom:16px; } }
-.toolbar { display:grid; gap:8px; margin-bottom:10px; }
+.toolbar { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin-bottom:10px; }
 @media(min-width:1050px) { .toolbar { grid-template-columns:minmax(380px,1fr) minmax(0,460px); gap:20px; } }
-.plans { display:flex; align-items:center; gap:8px; }
+.plans { display:flex; align-items:center; gap:8px; min-width:0; }
 .plans>span:first-child { flex:1; min-width:0; max-width:340px; }
 .plans>button { flex:none; }

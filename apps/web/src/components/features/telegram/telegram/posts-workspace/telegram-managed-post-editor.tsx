@@ -3,6 +3,7 @@
 import { Card, Skeleton } from "@/components/ui/primitives";
 import { normalizeTelegramPostMediaItems } from "@telegram-system/shared";
 import { TelegramPostPreview } from "./telegram-post-workspace-lazy-views";
+import { usePostsAccess } from "../use-posts-access";
 import { TelegramDraftEditor } from "./telegram-draft-editor";
 import { TelegramPostSidebar } from "./telegram-post-sidebar";
 import type { TelegramPostWorkspaceModel } from "./use-telegram-post-workspace";
@@ -150,9 +151,14 @@ export function TelegramManagedPostEditor({ model }: { model: Model }) {
     longTextMode,
     effectiveCaptionLengthMax,
     effectiveMessageLengthMax,
+    editing,
   } = model;
+  const access = usePostsAccess();
+  // Without the right the post is only shown: its preview and the list stay, the form does not.
+  const canWrite = editing || editingMeta ? access.edit : access.create;
+  const previewReadOnly = isReadOnlyTelegramPost || !canWrite;
   return (
-    <div className="relative grid items-start gap-4 xl:grid-cols-[minmax(270px,0.7fr)_minmax(420px,1.25fr)_minmax(280px,0.72fr)]">
+    <div className={`relative grid items-start gap-4 ${canWrite ? "xl:grid-cols-[minmax(270px,0.7fr)_minmax(420px,1.25fr)_minmax(280px,0.72fr)]" : "xl:grid-cols-[minmax(270px,1fr)_minmax(280px,0.72fr)]"}`}>
       {isDeepLinkedPostLoading ? (
         <div className="absolute inset-0 z-50 grid gap-4 bg-neutral-950 xl:grid-cols-[minmax(270px,0.7fr)_minmax(420px,1.25fr)_minmax(280px,0.72fr)]">
           <Card className="space-y-4">
@@ -202,7 +208,7 @@ export function TelegramManagedPostEditor({ model }: { model: Model }) {
         engagement={editingMeta?.engagementMetrics}
         buttonRows={buttonRows}
         onTextChange={
-          isReadOnlyTelegramPost
+          previewReadOnly
             ? null
             : (nextValue) => {
                 if (textEditorRef.current) {
@@ -213,16 +219,16 @@ export function TelegramManagedPostEditor({ model }: { model: Model }) {
               }
         }
         onUndo={
-          isReadOnlyTelegramPost ? null : () => textEditorRef.current?.undo()
+          previewReadOnly ? null : () => textEditorRef.current?.undo()
         }
         onRedo={
-          isReadOnlyTelegramPost ? null : () => textEditorRef.current?.redo()
+          previewReadOnly ? null : () => textEditorRef.current?.redo()
         }
         longTextMode={longTextMode}
         captionLengthMax={effectiveCaptionLengthMax}
         messageLengthMax={effectiveMessageLengthMax}
       />
-      <TelegramDraftEditor model={model} />
+      {canWrite ? <TelegramDraftEditor model={model} /> : null}
 
       <TelegramPostSidebar model={model} />
     </div>
