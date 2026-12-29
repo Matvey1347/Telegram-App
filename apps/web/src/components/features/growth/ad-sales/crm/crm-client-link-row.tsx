@@ -129,7 +129,7 @@ export function LinkRow({ link, canEdit, archived, inChannel = false }: {
 const emptyDraft: LinkDraft = { title: "", url: "" };
 
 /** A new link: into the given channel, or with the channel's name typed by hand. */
-export function AddLinkForm({ advertiserId, channelId, onDone }: { advertiserId: string; channelId?: string; onDone?: () => void }) {
+export function AddLinkForm({ advertiserId, channelId, onDone, onCreated }: { advertiserId: string; channelId?: string; onDone?: () => void; onCreated?: (link: TelegramAdvertiserLink) => void }) {
   const { t } = useLinkText();
   const change = useClientChange(advertiserId);
   const [draft, setDraft] = useState(emptyDraft);
@@ -141,7 +141,7 @@ export function AddLinkForm({ advertiserId, channelId, onDone }: { advertiserId:
         ...(channelId ? { channelId, ...(title ? { name: title } : {}) } : { channelName: title }),
         url: draft.url.trim(),
       }),
-      { onSuccess: () => { setDraft(emptyDraft); onDone?.(); } },
+      { onSuccess: (link) => { setDraft(emptyDraft); onCreated?.(link as TelegramAdvertiserLink); onDone?.(); } },
     );
   };
   return (

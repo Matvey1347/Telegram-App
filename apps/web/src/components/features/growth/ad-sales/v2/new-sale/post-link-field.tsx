@@ -70,7 +70,14 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
   const wrong = typed !== undefined && typed.trim() !== shown && !isPostLink(typed.trim());
   return <div className="pt-3">
     {links.length > 1 && <StepField label={t("newSale.clientLink")} plain hint={t("newSale.clientLinkHint")}>
-      <Select aria-label={t("newSale.clientLink")} value={current ?? ""} disabled={Boolean(open)} onChange={event => setChosen(event.target.value)}>
+      <Select aria-label={t("newSale.clientLink")} value={current ?? ""} disabled={Boolean(open && current)} onChange={event => {
+        const link = event.target.value;
+        setChosen(link);
+        if (typed !== undefined) {
+          if (isPostLink(typed.trim())) put(draft, link, typed.trim());
+          else onChange({ ...draft, openLink: { link, typed } });
+        }
+      }}>
         <option value="" disabled hidden>{t("newSale.clientLinkChoose")}</option>
         {links.map(link => <option key={link} value={link}>{link}</option>)}
       </Select>
@@ -91,10 +98,11 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
         {channels.map(channel => <option key={channel.id} value={channel.id} data-icon-url={channel.photoUrl ?? undefined} data-icon-fallback={channel.title}>{channelName(channel.title)}</option>)}
       </Select>
     </StepField>}
-    {current && <StepField label={t("newSale.postLink")} hint={wrong && <span role="alert" className="text-rose-300">{t("newSale.linkWrong")}</span>}>
+    <StepField label={t("newSale.postLink")} hint={wrong && <span role="alert" className="text-rose-300">{t("newSale.linkWrong")}</span>}>
       <input ref={field} type="url" inputMode="url" placeholder="https://t.me/+…" value={typed ?? shown} disabled={working}
-        onChange={event => { onEdit(); onChange({ ...draft, openLink: { link: current, typed: event.target.value } }); }} onBlur={leave} />
-    </StepField>}
+        onChange={event => { onEdit(); const value = event.target.value;
+          onChange({ ...draft, openLink: !current && !value ? undefined : { link: current ?? "", typed: value } }); }} onBlur={leave} />
+    </StepField>
     {wrong && <div className="flex flex-wrap gap-2">
       {shown && <Button variant="secondary" onClick={keep}>{t("newSale.linkKeep")}</Button>}
     </div>}
