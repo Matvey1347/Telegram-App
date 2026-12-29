@@ -19,7 +19,7 @@ import { PostWindow } from "./post-window";
 import { PlacePostWindow } from "./place-post-window";
 import { WeekSlots } from "./week-slots";
 import { boardPostMinute, buildBoard, groupBoardPosts, isBoardConflictPost, type BoardMode } from "./day-board-model";
-import { boardDays, dayLabel, type DayItem } from "./day-calendar-model";
+import { boardDays, boardStripDays, dayLabel, type DayItem } from "./day-calendar-model";
 import { exactNetwork } from "@/lib/features/telegram/exact-network";
 import { NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
@@ -31,18 +31,32 @@ const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
 
 /** Channels × slots of one day. Starts with every publication; ads alone only when the owner asks. */
-export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
+export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate, showPastDays }: {
   calendar: DayCalendar;
   onOpenSale?: (saleId: string) => void;
   onNavigate?: (day: string) => void;
+  showPastDays?: boolean;
   /** Inside another window the board only shows the days: nothing opens or is created, and this acts on the day in view. */
   dayAction?: (day: string, name: string) => ReactNode;
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();
   const { networks = [], days, timezone, now, refreshNow, channels, postableChannels, items, slots, carriedTops } = calendar;
-  const [picked, setPicked] = useState(days[0]);
-  const day = days.includes(picked) ? picked : days[0];
+  const today = channelLocalDateKey(now, timezone);
+  const overviewDays = useMemo(() => {
+    const aroundToday = boardStripDays(timezone, now);
+    const start = days[0];
+    return aroundToday.includes(start) ? aroundToday : boardStripDays("UTC", new Date(`${start}T12:00:00Z`), start);
+  }, [days, today, timezone]);
+  const stripDays = showPastDays ? overviewDays : days;
+  const [picked, setPicked] = useState<string | null>(null);
+  const observedToday = useRef(today);
+  useEffect(() => {
+    if (observedToday.current === today) return;
+    observedToday.current = today;
+    setPicked(null);
+  }, [today]);
+  const day = picked && days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("all");
   const [week, setWeek] = useState(false);
   const [place, setPlace] = useState<ExactSlot | null>(null);
@@ -54,6 +68,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
   const [placing, setPlacing] = useState<ExactSlot | null>(null);
   const expired = placeOpen && place && Date.parse(place.at) <= now.getTime() ? place.at : missed;
   const gridRef = useRef<HTMLDivElement>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
   const board = useMemo(
     () => buildBoard({ mode, day, timezone, now, channelIds: channels.map(({ id }) => id), items, slots, carriedTops }),
     [mode, day, timezone, now, channels, items, slots, carriedTops],
@@ -72,7 +87,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
   }, [board, now]);
   useWakeAt(placeOpen && place ? Date.parse(place.at) : null, refreshNow);
   useWakeAt(Number.isFinite(nextConflictChange) ? nextConflictChange : null, refreshNow);
-  const nowTime = channelLocalTime(now, timezone), today = channelLocalDateKey(now, timezone);
+  const nowTime = channelLocalTime(now, timezone);
   const historical = day < today;
   const current = day === today ? board.labels.findLastIndex((time) => time <= nowTime) : 0;
   // A long day opens at the present, with the hour before it still in view, not at midnight.
@@ -81,6 +96,11 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
     const column = grid?.querySelector<HTMLElement>("[data-start]");
     if (grid) grid.scrollLeft = column ? column.offsetLeft - 50 : 0;
   }, [current, day, mode, calendar.loading, calendar.failed]);
+  useEffect(() => {
+    const strip = stripRef.current;
+    const selected = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (strip && selected) strip.scrollLeft = Math.max(0, selected.offsetLeft - selected.offsetWidth * 2 - 12);
+  }, [day, stripDays, calendar.loading, calendar.failed]);
 
   const actions = dayAction ? [] : createActionsFor(workspace?.access).filter(({ kind }) => PLACE_KINDS.includes(kind));
   // Posts and sales need the right to post in this very channel; their own windows leave such channels out.
@@ -92,7 +112,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
   const dayName = (key: string) => key === today
     ? (ru ? "Сегодня" : "Today")
     : `${dateText(key, { weekday: "short" }).replace(/^./, (letter) => letter.toUpperCase())} ${Number(key.slice(8))}`;
-  const navigate = (key: string) => { setPicked(key); onNavigate?.(key); };
+  const navigate = (key: string) => { setPicked(key === today ? null : key); onNavigate?.(key); };
   const previous = new Date(`${day}T12:00:00Z`);
   previous.setUTCDate(previous.getUTCDate() - 1);
   const freeText = ru
@@ -149,8 +169,8 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
       {calendar.failed ? <ErrorState text={ru ? "Не удалось загрузить календарь дня" : "Could not load the day calendar"} onRetry={calendar.retry} />
         : calendar.loading ? <Skeleton className={styles.calendarLoading} /> : <>
       {calendar.needsRetry && <button type="button" className={styles.link} onClick={calendar.retry}>{ru ? "Повторить проверку доступности" : "Retry availability check"}</button>}
-      <div className={styles.days}>
-        {days.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => setPicked(key)}>{dayName(key)}</button>)}
+      <div ref={stripRef} className={`${styles.days} ${showPastDays ? styles.daysScrollable : ""}`}>
+        {stripDays.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => navigate(key)}>{dayName(key)}</button>)}
       </div>
       {expired && <p role="alert" className={styles.warning}>
         {ru ? `Время ${channelLocalTime(expired, timezone)} уже прошло. Выберите другое.` : `${channelLocalTime(expired, timezone)} has already passed. Pick another time.`}

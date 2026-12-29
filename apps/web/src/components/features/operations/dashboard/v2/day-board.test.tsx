@@ -9,6 +9,7 @@ import { DayBoard } from "./day-board";
 import { WeekSlots } from "./week-slots";
 import { buildBoard } from "./day-board-model";
 import { calendarItems, shortFormat } from "./day-calendar-model";
+import styles from "./day-board.module.css";
 import type { DayCalendar } from "./use-day-calendar";
 
 vi.mock("@/components/layout/v2/create-windows", () => ({
@@ -34,7 +35,7 @@ function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications
   const onOpenSale = vi.fn();
   const now = over.now ?? new Date(at("11:20"));
   vi.setSystemTime(now);
-  render(<QueryClientProvider client={new QueryClient()}><DayBoard onOpenSale={onOpenSale} calendar={{
+  render(<QueryClientProvider client={new QueryClient()}><DayBoard onOpenSale={onOpenSale} showPastDays onNavigate={() => undefined} calendar={{
     now, refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22", "2026-12-23"], channels: [{ id: "city", title: "City" }], postableChannels: [{ id: "city" }],
     items: calendarItems({ placements, publications }),
     slots: { city: [slot("08:00", "PAST"), slot("10:00", "OCCUPIED"), slot("12:00"), slot("18:30"), slot("09:00", "AVAILABLE", 23)] },
@@ -54,6 +55,69 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("day board", () => {
+  it("opens on today with earlier days beside it", () => {
+    const offsetLeft = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("aria-pressed") === "true" ? 400 : 0;
+    });
+    const offsetWidth = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(70);
+    try {
+      show({}, [], [], "as is");
+      expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Mon 21" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Today" }).parentElement?.scrollLeft).toBe(248);
+    } finally { offsetLeft.mockRestore(); offsetWidth.mockRestore(); }
+  });
+
+  it("keeps today visible after the ten-day strip loads", () => {
+    const offsetLeft = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("aria-pressed") === "true" ? 400 : 0;
+    });
+    const offsetWidth = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(70);
+    try {
+      const calendar = { now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
+        channels: [], postableChannels: [], items: [] } as unknown as DayCalendar;
+      const board = (loading: boolean) => <QueryClientProvider client={new QueryClient()}>
+        <DayBoard calendar={{ ...calendar, loading }} showPastDays onNavigate={() => undefined} />
+      </QueryClientProvider>;
+      const { rerender } = render(board(true));
+      rerender(board(false));
+      const today = screen.getByRole("button", { name: "Today" });
+      expect(today).toHaveAttribute("aria-pressed", "true");
+      expect(today.parentElement?.scrollLeft).toBe(248);
+    } finally { offsetLeft.mockRestore(); offsetWidth.mockRestore(); }
+  });
+
+  it("keeps the owner's strip position when the clock updates within the day", () => {
+    const offsetLeft = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("aria-pressed") === "true" ? 400 : 0;
+    });
+    const offsetWidth = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(70);
+    try {
+      const client = new QueryClient();
+      const days = ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"];
+      const board = (now: Date) => <QueryClientProvider client={client}>
+        <DayBoard calendar={{ now, refreshNow: vi.fn(), timezone: "UTC", days, channels: [], postableChannels: [], items: [] } as unknown as DayCalendar}
+          showPastDays onNavigate={() => undefined} />
+      </QueryClientProvider>;
+      const { rerender } = render(board(new Date(at("11:20"))));
+      const strip = screen.getByRole("button", { name: "Today" }).parentElement!;
+      strip.scrollLeft = 600;
+      rerender(board(new Date(at("11:21"))));
+      expect(strip.scrollLeft).toBe(600);
+    } finally { offsetLeft.mockRestore(); offsetWidth.mockRestore(); }
+  });
+
+  it("opens the first day when the loaded calendar moves to the next range", () => {
+    const calendar = { now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC",
+      days: ["2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"],
+      channels: [], postableChannels: [], items: [] } as unknown as DayCalendar;
+    render(<QueryClientProvider client={new QueryClient()}>
+      <DayBoard calendar={calendar} showPastDays onNavigate={() => undefined} />
+    </QueryClientProvider>);
+    expect(screen.getByRole("button", { name: "Sun 27" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Today" })).not.toHaveAttribute("aria-pressed", "true");
+  });
+
   it("can request a past date and return to today", () => {
     const navigate = vi.fn();
     vi.setSystemTime(new Date(at("11:20")));
@@ -68,6 +132,32 @@ describe("day board", () => {
     expect(navigate).toHaveBeenCalledWith("2026-12-21");
     fireEvent.click(screen.getByRole("button", { name: "Go to today" }));
     expect(navigate).toHaveBeenCalledWith("2026-12-22");
+  });
+
+  it("moves the default selection to the new today after midnight", () => {
+    const client = new QueryClient();
+    const calendar = { refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"],
+      channels: [], postableChannels: [], items: [] } as unknown as DayCalendar;
+    const board = (now: Date, days: string[]) => <QueryClientProvider client={client}>
+      <DayBoard calendar={{ ...calendar, now, days }} />
+    </QueryClientProvider>;
+    const { rerender } = render(board(new Date(at("23:59", 22)), calendar.days));
+    expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+    rerender(board(new Date(at("00:01", 23)), ["2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]));
+    expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("clears a picked future day when today changes at midnight", () => {
+    const client = new QueryClient();
+    const base = { refreshNow: vi.fn(), timezone: "UTC", channels: [], postableChannels: [], items: [] };
+    const board = (now: Date, days: string[]) => <QueryClientProvider client={client}>
+      <DayBoard calendar={{ ...base, now, days } as unknown as DayCalendar} showPastDays onNavigate={() => undefined} />
+    </QueryClientProvider>;
+    const { rerender } = render(board(new Date(at("23:59", 22)), ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"]));
+    fireEvent.click(screen.getByRole("button", { name: "Fri 25" }));
+    expect(screen.getByRole("button", { name: "Fri 25" })).toHaveAttribute("aria-pressed", "true");
+    rerender(board(new Date(at("00:01", 23)), ["2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]));
+    expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("keeps navigation available when a date fails to load", () => {
@@ -146,6 +236,8 @@ describe("day board", () => {
       const { rerender, container } = render(board(true));
       rerender(board(false));
       expect(container.querySelector("[data-mode]")!.scrollLeft).toBe(450);
+      expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Today" }).parentElement?.scrollLeft).toBe(488);
     } finally { offset.mockRestore(); }
   });
 
@@ -228,6 +320,8 @@ describe("day board", () => {
     expect(screen.getByRole("button", { name: "City, 12:00: free" })).toBeDisabled();
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByRole("button", { name: "Full week" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mon 21" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Today" }).parentElement).not.toHaveClass(styles.daysScrollable);
     fireEvent.click(screen.getByRole("button", { name: "Wed 23" }));
     fireEvent.click(screen.getByRole("button", { name: "Pick Wed 23" }));
     expect(pick).toHaveBeenCalledWith("2026-12-23");
