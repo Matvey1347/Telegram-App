@@ -53,6 +53,16 @@ describe("cross-promotion submit validation", () => {
     expect(canSubmitCrossPromotion(argumentsFor({ additionalPublisherPosts: [{ id: "second", post: emptyCrossPromotionPost(), settings: noFormat }] }))).toBe(false);
   });
 
+  it("accepts explicit later exits only in v2 with at least one ready post", () => {
+    const later = { id: "second", post: emptyCrossPromotionPost(), answer: { source: "later" as const, laterChosen: true as const }, settings: noFormat };
+    const mixed = argumentsFor({ additionalPublisherPosts: [later] });
+    expect(canSubmitCrossPromotion({ ...mixed, allowPending: true })).toBe(true);
+    expect(canSubmitCrossPromotion(mixed)).toBe(false);
+    expect(canSubmitCrossPromotion({ ...argumentsFor({ post: emptyCrossPromotionPost(), additionalPublisherPosts: [later] }), allowPending: true })).toBe(false);
+    expect(canSubmitCrossPromotion({ ...argumentsFor({ additionalPublisherPosts: [{ ...later, answer: { source: "later" } }] }), allowPending: true })).toBe(false);
+    expect(canSubmitCrossPromotion({ ...argumentsFor({ post: emptyCrossPromotionPost(), mainPublication: { id: "main", answer: later.answer }, additionalPublisherPosts: [{ ...later, post }] }), allowPending: true })).toBe(true);
+  });
+
   it("requires a selector value for channels that have publication formats", () => {
     const productsByChannelId = { publisher: [{ id: "format" }] };
     expect(canSubmitCrossPromotion({ ...argumentsFor(), productsByChannelId })).toBe(false);

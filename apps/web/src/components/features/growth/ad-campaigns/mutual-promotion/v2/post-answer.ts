@@ -14,11 +14,11 @@ export const promotionImportOwner = (id: string) => `promotion:${id}`;
  * The classic window writes a post without touching the answer, so a post that is there is never "later".
  */
 export const postValue = ({ post, answer }: Answered): PostValue => {
-  const given = hasPost(post), source = answer && !(given && answer.source === "later") ? answer.source : given ? "write" : "bot";
+  const given = hasPost(post), source = answer && !(answer.source === "later" && (given || !answer.laterChosen)) ? answer.source : given ? "write" : "bot";
   return { source, draft: source === "later" ? null : post, kept: answer?.kept };
 };
 export const answeredPost = ({ source, draft, kept }: PostValue): Required<Answered> =>
-  ({ post: draft ?? emptyCrossPromotionPost(), answer: { source, kept } });
+  ({ post: draft ?? emptyCrossPromotionPost(), answer: { source, kept, ...(source === "later" ? { laterChosen: true } : {}) } });
 
 /** Changes the post of one publication. A removed one, such as an upload was made for, stays removed. */
 export function changePost(exits: Exits, id: string, update: (current: PostValue) => PostValue): Exits {
@@ -26,18 +26,13 @@ export function changePost(exits: Exits, id: string, update: (current: PostValue
   return item ? changePublication(exits, id, answeredPost(update(postValue(item)))) : exits;
 }
 
-const withoutKept = <T extends { answer?: PostAnswer }>(item: T): T => item.answer ? { ...item, answer: { source: item.answer.source } } : item;
+const withoutKept = <T extends { answer?: PostAnswer }>(item: T): T => item.answer ? { ...item, answer: { source: item.answer.source, ...(item.answer.laterChosen && { laterChosen: true }) } } : item;
 /** The posts of the answers not chosen stay in this browser. */
 export const draftToSave = (draft: CrossPromotionModalDraft): CrossPromotionModalDraft => ({
   ...draft,
   mainPublication: draft.mainPublication && withoutKept(draft.mainPublication),
   additionalPublisherPosts: draft.additionalPublisherPosts?.map(withoutKept),
-  ownPostAnswer: draft.ownPostAnswer && { source: draft.ownPostAnswer.source },
+  ownPostAnswer: draft.ownPostAnswer && { source: draft.ownPostAnswer.source, ...(draft.ownPostAnswer.laterChosen && { laterChosen: true }) },
 });
-/** A draft saved before the answers were kept could only be saved without a post as "add later". */
-export const withSavedAnswers = (draft: CrossPromotionModalDraft): CrossPromotionModalDraft => {
-  const later = <T extends { answer?: PostAnswer }>(item: T, post: TelegramSystemBotPostDraft): T =>
-    item.answer || hasPost(post) ? item : { ...item, answer: { source: "later" } };
-  return { ...draft, mainPublication: later(draft.mainPublication ?? { id: "main" }, draft.post),
-    additionalPublisherPosts: draft.additionalPublisherPosts?.map((item) => later(item, item.post)) };
-};
+/** Old empty drafts carry no proof that the person chose to add a post later. */
+export const withSavedAnswers = (draft: CrossPromotionModalDraft): CrossPromotionModalDraft => draft;

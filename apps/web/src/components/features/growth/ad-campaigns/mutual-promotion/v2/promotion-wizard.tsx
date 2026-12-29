@@ -14,7 +14,7 @@ import { crossPromotionPlanKeys, crossPromotionPlansApi } from "@/lib/features/g
 import { channelLocalDateKey, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { canonicalTelegramUsername } from "../../../crm/crm-client-field";
 import type { PromotionKind } from "../../cross-promotion-create-steps";
-import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
+import { hasCrossPromotionPostContent, isExplicitLater } from "../../cross-promotion-submit-validation";
 import { placementLinkName } from "../../placement-link-name";
 import type { useCrossPromotionDraftState } from "../../use-cross-promotion-draft-state";
 import { ChannelPicker } from "./channel-picker";
@@ -155,7 +155,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
     const settings = [exits.publisherSettings, ...exits.additionalPublisherPosts.map((item) => item.settings)];
     if (!productsReady) return say("Форматы каналов ещё загружаются. Нажми ещё раз через пару секунд.", "Channel formats are still loading. Try again in a few seconds.");
     if (settings.some(({ formatIds }) => exits.publisherIds.some((id) => products[id]?.length && !formatIds[id]))) return say("Выбери формат.", "Choose a format.");
-    const same = findSamePromotion(plans.filter(({ id }) => id !== plan?.id), form, planned.map(({ channelId, date, time }) =>
+    const same = findSamePromotion(plans.filter(({ id }) => id !== plan?.id), form, exitSlots(exits, (item) => !isExplicitLater(item)).map(({ channelId, date, time }) =>
       ({ channelId, at: zonedDateTimeToUtc(date, time, timezone).getTime() })));
     return same && `${say("Такой ВП уже есть", "This promotion already exists")}: ${same.title}. ${say("Выбери другое время.", "Pick another time.")}`;
   };
