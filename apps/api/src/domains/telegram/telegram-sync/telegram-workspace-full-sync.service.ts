@@ -9,10 +9,7 @@ import {
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import type { Prisma } from '@prisma/client';
 import type {
-  BulkActionResultItem,
-  TelegramChannelSyncProgressItem,
   TelegramWorkspaceFullSyncResult,
-  TelegramWorkspaceSyncProgressItem,
   TelegramWorkspaceSyncSelection,
 } from '@telegram-system/shared';
 import { sanitizeStoredFailureReason } from '../../../common/security/operational-error';
@@ -65,19 +62,13 @@ export class TelegramWorkspaceFullSyncService {
     selection?: TelegramWorkspaceSyncSelection;
     /** Only these channels, of those the actor may synchronize. */
     channelIds?: string[];
-    onProgress?: (
-      item: TelegramWorkspaceSyncProgressItem,
-      current: number,
-      total: number,
-    ) => void;
-    signal?: AbortSignal;
   }): Promise<TelegramWorkspaceFullSyncResult> {
     if (input.selection && !Object.values(input.selection).some(Boolean)) {
       throw new BadRequestException('Select at least one sync section');
     }
     const startedAt = Date.now();
     if (input.actor.type === 'SCHEDULED_TASK')
-      await this.roles.recover(input.workspaceId, input.signal);
+      await this.roles.recover(input.workspaceId);
     const [workspace, channels, actorUserId, trackedPromotionLinks] =
       await Promise.all([
         this.prisma.workspace.findUniqueOrThrow({
@@ -181,27 +172,7 @@ export class TelegramWorkspaceFullSyncService {
     let channelsWithErrors = 0;
     const failures: TelegramWorkspaceFullSyncResult['failures'] = [];
 
-    for (const [index, channel] of channels.entries()) {
-      input.signal?.throwIfAborted();
-      const current = index + 1;
-      const notify = (
-        item: Omit<
-          TelegramWorkspaceSyncProgressItem,
-          'channelId' | 'channelTitle' | 'successful' | 'failed' | 'skipped'
-        >,
-      ) =>
-        input.onProgress?.(
-          {
-            ...item,
-            channelId: channel.id,
-            channelTitle: channel.title,
-            successful,
-            failed,
-            skipped,
-          },
-          current,
-          channels.length,
-        );
+    for (const channel of channels) {
       const hasTrackedLinks =
         input.actor.type === 'SCHEDULED_TASK' &&
         Boolean(
@@ -221,16 +192,8 @@ export class TelegramWorkspaceFullSyncService {
           ].some(Boolean);
       if (!hasSelection) {
         skipped += 1;
-        notify({
-          phase: 'channel_skipped',
-          message: 'No synchronization sections selected for this channel.',
-        });
         continue;
       }
-      notify({
-        phase: 'channel_started',
-        message: 'Starting channel synchronization…',
-      });
       const nightStartedAt =
         input.actor.type === 'SCHEDULED_TASK' && input.actor.nightly
           ? new Date()
@@ -246,34 +209,11 @@ export class TelegramWorkspaceFullSyncService {
                 saveSelection: false,
               }
             : undefined;
-        const channelProgress = input.onProgress
-          ? (
-              item: BulkActionResultItem | TelegramChannelSyncProgressItem,
-              stepCurrent: number,
-              stepTotal: number,
-            ) =>
-              notify({
-                phase: 'channel_progress',
-                message:
-                  item.message ||
-                  ('action' in item ? item.action : 'Synchronizing channel…'),
-                stepPhase: 'phase' in item ? item.phase : undefined,
-                stageCurrent:
-                  ('stageCurrent' in item ? item.stageCurrent : undefined) ??
-                  stepCurrent,
-                stageTotal:
-                  ('stageTotal' in item ? item.stageTotal : undefined) ??
-                  stepTotal,
-              })
-          : undefined;
-        const outcome = channelProgress
-          ? await channelService.syncNow(
-              actorUserId,
-              channel.id,
-              payload,
-              channelProgress,
-            )
-          : await channelService.syncNow(actorUserId, channel.id, payload);
+        const outcome = await channelService.syncNow(
+          actorUserId,
+          channel.id,
+          payload,
+        );
         // An unrelated partial channel section must not block campaign metrics.
         const windows = dueWindows?.get(channel.id) ?? [];
         const byCampaign = new Map<string, string[]>();
@@ -292,10 +232,7 @@ export class TelegramWorkspaceFullSyncService {
               ));
             await service.refresh(actorUserId, campaignId, ids);
           } catch {
-            notify({
-              phase: 'channel_progress',
-              message: 'Campaign invite interval could not be refreshed.',
-            });
+            // The interval keeps its last counters until the next run.
           }
         }
         if (outcome.status !== 'success') {
@@ -318,16 +255,8 @@ export class TelegramWorkspaceFullSyncService {
             channelTitle: channel.title,
             reason,
           });
-          notify({
-            phase: 'channel_failed',
-            message: reason,
-          });
         } else {
           successful += 1;
-          notify({
-            phase: 'channel_completed',
-            message: 'Channel synchronization completed.',
-          });
         }
       } catch (error) {
         failed += 1;
@@ -347,7 +276,6 @@ export class TelegramWorkspaceFullSyncService {
           channelTitle: channel.title,
           reason,
         });
-        notify({ phase: 'channel_failed', message: reason });
       }
     }
     return this.result(

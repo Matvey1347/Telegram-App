@@ -23,9 +23,7 @@ import type {
   TelegramPublishingCapabilities,
   TelegramPostButtonRows,
   TelegramWorkspaceCustomEmojiPacksResponse,
-  TelegramWorkspaceFullSyncResult,
   TelegramWorkspaceManualSyncRequest,
-  TelegramWorkspaceSyncProgressItem,
   ImportTelegramCustomEmojiPackInput,
   SyncOperationResult,
   TelegramUnifiedImportManifest,
@@ -200,26 +198,21 @@ export function createTelegramChannelsApi({
       getAllPaginatedItems<TelegramChannel>("/telegram-channels", {
         owned: true,
       }),
-    syncWorkspaceChannels: async (selection: TelegramChannelSyncSelection) =>
+    /** Synchronizes every channel as a server job: it goes on when the page is closed. */
+    syncWorkspaceChannelsJob: async (
+      selection: TelegramChannelSyncSelection,
+      idempotencyKey: string,
+    ) =>
       (
-        await api.post<TelegramWorkspaceFullSyncResult>(
-          "/telegram-sync/workspace-channels/run",
+        await api.post<WorkspaceJobAdmission>(
+          "/telegram-sync/workspace-channels/jobs",
           { selection } satisfies TelegramWorkspaceManualSyncRequest,
-          quietMutationConfig,
+          {
+            ...silentFeedbackConfig,
+            headers: { "Idempotency-Key": idempotencyKey },
+          },
         )
       ).data,
-    syncWorkspaceChannelsWithProgress: async (
-      selection: TelegramChannelSyncSelection,
-      onProgress: StreamProgressHandler<TelegramWorkspaceSyncProgressItem>,
-    ) =>
-      streamProgressAction<
-        TelegramWorkspaceFullSyncResult,
-        TelegramWorkspaceSyncProgressItem
-      >(
-        "/telegram-sync/workspace-channels/run-stream",
-        { selection } satisfies TelegramWorkspaceManualSyncRequest,
-        onProgress,
-      ),
     checkSystemBotAccess: async (channelId: string) =>
       (
         await api.post<TelegramChannelSystemBotConnection>(
