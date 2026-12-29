@@ -309,6 +309,26 @@ describe('CRM difference peer recovery', () => {
     });
   });
 
+  it('creates client cards for peers discovered during recovery', async () => {
+    const h = setup();
+    await h.service.recover({
+      account: {
+        id: 'account-1',
+        workspaceId: 'workspace-1',
+        assignedMemberId: 'member-1',
+        createdByUserId: 'user-1',
+      } as never,
+      handle: h.handle as never,
+      captureQueue: () => [],
+    });
+    expect(h.batchStore.importDialogs).toHaveBeenCalledTimes(2);
+    for (const [input] of h.batchStore.importDialogs.mock.calls) {
+      expect(input).toMatchObject({
+        autoContact: { ownerMemberId: 'member-1', createdByUserId: 'user-1' },
+      });
+    }
+  });
+
   it('does not look up in Telegram a chat that was removed for good', async () => {
     const h = setup();
     blockedChats.mockImplementation(async (_db, _scope, ids) => ({

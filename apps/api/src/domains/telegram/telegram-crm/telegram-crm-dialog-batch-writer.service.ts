@@ -28,7 +28,10 @@ export class TelegramCrmDialogBatchWriter {
     folders?: TelegramCrmMtprotoDialogFolder[];
     checkpoint?: TelegramCrmMtprotoCheckpoint;
     preserveUnread?: boolean;
-    autoContact?: { ownerMemberId: string | null; createdByUserId: string };
+    autoContact?: {
+      ownerMemberId: string | null;
+      createdByUserId: string | null;
+    };
     advanceCheckpoint: (
       tx: Prisma.TransactionClient,
       value?: TelegramCrmMtprotoCheckpoint,

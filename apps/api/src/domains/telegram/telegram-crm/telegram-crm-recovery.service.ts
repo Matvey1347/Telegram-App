@@ -159,6 +159,10 @@ export class TelegramCrmRecoveryService {
           const imported = await this.batchStore.importDialogs({
             workspaceId: input.account.workspaceId,
             accountId: input.account.id,
+            autoContact: {
+              ownerMemberId: input.account.assignedMemberId,
+              createdByUserId: input.account.createdByUserId,
+            },
             dialogs: difference.peers.map((peer) => ({
               peer,
               telegramDialogId: peer.telegramUserId,
@@ -342,6 +346,10 @@ export class TelegramCrmRecoveryService {
     const imported = await this.batchStore.importDialogs({
       workspaceId: account.workspaceId,
       accountId: account.id,
+      autoContact: {
+        ownerMemberId: account.assignedMemberId,
+        createdByUserId: account.createdByUserId,
+      },
       dialogs: peers.map((peer) => ({
         peer,
         telegramDialogId: peer.telegramUserId,
