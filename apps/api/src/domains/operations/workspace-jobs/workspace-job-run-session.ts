@@ -39,6 +39,7 @@ export class WorkspaceJobRunSession {
   private writes: Promise<unknown> = Promise.resolve();
   private closed = false;
   private stepOpen = false;
+  private returned = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -149,6 +150,22 @@ export class WorkspaceJobRunSession {
     // the lease renewal or the final write. A failed write is not the step's
     // failure: the value stays pending.
     if (this.saveIsDue()) await this.save().catch(() => undefined);
+  }
+
+  get attemptReturned() {
+    return this.returned;
+  }
+
+  /**
+   * The process is being stopped while a long step runs: the job keeps its
+   * lease, and the claim that ends this way is not a failed attempt.
+   */
+  async returnAttempt() {
+    this.returned = true;
+    await this.prisma.workspaceJob.updateMany({
+      where: this.owned,
+      data: { attemptCount: { decrement: 1 } },
+    });
   }
 
   requestCancel() {

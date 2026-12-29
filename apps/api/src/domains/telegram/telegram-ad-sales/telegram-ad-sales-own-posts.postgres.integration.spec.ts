@@ -216,8 +216,10 @@ integration.each(['workspace', 'channel'])('Ad sale and a post of another %s (Po
     expect(text).not.toContain(foreign.managedPost.id);
     expect(text).not.toContain(foreign.telegramPost.id);
     expect(text).not.toContain('FOREIGN');
-    expect(text).not.toContain(String(FOREIGN_VIEWS));
-    expect(text).not.toContain('777001');
+    // Whole numbers only: a generated id may contain the same digits.
+    expect(text).not.toMatch(
+      new RegExp(`(?<![a-z0-9])(${FOREIGN_VIEWS}|777001)(?![a-z0-9])`, 'iu'),
+    );
     expect(text).not.toContain(foreignPublishedAt.toISOString());
   };
 
