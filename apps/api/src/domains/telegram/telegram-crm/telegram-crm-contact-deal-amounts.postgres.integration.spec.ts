@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   loadCrmActiveDealTotals,
@@ -18,7 +19,7 @@ integration('Contact deal amounts with real PostgreSQL', () => {
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
       throw new Error('Requires an explicitly configured localhost database');
     }
-    prisma = new PrismaClient({
+    prisma = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
     await prisma.$connect();

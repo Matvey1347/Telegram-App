@@ -1,5 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../../prisma/prisma.service';
 import type { TelegramLeadPolicy } from './lead-policy.service';
 import { TelegramLeadCandidateService } from './lead-candidate.service';
@@ -10,7 +10,7 @@ const url = process.env.LEAD_ACCEPTANCE_TEST_DATABASE_URL;
   'targeted acceptance with isolated PostgreSQL',
   () => {
     it('processes only the selected source and preserves foreign queues and AI state across restart and replay', async () => {
-      const prisma = new PrismaClient({
+      const prisma = testPrismaClient({
         adapter: new PrismaPg({ connectionString: url! }),
       });
       const db = prisma as PrismaService;

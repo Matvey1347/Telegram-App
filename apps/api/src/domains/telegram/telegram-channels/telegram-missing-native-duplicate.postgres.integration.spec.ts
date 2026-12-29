@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { type Prisma, PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { Api } from 'telegram';
 import { telegramCaptionIdentity } from '@api/telegram/shared/markup/telegram-caption-identity';
 import { lockScheduledMessages } from './telegram-scheduled-import-withdrawals';
@@ -42,7 +43,7 @@ integration('Missing native duplicate with PostgreSQL', () => {
       !['postgresql:', 'postgres:'].includes(url.protocol)
     )
       throw new Error('Local database required');
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url.toString() }),
     });
     await db.$connect();

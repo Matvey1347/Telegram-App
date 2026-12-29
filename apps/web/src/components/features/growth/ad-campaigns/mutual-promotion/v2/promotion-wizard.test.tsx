@@ -214,9 +214,9 @@ it("starts a new mutual promotion with the available channels of the default net
 
 it("keeps the publisher explicitly chosen in the calendar", async () => {
   const user = userEvent.setup();
-  open("DIRECT_MUTUAL", null, false, [
-    { id: "n", name: "Default", isDefaultForVp: true, channels: [{ id: "a" }, { id: "b" }] },
-  ], { channelId: "c", at: "2030-01-11T11:00:00Z" }, "refreshing");
+  const networks = [{ id: "n", name: "Default", isDefaultForVp: true, channels: [{ id: "a" }, { id: "b" }] }];
+  const { refreshNetworks } = open("DIRECT_MUTUAL", null, false, networks, { channelId: "c", at: "2030-01-11T11:00:00Z" }, "refreshing");
+  refreshNetworks(networks);
   await user.type(await screen.findByLabelText("Partner"), "@new_partner");
   await next(user);
   await addPromo(user, "a");
@@ -225,6 +225,20 @@ it("keeps the publisher explicitly chosen in the calendar", async () => {
   expect(screen.getByRole("checkbox", { name: "Channel c" })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: "Channel a" })).not.toBeChecked();
   expect(screen.getByRole("checkbox", { name: "Channel b" })).not.toBeChecked();
+});
+
+it("grows the calendar channel to the default network it belongs to", async () => {
+  const user = userEvent.setup();
+  open("DIRECT_MUTUAL", null, false, [
+    { id: "n", name: "Default", isDefaultForVp: true, channels: [{ id: "a" }, { id: "c" }] },
+  ], { channelId: "c", at: "2030-01-11T11:00:00Z" });
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await addPromo(user, "b");
+  await next(user);
+  await user.click(screen.getByRole("button", { name: /Change my channels/ }));
+  expect(screen.getByRole("checkbox", { name: "Channel a" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Channel c" })).toBeChecked();
 });
 
 it("keeps cached networks available without applying a stale default after a refresh fails", async () => {

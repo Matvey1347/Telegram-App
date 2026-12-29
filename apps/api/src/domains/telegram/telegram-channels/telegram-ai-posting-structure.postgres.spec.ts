@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'node:crypto';
 import { TelegramAiPostingStructureService } from './telegram-ai-posting-structure.service';
@@ -30,7 +31,7 @@ const isDisposableLocalDatabase = (() => {
     let service: TelegramAiPostingStructureService;
 
     beforeAll(async () => {
-      prisma = new PrismaClient({
+      prisma = testPrismaClient({
         adapter: new PrismaPg({ connectionString: databaseUrl }),
       });
       const user = await prisma.user.create({

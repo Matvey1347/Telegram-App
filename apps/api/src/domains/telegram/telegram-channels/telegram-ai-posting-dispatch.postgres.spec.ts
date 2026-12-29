@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { AiModelRegistry } from '../../operations/ai/ai-model-registry';
 import { AiProvider } from '../../operations/ai/ai-provider';
 import { dispatchOrdinaryAutopilotRequest } from './telegram-ai-posting-dispatch';
@@ -14,7 +15,7 @@ const useLocalDatabase = /^postgres(?:ql)?:\/\/[^/]*@127\.0\.0\.1:\d+\/codex_ai_
   let channelId: string;
 
   beforeAll(async () => {
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+    prisma = testPrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
     const workspace = await prisma.workspace.create({ data: { name: 'Dispatch regression' } });
     workspaceId = workspace.id;
     const channel = await prisma.telegramChannel.create({ data: { workspaceId, title: 'Technique' } });

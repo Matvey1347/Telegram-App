@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { readDashboardCalendar } from './telegram-dashboard-calendar';
 import { protectedHistoryQuery } from './telegram-dashboard-protected-history';
@@ -28,7 +29,7 @@ integration('rights on the day board calendar in PostgreSQL', () => {
     const target = new URL(connectionString!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname))
       throw new Error('Local test database only');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
   afterAll(async () => db?.$disconnect());
 

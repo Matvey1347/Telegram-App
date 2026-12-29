@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { DueTaskSchedule } from '../../operations/scheduled-tasks/due-task-schedule';
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
@@ -30,7 +31,7 @@ integration('A ready draft takes the time of a scheduled post', () => {
     const { hostname } = new URL(connectionString!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname))
       throw new Error('Publication PostgreSQL tests require localhost');
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
   });

@@ -74,6 +74,9 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, onEdit }:
       {taken && <span className="block text-rose-300">{t("newSale.draftTimeTaken", { where: taken })}</span>}
       {past && <span className="block text-rose-300">{t("newSale.draftTimePast", { where: past })}</span>}</StepHint>;
   };
+  /** A chosen time may hold for channels added after it was chosen: one taken there is said aloud. */
+  const chosenTaken = placements.filter(item => item.autoTime === null && !item.telegramPostId && problemAt(item.channelId, item.date, item.time) === "taken")
+    .map(item => `${channelName(channels.find(channel => channel.id === item.channelId)?.title)}, ${dayLabel(i18n, item.date, today)} ${item.time}`).join("; ");
   const setFormat = (name: string, date?: string) => { onEdit(); sale.setPlacements(current => current.map(item => {
     const product = !date || item.date === date ? productsByChannelId[item.channelId]?.find(candidate => candidate.name === name) : undefined;
     return product ? applyProductToPlacement(item, product) : item;
@@ -134,6 +137,7 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, onEdit }:
       {fromDraft(unconfirmed)}
     </StepGroup>}
     {byDay ? timeDates.map(date => times(date)) : times()}
+    {chosenTaken && <StepHint><span role="alert" className="text-rose-300">{t("newSale.draftTimeTaken", { where: chosenTaken })}</span></StepHint>}
     {many && formatsByDay ? dates.map(date => formats(date)) : formats()}
     {many && <StepFold title={t("newSale.differentByDay")}>
       <StepSwitch label={t("newSale.timeByDay")} checked={timesByDay} onChange={setTimesByDay} />

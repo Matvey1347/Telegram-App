@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { campaignDetailMetrics } from './ad-campaign-detail-metrics';
 import { loadDashboardCampaignInputs, loadEffectiveWindowIds } from './ad-campaign-effective-windows';
@@ -20,7 +21,7 @@ integration('campaign invite windows in PostgreSQL', () => {
     const target = new URL(connectionString!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname))
       throw new Error('Local invite links database only');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
   beforeEach(async () => {
     workspaceId = (await db.workspace.create({ data: { name: 'Invite windows QA' } })).id;

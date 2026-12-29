@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { randomUUID } from 'node:crypto';
 import { createTelegramChannelsTestHarness } from './__fixtures__/telegram-channels.test-harness';
 import type { UpdateTelegramManagedPostDto } from './dto';
@@ -20,7 +21,7 @@ integration('Guarded managed draft PATCH with PostgreSQL', () => {
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
       throw new Error('Guarded PATCH tests require a localhost database');
     }
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
     await db.$connect();

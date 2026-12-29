@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { trackBotAdInteraction } from '../telegram-bots/core/telegram-bot-ad-attribution';
@@ -18,7 +19,7 @@ integration('Bot Ads funnel with PostgreSQL', () => {
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
       throw new Error('Bot Ads integration tests require a localhost database');
     }
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
     prisma = db as PrismaService;
   });
 

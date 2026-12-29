@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramManagedPostRemoteDeleteExecutor } from '../../telegram/telegram-channels/telegram-managed-post-remote-delete-executor.service';
@@ -30,7 +31,7 @@ integration('Mutual promotion moved while its posts are removed', () => {
       )
     )
       throw new Error('Requires an explicitly configured localhost database');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
     userId = (
       await db.user.create({
         data: {

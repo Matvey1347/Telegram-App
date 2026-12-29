@@ -2,6 +2,7 @@ import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -18,6 +19,7 @@ import {
   type TelegramSystemBotPostImportStatus,
 } from '@telegram-system/shared';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
+import { describeSendFailure } from '@api/telegram/shared/bot/telegram-bot-send-failure';
 import { TelegramSystemBotConfigService } from './telegram-system-bot-config.service';
 import type { TelegramSystemBotIncomingMessage } from './telegram-system-bot-forwarded-content.parser';
 import {
@@ -40,8 +42,18 @@ import {
   websitePostImportModeFromColumn,
 } from './telegram-system-bot-post-import.payload';
 
+function isNetworkBreak(error: unknown) {
+  return (
+    error instanceof Error &&
+    (error.name === 'TimeoutError' ||
+      (error instanceof TypeError && error.message === 'fetch failed'))
+  );
+}
+
 @Injectable()
 export class TelegramSystemBotPostImportService {
+  private readonly logger = new Logger(TelegramSystemBotPostImportService.name);
+
   constructor(
     private readonly config: TelegramSystemBotConfigService,
     private readonly api: TelegramBotApiClient,
@@ -415,6 +427,15 @@ export class TelegramSystemBotPostImportService {
         reply_markup,
       });
     }
+    const sent = await this.sendControlMessage({
+      chat_id: scope.chatId,
+      text,
+      reply_markup,
+    });
+    // Still truthy: the bot's handler reads an empty result as "not mine" and
+    // would pass the forwarded post on to the other flows.
+    if (!sent) return true;
+    // The old prompt goes only once the new one is there to replace it.
     if (workflow.controlMessageId) {
       await this.api
         .deleteMessage(this.config.token!, {
@@ -423,11 +444,6 @@ export class TelegramSystemBotPostImportService {
         })
         .catch(() => undefined);
     }
-    const sent = await this.api.sendMessage(this.config.token!, {
-      chat_id: scope.chatId,
-      text,
-      reply_markup,
-    });
     if (!active) return sent;
     const attached = await this.workflows.transition({
       ...scope,
@@ -438,6 +454,30 @@ export class TelegramSystemBotPostImportService {
       controlMessageId: sent.message_id,
     });
     return this.render(attached, scope, notice);
+  }
+
+  /**
+   * A network break to Telegram must not fail the import: the workflow takes a
+   * forwarded post without the control message. Sent twice at most; a second
+   * copy of the prompt is harmless. A rejection by Telegram still throws.
+   */
+  private async sendControlMessage(
+    payload: Parameters<TelegramBotApiClient['sendMessage']>[1],
+  ) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.api.sendMessage(this.config.token!, payload);
+      } catch (error) {
+        if (!isNetworkBreak(error)) throw error;
+        // A timeout may have delivered it, and a second wait outlasts the site.
+        if (attempt === 2 || (error as Error).name === 'TimeoutError') {
+          this.logger.warn(
+            `post import prompt not sent: ${describeSendFailure(error)}`,
+          );
+          return undefined;
+        }
+      }
+    }
   }
 
   private async requireWorkflow(
