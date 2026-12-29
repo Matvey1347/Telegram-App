@@ -69,6 +69,7 @@ describe('sendTelegramSystemBotPostPreview', () => {
     ).toBe(true);
   });
   it('sends one photo and a long caption as photo followed by text', async () => {
+    const text = `${'a'.repeat(1025)} https://t.me/+client`;
     const api = {
       call: jest.fn().mockResolvedValue({ message_id: 12 }),
       sendPhoto: jest.fn().mockResolvedValue({ message_id: 11 }),
@@ -87,7 +88,7 @@ describe('sendTelegramSystemBotPostPreview', () => {
           timezone: 'UTC',
         },
         draft: {
-          text: 'a'.repeat(1025),
+          text,
           imageUrls: ['https://cdn.test/photo.jpg'],
           buttonRows: [
             [{ text: 'Join', url: 'https://t.me/+client', style: 'default' }],
@@ -102,6 +103,11 @@ describe('sendTelegramSystemBotPostPreview', () => {
           inline_keyboard: [[{ text: 'Join', url: 'https://t.me/+client' }]],
         },
       }),
+    );
+    expect(api.call).toHaveBeenCalledWith(
+      'bot-token',
+      'sendMessage',
+      expect.objectContaining({ text, entities: [] }),
     );
     expect(api.call).toHaveBeenCalledWith(
       'bot-token',

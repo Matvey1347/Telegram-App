@@ -49,7 +49,7 @@ it("shows a retryable error when the bot cannot receive the post", async () => {
 });
 
 it("warns when a Premium channel may publish a long caption differently", () => {
-  const placements = [{ key: "one", channelId: "one", managedPostDraft: { title: "Post", text: "a".repeat(1025), imageUrls: ["https://cdn.test/photo.jpg"], buttonRows: [] } }];
+  const placements = [{ key: "one", channelId: "one", managedPostDraft: { title: "Post", text: "a".repeat(1025), imageUrls: ["https://cdn.test/photo.jpg"], buttonRows: [[{ text: "Join", url: "https://t.me/+client" }]] } }];
   renderWithI18n(<SaleReviewPosts placements={placements as never} channels={[]} connected username="bot" />);
   expect(screen.getByText(/premium.*caption/i)).toBeVisible();
 });
