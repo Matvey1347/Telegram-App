@@ -122,6 +122,10 @@ vi.mock("./pending-publication-modal", () => ({
   PendingPublicationModal: ({ onSubmit }: { onSubmit: (payload: unknown) => Promise<void> }) =>
     <button onClick={() => void onSubmit({ post: { title: "", text: "Ready", imageUrls: [], buttonRows: [] }, placements: [] })}>Schedule pending</button>,
 }));
+vi.mock("./pending-partner-modal", () => ({
+  PendingPartnerModal: ({ onSubmit }: { onSubmit: (payload: unknown) => Promise<void> }) =>
+    <button onClick={() => void onSubmit({ post: { title: "Promo", text: "Join https://t.me/+a", imageUrls: [], buttonRows: [] }, placements: [], target: { telegramChannelId: "a", promoId: "promo", inviteLinkId: "link" } })}>Add partner promo</button>,
+}));
 
 describe("CrossPromotionPlansPage query loading", () => {
   beforeEach(() => {
@@ -159,6 +163,21 @@ describe("CrossPromotionPlansPage query loading", () => {
     await waitFor(() => expect(add).toHaveBeenCalledWith("plan-1", "pending-1", { post: { title: "", text: "Ready", imageUrls: [], buttonRows: [] }, placements: [] }));
     expect(pushToast).toHaveBeenCalledWith("Publication scheduled", "success");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Complete pending-1" })).not.toBeInTheDocument());
+  });
+
+  it("sends a partner debt to the server and confirms the post was added", async () => {
+    vi.spyOn(sectionTabs, "useIsV2").mockReturnValue(true);
+    const pending = { id: "partner-1", side: "PARTNER" as const, placements: [], createdAt: "2026-09-13T10:00:00.000Z" };
+    const plan = { id: "plan-1", title: "Exchange", kind: "DIRECT_MUTUAL", status: "ACTIVE", pendingPlacements: [pending] } as unknown as CrossPromotionPlan;
+    const target = { telegramChannelId: "a", promoId: "promo", inviteLinkId: "link" };
+    const post = { title: "Promo", text: "Join https://t.me/+a", imageUrls: [], buttonRows: [] };
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([plan]);
+    const add = vi.spyOn(crossPromotionPlansApi, "completePending").mockResolvedValue({ ...plan, pendingPlacements: [], publicationPost: { partnerPublications: [{ id: pending.id, post, target, placements: [] }] } } as unknown as CrossPromotionPlan);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} /></QueryClientProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Complete partner-1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add partner promo" }));
+    await waitFor(() => expect(add).toHaveBeenCalledWith("plan-1", "partner-1", { post, target, placements: [] }));
+    expect(pushToast).toHaveBeenCalledWith("Post added", "success");
   });
 
   it("does not claim the requested post was scheduled when a previous attempt already saved different content", async () => {
