@@ -51,7 +51,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   /** Leaves the placement or the shared post. */
   onLeaveSubview: () => void;
   dirty: boolean;
-  /** The server is saving what was typed by itself: leaving loses nothing. */
+  /** The server is saving the edits of the deal by itself: leaving does not lose them. */
   leavable: boolean;
   stale: boolean;
   /** The server sent a deal other than the shown one, possibly with the same content. */
@@ -114,7 +114,8 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const [paymentTyped, setPaymentTyped] = useState(false), [postTypedAt, setPostTypedAt] = useState("");
   if (paymentTyped && !overview.paymentOpen) setPaymentTyped(false);
   if (postTypedAt && postTypedAt !== screen) setPostTypedAt("");
-  const held = !leavable && (pending || Boolean(postTypedAt)), unsaved = !leavable && (dirty || paymentTyped || held);
+  // An accepted save holds the edits of the deal, but never a payment typed halfway: that one is sent on its own.
+  const held = pending || Boolean(postTypedAt), unsaved = paymentTyped || !leavable && (dirty || held);
   const leaving = asking === "back" ? held : Boolean(asking) && unsaved;
   if (asking && !leaving) setAsking("");
   useBackGuard(unsaved, () => setAsking("close"));

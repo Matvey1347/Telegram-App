@@ -57,6 +57,19 @@ describe("saving a deal as a job", () => {
     expect(close).toHaveBeenCalledWith(null);
   });
 
+  it("still asks about a payment typed halfway: the job does not hold it", async () => {
+    const { close } = open();
+    fireEvent.click(button("Record payment"));
+    fireEvent.change(screen.getByLabelText("Amount (USD)"), { target: { value: "7" } });
+    fireEvent.click(button("Back"));
+    moveTo("15:30");
+    await waitFor(() => expect(track).toHaveBeenCalled());
+    fireEvent.click(button("Back"));
+    fireEvent.click(button("Close"));
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getAllByText("Discard changes?").length).toBeGreaterThan(0);
+  });
+
   it("does not close the deal opened after the one that was being saved", async () => {
     const { close, save, end, view } = open("classic");
     fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "Boris" } });
