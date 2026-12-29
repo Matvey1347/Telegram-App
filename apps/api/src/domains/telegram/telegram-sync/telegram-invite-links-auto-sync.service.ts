@@ -223,6 +223,9 @@ export class TelegramInviteLinksAutoSyncService {
             onStopped: stop,
           },
         );
+        if (remote.warnings.some((warning) => warning.startsWith('INVITE_READ_TIMEOUT: Telegram exported chat invites request'))) {
+          this.logger.warn(`Invite-link discovery channel=${channel.id}: Telegram exported chat invites request timed out`);
+        }
         // Preserve Telegram's structured error for flood-wait handling upstream.
         // eslint-disable-next-line @typescript-eslint/only-throw-error
         if (failure && !other.answered) throw failure;
@@ -268,9 +271,6 @@ export class TelegramInviteLinksAutoSyncService {
             this.logger.warn(
               `Invite-link discovery read only part of channel=${channel.id}: ${remote.warnings.length} warnings`,
             );
-            if (remote.warnings.some((warning) => warning.startsWith('INVITE_READ_TIMEOUT: Telegram exported chat invites request'))) {
-              this.logger.warn(`Invite-link discovery channel=${channel.id}: Telegram exported chat invites request timed out`);
-            }
           }
         }
       } catch (error) {

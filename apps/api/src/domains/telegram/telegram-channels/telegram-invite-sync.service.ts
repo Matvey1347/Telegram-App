@@ -360,7 +360,7 @@ export class TelegramInviteSyncService {
           const result = await this.mtprotoClient.getChannelInviteLink({
             ...this.telegramChannelAccessService.accountCredentials(account),
             channel: params.channelReference, inviteLink: url, preferLivePending: true,
-            knownInvite, sharedInviteRead: true,
+            knownInvite, sharedInviteRead: true, skipCreatorPhoto: true,
           });
           detail = detail ? mergeInviteObservation(result, detail) : result;
           return detail.usageObserved !== false && detail.requestedObserved !== false;

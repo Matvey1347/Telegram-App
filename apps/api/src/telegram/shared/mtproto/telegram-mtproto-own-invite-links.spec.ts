@@ -277,6 +277,7 @@ describe('invite links of an admin without owner rights', () => {
     expect(result.links.map((link) => link.url)).toContain(
       'https://t.me/+first',
     );
+    expect(result.links[0]?.creatorPhotoObserved).toBe(false);
     expect(result.warnings).toEqual(
       expect.arrayContaining([expect.stringMatching(/^FLOOD_WAIT_42/)]),
     );

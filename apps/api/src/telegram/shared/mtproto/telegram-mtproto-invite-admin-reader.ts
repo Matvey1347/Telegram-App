@@ -456,7 +456,8 @@ export class TelegramMtprotoInviteAdminReader {
           creatorFirstName: creator?.firstName || null,
           creatorLastName: creator?.lastName || null,
           creatorPhotoUrl: photoUrlCache.get(creatorId) ?? null,
-          creatorPhotoObserved: photoUrlCache.get(creatorId) != null || !readPass.photosUnavailable,
+          creatorPhotoObserved: photoUrlCache.has(creatorId) &&
+            (photoUrlCache.get(creatorId) != null || !readPass.photosUnavailable),
           createdAt,
           startDate: this.context.toTelegramDate(resolvedInvite?.startDate),
           expireDate: this.context.toTelegramDate(resolvedInvite?.expireDate),
