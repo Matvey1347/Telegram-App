@@ -128,7 +128,7 @@ export function IconPicker({
     [allowImages, iconsQuery.data],
   );
 
-  const { createEmojiMutation, createCustomMutation, createTemporaryImageMutation, uploadFile, isUploading } = useIconPickerMutations({
+  const { createEmojiMutation, createCustomMutation, createTemporaryImageMutation, uploadFile, isUploading, dropPending } = useIconPickerMutations({
     onChange, onPendingChange, setOptimisticIcon, setRecentIcons, setOpen,
     setSearch, setUpload, setUploadName, setSaveReusableOpen, setTab,
   });
@@ -237,6 +237,7 @@ export function IconPicker({
   };
 
   const selectRecentSaved = (item: RecentSavedIcon) => {
+    dropPending();
     setOptimisticIcon(item.icon);
     qc.setQueryData(["icon", item.icon.id], item.icon);
     onChange(item.icon.id, iconToResolvedEmoji(item.icon));
@@ -252,6 +253,7 @@ export function IconPicker({
     setOpen(false);
   };
   const selectCustomIcon = (icon: Icon) => {
+    dropPending();
     const recentItem: RecentSavedIcon = {
       kind: "saved",
       icon: {
@@ -374,6 +376,7 @@ export function IconPicker({
                     {removeLabel !== null && <button
                       type="button"
                       onClick={() => {
+                        dropPending();
                         setOptimisticIcon(null);
                         if (onEmojiChange) {
                           onEmojiChange(null);

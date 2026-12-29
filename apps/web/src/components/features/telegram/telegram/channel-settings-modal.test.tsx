@@ -42,10 +42,12 @@ vi.mock("./channel-presentation-settings-modal", () => ({
     draft,
     onDraftChange,
     onRegisterPendingChange,
+    onIconPendingChange,
   }: {
     draft: { tgStatUrl: string };
     onDraftChange: (patch: { tgStatUrl: string }) => void;
     onRegisterPendingChange?: (pending: boolean) => void;
+    onIconPendingChange?: (pending: boolean) => void;
   }) => (
     <>
       <button type="button" onClick={() => onRegisterPendingChange?.(true)}>
@@ -53,6 +55,12 @@ vi.mock("./channel-presentation-settings-modal", () => ({
       </button>
       <button type="button" onClick={() => onRegisterPendingChange?.(false)}>
         Finish register
+      </button>
+      <button type="button" onClick={() => onIconPendingChange?.(true)}>
+        Start emoji
+      </button>
+      <button type="button" onClick={() => onIconPendingChange?.(false)}>
+        Finish emoji
       </button>
       <label>
         Appearance URL
@@ -852,6 +860,13 @@ describe("ChannelSettingsModal", () => {
       screen.getByRole("button", { name: "Finish register" }),
     );
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+
+    const save = screen.getByRole("button", { name: "Save" });
+    await userEvent.click(screen.getByRole("button", { name: "Start emoji" }));
+    expect(save).toBeDisabled();
+    expect(screen.getByRole("tab", { name: "Bot" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Finish emoji" }));
+    expect(save).toBeEnabled();
 
     await userEvent.click(screen.getByRole("tab", { name: "Bot" }));
     await userEvent.click(screen.getByRole("button", { name: "Start check" }));

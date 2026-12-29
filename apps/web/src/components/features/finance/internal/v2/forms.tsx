@@ -44,15 +44,15 @@ function MoneyTabs({ kind, choose }: { kind: MoneyKind; choose: (kind: MoneyKind
   ]} /></div>;
 }
 
-function Sheet({ retryAccounts, kind, title, question, form, action, saving, onClose, tabs, children }: {
+function Sheet({ retryAccounts, iconPending, kind, title, question, form, action, saving, onClose, tabs, children }: {
   retryAccounts?: () => void; kind: MoneyKind; title: string; question: string; form: string; action: string; tabs?: ReactNode;
-  saving?: boolean; onClose: () => void; children: ReactNode;
+  saving?: boolean; iconPending?: boolean; onClose: () => void; children: ReactNode;
 }) {
   const { t } = useI18n();
   // DateInput and IconPicker use document-level popovers, so keep the shared portal host.
   return <Modal open onClose={onClose} size="sm" loading={saving} title={tabs ? t("moneyForm.finance") : title}
     leadingHeaderAction={<button className="text-blue-300" onClick={onClose}>{t("moneyForm.cancel")}</button>}
-    footer={<Button type="submit" form={form} disabled={!!retryAccounts} loading={saving} className="w-full">{action}</Button>}>
+    footer={<Button type="submit" form={form} disabled={!!retryAccounts || iconPending} loading={saving} className="w-full">{action}</Button>}>
     <div className={styles.sheet}>
       {tabs}
       <h2 className="mb-3 flex items-center gap-2 text-2xl font-semibold tracking-tight"><Direction kind={kind} />{question}</h2>
@@ -157,6 +157,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   const [edited, edit] = useState(!!tab?.activeDraft);
   const transaction = useWatch({ control: f.control });
   const update = tab?.update, values = tab?.values;
+  const [iconPending, setIconPending] = useState(false);
   const [transactionChosen, setTransactionChosen] = useState(tab?.values.transactionChosen ?? false);
   const { register, watch, setValue, type, formId, errors } = f;
   // An immediate Escape must see this edit before the next browser event.
@@ -196,7 +197,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   const brought = Boolean(tab?.values.transaction?.amount);
   const resetBy = tab ? undefined : categories;
   useEffect(() => { if (open && !initial && !brought) setValue("amount", Number.NaN); }, [open, initial, brought, initialType, resetBy, setValue]);
-  return <Sheet retryAccounts={tab?.retryAccounts} kind={type} title={title} question={question} onClose={onClose} saving={saving} form={formId}
+  return <Sheet retryAccounts={tab?.retryAccounts} iconPending={iconPending} kind={type} title={title} question={question} onClose={onClose} saving={saving} form={formId}
     // Once a transfer was typed, an expense and an income are its two sides, so they swap values too.
     tabs={tab && !tab.standalone && <MoneyTabs kind={type} choose={kind => kind === "transfer" || tab.values.transfer
       ? tab.leave(kind, { ...tab.values, transactionChosen, transaction: f.getValues() }) : setValue("type", kind)} />}
@@ -236,7 +237,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
         {!f.requiresTelegramChannel && <small className={styles.hint}>{t("moneyForm.optional")}</small>}
       </fieldset>}
       <Details dateInput={register("date", { required: true, onChange: () => edit(true) })} noteInput={register("description")} date={watch("date")} description={watch("description")}>
-        <IconPicker iconId={watch("iconId") ?? null} icon={initial?.iconPresentation} onChange={id => { edit(true); setValue("iconId", id); }} />
+        <IconPicker iconId={watch("iconId") ?? null} icon={initial?.iconPresentation} onPendingChange={setIconPending} onChange={id => { edit(true); setValue("iconId", id); }} />
         {(!tab || tab.standalone) && <SegmentedControl value={type} onChange={next => { edit(true); setValue("type", next); }}
           options={[{ value: "income", label: t("moneyForm.income") }, { value: "expense", label: t("moneyForm.expense") }]} />}
       </Details>
