@@ -44,7 +44,7 @@ export class TelegramAdSalesCancelPublicationsAdmissionService {
     return this.jobs.admit({
       ...request,
       subject: { type: 'TELEGRAM_AD_SALE', id: saleId, title },
-      payload: { placementIds },
+      payload: { placementIds, admittedAt: new Date().toISOString() },
       total: placementIds.length,
       phase: 'DELETING',
       // Publications are served first: a removal never takes their place.

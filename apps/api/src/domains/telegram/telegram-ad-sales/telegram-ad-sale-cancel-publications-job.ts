@@ -9,15 +9,23 @@ import {
   type WorkspaceJobRunContext,
   type WorkspaceJobRunResult,
 } from '../../operations/workspace-jobs/workspace-job-registry.service';
+import { WORKSPACE_JOB_MAX_ATTEMPTS } from '../../operations/workspace-jobs/workspace-job-retry';
 import { authorizeAdSaleJob } from './telegram-ad-sale-job-access';
-import { hasPublicationToCancel } from './telegram-ad-sales-publication-cancellation';
+import {
+  hasPublicationToCancel,
+  isCancellationPending,
+  PublicationAlreadyOutException,
+} from './telegram-ad-sales-publication-cancellation';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 export const CANCEL_PUBLICATIONS_KIND = 'ad_sale.cancel_publications';
 const FAILED = 'AD_SALE_CANCEL_PUBLICATIONS_FAILED';
 const PUBLISHED = 'AD_SALE_CANCEL_PUBLICATIONS_PUBLISHED';
 
-export type CancelPublicationsPayload = { placementIds: string[] };
+export type CancelPublicationsPayload = {
+  placementIds: string[];
+  admittedAt: string;
+};
 
 export type CancelPublicationsPorts = {
   sales: Pick<TelegramAdSalesService, 'getPublications' | 'cancelPublication'>;
@@ -67,7 +75,8 @@ export class TelegramAdSaleCancelPublicationsJob implements OnModuleInit {
   ): Promise<WorkspaceJobRunResult> {
     const { actorUserId: userId } = job;
     const saleId = job.subjectId ?? '';
-    const { placementIds } = job.payload as CancelPublicationsPayload;
+    const { placementIds, admittedAt } =
+      job.payload as CancelPublicationsPayload;
     let publications: Awaited<ReturnType<typeof sales.getPublications>>;
     try {
       publications = await sales.getPublications(userId, saleId);
@@ -85,6 +94,9 @@ export class TelegramAdSaleCancelPublicationsJob implements OnModuleInit {
     }[] = [];
     // A placement that is no longer in the sale has nothing left to cancel.
     let completed = placementIds.length - asked.length;
+    // Taken up again by itself after a pause; on the last attempt, told.
+    const mayWait = job.attemptCount < WORKSPACE_JOB_MAX_ATTEMPTS;
+    let waiting = 0;
     const report = () =>
       progress({ phase: 'DELETING', completed, failed: failed.length });
     const fail = (
@@ -110,7 +122,12 @@ export class TelegramAdSaleCancelPublicationsJob implements OnModuleInit {
         // Outside the `try`: a stop must end the run, not count as a failure.
         await checkpoint();
         try {
-          await sales.cancelPublication(userId, saleId, placement.id);
+          await sales.cancelPublication(
+            userId,
+            saleId,
+            placement.id,
+            new Date(admittedAt),
+          );
           completed += 1;
         } catch (error) {
           const { message } = structuredErrorPayload(
@@ -118,10 +135,16 @@ export class TelegramAdSaleCancelPublicationsJob implements OnModuleInit {
             FAILED,
             'Could not cancel the publication',
           );
-          fail(placement, FAILED, message ?? '');
+          const out = error instanceof PublicationAlreadyOutException;
+          if (mayWait && isCancellationPending(error)) waiting += 1;
+          else fail(placement, out ? PUBLISHED : FAILED, message ?? '');
         }
       }
       await report();
+    }
+    // No step is open here, so the job runs again after a pause.
+    if (waiting) {
+      throw new Error(`${waiting} publications are still being taken off`);
     }
     if (!failed.length) return { status: 'SUCCEEDED' };
 

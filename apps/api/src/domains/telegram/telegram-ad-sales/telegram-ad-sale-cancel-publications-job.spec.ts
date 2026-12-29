@@ -8,6 +8,8 @@ import { WorkspaceJobStop } from '../../operations/workspace-jobs/workspace-job-
 import { TelegramAdSaleCancelPublicationsJob } from './telegram-ad-sale-cancel-publications-job';
 import { TelegramAdSaleIdleGuard } from './telegram-ad-sale-idle.guard';
 import { TelegramAdSaleJobsController } from './telegram-ad-sale-jobs.controller';
+import { PublicationAlreadyOutException } from './telegram-ad-sales-publication-cancellation';
+import { PostBeingRemovedException } from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesCancelPublicationsAdmissionService } from './telegram-ad-sales-cancel-publications-admission.service';
 
 type Placement = {
@@ -30,7 +32,12 @@ const placement = (
   ...changes,
 });
 
-const setup = (placements: Placement[], ids = placements.map((p) => p.id)) => {
+const ADMITTED = '2026-12-29T12:00:00.000Z';
+const setup = (
+  placements: Placement[],
+  ids = placements.map((p) => p.id),
+  attemptCount = 1,
+) => {
   const calls: string[] = [];
   const sales = {
     getPublications: jest.fn(() =>
@@ -55,7 +62,8 @@ const setup = (placements: Placement[], ids = placements.map((p) => p.id)) => {
         job: {
           actorUserId: 'u1',
           subjectId: 's1',
-          payload: { placementIds: ids },
+          attemptCount,
+          payload: { placementIds: ids, admittedAt: ADMITTED },
         } as never,
         checkpoint,
         progress,
@@ -156,6 +164,57 @@ describe('TelegramAdSaleCancelPublicationsJob', () => {
     expect(sales.cancelPublication).toHaveBeenCalledTimes(2);
   });
 
+  it('says that a publication went out while the others were being cancelled', async () => {
+    const { run, sales } = setup([placement('a'), placement('b')]);
+    sales.cancelPublication.mockRejectedValueOnce(
+      new PublicationAlreadyOutException(),
+    );
+    await expect(run()).resolves.toMatchObject({
+      status: 'PARTIAL',
+      failures: [
+        {
+          stepKey: 'a',
+          error: { code: 'AD_SALE_CANCEL_PUBLICATIONS_PUBLISHED' },
+          retryable: false,
+        },
+      ],
+    });
+  });
+
+  it('runs again when a removal has yet to end, after cancelling the others', async () => {
+    const { run, calls, sales, progress } = setup([
+      placement('a'),
+      placement('b'),
+    ]);
+    sales.cancelPublication.mockRejectedValueOnce(
+      new PostBeingRemovedException(),
+    );
+    await expect(run()).rejects.toThrow('still being taken off');
+    expect(calls).toEqual(['b']);
+    // The step is closed by `progress`, so the runner may repeat the job.
+    expect(progress).toHaveBeenLastCalledWith({
+      phase: 'DELETING',
+      completed: 1,
+      failed: 0,
+    });
+    // Its own hold is told from another's by the time of the request.
+    expect(sales.cancelPublication).toHaveBeenLastCalledWith(
+      'u1',
+      's1',
+      'b',
+      new Date(ADMITTED),
+    );
+  });
+
+  it('tells about it on the last attempt instead of waiting for ever', async () => {
+    const { run, sales } = setup([placement('a')], ['a'], 5);
+    sales.cancelPublication.mockRejectedValue(new PostBeingRemovedException());
+    await expect(run()).resolves.toMatchObject({
+      status: 'FAILED',
+      failures: [{ stepKey: 'a', retryable: true }],
+    });
+  });
+
   it('fails when nothing was cancelled', async () => {
     const { run, sales } = setup([placement('a')]);
     sales.cancelPublication.mockRejectedValue(new ConflictException('No'));
@@ -223,7 +282,10 @@ describe('TelegramAdSalesCancelPublicationsAdmissionService', () => {
       idempotencyKey: KEY,
       fingerprint: { saleId: 's1' },
       subject: { type: 'TELEGRAM_AD_SALE', id: 's1', title: 'Deal' },
-      payload: { placementIds: ['waiting', 'no-post', 'cancelled-with-post'] },
+      payload: {
+        placementIds: ['waiting', 'no-post', 'cancelled-with-post'],
+        admittedAt: expect.any(String) as string,
+      },
       total: 3,
       phase: 'DELETING',
       deadlineAt: null,
