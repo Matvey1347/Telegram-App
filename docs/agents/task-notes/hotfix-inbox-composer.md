@@ -16,6 +16,7 @@ Mobile/PWA CRM inbox message composer layout only.
 - Web typecheck and lint on changed files.
 - Manual browser acceptance at 390px, both themes, keyboard open and closed.
 
-## Status: blocked
 
-Two review rounds requested real rendered layout checks at 390px in both themes. The local preview database has no chats, so the composer cannot be opened for those checks. CI is rerunning after the TypeScript-target regex correction; Issue #248 has the blocker comment.
+## Verification result
+
+390px local harness measurements and screenshots are recorded in docs/agents/evidence/inbox-composer-2026-12-29. Keyboard opening was simulated with a reduced viewport and focused editor.
