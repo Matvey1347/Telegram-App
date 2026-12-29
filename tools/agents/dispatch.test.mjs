@@ -149,6 +149,7 @@ test("a first retry stays on Codex with a stronger tier and a rewritten brief; t
   assert.equal(tierFor("build", { title: "Иконки", estimate: 1 }, false, 1), "complex");
   assert.equal(tierFor("build", { title: "Иконки", estimate: 1 }, false, 0), "quick");
   assert.match(brief("build", { id: 1, title: "t", body: "b" }, "abc", 1), /ПОВТОРНЫЙ ЗАПУСК/);
+  assert.doesNotMatch(brief("verify", { id: 7, title: "Иконки", body: "x", issue: 7, issueRef: "o/r#7" }, "abc"), /невозможный на проде/);
   assert.doesNotMatch(brief("build", { id: 1, title: "t", body: "b" }, "abc", 0), /ПОВТОРНЫЙ ЗАПУСК/);
 });
 

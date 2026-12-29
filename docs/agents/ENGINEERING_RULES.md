@@ -129,10 +129,12 @@ preview never touches the copy's database or production.
 **A step production cannot show** (owner 2026-12-29: review must not stall). The
 verifier first tries to create the data in `Test`. A step that stays impossible
 (injected failure or timeout, no Telegram client, more test channels than exist,
-missing external data) is covered locally on the deployed SHA, by the local stack
-or by tests of that behaviour; the task is then closed and the closing comment
-names every step checked only locally. A found bug, a failing test or a step with
-no test keeps the task open.
+missing external data) is covered locally on the deployed SHA: by tests of that
+behaviour, or by the local stack only if it really runs the step (Telegram sending
+and publication workers are disabled there). Only the impossible step is replaced;
+every step production can show must still pass there. The task is then closed and the closing comment
+names every step checked only locally. A found bug, a failing test or a step that
+nothing covers keeps the task open.
 
 **Prod acceptance stays mandatory (then `accepting` until an agent checks it on the
 `Test` workspace with test channels, as in "Production publication test cleanup")
