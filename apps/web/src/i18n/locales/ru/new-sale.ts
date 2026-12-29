@@ -120,7 +120,7 @@ const newSale = {
   "newSale.link.never": "ещё не ставили",
   "newSale.link.lastUsed": "последний раз: {date}",
   "newSale.link.planned": "стоит на {date}",
-  "newSale.link.empty": "У клиента нет сохранённых ссылок. Добавить можно в карточке клиента.",
+  "newSale.link.empty": "У клиента пока нет сохранённых ссылок.",
   "newSale.link.failed": "Не удалось загрузить ссылки клиента.",
   "newSale.link.gone": "Эта ссылка больше недоступна. Выбери другую или «Без ссылки».",
   "newSale.link.unchecked": "Проверить её не удалось. Попробуй позже или выбери «Без ссылки».",

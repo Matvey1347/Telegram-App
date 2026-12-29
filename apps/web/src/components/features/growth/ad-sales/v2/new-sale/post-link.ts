@@ -98,7 +98,9 @@ export function postLeadsTo(post: PlacementManagedPostDraft, url: string) {
 
 /** The new address the post still waits for, while the link it was asked for is in the post. */
 export function openPostLink({ openLink, ...post }: PlacementManagedPostDraft) {
-  return openLink && postLinks(post).some(link => sameLink(link, openLink.link)) ? openLink : undefined;
+  const links = postLinks(post);
+  return openLink && (links.some(link => sameLink(link, openLink.link)) ||
+    (!openLink.link && openLink.typed !== undefined && links.length > 1)) ? openLink : undefined;
 }
 
 /** The same post with `link` replaced by `next`; every other address in it stays as it was. */

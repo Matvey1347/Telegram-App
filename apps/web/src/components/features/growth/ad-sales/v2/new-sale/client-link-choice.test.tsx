@@ -7,7 +7,7 @@ import { followOwnLinks, ownLinkCount, placementLinkId, type AdSaleClientLink } 
 import { ClientLinkChoice } from "./client-link-choice";
 import type { NewSale } from "./shared";
 
-const api = vi.hoisted(() => ({ listAdvertiserLinks: vi.fn() }));
+const api = vi.hoisted(() => ({ listAdvertiserLinks: vi.fn(), createAdvertiserLink: vi.fn() }));
 vi.mock("@/lib/api", () => ({ telegramAdSalesApi: api }));
 
 const link = (id: string, channelName: string, over = {}) => ({ id, channelName, url: `t.me/${id}`, lastUsedAt: null, plannedAt: null, ...over });
@@ -33,6 +33,7 @@ describe("the client's link of a leads deal", () => {
 
   it("lists the links in the server's order with their last use, none chosen", async () => {
     show();
+    await screen.findByText(/last used: 12 Dec/);
     const rows = await screen.findAllByRole("radio");
     expect(rows.map(row => row.textContent)).toEqual([
       "No link", expect.stringContaining("not used yet"), expect.stringContaining("last used: 12 Dec · planned for 25 Dec")]);
@@ -43,6 +44,20 @@ describe("the client's link of a leads deal", () => {
     const set = show();
     fireEvent.click(await screen.findByRole("radio", { name: /Travel/ }));
     expect(set).toHaveBeenCalledWith({ advertiserId: "client-1", linkId: "b", label: "Travel", own: {} });
+  });
+
+  it("offers to add a link in the sale when the client has no saved links", async () => {
+    api.listAdvertiserLinks.mockResolvedValue([]);
+    api.createAdvertiserLink.mockImplementation(async () => {
+      api.listAdvertiserLinks.mockResolvedValue([link("new", "Client channel")]);
+    });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add link" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Client's channel" }), { target: { value: "Client channel" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Link" }), { target: { value: "t.me/new" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+    expect(await screen.findByRole("radio", { name: /Client channel/ })).toBeVisible();
+    expect(api.createAdvertiserLink).toHaveBeenCalledWith("client-1", { channelName: "Client channel", url: "t.me/new" });
   });
 
   it("offers a link of its own to each of several publications", async () => {
