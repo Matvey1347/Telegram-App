@@ -121,6 +121,7 @@ const newSale = {
   "newSale.link.lastUsed": "last used: {date}",
   "newSale.link.planned": "planned for {date}",
   "newSale.link.empty": "This client has no saved links yet.",
+  "newSale.link.otherChannel": "Another channel",
   "newSale.link.failed": "The client's links could not be loaded.",
   "newSale.link.gone": "This link is no longer available. Choose another one or “No link”.",
   "newSale.link.unchecked": "It could not be checked. Try again later or choose “No link”.",

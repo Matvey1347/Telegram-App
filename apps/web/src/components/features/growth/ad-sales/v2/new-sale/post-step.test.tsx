@@ -139,6 +139,14 @@ it("accepts a new client link before choosing which of several post links to rep
   expect(problem()).toBe("");
 });
 
+it("keeps the unfinished new link if the post is edited down to one link", () => {
+  renderWithI18n(<Step items={[placement("c1", "Visit https://t.me/one and https://t.me/two")]} leads />);
+  fireEvent.change(screen.getByRole("textbox", { name: /Link in the post/ }), { target: { value: "t.me/newclient" } });
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "Visit https://t.me/one" } });
+  expect(problem()).toBe("newSale.problem.linkOpen");
+});
+
 it("changes only the link of the client and names the post by its first line", () => {
   const text = (link: string) => `[Join](${link}) and __${link}__, https://t.me/client/5. https://not.me/client, https://example.com/?to=https://t.me/client, not.t.me/client`;
   const post = { ...written(text("https://t.me/client")), formattedHtml: '<a href="https://t.me/client">x</a><a href="https://not.me/client">y</a>',

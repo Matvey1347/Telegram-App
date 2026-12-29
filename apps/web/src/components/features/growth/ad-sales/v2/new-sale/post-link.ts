@@ -100,7 +100,7 @@ export function postLeadsTo(post: PlacementManagedPostDraft, url: string) {
 export function openPostLink({ openLink, ...post }: PlacementManagedPostDraft) {
   const links = postLinks(post);
   return openLink && (links.some(link => sameLink(link, openLink.link)) ||
-    (!openLink.link && openLink.typed !== undefined && links.length > 1)) ? openLink : undefined;
+    (!openLink.link && openLink.typed !== undefined && links.length > 0)) ? openLink : undefined;
 }
 
 /** The same post with `link` replaced by `next`; every other address in it stays as it was. */

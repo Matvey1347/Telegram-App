@@ -121,6 +121,7 @@ const newSale = {
   "newSale.link.lastUsed": "последний раз: {date}",
   "newSale.link.planned": "стоит на {date}",
   "newSale.link.empty": "У клиента пока нет сохранённых ссылок.",
+  "newSale.link.otherChannel": "Другой канал",
   "newSale.link.failed": "Не удалось загрузить ссылки клиента.",
   "newSale.link.gone": "Эта ссылка больше недоступна. Выбери другую или «Без ссылки».",
   "newSale.link.unchecked": "Проверить её не удалось. Попробуй позже или выбери «Без ссылки».",

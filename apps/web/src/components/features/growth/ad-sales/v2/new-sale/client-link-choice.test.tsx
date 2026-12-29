@@ -1,14 +1,14 @@
 import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { followOwnLinks, ownLinkCount, placementLinkId, type AdSaleClientLink } from "../../ad-sale-client-link";
 import { ClientLinkChoice } from "./client-link-choice";
 import type { NewSale } from "./shared";
 
-const api = vi.hoisted(() => ({ listAdvertiserLinks: vi.fn(), createAdvertiserLink: vi.fn() }));
-vi.mock("@/lib/api", () => ({ telegramAdSalesApi: api }));
+const api = vi.hoisted(() => ({ listAdvertiserLinks: vi.fn(), listAdvertiserChannels: vi.fn(), createAdvertiserLink: vi.fn() }));
+vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api }));
 
 const link = (id: string, channelName: string, over = {}) => ({ id, channelName, url: `t.me/${id}`, lastUsedAt: null, plannedAt: null, ...over });
 const chosen: AdSaleClientLink = { advertiserId: "client-1", linkId: "a", label: "Cooking", own: {} };
@@ -25,10 +25,24 @@ function show(over: Partial<NewSale> = {}) {
 
 describe("the client's link of a leads deal", () => {
   beforeEach(() => {
+    api.listAdvertiserChannels.mockReset().mockResolvedValue([]);
     api.listAdvertiserLinks.mockReset().mockResolvedValue([
       link("a", "Cooking"),
       link("b", "Travel", { lastUsedAt: "2026-12-12T10:00:00.000Z", plannedAt: "2026-12-25T10:00:00.000Z" }),
     ]);
+  });
+
+  it("adds a link to a saved client channel without links", async () => {
+    api.listAdvertiserLinks.mockResolvedValue([]);
+    api.listAdvertiserChannels.mockResolvedValue([{ id: "channel-1", title: "News", links: [] }]);
+    api.createAdvertiserLink.mockResolvedValue(link("new", "News"));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add link" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Client's channel" }));
+    fireEvent.click(await screen.findByRole("option", { name: "News" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Link" }), { target: { value: "t.me/new" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.createAdvertiserLink).toHaveBeenCalledWith("client-1", { channelId: "channel-1", url: "t.me/new" }));
   });
 
   it("lists the links in the server's order with their last use, none chosen", async () => {
@@ -49,15 +63,18 @@ describe("the client's link of a leads deal", () => {
   it("offers to add a link in the sale when the client has no saved links", async () => {
     api.listAdvertiserLinks.mockResolvedValue([]);
     api.createAdvertiserLink.mockImplementation(async () => {
-      api.listAdvertiserLinks.mockResolvedValue([link("new", "Client channel")]);
+      const saved = link("new", "Client channel");
+      api.listAdvertiserLinks.mockResolvedValue([saved]);
+      return saved;
     });
-    show();
+    const select = show();
     fireEvent.click(await screen.findByRole("button", { name: "Add link" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Client's channel" }), { target: { value: "Client channel" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Link" }), { target: { value: "t.me/new" } });
     fireEvent.click(screen.getByRole("button", { name: "Add link" }));
     expect(await screen.findByRole("radio", { name: /Client channel/ })).toBeVisible();
     expect(api.createAdvertiserLink).toHaveBeenCalledWith("client-1", { channelName: "Client channel", url: "t.me/new" });
+    expect(select).toHaveBeenCalledWith({ advertiserId: "client-1", linkId: "new", label: "Client channel", own: {} });
   });
 
   it("offers a link of its own to each of several publications", async () => {
