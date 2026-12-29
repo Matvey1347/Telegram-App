@@ -10,7 +10,7 @@ import type { TelegramChannel, telegramSystemBotApi } from "@/lib/api";
 import { extractAutoPrefilledPostTitle } from "@/lib/features/telegram/telegram-post-title";
 import type { ReusablePromoPost } from "./promo-invite-template";
 
-const SOURCES: readonly PostSource[] = ["bot", "write", "later"];
+const SOURCES: readonly PostSource[] = ["bot", "write", "later", "none"];
 /** Leaving a saved post for later would erase it, and a promo of a bot is never saved without a post. */
 const NEEDED_SOURCES: readonly PostSource[] = ["bot", "write"];
 
