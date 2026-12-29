@@ -21,7 +21,7 @@ import {
 import { financeObligationDate } from '@consumer-finance/api/obligations/finance-obligation-date';
 import {
   IMPORTED_SETTLEMENT_COMMAND_PREFIX,
-  lockFinanceSettlementAgainstImport,
+  lockFinancePreferencesAgainstImport,
 } from '@consumer-finance/api/portability/finance-portability-settlements';
 import {
   financeDebtSelect,
@@ -141,7 +141,7 @@ export async function settleFinanceDebt(
         { currency: preflight.currency, occurredAt: now },
       ]);
       return await prisma.$transaction(async (tx) => {
-        await lockFinanceSettlementAgainstImport(tx, profileId);
+        await lockFinancePreferencesAgainstImport(tx, profileId);
         const concurrent = await readReceipt(
           tx,
           profileId,

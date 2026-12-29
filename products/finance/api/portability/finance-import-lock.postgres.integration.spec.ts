@@ -65,6 +65,37 @@ const inProgress = expect.objectContaining({
   const ledger = () => new FinanceLedgerService(db as never);
   const debts = () => new FinanceDebtService(db as never, ledger(), { reschedule: jest.fn(), notify: jest.fn() } as never, {} as never);
 
+  it('rejects debt settlement promptly during import and accepts the same command afterwards', async () => {
+    const debt = await db.financeDebt.create({ data: {
+      profileId, accountId, direction: 'I_OWE', name: 'Debt', amount: '5', currency: 'USD',
+      dueAt: new Date(), scheduleTimezone: 'UTC',
+    } });
+    const delivery = { cancelPendingInTransaction: jest.fn().mockResolvedValue(0), reschedule: jest.fn() };
+    const service = new FinanceDebtService(db as never, ledger(), delivery as never, {} as never);
+    const command = { clientCommandId: randomUUID(), amount: '3' };
+    const release = await holdLock(lockFinanceImport);
+    const settling = service.settle(profileId, debt.id, command).then(
+      (result) => ({ result }), (error: unknown) => ({ error }),
+    );
+    let response: Awaited<typeof settling> | 'timeout';
+    try {
+      response = await Promise.race([settling, new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 1500))]);
+    } finally {
+      await release();
+    }
+    await settling;
+    expect(response).toEqual({ error: inProgress });
+    expect(await db.financeDebtSettlementReceipt.count({ where: { profileId } })).toBe(0);
+    expect(await db.financeTransaction.count({ where: { profileId } })).toBe(0);
+    expect((await db.financeDebt.findUniqueOrThrow({ where: { id: debt.id } })).amount.toString()).toBe('5');
+    await expect(service.settle(profileId, debt.id, command)).resolves.toMatchObject({ duplicate: false });
+    expect(await db.financeDebtSettlementReceipt.count({ where: { profileId } })).toBe(1);
+    expect(await db.financeTransaction.count({ where: { profileId } })).toBe(1);
+    expect((await db.financeDebt.findUniqueOrThrow({ where: { id: debt.id } })).amount.toString()).toBe('2');
+    await expect(service.settle(profileId, debt.id, command)).resolves.toMatchObject({ duplicate: true });
+    expect(await db.financeTransaction.count({ where: { profileId } })).toBe(1);
+  });
+
   it('prevents transfer writes while an import holds the lock', async () => {
     const destination = await db.financeAccount.create({ data: { profileId, name: 'Cash', type: 'CASH', currency: 'USD' } });
     const now = new Date();

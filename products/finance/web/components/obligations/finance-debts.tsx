@@ -29,6 +29,8 @@ import { FinanceConfirmModal } from "@consumer-finance/web/components/shared/fin
 import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import { isSettledDebtRejection, useDebtSettlementCommand, type DebtSettlementCommand } from "@consumer-finance/web/lib/obligations/debt-settlement-command";
+import { isFinanceImportInProgress } from "@consumer-finance/web/lib/api/finance-import-error";
+import { financeTransactionsCopy } from "@consumer-finance/web/components/i18n/transactions";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import {
   invalidateConsumerFinanceLedgerReads,
@@ -111,7 +113,9 @@ export function FinanceDebts({
       pushToast(t.saved, "success");
     },
     onError: (error) => {
-      pushToast(t.debtSettleError, "error");
+      pushToast(isFinanceImportInProgress(error)
+        ? financeTransactionsCopy(locale).regularPaymentImportInProgress
+        : t.debtSettleError, "error");
       if (isSettledDebtRejection(error)) {
         void client.invalidateQueries({ queryKey: consumerFinanceKeys.debtsRoot(botId) });
         setSettling(null);
@@ -119,6 +123,9 @@ export function FinanceDebts({
       }
     },
   });
+  const pendingMessage = isFinanceImportInProgress(settle.error)
+    ? financeTransactionsCopy(locale).regularPaymentImportInProgress
+    : undefined;
   const retrySettlement = async () => {
     try {
       await command.submit(null, settle.mutateAsync);
@@ -150,7 +157,7 @@ export function FinanceDebts({
     <div className="space-y-4">
       {command.pending && !settling ? (
         <div className="space-y-2">
-          <ErrorState text={t.pendingSettlement} />
+          <ErrorState text={pendingMessage ?? t.pendingSettlement} />
           <p className="text-sm text-neutral-300">{command.pending.amount} · {command.pending.settlementDate}</p>
           <Button disabled={command.busy} onClick={() => void retrySettlement()}>
             {command.busy ? t.saving : t.retrySettlement}
@@ -247,6 +254,7 @@ export function FinanceDebts({
           onLoadMore={debts.hasNextPage ? () => void debts.fetchNextPage() : undefined}
           loadingMore={debts.isFetchingNextPage}
           pendingSettlement={command.pending}
+          pendingMessage={pendingMessage}
           retryingSettlement={command.busy}
           onRetrySettlement={() => void retrySettlement()}
           onClose={closeCreate}
@@ -273,6 +281,7 @@ export function FinanceDebts({
           botId={botId}
           openDebts={items.filter((debt) => debt.status === "OPEN")}
           command={command.pending}
+          pendingMessage={pendingMessage}
           pending={command.busy}
           onCreate={(intent) => command.submit(intent, settle.mutateAsync)}
         />
