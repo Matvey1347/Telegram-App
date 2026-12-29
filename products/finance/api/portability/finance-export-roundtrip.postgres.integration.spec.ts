@@ -116,8 +116,8 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
             amount: 5,
             currency: "USD",
             recurrence: "MONTHLY",
-            anchorDay: 2,
-            nextOccurrenceAt: new Date("2026-02-02T00:00:00.000Z"),
+            anchorDay: 31,
+            nextOccurrenceAt: new Date("2026-02-28T00:00:00.000Z"),
             scheduleTimezone: "UTC",
           },
         });
@@ -359,6 +359,7 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
           return { mappingIsValid: mapping?.categoryId === restoredCategory.id, defaultIsValid: currentProfile.defaultExpenseCategoryId === restoredCategory.id, incomeDefaultIsValid: currentProfile.defaultIncomeCategoryId === restoredIncome.id };
         }
         expect(await history()).toEqual([["Old", "New", "5"]]);
+        expect((await db.financeRecurringPayment.findFirstOrThrow({ where: { profileId: profile.id } })).anchorDay).toBe(31);
         expect(await categoryPreferences()).toEqual({ mappingIsValid: true, defaultIsValid: true, incomeDefaultIsValid: true });
         if (caseName === 'broken') {
           const restored = await importer.rollback(profile.id, applied.importId);
@@ -384,6 +385,7 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
         }
         await importer.rollback(profile.id, applied.importId);
         expect(await history()).toEqual([["Old", "New", "5"]]);
+        expect((await db.financeRecurringPayment.findFirstOrThrow({ where: { profileId: profile.id } })).anchorDay).toBe(31);
         expect(await categoryPreferences()).toEqual({ mappingIsValid: true, defaultIsValid: true, incomeDefaultIsValid: true });
       } finally {
         try {

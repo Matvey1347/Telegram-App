@@ -125,6 +125,31 @@ function setup() {
 }
 
 describe('writeFinanceObligationImport', () => {
+  it.each([
+    ['MONTHLY', '2027-02-15T09:00:00.000Z', 2, null, 15, null],
+    ['MONTHLY', '2027-02-28T09:00:00.000Z', 31, null, 31, null],
+    ['YEARLY', '2027-02-28T09:00:00.000Z', 29, 2, 29, 2],
+    ['YEARLY', '2027-03-15T09:00:00.000Z', 2, 1, 15, 3],
+    ['WEEKLY', '2027-02-15T09:00:00.000Z', 31, 5, 1, null],
+    ['MONTHLY', '2027-02-28T09:00:00.000Z', undefined, undefined, 28, null],
+  ] as const)('uses compatible anchors for %s on %s', async (recurrence, date, day, month, expectedDay, expectedMonth) => {
+    const test = setup();
+    const source: ConsumerFinanceImportDocumentV1 = document();
+    Object.assign(source.data.regularPayments![0], {
+      recurrence, nextOccurrenceAt: date, scheduleTimezone: 'UTC',
+      anchorDay: day, anchorMonth: month,
+    });
+    await writeFinanceObligationImport({
+      tx: test.tx as never, profileId: 'profile-1', document: source,
+      accountIds: new Map([['cash', 'account-1']]),
+      categoryIds: new Map([['rent', 'category-1']]), transactionIds: new Map(),
+      delivery: test.delivery as never, presentation: test.presentation,
+      onProgress: jest.fn(), signal: new AbortController().signal,
+    });
+    expect(test.tx.financeRecurringPayment.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ anchorDay: expectedDay, anchorMonth: expectedMonth })],
+    });
+  });
   it('links imported subscription history to its recurring payment', async () => {
     const test = setup();
     const source = document() as ConsumerFinanceImportDocumentV1;

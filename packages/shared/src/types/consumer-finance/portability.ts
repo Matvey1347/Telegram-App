@@ -189,6 +189,9 @@ export type ConsumerFinanceImportRegularPayment = RefRow & {
   recurrence: ConsumerFinanceRegularPaymentRecurrence;
   /** Number of recurrence units between payments. Defaults to 1. */
   intervalCount?: number;
+  /** Original recurrence anchor, independent of shorter calendar months. */
+  anchorDay?: number;
+  anchorMonth?: number | null;
   nextOccurrenceAt: string;
   scheduleTimezone: string;
   note?: string | null;

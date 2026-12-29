@@ -132,6 +132,20 @@ describe('exportFinanceData', () => {
     return { models, prisma };
   }
 
+  it('exports the original monthly anchor when February has fewer days', async () => {
+    const { models, prisma } = fixture();
+    models.financeRecurringPayment.findMany.mockResolvedValueOnce([{
+      id: 'payment-1', accountId: 'account-1', categoryId: null,
+      name: 'Rent', amount: new Prisma.Decimal(100), recurrence: 'MONTHLY',
+      intervalCount: 1, anchorDay: 31, anchorMonth: null,
+      nextOccurrenceAt: new Date('2027-02-28T09:00:00.000Z'),
+      scheduleTimezone: 'Europe/Kyiv', note: null, status: 'ACTIVE',
+      necessity: 'UNSPECIFIED',
+    }] as never);
+    const result = await exportFinanceData(prisma as never, 'profile-1');
+    expect(result.data.regularPayments?.[0]).toMatchObject({ anchorDay: 31 });
+  });
+
   it('exports v1 without debts and excludes generated investment transactions', async () => {
     const { models, prisma } = fixture();
     models.financeDebt.findMany.mockResolvedValueOnce([]);

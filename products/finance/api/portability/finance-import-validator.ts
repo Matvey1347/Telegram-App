@@ -265,6 +265,16 @@ export function validateFinanceImportDocument(
         `${path}.intervalCount`,
         'Interval count must be an integer from 1 to 3650',
       );
+    if (
+      row.anchorDay != null &&
+      (!Number.isInteger(row.anchorDay) || Number(row.anchorDay) < 1 || Number(row.anchorDay) > 31)
+    )
+      fail(`${path}.anchorDay`, 'Anchor day must be an integer from 1 to 31');
+    if (
+      row.anchorMonth != null &&
+      (!Number.isInteger(row.anchorMonth) || Number(row.anchorMonth) < 1 || Number(row.anchorMonth) > 12)
+    )
+      fail(`${path}.anchorMonth`, 'Anchor month must be an integer from 1 to 12');
     if (row.status != null)
       oneOf(row.status, `${path}.status`, ['ACTIVE', 'PAUSED', 'CANCELED']);
     if (row.necessity != null)
