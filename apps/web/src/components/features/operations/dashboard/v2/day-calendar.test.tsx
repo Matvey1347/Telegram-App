@@ -7,7 +7,7 @@ import { boardDays, boardRange, boardStripDays, calendarItems, chosenFormat, for
 import { useChannelOrder } from "./use-channel-order";
 import { useDayCalendar } from "./use-day-calendar";
 
-const read = vi.hoisted(() => vi.fn(() => ({})));
+const read = vi.hoisted(() => vi.fn((..._args: unknown[]) => ({})));
 const listOptions = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({ telegramChannelNetworksApi: { listOptions } }));
 // The real hook, wrapped so that one test can stand in for it.
