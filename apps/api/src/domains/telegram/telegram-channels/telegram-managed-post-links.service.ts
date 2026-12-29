@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import {
   Prisma,
   TelegramManagedPostIdVerificationStatus,
@@ -17,6 +17,10 @@ import { TelegramChannelAccessService } from './telegram-channel-access.service'
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { TelegramManagedPostGroupPresentationService } from './telegram-managed-post-group-presentation.service';
+import {
+  missedNativePublicationDate,
+  missedNativeScheduleWhere,
+} from './telegram-managed-post-missed-native-link';
 import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
@@ -101,10 +105,18 @@ export class TelegramManagedPostLinksService {
       where: { id: postId, workspaceId, telegramChannelId: channelId },
     });
     if (!currentPost) throw managedPostNotFound();
-    if (
-      normalizedInput &&
-      currentPost.status === TelegramManagedPostStatus.SCHEDULED
-    ) {
+    const scheduled = currentPost.status === TelegramManagedPostStatus.SCHEDULED;
+    const parsed = parseTelegramPostUrl(normalizedInput);
+    // Only a missed native schedule may be linked to the message it became.
+    const missedPublishedAt =
+      scheduled && parsed
+        ? await missedNativePublicationDate(
+            this.prisma,
+            currentPost,
+            parsed.messageId,
+          )
+        : null;
+    if (normalizedInput && scheduled && !missedPublishedAt) {
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_MANUAL_LINK_BLOCKED',
         'Cancel or publish the scheduled Telegram post before attaching a manual link.',
@@ -162,7 +174,6 @@ export class TelegramManagedPostLinksService {
         );
       return hydrated;
     }
-    const parsed = parseTelegramPostUrl(normalizedInput);
     if (!parsed) {
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_LINK_INVALID',
@@ -201,7 +212,9 @@ export class TelegramManagedPostLinksService {
         userId,
       );
       const updated = await tx.telegramManagedPost.update({
-        where: { id: postId },
+        where: missedPublishedAt
+          ? missedNativeScheduleWhere(currentPost)
+          : { id: postId },
         data: {
           status: TelegramManagedPostStatus.PUBLISHED,
           telegramRemoteStatus: TelegramManagedPostRemoteStatus.UNKNOWN,
@@ -214,7 +227,10 @@ export class TelegramManagedPostLinksService {
           telegramIdVerifiedAt: null,
           telegramIdLastCheckedAt: null,
           publishedAt:
-            currentPost.publishedAt ?? currentPost.scheduledAt ?? new Date(),
+            missedPublishedAt ??
+            currentPost.publishedAt ??
+            currentPost.scheduledAt ??
+            new Date(),
           scheduledAt: null,
           lastError: null,
           lastTelegramSyncedAt: new Date(),
@@ -235,6 +251,16 @@ export class TelegramManagedPostLinksService {
       });
       if (!canonical) throw managedPostNotFound();
       return canonical;
+    }).catch((error: unknown) => {
+      if (
+        missedPublishedAt &&
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      )
+        throw new ConflictException(
+          'The post changed before it could be linked. Reload it.',
+        );
+      throw error;
     });
     const [hydrated] =
       await this.telegramManagedPostGroupPresentationService.attachManagedPostIcons(

@@ -736,6 +736,13 @@ text, media count and time window. Two cases kept really published posts
   posts are linked. Deletion,
   rescheduling, explicit sync and recovery keep the
   strict rule: several matches are never resolved.
+- **Named by a person.** What automatic matching leaves `SCHEDULED`/`MISSING`
+  can be linked by hand through `PATCH …/telegram-url`
+  (`telegram-managed-post-missed-native-link.ts`): the schedule is native,
+  overdue by 15 minutes, never attempted and not an ad or VP, and the message is
+  in the synced channel history within 6 h of the slot with the same visible
+  text. `publishedAt` is the time of that message. Nothing is read from or sent
+  to Telegram, and any other scheduled post still refuses a manual link.
 
 Rollout: every promoted post runs the existing transition (dependant repair,
 `deleteAt` from the old publication date). Before deploying, count overdue
