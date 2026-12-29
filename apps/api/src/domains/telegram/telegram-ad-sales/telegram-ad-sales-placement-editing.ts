@@ -39,6 +39,7 @@ import {
 } from './telegram-ad-placement-cancellation';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
 import { withOwnPostIds, withOwnPosts } from './telegram-ad-sales-own-posts';
+import { plannedPostTime, prepareAdPostSchedule } from './telegram-ad-sales-post-schedule';
 import {
   assertNotBeingRemoved,
   assertPostNotSold,
@@ -171,6 +172,7 @@ export async function updatePlacement(
     | 'notificationProjector'
     | 'notifyAdDeletionDueWorkChanged'
     | 'prisma'
+    | 'telegramManagedPostMoveRequestService'
     | 'telegramManagedPostPublicationService'
     | 'workspace'
   >,
@@ -276,7 +278,7 @@ export async function updatePlacement(
   const managedPost = managedPostReplaced ? replacement : placement.managedPost;
   const managedPostScheduleIsOutOfSync =
     managedPost?.status === TelegramManagedPostStatus.SCHEDULED &&
-    managedPost.scheduledAt?.getTime() !== nextScheduledAt.getTime();
+    plannedPostTime(managedPost)?.getTime() !== nextScheduledAt.getTime();
   const reschedulesManagedPost =
     !placement.publishedAt &&
     managedPost?.status !== TelegramManagedPostStatus.PUBLISHED &&
@@ -305,6 +307,15 @@ export async function updatePlacement(
       isPermanentSnapshot: format?.isPermanentSnapshot ?? placement.isPermanentSnapshot,
     });
   }
+  const scheduleAdPost = reschedulesManagedPost
+    ? await prepareAdPostSchedule(operations, {
+        userId,
+        workspaceId,
+        telegramChannelId: placement.telegramChannelId,
+        managedPostId: managedPostId!,
+        scheduledAt: nextScheduledAt,
+      })
+    : null;
   // Also when the post is the one that was read: another request may have removed it since.
   const hasLinkedPost = Boolean(dto.managedPostId || dto.telegramPostId);
   const link = {
@@ -340,14 +351,9 @@ export async function updatePlacement(
       if (removalMayDiffer) await moveSoldRemovalToPost(tx, saved);
     });
   }
-  if (reschedulesManagedPost) {
+  if (scheduleAdPost) {
     try {
-      await operations.telegramManagedPostPublicationService.scheduleManagedPost(
-        userId,
-        placement.telegramChannelId,
-        managedPostId!,
-        { scheduledAt: nextScheduledAt.toISOString() },
-      );
+      await scheduleAdPost();
     } catch (error) {
       throw savedFirst ? savedTimeKept(error, placementId, Boolean(format)) : error;
     }

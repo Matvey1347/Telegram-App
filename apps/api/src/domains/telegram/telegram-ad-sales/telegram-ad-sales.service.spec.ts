@@ -416,6 +416,7 @@ function createService() {
   const mtprotoClient: any = {
     deletePublishedMessages: jest.fn(({ messageIds }) => Promise.resolve(messageIds)),
   };
+  const managedPostMoves: any = { request: jest.fn() };
   const sourceAccessService: any = { sourcesForChannel: jest.fn() };
   const encryptionService: any = { decrypt: jest.fn() };
   const telegramChannelAccessService: any = {
@@ -446,6 +447,7 @@ function createService() {
     telegramChannelsService,
     telegramChannelsService,
     telegramChannelsService,
+    managedPostMoves,
     mtprotoClient,
     sourceAccessService,
     encryptionService,
