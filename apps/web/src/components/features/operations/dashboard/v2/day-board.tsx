@@ -29,10 +29,11 @@ import { channelName } from "@/lib/channel-name";
 
 const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
+type DayBoardCalendar = DayCalendar & { stripDays?: string[] };
 
 /** Channels × slots of one day. Starts with every publication; ads alone only when the owner asks. */
 export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
-  calendar: DayCalendar;
+  calendar: DayBoardCalendar;
   onOpenSale?: (saleId: string) => void;
   onNavigate?: (day: string) => void;
   /** Inside another window the board only shows the days: nothing opens or is created, and this acts on the day in view. */

@@ -6,12 +6,12 @@ import { useAuth } from "@/hooks/use-auth";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useDashboardCalendar } from "@/lib/features/telegram/use-dashboard-calendar";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
-import { boardDays, boardRange, boardStripDays, calendarItems } from "./day-calendar-model";
+import { boardDays, boardRange, calendarItems } from "./day-calendar-model";
 import { useChannelOrder } from "./use-channel-order";
 import { useWakeAt } from "./use-wake-at";
 
 /** One read for the whole screen: ad slots, publications and format checks of today and the next days, or of the days `skip` later. */
-export function useDayCalendar(skip = 0, selected?: string | null, options: { includePastDays?: boolean } = {}) {
+export function useDayCalendar(skip = 0, selected?: string | null) {
   const { workspace } = useAuth();
   const timezone = useWorkspaceTimezone();
   const [now, setNow] = useState(() => new Date());
@@ -24,16 +24,7 @@ export function useDayCalendar(skip = 0, selected?: string | null, options: { in
   }, [refreshNow]);
   const today = boardDays(timezone, now)[0];
   const tomorrow = boardDays(timezone, now)[1];
-  const anchor = useMemo(() => {
-    return new Date(Date.parse(`${selected ?? today}T12:00:00Z`) + skip * 86_400_000);
-  }, [today, skip, selected]);
-  const days = useMemo(() => boardDays("UTC", anchor), [anchor]);
-  const todayStrip = useMemo(() => boardStripDays(timezone, now), [today, timezone]);
-  const stripDays = useMemo(() => {
-    if (!options.includePastDays) return days;
-    if (selected && !todayStrip.includes(selected)) return boardStripDays("UTC", anchor, anchor.toISOString().slice(0, 10));
-    return todayStrip;
-  }, [anchor, days, options.includePastDays, selected, todayStrip]);
+  const days = useMemo(() => boardDays("UTC", new Date(Date.parse(`${selected ?? today}T12:00:00Z`) + skip * 86_400_000)), [today, skip, selected]);
   const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
   const { query: channelsQuery, channels: owned, saleableChannels } = useAdSalesChannels(true);
   // Nobody sells a place in a test channel, so the board neither shows nor counts it.
@@ -51,7 +42,7 @@ export function useDayCalendar(skip = 0, selected?: string | null, options: { in
   }, [calendar.data, now]);
   useWakeAt(Math.min(nextSlot ?? Infinity, zonedDateTimeToUtc(tomorrow, "00:00", timezone).getTime()), refreshNow);
   return {
-    now, refreshNow, timezone, days, stripDays, channels, items, networks,
+    now, refreshNow, timezone, days, channels, items, networks,
     postableChannels: saleableChannels,
     slots: calendar.data?.adSlotsByChannel,
     carriedTops: calendar.data?.carriedTops,

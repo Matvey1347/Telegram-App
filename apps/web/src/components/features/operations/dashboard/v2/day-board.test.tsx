@@ -29,7 +29,8 @@ const ad = (over: Partial<DashboardAdPlacement> = {}): DashboardAdPlacement => (
 const post = (id: string, time: string, kind: "CONTENT" | "VP" = "CONTENT"): DashboardPublication =>
   ({ id, channelId: "city", title: id, kind, status: "SCHEDULED", at: at(time), managedPostId: id });
 
-function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")], opened: "ads" | "as is" = "ads", shell = false) {
+type TestCalendar = DayCalendar & { stripDays?: string[] };
+function show(over: Partial<TestCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")], opened: "ads" | "as is" = "ads", shell = false) {
   const onOpenSale = vi.fn();
   const now = over.now ?? new Date(at("11:20"));
   vi.setSystemTime(now);
@@ -38,7 +39,7 @@ function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications
     items: calendarItems({ placements, publications }),
     slots: { city: [slot("08:00", "PAST"), slot("10:00", "OCCUPIED"), slot("12:00"), slot("18:30"), slot("09:00", "AVAILABLE", 23)] },
     ...over,
-  } as unknown as DayCalendar} /></QueryClientProvider>, shell ? { wrapper: ({ children }) => <CreateWindowHost pathname="/">{children}</CreateWindowHost> } : undefined);
+  } as unknown as TestCalendar} /></QueryClientProvider>, shell ? { wrapper: ({ children }) => <CreateWindowHost pathname="/">{children}</CreateWindowHost> } : undefined);
   // The board opens with every publication; most cases below are about the ads alone.
   if (opened === "ads") fireEvent.click(screen.getByRole("button", { name: "Ads" }));
   return onOpenSale;
@@ -86,7 +87,7 @@ describe("day board", () => {
     const client = new QueryClient();
     const calendar = { refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"],
       stripDays: ["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"],
-      channels: [], postableChannels: [], items: [] } as unknown as DayCalendar;
+      channels: [], postableChannels: [], items: [] } as unknown as TestCalendar;
     const board = (now: Date, stripDays: string[]) => <QueryClientProvider client={client}>
       <DayBoard calendar={{ ...calendar, now, stripDays }} />
     </QueryClientProvider>;

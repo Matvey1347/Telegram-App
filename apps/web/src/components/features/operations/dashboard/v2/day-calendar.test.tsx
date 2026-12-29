@@ -91,7 +91,7 @@ describe("day calendar", () => {
 });
 
 describe("board channels", () => {
-  const board = (skip?: number, selected?: string | null, includePastDays = false) => renderHook(() => useDayCalendar(skip, selected, { includePastDays }), {
+  const board = (skip?: number, selected?: string | null) => renderHook(() => useDayCalendar(skip, selected), {
     wrapper: ({ children }: { children: ReactNode }) =>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>,
   });
@@ -103,21 +103,16 @@ describe("board channels", () => {
     expect(Date.parse(second[0]) - Date.parse(first.at(-1)!)).toBe(86_400_000);
   });
 
-  it("adds a past strip only when the day board asks, and fetches five days for the selection", () => {
+  it("fetches five days from the selected past day", () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2026-12-29T11:00:00Z"));
       const defaultWindow = board().result.current;
-      expect(defaultWindow.stripDays).toEqual(defaultWindow.days);
+      expect(defaultWindow.days).toHaveLength(5);
       expect(read.mock.calls.at(-1)?.[2]).toEqual({ from: "2026-12-29T00:00:00.000Z", to: "2027-01-03T00:00:00.000Z" });
 
-      const first = board(undefined, null, true).result.current;
-      expect(first.days).toHaveLength(5);
-      expect(first.stripDays).toEqual(boardStripDays("UTC", first.now));
-      expect(read.mock.calls.at(-1)?.[2]).toEqual({ from: "2026-12-29T00:00:00.000Z", to: "2027-01-03T00:00:00.000Z" });
-
-      const past = board(undefined, "2026-12-28", true).result.current;
-      expect(past.stripDays).toEqual(first.stripDays);
+      const past = board(undefined, "2026-12-28").result.current;
+      expect(past.days[0]).toBe("2026-12-28");
       expect(read.mock.calls.at(-1)?.[2]).toEqual({ from: "2026-12-28T00:00:00.000Z", to: "2027-01-02T00:00:00.000Z" });
     } finally { vi.useRealTimers(); }
   });
