@@ -189,6 +189,7 @@ export function TelegramCalendarPlannerFormatSettings({
                       }
                     />
                     <Input
+                      aria-label={t("telegram.posts.calendar.formatName")}
                       value={editableFormat.name}
                       disabled={autoPlannerBusy}
                       onChange={(event) =>

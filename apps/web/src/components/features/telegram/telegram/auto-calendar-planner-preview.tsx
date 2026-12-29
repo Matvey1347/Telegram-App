@@ -148,6 +148,7 @@ export function AutoCalendarPlannerPreview({
                 <div className="min-w-0 flex-1">
                   {availablePosts && onReplaceAssignmentPost ? (
                     <CustomSelect
+                      frameLabel={t("newSale.post")}
                       value={assignment.postId}
                       onChange={(nextPostId) =>
                         onReplaceAssignmentPost(

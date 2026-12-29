@@ -113,8 +113,8 @@ function PublicationWhen({ name, item, exits, channels, products, timezone, onEx
   const formats = commonFormats(ids, products), format = chosenFormat(ids, item.settings, products);
   return <div className="pb-3">
     <div className={styles.fields}>
-      <DateInput value={item.date} aria-label={`${say("Дата", "Date")}: ${name}`} onChange={(event) => change({ date: event.target.value })} />
-      <TimeInput value={item.time} aria-label={`${say("Время", "Time")}: ${name}`} onChange={(event) => change({ time: event.target.value })} />
+      <DateInput value={item.date} aria-label={`${say("Дата", "Date")}: ${name}`} frameLabel={say("Дата", "Date")} onChange={(event) => change({ date: event.target.value })} />
+      <TimeInput value={item.time} aria-label={`${say("Время", "Time")}: ${name}`} frameLabel={say("Время", "Time")} onChange={(event) => change({ time: event.target.value })} />
     </div>
     <div role="group" aria-label={`${say("Слоты", "Slots")}: ${name}`} className={styles.chips}>
       <SlotChips options={slots.options(exitSlots(exits, ({ id }) => id === item.id).filter(({ date }) => date))} value={item.time} onPick={(time) => change({ time })} />

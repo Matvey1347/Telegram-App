@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Save } from "lucide-react";
 import type { TelegramUserAccount } from "@/lib/api";
 import { telegramUserAccountsApi } from "@/lib/api";
-import { Button, MultiSelect } from "@/components/ui/primitives";
+import { Button, FormField, MultiSelect } from "@/components/ui/primitives";
 import { scheduledTaskKeys, telegramAccountKeys } from "@/lib/query-keys";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
@@ -215,10 +215,7 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
       </div>
       <div className="grid gap-5 xl:grid-cols-3">
         <div className="min-w-0">
-          <label className="mb-2 block text-sm font-medium text-white">
-            {i18n?.t("crm.settings.accounts") ?? tx("MTProto accounts")}
-          </label>
-          <MultiSelect
+          <FormField label={i18n?.t("crm.settings.accounts") ?? tx("MTProto accounts")}><MultiSelect
             value={selected}
             onChange={setSelectedDraft}
             disabled={
@@ -248,7 +245,7 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
             allSelectedLabel={
               i18n?.t("crm.settings.all_accounts") ?? tx("All connected accounts")
             }
-          />
+          /></FormField>
         </div>
       </div>
       {!accounts.isLoading && !connected.length ? (

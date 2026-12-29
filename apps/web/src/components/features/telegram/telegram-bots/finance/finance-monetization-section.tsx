@@ -230,7 +230,7 @@ function CreateCoupon({
           {say("botFinance.appliedPlan")}
         </span>
       ) : (
-        <Select value={planId} onChange={(e) => setPlanId(e.target.value)}>
+        <Select frameLabel={say("botFinance.plan")} value={planId} onChange={(e) => setPlanId(e.target.value)}>
           <option value="">{say("botFinance.allPlans")}</option>
           {plans.map((plan) => (
             <option key={plan.id} value={plan.id}>

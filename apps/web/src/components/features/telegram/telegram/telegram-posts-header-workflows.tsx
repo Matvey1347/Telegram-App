@@ -48,6 +48,7 @@ export function TelegramPostsHeaderWorkflows({
                   <div className="min-w-[260px] flex-1 sm:min-w-[160px] [&>div>button]:h-[42px] [&>div>button]:min-h-0">
                     <CustomSelect
                       uiLocale={locale}
+                      frameLabel={t("moneyForm.channel")}
                       value={activeChannel.id}
                       onChange={onChannelChange}
                       options={channels.map((item) => ({

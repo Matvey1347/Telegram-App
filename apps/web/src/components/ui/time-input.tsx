@@ -4,6 +4,7 @@ import type { InputHTMLAttributes } from "react";
 import { Clock3 } from "lucide-react";
 import { uiCopy } from "@/lib/ui-i18n";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { FrameLabel, useFrameLabel, type FrameLabelProps } from "./field-frame";
 
 export function normalizeTimeInputValue(value: string) {
   const sanitized = value.replace(/[^\d:.\s]/g, "").replace(/\s+/g, "");
@@ -42,11 +43,13 @@ export function localDateTimeInputToIso(date: string, time: string) {
   return localDateTimeInputToDate(date, time)?.toISOString() ?? null;
 }
 
-export function TimeInput(props: InputHTMLAttributes<HTMLInputElement> & { noIcon?: boolean }) {
-  const { noIcon, className, onBlur, onChange, placeholder, ...restProps } = props;
+export function TimeInput(props: InputHTMLAttributes<HTMLInputElement> & FrameLabelProps & { noIcon?: boolean }) {
+  const { noIcon, frameLabel, className, onBlur, onChange, placeholder, ...restProps } = props;
   const ui = uiCopy(useOptionalI18n()?.locale);
+  const label = useFrameLabel(frameLabel, props["aria-label"]);
   return (
     <div className="relative">
+      <FrameLabel label={label} />
       <input
         {...restProps}
         data-field

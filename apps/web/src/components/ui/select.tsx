@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 import { uiCopy, type UiLocale } from "@/lib/ui-i18n";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { FrameLabel, framedName, useFrameLabel, type FrameLabelProps } from "./field-frame";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { OptionIcon, floatingMenuStyle } from "./select-shared";
 type OptionProps = React.OptionHTMLAttributes<HTMLOptionElement> & {
@@ -20,7 +21,7 @@ type OptionProps = React.OptionHTMLAttributes<HTMLOptionElement> & {
   "data-icon-emoji"?: string;
   "data-icon-fallback"?: string;
 };
-export type SelectProps = React.SelectHTMLAttributes<HTMLSelectElement> & {
+export type SelectProps = React.SelectHTMLAttributes<HTMLSelectElement> & FrameLabelProps & {
   uiLocale?: UiLocale;
   onSearchPaste?: (value: string) => boolean | Promise<boolean>;
   searchPlaceholder?: string;
@@ -29,6 +30,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
   function Select(props, ref) {
     const i18n = useOptionalI18n(),
       ui = uiCopy(props.uiLocale ?? i18n?.locale);
+    const label = useFrameLabel(props.frameLabel, props["aria-label"]);
     const financeTypeClass = (value: string) => {
       if (value === "income") return "text-emerald-300";
       if (value === "expense" || value === "expenses" || value === "expences")
@@ -172,6 +174,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
 
     return (
       <div ref={rootRef} className="relative">
+        <FrameLabel label={label} />
         <button
           ref={(node) => {
             triggerRef.current = node;
@@ -179,7 +182,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
             else if (ref) ref.current = node;
           }}
           id={props.id}
-          aria-label={props["aria-label"]}
+          aria-label={framedName(props["aria-label"], label, selected?.label || ui.select)}
           aria-labelledby={props["aria-labelledby"]}
           aria-describedby={props["aria-describedby"]}
           aria-expanded={open}

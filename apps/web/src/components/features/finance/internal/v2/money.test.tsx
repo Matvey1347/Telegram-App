@@ -262,15 +262,10 @@ it("opens the calendar from any point of the period control", async () => {
   expect(add.compareDocumentPosition(screen.getByRole("button", { name: "Filters" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   const button = within(screen.getByRole("dialog", { name: "Operations" })).getByRole("button", { name: "Select From" });
-  // The styles are not loaded here, so the size comes from the rule of the class the button really has.
-  expect(styles.dateButton).toBeTruthy();
-  expect(button).toHaveClass(styles.dateButton);
-  const css = readFileSync(resolve(__dirname, "money.module.css"), "utf8");
-  const rule = (name: string) => css.match(new RegExp(`${name} \\{([^}]*)\\}`))![1];
-  expect(Number(rule("\\.dateButton").match(/min-height: (\d+)px/)?.[1])).toBeGreaterThanOrEqual(44);
-  // The name lies over the button without taking its presses, and nothing else around it has a size of its own.
-  expect(rule("\\.date > span")).toContain("pointer-events: none");
-  expect(rule("\\.date")).not.toMatch(/padding|height/);
+  // The name stands in the border as in every other field, without taking the presses of the button.
+  expect(button.previousElementSibling).toHaveClass("nx-frame-label");
+  expect(button.previousElementSibling).toHaveTextContent("From");
+  expect(within(screen.getByRole("dialog", { name: "Operations" })).getByRole("searchbox").previousElementSibling).toHaveClass("nx-frame-label");
   fireEvent.click(button);
   expect(screen.getByRole("dialog", { name: "Select start date" })).toBeInTheDocument();
 });

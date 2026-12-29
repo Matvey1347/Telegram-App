@@ -45,6 +45,7 @@ export function TelegramInviteLinkSelect({
       loading={loading}
       loadingLabel={loadingLabel ?? say("channelWindows.loadingInvites")}
       placeholder={placeholder ?? say("channelWindows.selectInvite")}
+      frameLabel={placeholder ?? say("channelWindows.selectInvite")}
       onSearchChange={onSearchChange}
       searchPlaceholder={say("channelWindows.searchLinks")}
       options={links.map((link) => ({

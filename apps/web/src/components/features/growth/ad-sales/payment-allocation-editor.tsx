@@ -49,6 +49,7 @@ export function PaymentAllocationEditor({ payment, sale, channelTitles, onChange
               <span className="min-w-0 break-words">{channel} · {date}{placement.currency !== sale.settlementCurrency ? ` · ${t("dealCard.allocation.mismatch")}` : ""}</span>
               <CurrencyAmountInput
                 aria-label={t("dealCard.allocation.field", { channel, date })}
+                frameLabel={t("dealCard.payment.amount")}
                 value={allocations.find((allocation) => allocation.placementId === placement.id)?.amount ?? ""}
                 currency={payment.currency}
                 disabled={(placement.currency !== sale.settlementCurrency || payment.currency !== sale.settlementCurrency) && !allocations.some((allocation) => allocation.placementId === placement.id && toNumber(allocation.amount) > 0)}

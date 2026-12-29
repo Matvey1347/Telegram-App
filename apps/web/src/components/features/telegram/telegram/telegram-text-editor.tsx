@@ -17,6 +17,7 @@ import type { EditorCommandId } from "@telegram-system/shared";
 import { editorWrapActions } from "./telegram-text-editor-commands";
 import { TelegramTextEditorToolbar } from "./telegram-text-editor-toolbar";
 import { telegramPostLinkMarkup } from "./telegram-text-editor-format";
+import { Input } from "@/components/ui/primitives";
 import { useI18n } from "@/providers/i18n-provider";
 import { useAppToast } from "@/providers/toast-provider";
 import { useWindowText } from "./use-window-text";
@@ -552,7 +553,7 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
           <p className="text-sm font-medium text-white">{t("telegram.posts.editorComponents.format.pullQuoteWithAuthor")}</p>
           <p className="mt-1 text-xs text-neutral-400">{t("telegram.posts.editorComponents.pullQuote.authorHelp")}</p>
           <div className="mt-3 flex gap-2">
-            <input
+            <Input
               autoFocus
               value={pullQuoteAuthor}
               onChange={(event) => setPullQuoteAuthor(event.target.value)}
@@ -561,7 +562,7 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
                 if (event.key === "Escape") setPullQuoteAuthorOpen(false);
               }}
               placeholder={t("telegram.posts.editorComponents.pullQuote.authorPlaceholder")}
-              className="min-w-0 flex-1 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
+              className="min-w-0 flex-1"
             />
             <button type="button" onClick={applyPullQuoteWithAuthor} className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-500">
               {t("telegram.posts.editorComponents.actions.insert")}
@@ -590,9 +591,10 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
           {linkMode === "external" ? (
             <>
               <div className="flex gap-2">
-                <input
+                <Input
                   autoFocus
                   type="url"
+                  aria-label={t("telegram.posts.editorComponents.link.external")}
                   value={linkUrl}
                   onChange={(event) => {
                     setLinkUrl(event.target.value);
@@ -606,7 +608,7 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
                     if (event.key === "Escape") setLinkEditorOpen(false);
                   }}
                   placeholder="https://example.com"
-                  className="min-w-0 flex-1 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
+                  className="min-w-0 flex-1"
                 />
                 <button type="button" onClick={applyLink} className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500">
                   <Plus size={16} aria-hidden="true" />
@@ -617,7 +619,7 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
             </>
           ) : (
             <div>
-              <input
+              <Input
                 autoFocus
                 type="search"
                 value={internalSearch}
@@ -626,7 +628,6 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
                   if (event.key === "Escape") setLinkEditorOpen(false);
                 }}
                 placeholder={t("telegram.posts.editorComponents.link.searchPosts")}
-                className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
               />
               <div className="mt-2 max-h-64 space-y-1 overflow-y-auto">
                 {!availableInternalPosts && linkTargets.isLoading ? <p className="px-2 py-3 text-xs text-neutral-400">{t("telegram.posts.editorComponents.link.loadingPosts")}</p> : null}

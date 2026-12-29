@@ -5,6 +5,7 @@ import { cloneElement, createContext, isValidElement, useContext, useEffect, use
 import { initials } from "@/lib/initials";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { SwitchTrack } from "@/components/ui/buttons";
+import { FieldLabelScope } from "@/components/ui/field-frame";
 
 /** The id of the message why this question is not answered yet; null until "Next" has refused the answer. */
 export const StepRefusal = createContext<string | null>(null);
@@ -22,12 +23,12 @@ export function StepField({ label, hint, big, plain, invalid, required, error, c
   return <div className="mb-2 min-w-0 pt-2">
     <div className="nx-box" data-big={big || undefined} data-invalid={invalidMessage ? true : undefined}>
       <Box className="nx-box-control"><span className="nx-box-label">{label}{required && <span aria-hidden="true"> *</span>}</span>
-        {invalidMessage && isValidElement<AriaAttributes>(children)
+        <FieldLabelScope>{invalidMessage && isValidElement<AriaAttributes>(children)
           ? cloneElement(children, {
             "aria-invalid": true,
             "aria-describedby": [children.props["aria-describedby"], invalidMessage].filter(Boolean).join(" "),
           })
-          : children}</Box>
+          : children}</FieldLabelScope></Box>
       <fieldset aria-hidden="true" className="nx-box-line"><legend data-label={required ? `${label} *` : label} /></fieldset>
     </div>
     {error && <p id={errorId} role="alert" className="mt-1 text-xs text-rose-400">{error}</p>}

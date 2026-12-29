@@ -1,6 +1,7 @@
 "use client";
 
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
+import { FrameLabel, framedName, useFrameLabel, type FrameLabelProps } from "./field-frame";
 import { OptionIcon, SelectOptionActions, contentMenuWidth, floatingMenuStyle } from "./select-shared";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -50,7 +51,8 @@ export function MultiSelect({
   loadingLabel,
   onOpen,
   ariaLabel,
-}: {
+  frameLabel,
+}: FrameLabelProps & {
   value: string[];
   onChange: (value: string[]) => void;
   options: MultiSelectOption[];
@@ -80,6 +82,7 @@ export function MultiSelect({
     placeholder ?? i18n?.t("common.select") ?? "Select";
   const resolvedSearchPlaceholder =
     searchPlaceholder ?? i18n?.t("common.search") ?? "Search";
+  const label = useFrameLabel(frameLabel, ariaLabel);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -144,10 +147,11 @@ export function MultiSelect({
 
   return (
     <div ref={rootRef} className={`relative min-w-0 max-w-full ${className}`}>
+      <FrameLabel label={label} />
       <button
         ref={triggerRef}
         type="button"
-        aria-label={ariaLabel}
+        aria-label={framedName(ariaLabel, label, selectedOptions.map((option) => option.label).join(", ") || resolvedPlaceholder)}
         disabled={disabled}
         onClick={() => {
           if (!open) onOpen?.();

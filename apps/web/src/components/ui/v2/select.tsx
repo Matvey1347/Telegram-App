@@ -9,6 +9,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { SelectProps } from "../select";
 import { OptionIcon } from "../select-shared";
+import { FramedControl, useFrameLabel } from "../field-frame";
 import { Modal } from "./modal";
 
 type Option = ComponentProps<"option"> & Partial<Record<`data-${string}`, string>>;
@@ -35,6 +36,7 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
   const [edge, setEdge] = useState<"ArrowUp" | "ArrowDown">();
   const [deferSearchFocus, setDeferSearchFocus] = useState(false);
   const [query, setQuery] = useState("");
+  const frameLabel = useFrameLabel(trigger ? false : props.frameLabel, props["aria-label"]);
   const id = useId(), name = props["aria-label"] ?? ui.select;
   const current = String(props.value ?? value), selected = options.find(o => o.value === current);
   const visible = options.filter(o => !o.hidden);
@@ -66,9 +68,9 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
     setAnchor(button);
   };
   return <>
-    <button ref={ref} id={props.id} type="button" aria-label={props["aria-label"]} aria-labelledby={props["aria-labelledby"]}
+    <FramedControl label={frameLabel} className={props.className}>{className => <button ref={ref} id={props.id} type="button" aria-label={props["aria-label"]} aria-labelledby={props["aria-labelledby"]}
       aria-describedby={props["aria-describedby"]} disabled={props.disabled} aria-haspopup="dialog" aria-expanded={!!anchor}
-      aria-controls={anchor ? id : undefined} className={`nx-field nx-select ${props.className ?? ""}`}
+      aria-controls={anchor ? id : undefined} className={`nx-field nx-select ${className}`}
       onClick={e => open(e.currentTarget, e.detail > 0)} onKeyDown={e => {
         props.onKeyDown?.(e as unknown as KeyboardEvent<HTMLSelectElement>);
         if (!e.defaultPrevented && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -76,7 +78,7 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
         }
       }}>
       {trigger ?? <>{selected?.icon}<span className="truncate" title={selected?.short && selected.label}>{selected?.short || selected?.label || current || ui.select}</span><ChevronDown size={18} /></>}
-    </button>
+    </button>}</FramedControl>
     {props.name && <input type="hidden" name={props.name} value={current} disabled={props.disabled} />}
     {anchor && createPortal(<Modal open title={name} onClose={close} anchor={anchor}>
       <div className="nx-select-menu" onKeyDown={navigate}>
