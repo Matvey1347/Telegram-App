@@ -738,10 +738,13 @@ export class TelegramMtprotoPublicationTransport {
         );
         if (params.requireCompleteResponse) {
           return completeTelegramScheduledMessages(result).flatMap((message) => {
-            if (message instanceof Api.MessageEmpty) return [];
-            if (!(message instanceof Api.Message) || !messageIds.includes(message.id)) {
+            if (
+              !(message instanceof Api.Message || message instanceof Api.MessageEmpty) ||
+              !messageIds.includes(message.id)
+            ) {
               throw new Error('Telegram returned an unexpected scheduled message');
             }
+            if (message instanceof Api.MessageEmpty) return [];
             return [this.serializeManagedPostMessage(message, true)];
           });
         }

@@ -34,6 +34,14 @@ function transport() {
 }
 
 describe('Telegram history completeness transport', () => {
+  it('rejects a strict scheduled-ID response with an unrelated empty message', async () => {
+    const { client, remote } = transport();
+    remote.invoke.mockResolvedValue({ messages: [new Api.MessageEmpty({ id: 124 })] });
+    await expect(client.getScheduledMessagesByIds({
+      ...credentials, messageIds: ['123'], requireCompleteResponse: true,
+    })).rejects.toThrow('unexpected scheduled message');
+  });
+
   it('treats a link preview as text and a photo as media in scheduled and channel reads', async () => {
     const { client, remote } = transport();
     const messages = [
