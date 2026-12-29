@@ -91,11 +91,12 @@ describe("the money step", () => {
     const can = (...permissionKeys: string[]) => dealAccess({ isOwner: false, permissionKeys }, false);
     expect(can("adSales.sales.view")).toEqual({ edit: false, pay: false, remove: false });
     expect(can("adSales.sales.registerPayment")).toEqual({ edit: false, pay: false, remove: false });
-    expect(can("adSales.sales.editOwn", "adSales.sales.deleteAny")).toEqual({ edit: true, pay: false, remove: true });
+    expect(can("adSales.sales.editOwn", "adSales.sales.deleteAny")).toEqual({ edit: true, pay: false, remove: false });
+    expect(can("adSales.sales.registerPayment", "adSales.sales.deleteAny")).toEqual({ edit: false, pay: false, remove: true });
     expect(can("adSales.sales.editAny", "adSales.sales.registerPayment")).toEqual({ edit: true, pay: true, remove: false });
     expect(dealAccess(undefined, true).edit).toBe(false);
     // The server deletes only the member's own deal by this right.
-    const own = { isOwner: false, permissionKeys: ["adSales.sales.editAny", "adSales.sales.deleteOwn"] };
+    const own = { isOwner: false, permissionKeys: ["adSales.sales.registerPayment", "adSales.sales.deleteOwn"] };
     expect([dealAccess(own, false).remove, dealAccess(own, true).remove]).toEqual([false, true]);
   });
 

@@ -15,6 +15,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/ad-campaigns",
   useRouter: () => ({ replace: (url: string) => { address.search = url.split("?")[1] ?? ""; }, push: vi.fn() }),
 }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("@/components/layout/app-shell", () => ({ AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("@/components/layout/v2/section-tabs", async (original) => ({ ...await original<object>(), useIsV2: () => address.design === "v2" }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn(), startOperation: vi.fn() }) }));

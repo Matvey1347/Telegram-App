@@ -4,11 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
 import { AdSalesSaleDetailsDialog } from "./ad-sales-sale-details-dialog";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramAdSalesApi } from "@/lib/api";
 
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => null }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: { isOwner: true, permissionKeys: [] } } }) }));
 
 function open(locale: "ru" | "en", pricing: Partial<TelegramAdSale> = {}) {
   const onSave = vi.spyOn(telegramAdSalesApi, "convertDeal").mockReset().mockResolvedValue(undefined);
@@ -25,12 +26,12 @@ function open(locale: "ru" | "en", pricing: Partial<TelegramAdSale> = {}) {
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   const workflow = vi.spyOn(telegramAdSalesApi, "saveSaleWorkflow").mockResolvedValue(sale);
   const close = vi.fn();
-  render(<I18nProvider initialLocale={locale}><ToastProvider>
+  render(<QueryClientProvider client={queryClient}><I18nProvider initialLocale={locale}><ToastProvider>
     <AdSalesSaleDetailsDialog selectedSale={sale} selectedSaleId={sale.id} accounts={[]} channels={[]}
       productsByChannelId={{}} settings={undefined} rates={undefined} queryClient={queryClient}
       setSelectedSaleId={close} setPostEditorPlacement={vi.fn()} setPostTitle={vi.fn()}
       setPostText={vi.fn()} setPostImages={vi.fn()} refreshSaleAfterMutation={vi.fn().mockResolvedValue(undefined)} />
-  </ToastProvider></I18nProvider>);
+  </ToastProvider></I18nProvider></QueryClientProvider>);
   return { save: onSave, workflow, close, invalidate };
 }
 

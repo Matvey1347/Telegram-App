@@ -6,7 +6,6 @@ import { TelegramChannelMessageTemplateLayoutOptions } from "./telegram-channel-
 
 /** The parts of the template editor that each design draws its own way. */
 export type MessageTemplateEditorLook = {
-  nameRowClassName: string;
   beforePlaceholder: string;
   beforeHint: ReactNode;
   afterPlaceholder: string;
@@ -34,7 +33,6 @@ export const displayEmoji = (value: string) =>
 export function useClassicMessageTemplateEditorLook(): MessageTemplateEditorLook {
   const tx = useUiText();
   return {
-    nameRowClassName: "sm:grid-cols-[40px_minmax(0,1fr)]",
     beforePlaceholder: tx("Optional opening text for the whole message. Use {{total_subscribers}} for the rounded channel total."),
     beforeHint: tx("{{total_subscribers}} is the total number of readers across all selected channels, rounded down to hundreds. This text touches the channel list by default; add line breaks here when you want space before the first channel."),
     afterPlaceholder: tx("Optional closing text for the whole message"),

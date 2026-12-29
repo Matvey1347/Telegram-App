@@ -42,6 +42,7 @@ import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion/mutual-promotion-finance-cache";
 import { MutualPromotionFolderCard } from "./mutual-promotion/mutual-promotion-folder-card";
 import { PromoFormModal } from "./promo-form-modal";
+import { usePromotionAccess } from "./use-promotion-access";
 import { AdsHeaderActions } from "./ads-header-actions";
 import { adsSectionHeader } from "./ads-section-header";
 import {
@@ -102,6 +103,7 @@ function CrossPromotionPlansContent({
   sectionTabs: ReactNode;
 }) {
   const tx = useUiText();
+  const access = usePromotionAccess();
   const timezone = useWorkspaceTimezone();
   const searchParams = useSearchParams();
   const displayCurrency = useFinanceValuationCurrency();
@@ -157,7 +159,7 @@ function CrossPromotionPlansContent({
     setInitialDraftId(null);
     setModalKind("OWN_CHANNELS");
     setOpen(true);
-  });
+  }, access.create);
   const returnToKindChoice = () => {
     setOpen(false);
     setFolderFlow(null);
@@ -200,7 +202,7 @@ function CrossPromotionPlansContent({
     enabled: planTab !== "DRAFT",
   });
   useEffect(() => {
-    if (!requestedPlanId || openedPlanIdRef.current === requestedPlanId) return;
+    if (!access.edit || !requestedPlanId || openedPlanIdRef.current === requestedPlanId) return;
     const plan = plansQuery.data?.find((item) => item.id === requestedPlanId);
     if (!plan) return;
     openedPlanIdRef.current = requestedPlanId;
@@ -214,7 +216,7 @@ function CrossPromotionPlansContent({
     return () => {
       cancelled = true;
     };
-  }, [plansQuery.data, requestedPlanId]);
+  }, [access.edit, plansQuery.data, requestedPlanId]);
   const previewPromoQuery = useQuery({
     queryKey: ["promos", "preview", previewPromoId],
     queryFn: () => promosApi.get(previewPromoId!),
@@ -438,11 +440,11 @@ function CrossPromotionPlansContent({
         subtitle={header.subtitle && tx(header.subtitle)}
         action={
           <AdsHeaderActions>
-            <Button
+            {access.create ? <Button
               onClick={() => startCreation()}
             >
               <Plus size={16} /> {tx(header.actionLabel)}
-            </Button>
+            </Button> : null}
           </AdsHeaderActions>
         }
       />
@@ -481,8 +483,8 @@ function CrossPromotionPlansContent({
                       folder={folder}
                       typeBadge={<PromotionTypeBadge kind="FOLDER" />}
                       onOpen={() => setFolderFlow({ kind: "detail", folderId: folder.id, title: folder.title })}
-                      onDelete={() => setFolderFlow({ kind: "delete", folderId: folder.id, title: folder.title })}
-                      onRefreshInviteLinks={() => refreshFolderLinks.mutate(folder.id)}
+                      onDelete={!access.remove ? undefined : () => setFolderFlow({ kind: "delete", folderId: folder.id, title: folder.title })}
+                      onRefreshInviteLinks={!access.edit ? undefined : () => refreshFolderLinks.mutate(folder.id)}
                       refreshingInviteLinks={
                         refreshFolderLinks.isPending && refreshFolderLinks.variables === folder.id
                       }
@@ -496,18 +498,18 @@ function CrossPromotionPlansContent({
                   <CrossPromotionPlanCard
                     v2={v2}
                     plan={plan}
-                    onEdit={(source) => {
+                    onEdit={!access.edit ? undefined : (source) => {
                       setEditingPlan(source);
                       setModalKind(source.kind);
                       setOpen(true);
                     }}
-                    onDelete={() => setDeletePlan(plan)}
-                    onResume={(source) => !resumeMutation.isPending && resumeMutation.mutate(source)}
-                    onSendToBot={(source) => sendToBotMutation.mutate(source.id)}
+                    onDelete={access.remove ? () => setDeletePlan(plan) : undefined}
+                    onResume={!access.schedule ? undefined : (source) => !resumeMutation.isPending && resumeMutation.mutate(source)}
+                    onSendToBot={!access.edit ? undefined : (source) => sendToBotMutation.mutate(source.id)}
                     sendingToBot={sendToBotMutation.isPending}
-                    onOpenPromo={setPreviewPromoId}
-                    onDismissPending={(pending) => setPendingToDismiss({ plan, pending })}
-                    onCompletePending={(pending) => setPendingToComplete({ plan, pending, workspaceId: authWorkspace?.id })}
+                    onOpenPromo={access.editPromo ? setPreviewPromoId : undefined}
+                    onDismissPending={!access.edit ? undefined : (pending) => setPendingToDismiss({ plan, pending })}
+                    onCompletePending={!access.schedule ? undefined : (pending) => setPendingToComplete({ plan, pending, workspaceId: authWorkspace?.id })}
                   />
                 </div>
               );
@@ -527,7 +529,7 @@ function CrossPromotionPlansContent({
       </div>
       <PromotionKindWindow open={choosingKind} kind={selectedCreationKind} onSelect={setSelectedCreationKind}
         onOpen={openCreation} onClose={() => setChoosingKind(false)} />
-      {folderFlow ? (
+      {folderFlow && (folderFlow.kind === "detail" || (folderFlow.kind === "create" ? access.create : access.remove)) ? (
         <FolderModals
           key={folderFlow.kind === "create" ? "create" : `${folderFlow.kind}:${folderFlow.folderId}`}
           flow={folderFlow}

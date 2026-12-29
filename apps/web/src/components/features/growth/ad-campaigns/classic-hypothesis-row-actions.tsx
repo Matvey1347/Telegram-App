@@ -17,12 +17,12 @@ export function ClassicHypothesisRowActions({
 }: {
   hypothesis: AdHypothesis;
   onOpenHistory: (hypothesis: AdHypothesis) => void;
-  onEdit: (hypothesis: AdHypothesis) => void;
-  onToggleExclude: (
+  onEdit?: (hypothesis: AdHypothesis) => void;
+  onToggleExclude?: (
     hypothesis: AdHypothesis,
     excludeFromAnalytics: boolean,
   ) => void;
-  onDelete: (hypothesis: AdHypothesis) => void;
+  onDelete?: (hypothesis: AdHypothesis) => void;
 }) {
   const tx = useUiText();
   return (
@@ -34,12 +34,12 @@ export function ClassicHypothesisRowActions({
       />
       {hypothesis.isSystem ? null : (
         <>
-          <CardMenuAction
+          {onEdit ? <CardMenuAction
             label={tx("Edit hypothesis")}
             icon={<Pencil size={16} />}
             onClick={() => onEdit(hypothesis)}
-          />
-          <CardMenuAction
+          /> : null}
+          {onToggleExclude ? <CardMenuAction
             label={
               hypothesis.allCampaignsExcludedFromAnalytics
                 ? tx("Include campaigns in analytics")
@@ -52,13 +52,13 @@ export function ClassicHypothesisRowActions({
                 !hypothesis.allCampaignsExcludedFromAnalytics,
               )
             }
-          />
-          <CardMenuAction
+          /> : null}
+          {onDelete ? <CardMenuAction
             label={tx("Delete hypothesis")}
             icon={<Trash2 size={16} />}
             danger
             onClick={() => onDelete(hypothesis)}
-          />
+          /> : null}
         </>
       )}
     </CardActionsMenu>
