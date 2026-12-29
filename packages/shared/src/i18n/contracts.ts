@@ -103,6 +103,9 @@ export const TELEGRAM_POST_GROUP_SYSTEM_TITLE_KEYS = {
 
 export const TELEGRAM_POSTS_ERROR_CODES = [
   "TELEGRAM_CHANNEL_NOT_FOUND",
+  "TELEGRAM_CHANNEL_SYNC_FAILED",
+  "TELEGRAM_CHANNEL_SYNC_NOTHING_SELECTED",
+  "TELEGRAM_CHANNEL_SYNC_NO_CHANNELS",
   "TELEGRAM_MANAGED_POST_NOT_FOUND",
   "TELEGRAM_POST_GROUP_NOT_FOUND",
   "TELEGRAM_POST_TITLE_REQUIRED",
@@ -194,6 +197,9 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
   Record<TelegramPostsErrorCode, string>
 > = {
   TELEGRAM_CHANNEL_NOT_FOUND: "telegramPosts.errors.channelNotFound",
+  TELEGRAM_CHANNEL_SYNC_FAILED: "telegramChannels.errors.syncFailed",
+  TELEGRAM_CHANNEL_SYNC_NOTHING_SELECTED: "telegramChannels.errors.syncNothingSelected",
+  TELEGRAM_CHANNEL_SYNC_NO_CHANNELS: "telegramChannels.errors.syncNoChannels",
   TELEGRAM_MANAGED_POST_NOT_FOUND: "telegramPosts.errors.postNotFound",
   TELEGRAM_POST_GROUP_NOT_FOUND: "telegramPosts.errors.groupNotFound",
   TELEGRAM_POST_TITLE_REQUIRED: "telegramPosts.errors.titleRequired",

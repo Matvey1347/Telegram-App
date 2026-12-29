@@ -96,6 +96,11 @@ export class WorkspaceJobStop extends Error {
  */
 export type WorkspaceJobKindDefinition = {
   kind: WorkspaceJobKind;
+  /**
+   * Reads that may take an hour and have no post time. All such kinds share
+   * one place, so they never hold back jobs that schedule publications.
+   */
+  background?: true;
   /** Section-level access for members other than the job author. */
   authorize(
     userId: string,
@@ -156,6 +161,10 @@ export class WorkspaceJobRegistry {
 
   kinds() {
     return [...this.definitions.keys()];
+  }
+
+  isBackground(kind: string) {
+    return Boolean(this.definitions.get(kind)?.background);
   }
 
   /**
