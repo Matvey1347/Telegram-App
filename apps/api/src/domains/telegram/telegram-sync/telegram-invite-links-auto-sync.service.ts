@@ -268,6 +268,9 @@ export class TelegramInviteLinksAutoSyncService {
             this.logger.warn(
               `Invite-link discovery read only part of channel=${channel.id}: ${remote.warnings.length} warnings`,
             );
+            if (remote.warnings.some((warning) => warning.startsWith('INVITE_READ_TIMEOUT: Telegram exported chat invites request'))) {
+              this.logger.warn(`Invite-link discovery channel=${channel.id}: Telegram exported chat invites request timed out`);
+            }
           }
         }
       } catch (error) {

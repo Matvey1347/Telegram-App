@@ -102,12 +102,13 @@ export class TelegramMtprotoInviteAdminReader {
     );
   }
 
-  public async getInviteAdminPhotoUrl(client: TelegramClient, user: Api.User) {
+  public async getInviteAdminPhotoUrl(client: TelegramClient, user: Api.User, readPass?: InviteReadPass) {
     // Invite creators can have a Telegram-generated initials/emoji avatar but no
     // downloadable profile photo. Do not persist a guessed public URL: Telegram
     // commonly returns a 404 for those profiles and the UI must render the
     // creator name fallback instead.
-    return this.context.profilePhotoDataUrl(client, user, true, true);
+    const read = () => this.context.profilePhotoDataUrl(client, user, true, true);
+    return readPass ? readPass.photo(read) : new InviteReadPass().photo(read);
   }
 
   inviteAdminUserId(row: unknown) {
@@ -436,7 +437,7 @@ export class TelegramMtprotoInviteAdminReader {
         const creator = params.knownUsers.get(creatorId);
         if (creator && !readPass.stopped && !photoUrlCache.has(creatorId)) {
           try {
-            photoUrlCache.set(creatorId, await this.getInviteAdminPhotoUrl(params.client, creator));
+            photoUrlCache.set(creatorId, await this.getInviteAdminPhotoUrl(params.client, creator, readPass));
           } catch (error) {
             const stopped = readPass.record(error);
             if (!stopped) throw error;
@@ -455,6 +456,7 @@ export class TelegramMtprotoInviteAdminReader {
           creatorFirstName: creator?.firstName || null,
           creatorLastName: creator?.lastName || null,
           creatorPhotoUrl: photoUrlCache.get(creatorId) ?? null,
+          creatorPhotoObserved: photoUrlCache.get(creatorId) != null || !readPass.photosUnavailable,
           createdAt,
           startDate: this.context.toTelegramDate(resolvedInvite?.startDate),
           expireDate: this.context.toTelegramDate(resolvedInvite?.expireDate),

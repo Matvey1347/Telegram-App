@@ -49,6 +49,18 @@ export function inviteReadStopWarning(stop: InviteReadStopError) {
 /** Shared by parallel reads in one account's invite discovery. */
 export class InviteReadPass {
   stopped: InviteReadStopError | null = null;
+  photosUnavailable = false;
+
+  async photo(read: () => Promise<string | null>) {
+    if (this.photosUnavailable) return null;
+    try {
+      return await read();
+    } catch (error) {
+      if (inviteReadStop(error)?.kind !== 'timeout') throw error;
+      this.photosUnavailable = true;
+      return null;
+    }
+  }
 
   record(error: unknown) {
     const stop = inviteReadStop(error);

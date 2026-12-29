@@ -338,7 +338,7 @@ export class TelegramMtprotoClient {
       return `data:image/jpeg;base64,${photo.toString('base64')}`;
     } catch (error) {
       const stopped = stopInviteReadOnTimeout ? inviteReadStop(error) : null;
-      if (stopped?.kind === 'flood') throw stopped;
+      if (stopped) throw stopped;
       return null;
     }
   }
@@ -485,8 +485,8 @@ export class TelegramMtprotoClient {
     return this.broadcastStatistics.getBroadcastStats(params);
   }
 
-  public async getInviteAdminPhotoUrl(client: TelegramClient, user: Api.User) {
-    return this.inviteAdminReader.getInviteAdminPhotoUrl(client, user);
+  public async getInviteAdminPhotoUrl(client: TelegramClient, user: Api.User, readPass?: import('./telegram-invite-read-stop').InviteReadPass) {
+    return this.inviteAdminReader.getInviteAdminPhotoUrl(client, user, readPass);
   }
 
   private async loadChannelInviteAdminsDirectory(

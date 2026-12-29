@@ -234,7 +234,11 @@ describe('invite links of an admin without owner rights', () => {
       if (revoked) return Promise.resolve({ invites: [], users: [], count: 0 });
       activePages += 1;
       return Promise.resolve({
-        invites: [ownLink(activePages === 1 ? 'https://t.me/+first' : 'https://t.me/+second')],
+        invites: [
+          ownLink(
+            activePages === 1 ? 'https://t.me/+first' : 'https://t.me/+second',
+          ),
+        ],
         users: [creator],
         count: 2,
       });
@@ -244,7 +248,8 @@ describe('invite links of an admin without owner rights', () => {
     );
     const result = await collect();
     expect(result.links.map((link) => link.url)).toEqual([
-      'https://t.me/+first', 'https://t.me/+second',
+      'https://t.me/+first',
+      'https://t.me/+second',
     ]);
     expect(result.links[0]?.creatorPhotoUrl).toBeNull();
     expect(result.warnings).not.toEqual(
@@ -259,12 +264,22 @@ describe('invite links of an admin without owner rights', () => {
     const { collect, session } = connect((revoked) => {
       if (revoked) return Promise.resolve({ invites: [], users: [], count: 0 });
       activePages += 1;
-      return Promise.resolve({ invites: [ownLink('https://t.me/+first')], users: [creator], count: 2 });
+      return Promise.resolve({
+        invites: [ownLink('https://t.me/+first')],
+        users: [creator],
+        count: 2,
+      });
     });
-    session.downloadProfilePhoto.mockRejectedValue(telegramError('FLOOD_WAIT_42'));
+    session.downloadProfilePhoto.mockRejectedValue(
+      telegramError('FLOOD_WAIT_42'),
+    );
     const result = await collect();
-    expect(result.links.map((link) => link.url)).toContain('https://t.me/+first');
-    expect(result.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^FLOOD_WAIT_42/)]));
+    expect(result.links.map((link) => link.url)).toContain(
+      'https://t.me/+first',
+    );
+    expect(result.warnings).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^FLOOD_WAIT_42/)]),
+    );
     expect(activePages).toBe(1);
   });
 
@@ -361,6 +376,23 @@ describe('invite links of an admin without owner rights', () => {
     expect(result.warnings).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/^INVITE_READ_TIMEOUT/)]),
     );
+  });
+
+  it('skips all remaining photos in the pass after the first photo timeout', async () => {
+    const { collect, session } = connect(
+      (revoked) => Promise.resolve({
+        invites: revoked ? [] : [ownLink('https://t.me/+kept')],
+        users: [],
+        count: revoked ? 0 : 1,
+      }),
+      'OWNER_TWO',
+    );
+    session.downloadProfilePhoto.mockRejectedValue(
+      new Error('Telegram profile photo download timed out'),
+    );
+    const result = await collect();
+    expect(result.links).toHaveLength(1);
+    expect(session.downloadProfilePhoto).toHaveBeenCalledTimes(1);
   });
 
   it('reports a rate limit of the pending join requests count', async () => {

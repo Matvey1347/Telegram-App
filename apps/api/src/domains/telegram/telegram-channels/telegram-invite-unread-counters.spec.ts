@@ -2,6 +2,19 @@ import { TelegramInviteSyncService } from './telegram-invite-sync.service';
 
 describe('invite links Telegram did not confirm', () => {
   afterEach(() => jest.restoreAllMocks());
+  it('keeps the previous creator photo when the photo could not be read', async () => {
+    const upsert = jest.fn().mockResolvedValue({ id: 'l' });
+    const service: TelegramInviteSyncService = Object.assign(Object.create(TelegramInviteSyncService.prototype), {
+      prisma: { telegramInviteLink: { findUnique: async () => ({ id: 'l', creatorTelegramUserId: '101', creatorPhotoUrl: 'old-photo' }) } },
+      telegramInvitePersistenceService: { upsertInviteLinkWithRequestedCountFallback: upsert },
+      telegramChannelsSupportService: { notifyInviteLinksProgress: async () => undefined },
+    });
+    await service.persistInviteLinkFromRemote({ workspaceId: 'w', channelId: 'c',
+      maps: { memberByTelegramUserId: new Map(), memberByUsername: new Map() } as never,
+      link: { url: 'https://t.me/+a', telegramCreatorUserId: '101', creatorFirstName: 'Admin', creatorPhotoUrl: null, creatorPhotoObserved: false, usage: 0, requested: 0 } as never,
+      processedCount: 1, totalLinks: 1, warnings: [], progressStep: { current: 1, total: 1 } });
+    expect(upsert.mock.calls[0][0].update.creatorPhotoUrl).toBeUndefined();
+  });
   it('reconciles a bot snapshot under the event lock instead of overwriting live counts', async () => {
     jest.replaceProperty(process, 'env', { ...process.env, TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: '7:dummy' });
     try {

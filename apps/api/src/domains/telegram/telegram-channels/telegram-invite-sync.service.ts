@@ -114,6 +114,7 @@ export class TelegramInviteSyncService {
           },
           update: {
             ...payload,
+            ...(params.link.creatorPhotoObserved === false && existing?.creatorTelegramUserId === params.link.telegramCreatorUserId ? { creatorPhotoUrl: undefined } : {}),
             ...(preserveCreator ? {
               creatorTelegramUserId: undefined,
               creatorUsername: undefined, creatorFirstName: undefined,
