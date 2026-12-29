@@ -59,7 +59,7 @@ export class TelegramAdSalesEditWorkflowService {
         new Date(current.scheduledAt).getTime() !==
           new Date(placement.scheduledAt).getTime() ||
         (current.managedPost?.status === 'SCHEDULED' &&
-          new Date(current.managedPost.scheduledAt ?? 0).getTime() !==
+          new Date(current.managedPost.scheduleTargetAt ?? current.managedPost.scheduledAt ?? 0).getTime() !==
             new Date(placement.scheduledAt).getTime());
       const formatChanged =
         placement.telegramAdProductId !== undefined &&

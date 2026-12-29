@@ -12,6 +12,9 @@ export const PERMANENT_AD_FORMAT_NAME = "No auto-delete";
 /** Error code of an edit that changed the format and time: Telegram refused the time, the format is saved. `params.reason` says why. */
 export const AD_FORMAT_SAVED_TIME_KEPT = "AD_FORMAT_SAVED_TIME_KEPT";
 
+/** The ad waits in Telegram's own queue, and its current or new time is under ten minutes ahead. */
+export const AD_POST_MOVE_TOO_CLOSE = "AD_POST_MOVE_TOO_CLOSE";
+
 export type AdFormatChoice = {
   /** Minutes on top; without it the format's own time (one hour). */
   topDurationMinutes?: number | null;
