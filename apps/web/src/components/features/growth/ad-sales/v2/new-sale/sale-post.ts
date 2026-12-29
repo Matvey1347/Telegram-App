@@ -1,4 +1,6 @@
-import { hasPost, withPost, withSource, type PostValue } from "@/components/features/telegram/post-choice/post-value";
+import { hasPost, titledPost, withPost, withSource, type PostValue } from "@/components/features/telegram/post-choice/post-value";
+import { creativeKey, type CreativeClient } from "../../ad-sale-client-link";
+import { linkAddress, withAllPostLinks } from "./post-link";
 import { renderAdSaleInviteLink } from "../../ad-sale-invite-template";
 import type { SalePlacementDraft } from "../../ad-sale-types";
 
@@ -12,7 +14,14 @@ export function postValue(item: SalePlacementDraft): PostValue {
   return { source: draft && (source === "later" || source === "none") ? "bot" : source, draft, creativeId: item.postCreativeId, kept: item.keptPosts };
 }
 
-/** The client's link belongs to the previous post and must not fill the place for a link in the next one. */
+/** A replacement post, including an asynchronous bot import, inherits the chosen destination. */
+export function linkedPost(value: PostValue, client: CreativeClient): PostValue {
+  if (!value.draft || !client.url || client.mixed) return value;
+  const url = linkAddress(client.url);
+  const draft = withAllPostLinks(value.draft, url);
+  return { ...value, draft: titledPost({ ...draft, creativeLink: url, creativeFor: creativeKey(client) }) };
+}
+
 export const withPostValue = (item: SalePlacementDraft, value: PostValue): SalePlacementDraft => ({ ...item, managedPostDraft: value.draft,
   postSource: value.source, postCreativeId: value.creativeId, keptPosts: value.kept, telegramPostId: null, inviteLinkUrl: "", writtenPost: undefined });
 
@@ -40,7 +49,10 @@ export const withoutPublished = (item: SalePlacementDraft) => {
  * post, its posts are only kept.
  */
 export function restorePosts(placements: SalePlacementDraft[], none = false) {
-  const posts = placements.map(heldPost);
+  const posts = placements.map(item => {
+    const post = heldPost(item);
+    return post?.creativeLink ? titledPost(withAllPostLinks(post, post.creativeLink)) : post;
+  });
   const separate = placements.some(item => item.telegramPostId || item.writtenPost?.separate) ||
     new Set(placements.map((item, index) => JSON.stringify([posts[index], item.postSource, item.postCreativeId]))).size > 1;
   return { separate, placements: placements.map((item, index): SalePlacementDraft => {
