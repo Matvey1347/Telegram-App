@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { TelegramSourceType } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 
-export const managedPostDeliveryContext = new AsyncLocalStorage<{
+export type ManagedPostDelivery = {
   postId: string;
   owner: string;
   signal: AbortSignal;
@@ -16,7 +16,15 @@ export const managedPostDeliveryContext = new AsyncLocalStorage<{
   // The transport that already delivered a part of this post; the publisher
   // continues with it, even if the post itself holds no message IDs yet.
   acceptedVia?: TelegramSourceType;
-}>();
+  // First attempt of a post nobody started: a Premium account may take a post
+  // with custom emoji.
+  premiumFirst?: boolean;
+  // That account (MTPROTO:<id>), once chosen. Later attempts belong to bots.
+  premiumSender?: string;
+};
+
+export const managedPostDeliveryContext =
+  new AsyncLocalStorage<ManagedPostDelivery>();
 
 /** Fences a preflight that resumes after its dispatcher deadline or process lease. */
 export async function assertManagedPostDeliveryActive(

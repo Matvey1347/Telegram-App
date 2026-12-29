@@ -11,6 +11,7 @@ import {
   managedPostRequiresBotApi,
   selectManagedPostPublishingSource,
 } from './managed-post-publishing-source';
+import { premiumEmojiSender } from './managed-post-premium-emoji-sender';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { rescheduleContext } from './telegram-managed-post-rescheduler.remote';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
@@ -35,6 +36,7 @@ interface PublisherSourceInput {
   scheduleAt?: Date;
   requireTelegramNativeSchedule: boolean;
   requiresScheduledBot?: boolean;
+  premiumEmoji?: boolean;
   // Senders that already refused this publication during the current claim.
   refusedSenders?: ReadonlySet<string>;
 }
@@ -51,6 +53,7 @@ export async function resolveManagedPostPublisherSource({
   scheduleAt,
   requireTelegramNativeSchedule,
   requiresScheduledBot,
+  premiumEmoji,
   refusedSenders,
 }: PublisherSourceInput) {
   if (requireTelegramNativeSchedule && hasInlineButtons) {
@@ -69,9 +72,14 @@ export async function resolveManagedPostPublisherSource({
     delivery?.postId === post.id && !requireTelegramNativeSchedule
       ? delivery.acceptedVia
       : undefined;
+  if (premiumEmoji && !scheduleAt && !requireTelegramNativeSchedule) {
+    const premium = premiumEmojiSender(post.id, sources);
+    if (premium) return { source: premium, sources };
+  }
   const requiresBotApi = requireTelegramNativeSchedule
     ? false
     : requiresScheduledBot ||
+      Boolean(delivery?.premiumSender) ||
       acceptedVia === TelegramSourceType.BOT ||
       managedPostRequiresBotApi({
         hasInlineButtons,

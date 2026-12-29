@@ -197,6 +197,44 @@ integration('Sender failover in the send journal (real PostgreSQL)', () => {
     ]);
   });
 
+  it.each([
+    { errorCode: 429, retryAfterSeconds: 600 },
+    { errorCode: 400, message: 'MEDIA_INVALID' },
+    { errorCode: 408, notSent: true },
+  ])(
+    'lets the bot take a post the Premium account could not send: %j',
+    async (error) => {
+      const signal = new AbortController().signal;
+      await managedPostDeliveryContext.run(
+        {
+          postId,
+          owner: 'owner',
+          signal,
+          premiumFirst: true,
+          premiumSender: 'MTPROTO:premium',
+        },
+        async () => {
+          const attempt = await journal.begin({
+            ...input(0, 'premium'),
+            sourceType: 'MTPROTO',
+            payloadHash: managedPostSendPayloadHash({ html: 'premium' }),
+          });
+          await journal.rejected(attempt.key, error);
+        },
+      );
+      expect(
+        await journal.summarise(postId, workspaceId, channelId),
+      ).toMatchObject({ state: 'BLOCKED', senderRefused: true });
+
+      const attempt = await claimed(() => journal.begin(input(0, 'bot')));
+
+      expect(attempt.acknowledged).toBe(false);
+      expect(await operations()).toMatchObject([
+        { sourceType: 'BOT', sourceId: 'bot', status: 'STARTED' },
+      ]);
+    },
+  );
+
   it('keeps a refused operation on its sender when no claim is held', async () => {
     await refuseWith(0, 'primary-bot');
 
