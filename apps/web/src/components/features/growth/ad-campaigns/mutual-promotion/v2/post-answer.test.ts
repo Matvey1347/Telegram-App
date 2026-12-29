@@ -27,18 +27,22 @@ it("saves the answers without the posts of the other sources", () => {
   const later = changePost(changePost(exits, "second", (value) => withSource(value, "later")), "main", (value) => withSource(value, "later"));
   const draft = { ...later, mainPublication: later.main, ownPostAnswer: { source: "write", kept: { bot: { draft: text("Own") } } } } as unknown as CrossPromotionModalDraft;
   const saved = draftToSave(draft);
-  expect(saved.mainPublication?.answer).toEqual({ source: "later" });
-  expect(saved.additionalPublisherPosts?.[0].answer).toEqual({ source: "later" });
+  expect(saved.mainPublication?.answer).toEqual({ source: "later", laterChosen: true });
+  expect(saved.additionalPublisherPosts?.[0].answer).toEqual({ source: "later", laterChosen: true });
   expect(saved.ownPostAnswer).toEqual({ source: "write" });
 });
 
-it("starts with the bot, and reads an older saved draft without a post as one left for later", () => {
+it("requires a new choice for ambiguous old answers and preserves explicit later choices", () => {
   const empty = emptyCrossPromotionPost();
   expect(postValue({ post: empty }).source).toBe("bot");
   expect(postValue({ post: text("Old") }).source).toBe("write");
   // Written in the classic window after it was left for later.
   expect(postValue({ post: text("Old"), answer: { source: "later" } })).toMatchObject({ source: "write", draft: { text: "Old" } });
   const old = withSavedAnswers({ post: empty, additionalPublisherPosts: [{ id: "second", post: text("Old"), settings: settings("") }] } as unknown as CrossPromotionModalDraft);
-  expect(old.mainPublication).toEqual({ id: "main", answer: { source: "later" } });
+  expect(postValue({ post: empty, answer: old.mainPublication?.answer }).source).toBe("bot");
   expect(old.additionalPublisherPosts?.[0].answer).toBeUndefined();
+  expect(postValue({ post: empty, answer: { source: "later" } }).source).toBe("bot");
+  const chosen = changePost(exits, "second", (value) => withSource(value, "later"));
+  const saved = draftToSave({ ...chosen, mainPublication: chosen.main } as unknown as CrossPromotionModalDraft);
+  expect(postValue({ post: saved.additionalPublisherPosts![0].post, answer: saved.additionalPublisherPosts![0].answer }).source).toBe("later");
 });

@@ -35,6 +35,7 @@ import type { StepProblem } from "@/components/ui/v2/step-window";
 import { canSaveCrossPromotionDraft, isLegacyCrossPromotionDraft } from "./cross-promotion-plan-actions";
 import { importCrossPromotionPost } from "./cross-promotion-bot-flow-status";
 import { draftToSave } from "./mutual-promotion/v2/post-answer";
+import { splitPendingExits } from "./mutual-promotion/v2/pending-exits";
 import { promotionForm } from "./mutual-promotion/v2/promotion-form";
 import { PromotionWizard } from "./mutual-promotion/v2/promotion-wizard";
 import { editSourceMessage, editSourceProblem, type EditSource } from "./mutual-promotion/v2/edit-source-validation";
@@ -317,9 +318,10 @@ export function CrossPromotionPlanModal({
       ? publisherIds.map((id) => ownPromotionPost(outboundMode, post, targets, resolvedTarget, id))
       : [];
     const publicationPost = kind === "OWN_CHANNELS" ? ownPosts[0] : post;
+    const allowPending = wizard && kind === "DIRECT_MUTUAL" && (!initial || initial.status === "DRAFT");
     const publisherPlacements = publisherIds.map((id) => placement(id, publisherSettings, date));
     const additionalPlacements = additionalPublisherPosts.map((item) => ({
-      id: item.id, post: item.post, placements: publisherIds.map((id) => placement(id, item.settings, date)),
+      id: item.id, post: item.post, answer: item.answer, placements: publisherIds.map((id) => placement(id, item.settings, date)),
     }));
     const desiredPlacements = [
       ...(uniqueLinks ? publisherPlacements.map((slot) => ({ id: `publisher-${slot.telegramChannelId}`, placements: [slot] }))
@@ -349,6 +351,7 @@ export function CrossPromotionPlanModal({
       desiredPlacements,
       publicationPost,
       ownPosts,
+      allowPending,
     });
     if (invalidFields.length) {
       setShowValidationErrors(true);
@@ -383,7 +386,7 @@ export function CrossPromotionPlanModal({
       const partnerPlacements = partnerIds.map((channelId) =>
         placement(channelId, partnerSettings, partnerDate),
       );
-      const publisherPublications = [
+      const candidates = [
         ...(uniqueLinks ? publisherPlacements.map((slot, index) => {
           const draft = ownPosts[index]!;
           return {
@@ -392,7 +395,8 @@ export function CrossPromotionPlanModal({
             placements: [slot],
           };
         }) : [{
-          id: desiredPlacements[0].id,
+          id: allowPending ? state.mainPublication?.id ?? desiredPlacements[0].id : desiredPlacements[0].id,
+          answer: allowPending ? state.mainPublication?.answer : undefined,
           post: {
             ...publicationPost,
             title: publicationPost.title.trim() || effectiveTitle,
@@ -404,6 +408,12 @@ export function CrossPromotionPlanModal({
           post: { ...publication.post, title: publication.post.title.trim() || effectiveTitle },
         })),
       ];
+      const { ready, pending } = allowPending ? splitPendingExits(candidates) : { ready: candidates, pending: [] };
+      const publisherPublications = ready.map(({ id, post: itemPost, placements }) => ({ id, post: itemPost, placements }));
+      const firstPublication = publisherPublications[0];
+      if (!firstPublication) return false;
+      const sentPost = allowPending ? firstPublication.post : publicationPost;
+      const sentPlacements = allowPending ? firstPublication.placements : publisherPlacements;
       const scheduledAt = new Date(
         Math.min(
           ...publisherPublications.flatMap((publication) =>
@@ -433,12 +443,12 @@ export function CrossPromotionPlanModal({
         publisherChannelIds: publisherIds,
         targets: configuredTargets,
         publicationPost: {
-          ...publicationPost,
-          title: publicationPost.title.trim() || effectiveTitle,
+          ...sentPost,
+          title: sentPost.title.trim() || effectiveTitle,
           iconId,
           ...(kind === "OWN_CHANNELS" && outboundMode === "CUSTOM" ? { ownSourcePost: post } : {}),
           partnerPostSource: outboundMode,
-          publisherPlacements,
+          publisherPlacements: sentPlacements,
           partnerPlacements,
           publisherPublications,
           partnerPublications: (kind === "DIRECT_MUTUAL" ? configuredTargets : []).map((target, index) => {
@@ -475,6 +485,7 @@ export function CrossPromotionPlanModal({
               Math.max(...trackingBoundaries.map((item) => item.getTime())),
             ).toISOString()
           : null,
+        ...(pending.length ? { pendingPlacements: pending } : {}),
       } satisfies CreateCrossPromotionPlanPayload;
       if (publicationId && channelId && onReplacePublicationChannelSchedule) {
         await onReplacePublicationChannelSchedule(publicationId, channelId, payload);

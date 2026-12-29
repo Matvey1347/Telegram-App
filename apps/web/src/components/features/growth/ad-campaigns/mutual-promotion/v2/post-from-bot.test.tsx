@@ -135,7 +135,7 @@ it("does not save the draft away from under the own post still on its way", asyn
 it("a saved draft left for later still gets the post asked for before the window was closed", async () => {
   const post = emptyCrossPromotionPost();
   const formDraft = { iconId: null, title: "", publisherMode: "channels", publisherNetworkId: "", publisherIds: ["a"], partnerIds: [], partnerContact: "@partner_one", partnerTelegram: "@partner_one",
-    targets: [], post, additionalPublisherPosts: [], date: "2030-01-12", time: "10:00", publisherSettings: { formatIds: {}, times: {} }, partnerSettings: { formatIds: {}, times: {} },
+    targets: [], post, mainPublication: { id: "main", answer: { source: "later", laterChosen: true } }, additionalPublisherPosts: [], date: "2030-01-12", time: "10:00", publisherSettings: { formatIds: {}, times: {} }, partnerSettings: { formatIds: {}, times: {} },
     outboundMode: "PROMO", outboundPost: post, importedChannels: [] };
   const plan = { ...last, id: "draft", status: "DRAFT", partnerChannelIds: [], placementPostIds: [], targets: [], publicationPost: { formDraft } } as unknown as CrossPromotionPlan;
   const person = user(), first = open(plan);
