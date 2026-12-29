@@ -46,15 +46,23 @@ export function useFinanceImport({
     runId: null,
   });
 
+  const [cancelling, setCancelling] = useState(false);
+
   const stop = (runId: string) =>
     consumerFinancePortabilityApi.cancelImport(botId, runId).catch(() => {
       // The import goes on and stays on the screen, so the person can press again.
       stopping.current.wanted = false;
+      setCancelling(false);
     });
 
-  const tell = async (ended: ConsumerFinanceImportRun | null) => {
+  /** `runId` is what this page waited for: another tab may have begun the next import. */
+  const tell = async (
+    ended: ConsumerFinanceImportRun | null,
+    runId: string | null,
+  ) => {
     const copy = financeSettingsCopy(locale);
-    untoldFinanceImport(botId).write(null);
+    const untold = untoldFinanceImport(botId);
+    if (untold.read() === runId) untold.write(null);
     if (ended?.state === "CANCELLED") return;
     if (ended?.state === "FAILED") {
       const reason = ended.error;
@@ -94,7 +102,7 @@ export function useFinanceImport({
     setRun(first);
     if (stopping.current.wanted) void stop(first.id);
     const ended = await followFinanceImport(botId, first, setRun, signal);
-    if (!signal.aborted) await tell(ended);
+    if (!signal.aborted) await tell(ended, first.id);
   };
 
   const carryOut = async (work: () => Promise<void>) => {
@@ -103,6 +111,7 @@ export function useFinanceImport({
     stopping.current = { wanted: false, runId: null };
     const { signal } = page.current!;
     setImporting(true);
+    setCancelling(false);
     try {
       await work();
     } catch (error) {
@@ -128,6 +137,7 @@ export function useFinanceImport({
 
   const start = (file: File, mode: "ADD" | "REPLACE") =>
     carryOut(async () => {
+      const { signal } = page.current!;
       const replacementCommand =
         mode === "REPLACE"
           ? await financeReplacementCommand(botId, file)
@@ -138,16 +148,18 @@ export function useFinanceImport({
         mode,
         ...(replacementCommand ? { replacementCommand } : {}),
       });
-      if (page.current!.signal.aborted) {
-        untoldFinanceImport(botId).write(started.id);
-        return;
-      }
-      await follow(started);
+      if (!started) {
+        if (!signal.aborted) await tell(null, null);
+      } else if (signal.aborted) {
+        if (stopping.current.wanted) await stop(started.id);
+        else untoldFinanceImport(botId).write(started.id);
+      } else await follow(started);
     });
 
   const cancel = () => {
     if (stopping.current.wanted) return;
     stopping.current.wanted = true;
+    setCancelling(true);
     if (stopping.current.runId) void stop(stopping.current.runId);
   };
 
@@ -162,7 +174,7 @@ export function useFinanceImport({
       return;
     }
     const untold = untoldFinanceImport(botId).read();
-    if (untold) await tell(found?.id === untold ? found : null);
+    if (untold) await tell(found?.id === untold ? found : null, untold);
   };
 
   const latestResume = useRef(resume);
@@ -177,5 +189,5 @@ export function useFinanceImport({
     return () => visit.abort();
   }, [botId]);
 
-  return { importing, run, start, cancel };
+  return { importing, cancelling, run, start, cancel };
 }

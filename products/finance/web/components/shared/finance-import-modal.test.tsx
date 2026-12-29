@@ -314,7 +314,7 @@ describe("FinanceImportModal", () => {
     };
 
     const first = await submit();
-    expect(await screen.findByText(/could not be completed/)).toBeVisible();
+    expect(await screen.findByText(/result of the last import is in the history/)).toBeVisible();
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByText("finance.json")).toBeVisible();
     const command = portability.startImport.mock.calls[0][0].replacementCommand;
@@ -379,6 +379,18 @@ describe("FinanceImportModal", () => {
       { timeout: 3000 },
     );
     expect(screen.queryByText("Adding data · Transactions")).not.toBeInTheDocument();
+  });
+
+  it("stops the import cancelled before the answer, also after leaving", async () => {
+    let answer!: (value: ConsumerFinanceImportRun) => void;
+    portability.startImport.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const { unmount } = renderModal("en");
+    await submit();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel import" }));
+    unmount();
+    answer(run());
+    await waitFor(() => expect(portability.cancelImport).toHaveBeenCalledWith("bot-1", "run-1"));
+    expect(localStorage).toHaveLength(0);
   });
 
   it("leaves the import alone when the window or the page closes", async () => {

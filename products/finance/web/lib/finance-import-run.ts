@@ -35,14 +35,15 @@ function wait(ms: number, signal: AbortSignal) {
 
 /**
  * Starts the import. When the answer is lost, or a repeated click finds the import running, the run of the same file
- * is taken over instead of an error. Sending the file again is safe: the server knows a file it has imported.
+ * is taken over instead of an error. `null` means that the answer is lost and nothing runs: the import may have
+ * ended already. Sending the file again is safe: the server knows a file it has imported.
  */
 export async function startFinanceImport(input: {
   botId: string;
   file: File;
   mode: "ADD" | "REPLACE";
   replacementCommand?: string;
-}): Promise<ConsumerFinanceImportRun> {
+}): Promise<ConsumerFinanceImportRun | null> {
   try {
     return await consumerFinancePortabilityApi.startImport(input);
   } catch (error) {
@@ -60,6 +61,7 @@ export async function startFinanceImport(input: {
       run.mode === input.mode
     )
       return run;
+    if (answerLost(error)) return null;
     throw error;
   }
 }

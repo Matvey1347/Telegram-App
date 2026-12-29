@@ -6,18 +6,18 @@ function storage(kind: "localStorage" | "sessionStorage", key: string) {
   return {
     read: () => {
       try {
-        return window[kind].getItem(key);
+        return unstored.get(key) ?? window[kind].getItem(key);
       } catch {
-        return unstored.get(key) ?? null;
+        return null;
       }
     },
     write: (value: string | null) => {
+      unstored.delete(key);
       try {
         if (value === null) window[kind].removeItem(key);
         else window[kind].setItem(key, value);
       } catch {
-        if (value === null) unstored.delete(key);
-        else unstored.set(key, value);
+        if (value !== null) unstored.set(key, value);
       }
     },
   };

@@ -89,7 +89,7 @@ export function FinanceImportModal({
       copiedTimerRef.current = null;
     }
   };
-  const { importing, run, start, cancel } = useFinanceImport({
+  const { importing, cancelling, run, start, cancel } = useFinanceImport({
     botId,
     locale,
     onResume,
@@ -121,6 +121,7 @@ export function FinanceImportModal({
           {importing ? (
             <Button
               variant="secondary"
+              loading={cancelling}
               onClick={cancel}
             >
               {copy.cancelImport}

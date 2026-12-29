@@ -19,7 +19,10 @@ import {
 } from '@consumer-finance/api/portability/finance-consumer-auth.guard';
 import type { ConsumerFinanceImportRunResponse } from '@telegram-system/shared';
 import { FinanceImportRunsService } from '@consumer-finance/api/portability/finance-import-runs.service';
-import { readFinanceImportUpload } from '@consumer-finance/api/portability/finance-import-upload';
+import {
+  readFinanceImportUpload,
+  uploadedFileName,
+} from '@consumer-finance/api/portability/finance-import-upload';
 import { FinanceImportService } from '@consumer-finance/api/portability/finance-import.service';
 import { assertFinanceReplacementAvailable } from '@consumer-finance/api/portability/finance-replacement-pause';
 
@@ -75,7 +78,7 @@ export class FinanceImportController {
       replacementCommand,
     );
     const { profileId } = request.financeConsumerSession;
-    const fileName = file?.originalname;
+    const fileName = file && uploadedFileName(file);
     return {
       run: this.runs.start(
         profileId,

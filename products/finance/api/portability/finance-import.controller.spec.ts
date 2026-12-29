@@ -17,12 +17,17 @@ function setup() {
     imports as never,
     new FinanceImportRunsService(),
   );
-  const start = (document: object, mode?: string, command?: string) =>
+  const start = (
+    document: object,
+    mode?: string,
+    command?: string,
+    name = 'finance.json',
+  ) =>
     controller.startImport(
       request,
       {
         buffer: Buffer.from(JSON.stringify(document)),
-        originalname: 'finance.json',
+        originalname: name,
       } as Express.Multer.File,
       mode,
       command,
@@ -109,6 +114,14 @@ describe('FinanceImportController import run', () => {
       state: 'SUCCEEDED',
       result: { importId },
     });
+  });
+
+  it('keeps a name that is not latin, so the page knows its own file', () => {
+    const { imports, start } = setup();
+    imports.import.mockReturnValue(new Promise(() => undefined));
+    const name = Buffer.from('финансы.json').toString('latin1');
+    const { run } = start({ version: 1 }, 'ADD', undefined, name);
+    expect(run?.fileName).toBe('финансы.json');
   });
 
   it('leaves no run behind a refusal and retires the old stream', () => {

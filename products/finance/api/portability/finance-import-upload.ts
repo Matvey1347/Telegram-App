@@ -4,6 +4,11 @@ import { assertFinanceReplacementAvailable } from '@consumer-finance/api/portabi
 
 const REPLACEMENT_COMMAND = /^[\da-f-]{36}:[\da-f]{64}$/u;
 
+/** The parser of the upload reads the bytes of the name as latin1, a browser sends UTF-8. */
+export const uploadedFileName = (
+  file: Pick<Express.Multer.File, 'originalname'>,
+) => Buffer.from(file.originalname, 'latin1').toString('utf8');
+
 /** Reads the uploaded file and refuses what can be refused before the import starts. */
 export function readFinanceImportUpload(
   file: Pick<Express.Multer.File, 'buffer'> | undefined,
