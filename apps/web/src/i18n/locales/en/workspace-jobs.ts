@@ -20,6 +20,7 @@ const workspaceJobs = {
   "workspaceJobs.kind.channels.sync_all": "Sync of all channels",
   "workspaceJobs.kind.channels.import_account": "Adding channels of an account",
   "workspaceJobs.kind.crm.follow_up_mailing": "Message to those who did not reply",
+  "workspaceJobs.kind.leads.refresh_sources": "Refresh of lead sources",
   "workspaceJobs.queued": "Waiting in the queue…",
   "workspaceJobs.stopping": "Stopping…",
   "workspaceJobs.phase.VALIDATING": "Checking the data",

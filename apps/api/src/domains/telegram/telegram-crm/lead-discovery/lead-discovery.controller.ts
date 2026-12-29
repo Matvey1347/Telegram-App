@@ -3,11 +3,13 @@ import {
   ForbiddenException,
   Controller,
   Get,
+  GoneException,
+  Headers,
+  HttpCode,
   Param,
   Patch,
   Post,
   Query,
-  Res,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -15,9 +17,7 @@ import {
   type JwtUser,
 } from '../../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../../common/jwt-auth.guard';
-import type { Response } from 'express';
-import { StreamResponseService } from '../../../../common/stream/stream-response.service';
-import { TelegramLeadRefreshService } from './lead-refresh.service';
+import { TelegramLeadRefreshAdmissionService } from './lead-refresh-admission.service';
 import { TelegramLeadPolicy } from './lead-policy.service';
 import { TelegramLeadSourceService } from './lead-source.service';
 import { TelegramLeadReadService } from './lead-read.service';
@@ -55,8 +55,7 @@ import {
 export class TelegramLeadDiscoveryController {
   constructor(
     private readonly policy: TelegramLeadPolicy,
-    private readonly refreshService: TelegramLeadRefreshService,
-    private readonly streamResponse: StreamResponseService,
+    private readonly refreshAdmission: TelegramLeadRefreshAdmissionService,
     private readonly sources: TelegramLeadSourceService,
     private readonly read: TelegramLeadReadService,
     private readonly transport: TelegramLeadTransportService,
@@ -125,28 +124,27 @@ export class TelegramLeadDiscoveryController {
   ) {
     return this.transport.validate(user.sub, id);
   }
-  @Post('sources/refresh-stream') async refreshStream(
-    @CurrentUser() user: JwtUser,
-    @Res() response: Response,
-  ) {
-    await this.policy.access(user.sub, 'manage');
-    return this.streamResponse.stream(response, {
-      eventPrefix: 'lead_discovery.refresh',
-      persistLifecycleLogs: false,
-      action: (progress, signal) => this.refreshService.run(user.sub, progress, signal),
+  /** Retired: a page opened before `refresh-jobs` is told to refresh. */
+  @Post(['sources/refresh-stream', 'sources/:id/refresh-stream'])
+  retiredRefresh(): never {
+    throw new GoneException({
+      code: 'LEAD_REFRESH_STREAM_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'refresh-jobs',
     });
   }
-  @Post('sources/:id/refresh-stream') async refreshSourceStream(
+  @Post('sources/refresh-jobs') @HttpCode(202) refreshAll(
+    @CurrentUser() user: JwtUser,
+    @Headers('idempotency-key') key: string | undefined,
+  ) {
+    return this.refreshAdmission.admit(user.sub, null, key);
+  }
+  @Post('sources/:id/refresh-jobs') @HttpCode(202) refreshSource(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
-    @Res() response: Response,
+    @Headers('idempotency-key') key: string | undefined,
   ) {
-    await this.policy.source(user.sub, id, 'manage');
-    return this.streamResponse.stream(response, {
-      eventPrefix: 'lead_discovery.refresh_source',
-      persistLifecycleLogs: false,
-      action: (progress, signal) => this.refreshService.run(user.sub, progress, signal, id),
-    });
+    return this.refreshAdmission.admit(user.sub, id, key);
   }
   @Post('sources/:id/scan') scan(
     @CurrentUser() user: JwtUser,

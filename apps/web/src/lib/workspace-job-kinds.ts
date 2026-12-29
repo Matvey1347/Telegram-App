@@ -3,6 +3,7 @@ import type { WorkspaceJob, WorkspaceJobKind } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
 import { crossPromotionPlanKeys } from "@/lib/features/growth/cross-promotion-plans-api";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { leadKeys } from "@/lib/features/growth/lead-discovery-query";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import {
   telegramAccessQueryKeys,
@@ -175,6 +176,10 @@ export const workspaceJobKinds: Partial<
   "crm.follow_up_mailing": {
     title: "workspaceJobs.kind.crm.follow_up_mailing",
     refresh: () => [telegramCrmKeys.contactLists(), telegramCrmKeys.inboxConversations()],
+  },
+  "leads.refresh_sources": {
+    title: "workspaceJobs.kind.leads.refresh_sources",
+    refresh: () => [leadKeys.all()],
   },
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
