@@ -5,7 +5,7 @@ export type ChannelPostState = {
   status: string;
   scheduledAt: Date | null;
   publishedAt: Date | null;
-  /** It had a time at some moment since the request and has none now. */
+  /** It was planned or out at some moment since the request and is a draft now. */
   takenBack: boolean;
 };
 
@@ -21,13 +21,14 @@ export async function readChannelPostStates(
     select: { id: true, status: true, scheduledAt: true, publishedAt: true },
   });
   const drafts = posts.filter(({ status }) => status === 'DRAFT');
-  // Every way back to drafts first keeps a copy of the scheduled post.
+  // Every way back to drafts first keeps a copy of the post as it was. One that
+  // went out by its own schedule and was taken back since must not go out again.
   const copies = drafts.length
     ? await prisma.telegramManagedPostRevision.findMany({
         where: {
           telegramManagedPostId: { in: drafts.map(({ id }) => id) },
           workspaceId: channel.workspaceId,
-          status: 'SCHEDULED',
+          status: { in: ['SCHEDULED', 'PUBLISHED'] },
           createdAt: { gte: askedAt },
         },
         select: { telegramManagedPostId: true },
