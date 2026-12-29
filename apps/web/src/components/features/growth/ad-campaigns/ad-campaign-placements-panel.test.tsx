@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PlacementsPanel, PlanPlacements, placementPostUrl } from "./ad-campaign-placements-panel";
+import { renderInRussian } from "@/test/render-with-i18n";
 
 const api = vi.hoisted(() => ({
   placements: vi.fn(),
@@ -57,6 +58,14 @@ describe("PlacementsPanel", () => {
     expect(screen.queryByRole("button", { name: "Check channels" })).toBeNull();
     expect(screen.getByText(/searched for automatically once a day/)).toBeTruthy();
     expect(placementPostUrl({ ...item, observedChannelUsername: null })).toBe("https://t.me/c/1234/7");
+  });
+
+  it("uses the interface language for both placement dates", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderInRussian(<QueryClientProvider client={client}><PlacementsPanel campaignId="c" /></QueryClientProvider>);
+    await screen.findByRole("link", { name: "Partner News" });
+    expect(screen.getByText(new Date(item.messageDate).toLocaleString("ru-RU"))).toBeTruthy();
+    expect(screen.getByText(new RegExp(new Date(item.lastObservedAt).toLocaleString("ru-RU").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))).toBeTruthy();
   });
 
   it("checks the typed channels and reports each one, without claiming full coverage", async () => {

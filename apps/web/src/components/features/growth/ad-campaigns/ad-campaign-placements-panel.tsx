@@ -9,7 +9,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { adCampaignsApi } from "@/lib/api";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { adCampaignKeys } from "@/lib/query-keys";
-import { useUiText, type UiText } from "@/i18n/ui-text";
+import { useUiLocale, useUiText, type UiText } from "@/i18n/ui-text";
 
 const errors: Record<string, string> = {
   AD_PLACEMENT_ACCOUNT_MISSING: "Connect a Telegram account to read partner channels.",
@@ -72,6 +72,7 @@ export function PlanPlacements({ plan }: { plan: Pick<CrossPromotionPlan, "id" |
 /** Partner-channel posts that carry our link (R109). */
 export function PlacementsPanel(props: { campaignId: string } | { planId: string }) {
   const tx = useUiText();
+  const locale = useUiLocale();
   const [subject, id] =
     "campaignId" in props ? [subjects.campaign, props.campaignId] : [subjects.plan, props.planId];
   const { workspace } = useAuth();
@@ -137,11 +138,11 @@ export function PlacementsPanel(props: { campaignId: string } | { planId: string
               {item.observedChannelTitle ?? item.observedChannelTgId}
             </a>
             <span className="text-slate-400">
-              {item.messageDate ? new Date(item.messageDate).toLocaleString() : tx("date unknown")}
+              {item.messageDate ? new Date(item.messageDate).toLocaleString(locale) : tx("date unknown")}
               {item.availability === "UNAVAILABLE" ? ` · ${tx("no longer available")}` : ""}
             </span>
             <span className="w-full text-xs text-slate-500">
-              {`${tx(sources[item.source])} · ${tx("last seen {date}", { date: new Date(item.lastObservedAt).toLocaleString() })}`}
+              {`${tx(sources[item.source])} · ${tx("last seen {date}", { date: new Date(item.lastObservedAt).toLocaleString(locale) })}`}
             </span>
           </li>
         ))}

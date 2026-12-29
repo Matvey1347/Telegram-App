@@ -14,6 +14,7 @@ import { crossPromotionPlanKeys, crossPromotionPlansApi } from "@/lib/features/g
 import { channelLocalDateKey, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { canonicalTelegramUsername } from "../../../crm/crm-client-field";
 import type { PromotionKind } from "../../cross-promotion-create-steps";
+import { PlanPlacements } from "../../ad-campaign-placements-panel";
 import { hasCrossPromotionPostContent, isExplicitLater, isExplicitPartnerLater } from "../../cross-promotion-submit-validation";
 import { placementLinkName } from "../../placement-link-name";
 import type { useCrossPromotionDraftState } from "../../use-cross-promotion-draft-state";
@@ -256,10 +257,10 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
           <Warning title={say("Одно из времён уже прошло", "One of the times has passed")} action={say("Сменить время", "Change the time")} onAction={() => nav.goTo(whenId)} />}
         {!editingPlan && missing.length > 0 && <p className={styles.hint}>{say("Сохраним черновиком, в расписание не встанет. Не хватает", "It will be saved as a draft, not scheduled. Missing")}: {missing.join(", ")}.</p>}
       </>}
-      reviewEnd={direct && <section aria-label={say("Прогноз просмотров", "Views forecast")} className="nx-review">
+      reviewEnd={direct && <><section aria-label={say("Прогноз просмотров", "Views forecast")} className="nx-review">
         <header><b>{say("Прогноз просмотров", "Views forecast")}</b></header>
         {review.forecast.map(([caption, value]) => <div key={caption}><span>{caption}</span><span>{value}</span></div>)}
-      </section>}
+      </section><PlanPlacements plan={plan} /></>}
       onSubmit={save} />
     {preview && <PostPreviewDialog {...preview} connected={connection?.connected === true} onClose={() => setPreview(undefined)} />}
   </>;
