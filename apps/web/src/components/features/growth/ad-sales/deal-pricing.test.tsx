@@ -36,6 +36,41 @@ function open(locale: "ru" | "en", pricing: Partial<TelegramAdSale> = {}) {
 }
 
 describe("existing deal pricing", () => {
+  it("edits an unpaid lead price without inventing a count or amount", async () => {
+    const { save, close } = open("en", { dealKind: "LEADS", leadUnitPrice: "6.5", leadCount: null,
+      totalAgreedAmount: "0", totalPaidAmount: "0", payments: [],
+      placements: [{ id: "p", status: "RESERVED", telegramChannelId: "channel", currency: "UAH", agreedPrice: "0", scheduledAt: "2026-12-01T10:00:00Z", timezone: "UTC" }] as TelegramAdSale["placements"] });
+    expect(screen.getByRole("switch", { name: "Paid later" })).toBeChecked();
+    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "6.57" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save changes|^Сохранить/ }));
+    await waitFor(() => expect(close).toHaveBeenCalledWith(null));
+    expect(save).toHaveBeenCalledWith("deal", { placements: [], payments: [],
+      pricing: { dealKind: "LEADS", unitPrice: 6.57, paymentLater: true, expectedAmount: 0 } }, expect.any(String));
+  });
+
+  it("does not show zero as the deal amount when the lead count is missing", () => {
+    open("en", { dealKind: "LEADS", leadUnitPrice: "6.5", leadCount: null,
+      totalAgreedAmount: "0", totalPaidAmount: "0", payments: [] });
+    expect(screen.getByText("no price set")).toBeInTheDocument();
+  });
+
+  it("shows an estimate for deferred leads with both a price and count", () => {
+    open("en", { dealKind: "LEADS", leadUnitPrice: "5", leadCount: 10,
+      totalAgreedAmount: "0", totalPaidAmount: "0", payments: [] });
+    expect(screen.getByText(/Estimate/)).toHaveTextContent("50");
+  });
+
+  it("sends immediate pricing when deferral is turned off with the same values", async () => {
+    const { save, close } = open("en", { dealKind: "LEADS", leadUnitPrice: "5", leadCount: 10,
+      totalAgreedAmount: "0", totalPaidAmount: "0", payments: [],
+      placements: [{ id: "p", status: "RESERVED", telegramChannelId: "channel", currency: "UAH", agreedPrice: "0", scheduledAt: "2026-12-01T10:00:00Z", timezone: "UTC" }] as TelegramAdSale["placements"] });
+    fireEvent.click(screen.getByRole("switch", { name: "Paid later" }));
+    fireEvent.click(screen.getByRole("button", { name: /Save changes|^Сохранить/ }));
+    await waitFor(() => expect(close).toHaveBeenCalledWith(null));
+    expect(save).toHaveBeenCalledWith("deal", { placements: [], payments: [],
+      pricing: { dealKind: "LEADS", unitPrice: 5, count: 10, expectedAmount: 0 } }, expect.any(String));
+  });
+
   it("calculates lead revenue and sends no separate payment edits", async () => {
     const { save, close, invalidate } = open("ru");
     expect(screen.getByRole("button", { name: "Размещение", pressed: true })).toBeTruthy();

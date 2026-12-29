@@ -285,6 +285,15 @@ describe("v2 deal window", () => {
     expect(button("Save changes")).toBeInTheDocument();
   });
 
+  it("shows a deferred lead total as an estimate without creating a debt", () => {
+    const leads = { ...deal, status: "RESERVED", dealKind: "LEADS", leadUnitPrice: "5", leadCount: 10,
+      totalAgreedAmount: "0", totalPaidAmount: "0", outstandingAmount: "0", financeSkipped: false,
+      placements: [{ ...deal.placements[0], agreedPrice: "0" }] } as unknown as TelegramAdSale;
+    render(card(leads, { onPayLeads: vi.fn() }));
+    expect(screen.getByRole("heading", { name: /Estimate.*50/ })).toBeVisible();
+    expect(screen.getByText("Not paid")).toBeInTheDocument();
+  });
+
   it("shows the deal as the cards of the sale review, without what was cancelled", () => {
     render(card({ ...paid, origin: "REPEAT", placements: [...paid.placements, { ...paid.placements[0], id: "off", telegramChannelId: "x", status: "CANCELLED" }] } as TelegramAdSale,
       { channels: [{ id: "c", title: "City" }, { id: "x", title: "Dropped" }] as never }));

@@ -108,6 +108,7 @@ export function useAdSaleModalSession(
   const [saleOrigin, setSaleOrigin] = useState<TelegramAdSaleOrigin>("DIRECT");
   const [financeSkipped, setFinanceSkipped] = useState(false);
   const [paymentLater, setPaymentLater] = useState(false);
+  const [placementPaymentLater, setPlacementPaymentLater] = useState(false);
   const [accountId, setAccountId] = useState("");
   /** The currency the chosen account was last seen with. */
   const [seenAccount, setSeenAccount] = useState<{ id: string; currency: string } | null>(null);
@@ -266,6 +267,7 @@ export function useAdSaleModalSession(
       setSaleOrigin(draft.saleOrigin);
       setFinanceSkipped(draft.financeSkipped ?? false);
       setPaymentLater(draft.paymentLater ?? false);
+      setPlacementPaymentLater(draft.placementPaymentLater ?? false);
       // A sale paid later may have no account on purpose.
       accountManuallySelectedRef.current = Boolean(draft.accountId) || draft.paymentLater === true;
       setAccountId(draft.accountId);
@@ -302,6 +304,7 @@ export function useAdSaleModalSession(
       saleOrigin,
       financeSkipped,
       paymentLater,
+      ...(leads && placementPaymentLater ? { placementPaymentLater } : {}),
       ...(paymentLater && accountCurrency ? { accountCurrency } : {}),
       accountId, paymentDate, paymentTime,
       channelSelectionMode,
@@ -340,6 +343,7 @@ export function useAdSaleModalSession(
       saleOrigin,
       financeSkipped,
       paymentLater,
+      placementPaymentLater,
       selectedAdvertiserId,
       selectedChannelIds,
       selectedNetworkId,
@@ -418,6 +422,8 @@ export function useAdSaleModalSession(
     setFinanceSkipped,
     paymentLater,
     setPaymentLater,
+    placementPaymentLater,
+    setPlacementPaymentLater,
     accountCurrency,
     accountId,
     setAccountId,

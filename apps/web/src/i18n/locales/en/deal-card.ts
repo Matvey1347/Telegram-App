@@ -13,6 +13,7 @@ const dealCard = {
   "dealCard.unsaved": "Your changes are not saved yet.",
   "dealCard.discard": "Discard changes",
   "dealCard.noSum": "no price set",
+  "dealCard.estimate": "Estimate",
   "dealCard.stale": "This deal was updated elsewhere. Your draft is preserved, but cannot be saved until you reload the latest deal.",
   "dealCard.reload": "Reload latest deal (discard draft)",
   "dealCard.sharedPostSaved": "Shared post updated.",
