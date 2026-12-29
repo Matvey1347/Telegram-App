@@ -151,6 +151,7 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
             assertPlacementTransition: () => undefined,
             invalidateAvailabilityCache: () => undefined,
             notificationProjector: undefined,
+            telegramManagedPostMoveRequestService: {} as never,
             telegramManagedPostPublicationService: {
               scheduleManagedPost,
             } as never,

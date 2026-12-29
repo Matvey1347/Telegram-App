@@ -6,7 +6,7 @@ import type {
   TelegramAdProduct,
   TelegramAdSale,
 } from "@telegram-system/shared";
-import { AD_FORMAT_SAVED_TIME_KEPT } from "@telegram-system/shared";
+import { AD_FORMAT_SAVED_TIME_KEPT, AD_POST_MOVE_TOO_CLOSE } from "@telegram-system/shared";
 import type { Account, TelegramChannel } from "@/lib/api";
 import {
   getAllTelegramChannelPosts,
@@ -25,7 +25,7 @@ import { useAppToast } from "@/providers/toast-provider";
 import { useDealText } from "../use-deal-text";
 import { hasLivePlacementPost } from "./ad-placement-lifecycle";
 import { savedBuyer } from "./ad-sale-buyer";
-import { SaleDetailsModal, SavedInPartError } from "./ad-sales-sale-details-modal";
+import { SaleDetailsModal, SavedInPartError, SaveRefusedError } from "./ad-sales-sale-details-modal";
 import { useAdSaleCancelPublicationsJob } from "./use-ad-sale-cancel-publications-job";
 
 type PostEditorPlacement = { saleId: string; placementId: string };
@@ -200,7 +200,7 @@ export function AdSalesSaleDetailsDialog({
             ),
           );
           if (!datesSaved) {
-            throw new Error(t("dealCard.error.notSaved"));
+            throw new SaveRefusedError(t("dealCard.error.notSaved"));
           }
           if (draft.pricing) {
             await telegramAdSalesApi.convertDeal(sale.id, draft.pricing);
@@ -235,6 +235,7 @@ export function AdSalesSaleDetailsDialog({
           ).catch(() => undefined);
           const refused = error as { code?: string; params?: { reason?: unknown; placementId?: unknown } } | null;
           if (refused?.code === AD_FORMAT_SAVED_TIME_KEPT) throw new SavedInPartError(t("dealCard.error.formatSavedTimeKept", { reason: String(refused.params?.reason ?? "") }), String(refused.params?.placementId ?? ""));
+          if (refused?.code === AD_POST_MOVE_TOO_CLOSE) throw new SaveRefusedError(t("dealCard.error.moveTooClose"));
           throw error;
         }
       }}
