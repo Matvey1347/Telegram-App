@@ -132,6 +132,9 @@ export class SavedInPartError extends Error {
   constructor(message: string, readonly placementId: string) { super(message); }
 }
 
+/** A refusal whose message already says in the reader's language what to do. */
+export class SaveRefusedError extends Error {}
+
 export function SaleDetailsModal(props: SaleDetailsModalProps) {
   const { t } = useDealText();
   const v2 = useIsV2();
@@ -522,8 +525,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       // What was saved and what was not stays in the window after the alert is gone.
       if (result.status === "error" && result.error instanceof SavedInPartError) { setError(result.error.message); setSavedInPart(result.error.placementId); }
       else if (result.status === "error") setError(
-        result.error instanceof Error && result.error.message === t("dealCard.error.notSaved")
-          ? result.error.message : t("dealCard.error.save"),
+        result.error instanceof SaveRefusedError ? result.error.message : t("dealCard.error.save"),
       );
       if (result.status !== "success") return false;
       finish();

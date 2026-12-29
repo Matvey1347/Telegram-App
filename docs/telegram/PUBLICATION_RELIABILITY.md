@@ -465,9 +465,19 @@ the current ending, so an outdated link does not survive scheduling.
 
 A Telegram-native scheduled post is moved level-triggered: the requested time
 is stored, and passes converge Telegram to it. Only
-`TelegramManagedPostMoveRequestService.request` creates an intent. Its only
-caller is the VP endpoint below, which refuses every workspace that is not
-listed, so by default the wake finds no intent and makes no Telegram call.
+`TelegramManagedPostMoveRequestService.request` creates an intent. Its callers
+are the VP moves below and the time of an ad in a deal; without a request the
+wake finds no intent and makes no Telegram call.
+
+**Ads.** A deal edit or a placement's scheduling gives the post its time through
+`prepareAdPostSchedule` (`telegram-ad-sales-post-schedule.ts`). A post already in
+Telegram's queue is moved by intent and keeps its messages: it is never
+cancelled and sent again. Any other post is scheduled as before. A move whose
+current or new time is ten minutes ahead or less is refused with
+`AD_POST_MOVE_TOO_CLOSE` before anything is saved, the new format included. The
+placement takes the requested time once the request is accepted (`MOVED` or
+`PENDING`); a refusal leaves both times. Regression:
+`telegram-ad-sales-native-move.postgres.integration.spec.ts` (task 9711).
 
 **VP endpoint.** `PATCH cross-promotion-plans/:id/publications/:publicationId/times`
 with `{ from, to }` (ISO; contract `CrossPromotionPublicationTimesMoveRequest`

@@ -27,6 +27,7 @@ import { rethrowPlacementCancelled } from './telegram-ad-placement-cancellation'
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { holdPostForRemoval, releaseHeldPosts, type RemovalHold } from './telegram-ad-sales-sold-post';
 import { withOwnPostIds } from './telegram-ad-sales-own-posts';
+import { prepareAdPostSchedule } from './telegram-ad-sales-post-schedule';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import { dispatchConfirmation } from '../telegram-system-bot/scheduled-confirmation-claim';
 
@@ -90,6 +91,7 @@ export async function schedulePlacement(
     | 'getSaleDetails'
     | 'mapPlacement'
     | 'prisma'
+    | 'telegramManagedPostMoveRequestService'
     | 'telegramManagedPostPublicationService'
     | 'workspace'
   >,
@@ -126,15 +128,15 @@ export async function schedulePlacement(
     select: { id: true },
   });
   if (!waiting) {
-    await operations.telegramManagedPostPublicationService.scheduleManagedPost(
+    const scheduleAdPost = await prepareAdPostSchedule(operations, {
       userId,
-      placement.telegramChannelId,
-      placement.managedPostId,
-      {
-        scheduledAt: scheduledAt.toISOString(),
-        longTextMode: dto.longTextMode,
-      },
-    );
+      workspaceId,
+      telegramChannelId: placement.telegramChannelId,
+      managedPostId: placement.managedPostId,
+      scheduledAt,
+      longTextMode: dto.longTextMode,
+    });
+    await scheduleAdPost();
   }
   const updated = await operations.prisma.telegramAdSalePlacement
     .update({

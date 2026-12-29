@@ -189,6 +189,8 @@ export type TelegramAdSalePlacement = {
     telegramMessageUrls: string[];
     publishedAt: string | null;
     scheduledAt: string | null;
+    /** A move Telegram is still being brought to; `scheduledAt` is what it shows now. */
+    scheduleTargetAt?: string | null;
     lastError: string | null;
   } | null;
   telegramPostId: string | null;
