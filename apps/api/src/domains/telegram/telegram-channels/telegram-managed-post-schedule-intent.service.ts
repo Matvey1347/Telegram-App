@@ -6,6 +6,7 @@ import {
   isDefiniteTelegramAnswer as definite,
   telegramFloodWaitMs,
 } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
+import { noScheduleIntent } from './managed-post-schedule-intent-reset';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { managedPostScheduleIntentWhere } from '../../operations/scheduled-tasks/due-work-predicates';
 import { deferAccountMovesSql } from './managed-post-schedule-deferral';
@@ -174,13 +175,7 @@ export class TelegramManagedPostScheduleIntentService {
           status: 'PUBLISHED',
           scheduleTargetAt: { not: null },
         },
-        data: {
-          scheduleTargetAt: null,
-          scheduleCheckAt: null,
-          scheduleIntentError: null,
-          scheduleIntentTimes: [],
-          scheduleIntentRevision: { increment: 1 },
-        },
+        data: noScheduleIntent,
       })
       .catch((error: unknown) => {
         this.logger.warn(

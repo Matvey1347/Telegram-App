@@ -3,6 +3,8 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { type Prisma, PrismaClient } from '@prisma/client';
 import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { TelegramScheduledMoveRefused } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
+import { returnedToDraftData } from '../telegram-channels/telegram-managed-post-return-to-draft';
+import { persistLocalManagedPostSchedule } from '../telegram-channels/telegram-managed-post-schedule-admission';
 import { TelegramManagedPostMoveRequestService } from '../telegram-channels/telegram-managed-post-move-request.service';
 import { TelegramManagedPostScheduleIntentService } from '../telegram-channels/telegram-managed-post-schedule-intent.service';
 import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
@@ -320,6 +322,57 @@ run('move of an ad scheduled in Telegram itself (real Postgres)', () => {
     await schedule(to);
     expect((await sold()).status).toBe('SCHEDULED');
     expect(mtproto.editScheduledMessagesDate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      'returned to a draft',
+      (id: string) =>
+        db.telegramManagedPost.update({
+          where: { id },
+          data: returnedToDraftData(false),
+        }),
+    ],
+    [
+      'given to the bot',
+      async (id: string) =>
+        persistLocalManagedPostSchedule(
+          db as never,
+          await db.telegramManagedPost.findUniqueOrThrow({ where: { id } }),
+          new Date(+to + hour),
+          { sourceType: 'BOT', sourceId: 'bot' } as never,
+        ),
+    ],
+  ])('forgets the asked time of a post %s', async (_name, leave) => {
+    const { edit, converge, stored } = await ad();
+    await edit({ scheduledAt: to.toISOString() });
+    const { id, scheduleIntentRevision } = await stored();
+
+    await leave(id);
+
+    expect(await stored()).toMatchObject({
+      scheduleTargetAt: null,
+      scheduleCheckAt: null,
+      scheduleIntentTimes: [],
+      scheduleIntentRevision: scheduleIntentRevision + 1,
+    });
+    // Put into Telegram's queue anew for a third time: no pass brings it back.
+    const third = new Date(+to + hour);
+    queue = new Map([['21', third.toISOString()]]);
+    await db.telegramManagedPost.update({
+      where: { id },
+      data: {
+        status: 'SCHEDULED',
+        scheduleMode: 'TELEGRAM_NATIVE',
+        sourceType: 'MTPROTO',
+        sourceId: 'account',
+        scheduledAt: third,
+        telegramScheduledMessageIds: ['21'],
+      },
+    });
+    mtproto.editScheduledMessagesDate.mockClear();
+    expect(await converge()).toBeNull();
+    expect(mtproto.editScheduledMessagesDate).not.toHaveBeenCalled();
   });
 
   it('schedules a post the bot sends the usual way', async () => {

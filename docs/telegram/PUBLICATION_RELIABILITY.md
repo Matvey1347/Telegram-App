@@ -576,7 +576,8 @@ VP delivery keeps its own schedule and is not moved this way.
 `20261210180000_managed_post_schedule_intent`):
 - `scheduledAt`: the time last observed in Telegram's scheduled queue;
 - `scheduleTargetAt`: the requested time (the intent), kept until the post is
-  published or deleted;
+  published, deleted, scheduled anew or taken off its schedule
+  (`noScheduleIntent`);
 - `scheduleCheckAt`: when the intent is next read back; null when nothing is
   planned;
 - `scheduleIntentRevision`: incremented by every move request;

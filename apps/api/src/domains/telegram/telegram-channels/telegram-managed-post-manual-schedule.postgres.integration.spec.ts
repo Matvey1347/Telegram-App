@@ -258,6 +258,37 @@ integration(
     }
 
     describe.each(['LOCAL', 'NATIVE'] as const)('%s', (transport) => {
+      it('forgets a move asked for before the new schedule', async () => {
+        const asked = new Date(+scheduledAt + 3_600_000);
+        await db.telegramManagedPost.update({
+          where: { id: postIds[0] },
+          data: {
+            scheduleTargetAt: asked,
+            scheduleCheckAt: new Date(),
+            scheduleIntentTimes: [asked],
+            scheduleIntentRevision: 3,
+          },
+        });
+
+        await scheduler(transport, () => Promise.resolve())(
+          postIds[0],
+          slotIds[0],
+        );
+
+        expect(
+          await db.telegramManagedPost.findUniqueOrThrow({
+            where: { id: postIds[0] },
+          }),
+        ).toMatchObject({
+          status: 'SCHEDULED',
+          scheduledAt,
+          scheduleTargetAt: null,
+          scheduleCheckAt: null,
+          scheduleIntentTimes: [],
+          scheduleIntentRevision: 4,
+        });
+      });
+
       it('keeps the slot and the 429 pause when scheduling is refused', async () => {
         const [postId] = postIds;
         await failedOnce(postId, transport);

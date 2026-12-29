@@ -44,7 +44,7 @@ const dealCard = {
   "dealCard.error.recreateUnavailable": "Пересоздать посты через бота сейчас нельзя.",
   "dealCard.error.publication": "Не удалось обновить публикацию.",
   "dealCard.error.formatSavedTimeKept": "Новый формат сохранён, а время публикации осталось прежним. Telegram не принял новое время: {reason}",
-  "dealCard.error.moveTooClose": "Время не изменено: пост уже в отложке Telegram. Перенести его можно, когда и до прежнего, и до нового времени больше 10 минут.",
+  "dealCard.error.moveTooClose": "Пост, который уже стоит в отложке Telegram, можно перенести, только когда и до прежнего, и до нового времени больше 10 минут.",
   "dealCard.error.notSaved": "Сервер не сохранил выбранную дату или формат публикации.",
   "dealCard.error.sharedMissing": "Общий пост можно изменить, когда пост есть у каждого размещения.",
   "dealCard.publications.title": "Удаляем публикации",
