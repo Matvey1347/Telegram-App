@@ -57,11 +57,21 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   // A deal paid per request is agreed without a sum, so «оплачено» would say nothing.
   const leads = ad?.leads;
   const paid = ad?.paid == null || (leads && ad.paid) ? null : ad.paid ? t("оплачено", "paid") : t("ждёт оплату", "unpaid");
+  const payment = paid && ad?.paid && !leads ? <span className={styles.tipPaid} data-payment="paid">{paid}</span> : paid;
   const money = entryMoney(items, ru);
   const advertised = [...new Set(items.flatMap((row) => row.ad?.leads?.channel ?? []))].join(", ");
-  const advertisedByTitle = new Map<string, { title: string; photoUrl: string | null }>();
-  for (const channel of items.flatMap((row) => row.advertisedChannels ?? [])) {
-    if (!advertisedByTitle.get(channel.title)?.photoUrl) advertisedByTitle.set(channel.title, channel);
+  const advertisedRows = items.flatMap((row) => row.advertisedChannels ?? []);
+  const idsByTitle = new Map<string, Set<string>>();
+  for (const { title, channelId } of advertisedRows) if (channelId) {
+    const ids = idsByTitle.get(title) ?? new Set<string>();
+    ids.add(channelId); idsByTitle.set(title, ids);
+  }
+  const advertisedByTitle = new Map<string, { title: string; photoUrl: string | null; channelId?: string }>();
+  for (const channel of advertisedRows) {
+    const ids = idsByTitle.get(channel.title);
+    const id = channel.channelId ?? (ids?.size === 1 ? [...ids][0] : undefined);
+    const key = id ? `id:${id}` : `title:${channel.title}`;
+    if (!advertisedByTitle.get(key)?.photoUrl) advertisedByTitle.set(key, channel);
   }
   const advertisedChannels = [...advertisedByTitle.values()];
   if (!advertisedChannels.length && advertised) advertisedChannels.push({ title: advertised, photoUrl: null });
@@ -135,12 +145,10 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
         {row(kindName.replace(/^./, (letter) => letter.toUpperCase()), time)}
         {network ? row(t("Сеть", "Network"), <span className={styles.tipIdentity}>{network.iconPresentation && <IconAvatar icon={network.iconPresentation} size="xs" decorative plain bordered={false} />}<span>{network.name}</span></span>)
           : row(items.length > 1 ? t("Каналы", "Channels") : t("Канал", "Channel"), items.length > 1 ? `${items.length}: ${titles.join(", ")}` : titles[0])}
-        {row(t("Сумма", "Price"), money && <>{money}{paid && (ad?.paid && !leads
-          ? <> <span className={styles.tipPaid} data-payment="paid">{paid}</span></>
-          : `, ${paid}`)}</>)}
-        {advertisedChannels.length > 0 && row(t("Рекламируем", "Advertises"), <span className={styles.tipChannels}>{advertisedChannels.map(({ title, photoUrl }) =>
-          <span key={title} className={styles.tipIdentity}><span className={styles.tipChannelAvatar}><NameAvatar name={title} photoUrl={photoUrl} channel /></span><span title={title}>{title}</span></span>)}</span>)}
-        {leads ? row(t("Заявки", "Requests"), requests) : !money && row(t("Оплата", "Payment"), paid)}
+        {row(t("Сумма", "Price"), money && <>{money}{paid && <>{ad?.paid && !leads ? " " : ", "}{payment}</>}</>)}
+        {advertisedChannels.length > 0 && row(t("Рекламируем", "Advertises"), <span className={styles.tipChannels}>{advertisedChannels.map(({ title, photoUrl, channelId }) =>
+          <span key={channelId ?? title} className={styles.tipIdentity}><span className={styles.tipChannelAvatar}><NameAvatar name={title} photoUrl={photoUrl} channel /></span><span title={title}>{title}</span></span>)}</span>)}
+        {leads ? row(t("Заявки", "Requests"), requests) : !money && row(t("Оплата", "Payment"), payment)}
         {row(t("Просмотры", "Views"), views != null && `≈ ${shortCount(views, ru)}`)}
         {row(t("Приход", "Arrivals"), arrivals != null && `+${arrivals}`)}
         {row(t("Формат", "Format"), format)}

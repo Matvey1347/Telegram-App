@@ -903,6 +903,12 @@ describe("a deal hint on the board", () => {
     expect(within(row).getByText("paid")).toHaveAttribute("data-payment", "paid");
   });
 
+  it("keeps the paid badge for a deal without a displayable sum", () => {
+    show({}, [ad({ paid: true, price: "0", currency: "UAH" })], []);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /Ad Anna Kim/ }).parentElement!);
+    expect(within(screen.getByText("Payment").parentElement!).getByText("paid")).toHaveAttribute("data-payment", "paid");
+  });
+
   it.each(["n", "system-all"])("shows the network icon and name for %s", (id) => {
     show({ channels: two, postableChannels: two, networks: [{ id, name: "All", iconPresentation: { type: "unicode", value: "🌐" }, channels: two }] } as unknown as Partial<DayCalendar>, deal, []);
     fireEvent.mouseEnter(screen.getByRole("button", { name: /^All,/ }).parentElement!);
@@ -930,6 +936,18 @@ describe("a deal hint on the board", () => {
     show({ items, channels: two as never }, [], []);
     fireEvent.mouseEnter(screen.getByRole("button", { name: /Ad @Dimaa0022/ }).parentElement!);
     expect(screen.getByText("Advertises").parentElement!.querySelector('img[src="https://example.test/channel.jpg"]')).toBeInTheDocument();
+  });
+
+  it("keeps distinct same-named channels in the same deal", () => {
+    const items = calendarItems({ placements: deal, publications: [], advertisedChannels: [
+      { title: "Mirror", channelId: "one", photoUrl: "https://example.test/one.jpg", placementIds: ["city"] },
+      { title: "Mirror", channelId: "two", photoUrl: "https://example.test/two.jpg", placementIds: ["town"] },
+    ] });
+    show({ items, channels: two as never }, [], []);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /Ad @Dimaa0022/ }).parentElement!);
+    const row = screen.getByText("Advertises").parentElement!;
+    expect(row.querySelector('img[src="https://example.test/one.jpg"]')).toBeInTheDocument();
+    expect(row.querySelector('img[src="https://example.test/two.jpg"]')).toBeInTheDocument();
   });
 
   it("names the network, says requests, counts the time on top and shows one name once", () => {

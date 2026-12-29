@@ -8,7 +8,7 @@ export const BOARD_DAYS = 5;
 export type DayItem = (
   | (DashboardPublication & { ad?: never })
   | (Omit<DashboardPublication, "status"> & { ad: DashboardAdPlacement })
-) & { advertisedChannels?: Pick<TelegramAdvertisedChannel, "title" | "photoUrl">[] };
+) & { advertisedChannels?: Pick<TelegramAdvertisedChannel, "title" | "photoUrl" | "channelId">[] };
 
 export function boardDays(timezone: string, now: Date) {
   const [year, month, day] = channelLocalDateKey(now, timezone).split("-").map(Number);
@@ -36,9 +36,9 @@ export function dayLabel(at: string, days: string[], timezone: string, ru: boole
 export function calendarItems({ placements, publications, advertisedChannels = [] }: Pick<TelegramDashboardCalendar, "placements" | "publications" | "advertisedChannels">): DayItem[] {
   const sold = new Set(placements.map((ad) => ad.id));
   const managed = new Map(publications.map((row) => [row.id, row.managedPostId]));
-  const advertised = new Map<string, Pick<TelegramAdvertisedChannel, "title" | "photoUrl">[]>();
-  for (const { title, photoUrl, placementIds } of advertisedChannels)
-    for (const id of placementIds) advertised.set(id, [...(advertised.get(id) ?? []), { title, photoUrl }]);
+  const advertised = new Map<string, Pick<TelegramAdvertisedChannel, "title" | "photoUrl" | "channelId">[]>();
+  for (const { title, photoUrl, placementIds, channelId } of advertisedChannels)
+    for (const id of placementIds) advertised.set(id, [...(advertised.get(id) ?? []), { title, photoUrl, ...(channelId ? { channelId } : {}) }]);
   return [
     ...placements.map((ad): DayItem => ({
       id: ad.id, channelId: ad.channelId, title: ad.title, kind: "AD", at: ad.publishedAt ?? ad.scheduledAt,

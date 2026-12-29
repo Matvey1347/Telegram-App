@@ -98,6 +98,87 @@ describe('the channel a deal per request advertises (#228)', () => {
 });
 
 describe('the pictures of the channels a deal advertises (nexeloq-tasks#237)', () => {
+  it('keeps distinct same-named channels of one client separate', async () => {
+    const db = {
+      telegramAdSalePlacement: {
+        findMany: () =>
+          Promise.resolve([
+            placement({ id: 'p1', advertiserLinkId: '1' }),
+            placement({ id: 'p2', advertiserLinkId: '2' }),
+          ]),
+      },
+      telegramAdvertiserLink: {
+        findMany: () =>
+          Promise.resolve([
+            link('1', 't.me/one', 'News'),
+            link('2', 't.me/two', 'News'),
+          ]),
+      },
+      telegramAdvertiserChannel: {
+        findMany: () =>
+          Promise.resolve([
+            { id: 'channel-1', photoUrl: 'first', telegramChannel: null },
+            { id: 'channel-2', photoUrl: 'second', telegramChannel: null },
+          ]),
+      },
+    };
+    const result = await readDealAdvertisedChannels(db as never, 'ws', [
+      'p1',
+      'p2',
+    ]);
+    expect(result).toHaveLength(2);
+    expect(result[0]).toMatchObject({
+      title: 'News',
+      photoUrl: 'first',
+      placementIds: ['p1'],
+    });
+    expect(result[1]).toMatchObject({
+      title: 'News',
+      photoUrl: 'second',
+      placementIds: ['p2'],
+    });
+  });
+
+  it('does not guess which same-named channel an old link refers to', async () => {
+    const db = {
+      telegramAdSalePlacement: {
+        findMany: () =>
+          Promise.resolve([
+            placement({ id: 'p1', advertiserLinkId: '1' }),
+            placement({ id: 'p2', advertiserLinkId: '2' }),
+            placement({ id: 'p3', advertiserLinkId: '3' }),
+          ]),
+      },
+      telegramAdvertiserLink: {
+        findMany: () =>
+          Promise.resolve([
+            link('1', 't.me/one', 'News'),
+            link('2', 't.me/two', 'News'),
+            {
+              ...link('3', 't.me/old', 'News'),
+              channelName: 'News',
+              channel: null,
+            },
+          ]),
+      },
+      telegramAdvertiserChannel: {
+        findMany: () =>
+          Promise.resolve([
+            { id: 'channel-1', photoUrl: 'first', telegramChannel: null },
+            { id: 'channel-2', photoUrl: 'second', telegramChannel: null },
+          ]),
+      },
+    };
+    const result = await readDealAdvertisedChannels(db as never, 'ws', [
+      'p1',
+      'p2',
+      'p3',
+    ]);
+    expect(result).toHaveLength(3);
+    expect(
+      result.find(({ placementIds }) => placementIds.includes('p3')),
+    ).toEqual({ title: 'News', photoUrl: null, placementIds: ['p3'] });
+  });
   it('keeps same-named channels of different clients separate', async () => {
     const db = {
       telegramAdSalePlacement: {
@@ -133,8 +214,18 @@ describe('the pictures of the channels a deal advertises (nexeloq-tasks#237)', (
     expect(
       await readDealAdvertisedChannels(db as never, 'ws', ['p1', 'p2']),
     ).toEqual([
-      { title: 'News', photoUrl: 'first', placementIds: ['p1'] },
-      { title: 'News', photoUrl: 'second', placementIds: ['p2'] },
+      {
+        title: 'News',
+        photoUrl: 'first',
+        placementIds: ['p1'],
+        channelId: 'channel-1',
+      },
+      {
+        title: 'News',
+        photoUrl: 'second',
+        placementIds: ['p2'],
+        channelId: 'channel-2',
+      },
     ]);
   });
   const list = (
@@ -177,7 +268,12 @@ describe('the pictures of the channels a deal advertises (nexeloq-tasks#237)', (
     async (_, photo, photoUrl) => {
       const { result, findPhotos } = list(photo);
       expect(await result).toEqual([
-        { title: 'Mirror', photoUrl, placementIds: ['p1', 'p2'] },
+        {
+          title: 'Mirror',
+          photoUrl,
+          placementIds: ['p1', 'p2'],
+          channelId: 'channel-1',
+        },
       ]);
       expect(findPhotos).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -197,7 +293,12 @@ describe('the pictures of the channels a deal advertises (nexeloq-tasks#237)', (
       link('1', 't.me/+AbC_1-x', 'Mirror'),
     ]);
     expect(await result).toEqual([
-      { title: 'Mirror', photoUrl: 'saved', placementIds: ['p1', 'p2'] },
+      {
+        title: 'Mirror',
+        photoUrl: 'saved',
+        placementIds: ['p1', 'p2'],
+        channelId: 'channel-1',
+      },
     ]);
   });
 
