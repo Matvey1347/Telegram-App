@@ -151,6 +151,7 @@ const ru: Record<string, string> = {
   "Not enough data for an explanation yet.": "Для объяснения пока мало данных.",
   "AI hypotheses to test": "Гипотезы от ИИ для проверки",
   "Where it was published": "Где вышла реклама",
+  "Remaining: mine {mine}, partner {partner}": "Осталось: у меня {mine}, у партнёра {partner}",
   "Posts with this campaign link in partner channels. Other placements may exist.": "Посты со ссылкой этой кампании в каналах партнёров. Могут быть и другие размещения.",
   "Partner posts with the invite link of this promotion. Other placements may exist.": "Посты партнёров со ссылкой этого продвижения. Могут быть и другие размещения.",
   "This campaign has no invite link to search for.": "У кампании нет пригласительной ссылки для поиска.",
