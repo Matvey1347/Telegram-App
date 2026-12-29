@@ -514,8 +514,11 @@ it.each([["categories", "expense"], ["transfers", "Archived → Bank"]])("shows 
 it("opens no recording window for an investor who follows a create link", () => {
   investor();
   openMoney();
-  act(() => vi.mocked(useCreateRequest).mock.lastCall![1]("finance", null));
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(vi.mocked(useCreateRequest).mock.lastCall![2]).toBe(false);
+  cleanup();
+  session.access = { isOwner: false, permissionKeys: ["finance.create"] };
+  openMoney();
+  expect(vi.mocked(useCreateRequest).mock.lastCall![2]).toBe(true);
 });
 
 it("shows an investor no actions on the classic page and keeps them for the owner", async () => {

@@ -8,6 +8,8 @@ import { telegramChannelNetworksApi } from "@/lib/api";
 import { ToastProvider } from "@/providers/toast-provider";
 import { PublicationCalendarEventEditor } from "./publication-calendar-event-editor";
 
+const auth = vi.hoisted(() => ({ access: { isOwner: true, permissionKeys: [] as string[] } }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: auth.access } }) }));
 const planList = vi.hoisted(() => ({ load: vi.fn(), get: vi.fn() }));
 
 vi.mock(
@@ -191,6 +193,18 @@ describe("PublicationCalendarEventEditor", () => {
     await userEvent.click(screen.getByRole("button", {name:"Update details"}));
     await waitFor(()=>expect(updateDetails).toHaveBeenCalledWith("vp-1",{title:"Changed"}));
     expect(rescheduleJob).not.toHaveBeenCalled();
+  });
+
+  it("shows a VP without the editor to a reader who may not change it", async () => {
+    planList.get.mockResolvedValue({ id: "vp-1", kind: "OWN_CHANNELS", title: "Original", status: "SCHEDULED", scheduledAt: "2030-01-01T10:00:00.000Z",
+      publisherResults: [], targetResults: [], publicationPost: { iconId: null, publisherPlacements: [] }, targets: [], placementPostIds: [] });
+    auth.access = { isOwner: false, permissionKeys: ["advertising.view"] };
+    try {
+      renderEditor(vpEvent);
+      expect(await screen.findByRole("heading", { name: /Original/ })).toBeVisible();
+      expect(screen.queryByText(/VP editor/)).toBeNull();
+      expect(screen.queryAllByRole("button")).toHaveLength(1);
+    } finally { auth.access = { isOwner: true, permissionKeys: [] }; }
   });
 
   it("waits for the fresh plan when reopening instead of showing the cached version", async () => {
