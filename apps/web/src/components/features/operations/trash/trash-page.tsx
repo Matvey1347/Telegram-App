@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { isAxiosError } from "axios";
 import {
   keepPreviousData,
   useMutation,
@@ -19,6 +20,7 @@ import {
   TableLoadingState,
 } from "@/components/ui/primitives";
 import { trashApi } from "@/lib/api";
+import { apiErrorMessage } from "@/lib/http/api-client";
 import { useAppToast } from "@/providers/toast-provider";
 import { TrashV2 } from "./v2/trash-v2";
 import { useUiLocale, useUiText } from "@/i18n/ui-text";
@@ -62,7 +64,9 @@ export function TrashPage() {
       message: tx("Restoring {name}...", { name: item.name }),
     });
     try {
-      await restore.mutateAsync(item);
+      const result = await restore.mutateAsync(item);
+      if (result.count !== 1)
+        throw new Error(tx("This item is no longer available to restore."));
       operation.succeed({
         title: tx("Restored"),
         message: tx("{name} was restored", { name: item.name }),
@@ -71,7 +75,12 @@ export function TrashPage() {
       operation.fail({
         title: tx("Restore failed"),
         message:
-          error instanceof Error ? error.message : tx("Could not restore item"),
+          isAxiosError<{ code?: string }>(error) && error.response?.data?.code === "FINANCE_IMPORT_IN_PROGRESS"
+            ? tx("Finance import is in progress. Try again shortly.")
+            : isAxiosError<{ code?: string }>(error) && error.response?.data?.code === "FINANCE_INVESTMENT_RESTORE_UNAVAILABLE"
+              ? tx("Investment transactions cannot be restored from Trash.")
+              : isAxiosError(error) ? apiErrorMessage(error)
+                : error instanceof Error ? error.message : tx("Could not restore item"),
       });
     }
   };

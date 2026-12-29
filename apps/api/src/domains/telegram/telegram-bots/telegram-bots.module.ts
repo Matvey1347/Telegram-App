@@ -6,6 +6,8 @@ import { TelegramSupportModule } from '../telegram-support/telegram-support.modu
 import { FinanceAiConfigController } from '@consumer-finance/api/ai/finance-ai-config.controller';
 import { FinanceAiConfigService } from '@consumer-finance/api/ai/finance-ai-config.service';
 import { Module } from '@nestjs/common';
+import { FINANCE_TRASH_RESTORE } from '@api/domains/operations/trash/finance-trash-restore.port';
+import { FinanceTrashRestoreService } from '@consumer-finance/api/portability/finance-trash-restore.service';
 import { ModuleRef } from '@nestjs/core';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
@@ -170,6 +172,7 @@ import { BotAdsModule } from '../telegram-bot-ads/bot-ads.module';
     FinanceConsumerTransferService,
     FinanceBotBrowserLogin,
     FinanceCoreService,
+    { provide: FINANCE_TRASH_RESTORE, useClass: FinanceTrashRestoreService },
     FinanceLedgerService,
     FinanceAnalyticsService,
     FinanceSavingsService,
@@ -238,6 +241,6 @@ import { BotAdsModule } from '../telegram-bot-ads/bot-ads.module';
     TelegramBotDeliveryService,
     OperationalHistoryRetentionService,
   ],
-  exports: [OperationalHistoryRetentionService],
+  exports: [OperationalHistoryRetentionService, FINANCE_TRASH_RESTORE],
 })
 export class TelegramBotsModule {}

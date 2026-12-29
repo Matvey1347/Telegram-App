@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { FinanceCoreService } from '@consumer-finance/api/catalog/finance-core.service';
+import { TrashService } from '@api/domains/operations/trash/trash.service';
+import { FinanceTrashRestoreService } from '@consumer-finance/api/portability/finance-trash-restore.service';
 import { FinanceProposalService } from '@consumer-finance/api/chat-flows/finance-proposal.service';
 import { FinanceLedgerService } from '@consumer-finance/api/ledger/finance-ledger.service';
 import { FinanceDebtService } from '@consumer-finance/api/obligations/debts/finance-debt.service';
@@ -64,6 +66,51 @@ const inProgress = expect.objectContaining({
 
   const ledger = () => new FinanceLedgerService(db as never);
   const debts = () => new FinanceDebtService(db as never, ledger(), { reschedule: jest.fn(), notify: jest.fn() } as never, {} as never);
+
+  it('prevents workspace trash from restoring finance records during an import', async () => {
+    const now = new Date();
+    await db.financeAccount.update({ where: { id: accountId }, data: { archivedAt: now } });
+    const otherAccount = await db.financeAccount.create({ data: { profileId, name: 'Cash', type: 'CASH', currency: 'USD' } });
+    const category = await db.financeCategory.create({ data: { profileId, name: 'Food', type: 'EXPENSE', archivedAt: now } });
+    const transaction = await db.financeTransaction.create({ data: {
+      profileId, accountId, type: 'EXPENSE', amount: '5', currency: 'USD',
+      amountInDefaultCurrency: '5', exchangeRateToDefault: '1', occurredAt: now, deletedAt: now,
+    } });
+    const transfer = await db.financeTransfer.create({ data: {
+      profileId, fromAccountId: accountId, toAccountId: otherAccount.id, fromAmount: '5',
+      fromCurrency: 'USD', toAmount: '5', toCurrency: 'USD', occurredAt: now, deletedAt: now,
+    } });
+    const workspace = { requireWorkspaceRole: jest.fn().mockResolvedValue({ workspaceId }) };
+    const trash = new TrashService(db as never, workspace as never, new FinanceTrashRestoreService(db as never));
+    const records = [
+      ['finance_bot_account', accountId], ['finance_bot_category', category.id],
+      ['finance_bot_transaction', transaction.id], ['finance_bot_transfer', transfer.id],
+    ] as const;
+    const release = await holdLock(lockFinanceImport);
+    try {
+      for (const [kind, id] of records) await expect(trash.restore('admin', kind, id)).rejects.toEqual(inProgress);
+      expect((await db.financeAccount.findUniqueOrThrow({ where: { id: accountId } })).archivedAt).not.toBeNull();
+      expect((await db.financeCategory.findUniqueOrThrow({ where: { id: category.id } })).archivedAt).not.toBeNull();
+      expect((await db.financeTransaction.findUniqueOrThrow({ where: { id: transaction.id } })).deletedAt).not.toBeNull();
+      expect((await db.financeTransfer.findUniqueOrThrow({ where: { id: transfer.id } })).deletedAt).not.toBeNull();
+    } finally {
+      await release();
+    }
+    workspace.requireWorkspaceRole.mockResolvedValueOnce({ workspaceId: randomUUID() });
+    await expect(trash.restore('other-admin', 'finance_bot_account', accountId)).resolves.toEqual({ count: 0 });
+    for (const [kind, id] of records) await expect(trash.restore('admin', kind, id)).resolves.toEqual({ count: 1 });
+  });
+
+  it('does not restore an investment transaction without its cash flow', async () => {
+    const row = await db.financeTransaction.create({ data: {
+      profileId, accountId, type: 'EXPENSE', purpose: 'INVESTMENT_CONTRIBUTION', amount: '5', currency: 'USD',
+      amountInDefaultCurrency: '5', exchangeRateToDefault: '1', occurredAt: new Date(), deletedAt: new Date(),
+    } });
+    const workspace = { requireWorkspaceRole: jest.fn().mockResolvedValue({ workspaceId }) };
+    const trash = new TrashService(db as never, workspace as never, new FinanceTrashRestoreService(db as never));
+    await expect(trash.restore('admin', 'finance_bot_transaction', row.id)).rejects.toMatchObject({ status: 400 });
+    expect((await db.financeTransaction.findUniqueOrThrow({ where: { id: row.id } })).deletedAt).not.toBeNull();
+  });
 
   it('prevents account changes while an import holds the lock', async () => {
     const archived = await db.financeAccount.create({ data: {

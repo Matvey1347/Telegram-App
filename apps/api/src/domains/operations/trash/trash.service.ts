@@ -1,7 +1,11 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { WorkspaceRole } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
+import {
+  FINANCE_TRASH_RESTORE,
+  type FinanceTrashRestorePort,
+} from './finance-trash-restore.port';
 import {
   TRASH_DAY_MS,
   TRASH_RETENTION_DAYS,
@@ -31,6 +35,8 @@ export class TrashService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspace: WorkspaceService,
+    @Inject(FINANCE_TRASH_RESTORE)
+    private readonly financeTrash: FinanceTrashRestorePort,
   ) {}
 
   private expiresAt(deletedAt: Date) {
@@ -266,27 +272,13 @@ export class TrashService {
         where: internalWhere,
         data: { deletedAt: null },
       });
-    const profile = { botIntegration: { workspaceId } };
-    if (kind === 'finance_bot_account')
-      return this.prisma.financeAccount.updateMany({
-        where: { id, profile, archivedAt: { gt: cutoff } },
-        data: { archivedAt: null },
-      });
-    if (kind === 'finance_bot_transaction')
-      return this.prisma.financeTransaction.updateMany({
-        where: { id, profile, deletedAt: { gt: cutoff } },
-        data: { deletedAt: null },
-      });
-    if (kind === 'finance_bot_category')
-      return this.prisma.financeCategory.updateMany({
-        where: { id, profile, archivedAt: { gt: cutoff } },
-        data: { archivedAt: null },
-      });
-    if (kind === 'finance_bot_transfer')
-      return this.prisma.financeTransfer.updateMany({
-        where: { id, profile, deletedAt: { gt: cutoff } },
-        data: { deletedAt: null },
-      });
+    if (
+      kind === 'finance_bot_account' ||
+      kind === 'finance_bot_transaction' ||
+      kind === 'finance_bot_category' ||
+      kind === 'finance_bot_transfer'
+    )
+      return this.financeTrash.restore(workspaceId, kind, id, cutoff);
     throw new BadRequestException('Unsupported trash item');
   }
 }
