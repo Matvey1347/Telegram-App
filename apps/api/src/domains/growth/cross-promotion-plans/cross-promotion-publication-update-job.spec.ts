@@ -312,6 +312,7 @@ describe('CrossPromotionPublicationUpdateJob', () => {
   it('lets only a member who may publish this promotion manage its job', async () => {
     const { job, authorization } = setup();
     const target = {
+      id: 'j1',
       workspaceId: 'w1',
       subjectType: 'CROSS_PROMOTION_PLAN',
       subjectId: 'plan-1',

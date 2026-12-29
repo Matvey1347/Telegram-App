@@ -9,8 +9,10 @@ import type {
 import { createHash } from 'crypto';
 import { structuredErrorPayload } from '../../../common/http/structured-http-error';
 import { resolveForWorkspace } from '../../../common/workspace-scoped-provider';
+import { PrismaService } from '../../../prisma/prisma.service';
 import {
   WorkspaceJobRegistry,
+  type WorkspaceJobAccessTarget,
   type WorkspaceJobKeepingContext,
   type WorkspaceJobRunResult,
 } from '../../operations/workspace-jobs/workspace-job-registry.service';
@@ -23,7 +25,11 @@ export const UNIFIED_IMPORT_KIND = 'posts.unified_import';
 const ROW_FAILED = 'TELEGRAM_POST_IMPORT_ROW_FAILED';
 
 /** A row that is done carries `imported` and the ID of what it made. */
-export type UnifiedImportPayload = { manifest: TelegramUnifiedImportManifest };
+export type UnifiedImportPayload = {
+  manifest: TelegramUnifiedImportManifest;
+  /** A crash may have left a finished row without its mark. */
+  resumed?: true;
+};
 
 export type UnifiedImportPorts = {
   imports: Pick<TelegramUnifiedImportService, 'carryOut'>;
@@ -61,6 +67,7 @@ export const importPayload = (manifest: TelegramUnifiedImportManifest) =>
 @Injectable()
 export class TelegramUnifiedImportJob implements OnModuleInit {
   constructor(
+    private readonly prisma: PrismaService,
     private readonly registry: WorkspaceJobRegistry,
     private readonly moduleRef: ModuleRef,
   ) {}
@@ -68,18 +75,14 @@ export class TelegramUnifiedImportJob implements OnModuleInit {
   onModuleInit() {
     this.registry.register({
       kind: UNIFIED_IMPORT_KIND,
-      // The rows need rights of their own: each run asks for them again.
       authorize: (userId, job, action) =>
-        authorizeChannelPostsJob(
-          this.moduleRef,
-          userId,
-          job,
-          action === 'view' ? 'posts.view' : 'posts.create',
-        ),
+        this.may(userId, job, action === 'manage'),
       // The file with its marks outlives the payload: a person corrects the
       // rows that failed and imports the rest of the same file.
       result: ({ payload }) =>
-        Promise.resolve(importPayload((payload as UnifiedImportPayload).manifest)),
+        Promise.resolve(
+          importPayload((payload as UnifiedImportPayload).manifest),
+        ),
       run: async (context) => {
         const { workspaceId, actorUserId } = context.job;
         // Request-scoped: injecting them would keep this job unregistered.
@@ -103,11 +106,50 @@ export class TelegramUnifiedImportJob implements OnModuleInit {
     });
   }
 
+  /**
+   * Whoever repeats or stops an import needs the rights of its rows: the run
+   * itself asks only for the rights of the author.
+   */
+  private async may(
+    userId: string,
+    job: WorkspaceJobAccessTarget,
+    manage: boolean,
+  ) {
+    let permissions = ['posts.view'];
+    if (manage) {
+      const stored = await this.prisma.workspaceJob.findFirst({
+        where: { id: job.id, workspaceId: job.workspaceId },
+        select: { payload: true },
+      });
+      const payload = stored?.payload as UnifiedImportPayload | null;
+      permissions = unifiedImportPermissions(
+        payload?.manifest ?? { version: 1 },
+      );
+    }
+    for (const permission of permissions)
+      if (
+        !(await authorizeChannelPostsJob(
+          this.moduleRef,
+          userId,
+          job,
+          permission,
+        ))
+      )
+        return false;
+    return true;
+  }
+
   async run(
     { job, checkpoint, progress, keep }: WorkspaceJobKeepingContext,
     { imports, authorize }: UnifiedImportPorts,
   ): Promise<WorkspaceJobRunResult> {
-    const { manifest } = job.payload as UnifiedImportPayload;
+    const { manifest, ...payload } = job.payload as UnifiedImportPayload;
+    // A repeat by a person starts the count of attempts anew, so the job
+    // remembers that a run before this one was cut off.
+    const resumed = payload.resumed || job.attemptCount > 1;
+    const save = () =>
+      keep({ ...importPayload(manifest), ...(resumed ? { resumed } : {}) });
+    if (resumed) save();
     const rows = unifiedImportRows(manifest);
     const done = () => rows.filter((row) => row.imported).length;
     const failures: WorkspaceJobStepFailure[] = [];
@@ -121,7 +163,7 @@ export class TelegramUnifiedImportJob implements OnModuleInit {
     }
 
     await imports.carryOut(job.actorUserId, job.subjectId ?? '', manifest, {
-      resumed: job.attemptCount > 1,
+      resumed,
       identity: (key) =>
         `c${createHash('sha256').update(`${job.id}:${key}`).digest('hex').slice(0, 24)}`,
       beforeRow: checkpoint,
@@ -140,7 +182,7 @@ export class TelegramUnifiedImportJob implements OnModuleInit {
             retryable: true,
           });
         }
-        keep(importPayload(manifest));
+        save();
         await progress({ phase: PHASES[section], completed: done() });
       },
     });
