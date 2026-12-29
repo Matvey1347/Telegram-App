@@ -2,7 +2,8 @@ import { withTelegramTrackedReadDeadline } from '@api/telegram/shared/mtproto/te
 import { readCrmBlockedChats } from './telegram-crm-blocked-chats';
 import { TelegramCrmFolderRefreshService } from './telegram-crm-folder-refresh.service';
 import { reconcileCrmReactionHints } from './telegram-crm-reaction-reconcile';
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ensureExistingCrmCards } from './telegram-crm-existing-cards';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type {
   TelegramCrmMtprotoCheckpoint,
@@ -26,6 +27,8 @@ export type TelegramCrmRecoveryResult =
 @Injectable()
 export class TelegramCrmRecoveryService {
   private active = 0;
+  private readonly logger = new Logger(TelegramCrmRecoveryService.name);
+  private readonly cardsEnsured = new WeakSet<TelegramCrmMtprotoHandle>();
   private readonly unreadRepaired = new WeakSet<TelegramCrmMtprotoHandle>();
   private readonly waiters: Array<() => void> = [];
 
@@ -199,6 +202,10 @@ export class TelegramCrmRecoveryService {
         }
         from = difference.checkpoint;
         if (difference.final) {
+          if (!this.cardsEnsured.has(input.handle)) {
+            this.cardsEnsured.add(input.handle);
+            void this.ensureExistingCards(input.account, input.isCurrent);
+          }
           const actions = input.handle.chatActions;
           if (actions?.getReadStates && !this.unreadRepaired.has(input.handle)) {
             this.unreadRepaired.add(input.handle);
@@ -355,6 +362,26 @@ export class TelegramCrmRecoveryService {
     return imported.importedConversations > 0
       ? peers.map((peer) => peer.telegramUserId)
       : [];
+  }
+
+  /** Runs beside message recovery and never delays or fails it. */
+  private async ensureExistingCards(
+    account: CrmRuntimeAccount,
+    isCurrent?: () => boolean,
+  ) {
+    try {
+      const { ownerMemberId, createdByUserId } = await this.autoContact(account);
+      const { failed } = await ensureExistingCrmCards(this.prisma, {
+        workspaceId: account.workspaceId,
+        accountId: account.id,
+        fallback: { ownerMemberId, userId: createdByUserId },
+        isCurrent,
+      });
+      if (failed)
+        this.logger.warn(`CRM cards were not created for ${failed} chats.`);
+    } catch {
+      this.logger.warn('CRM cards for existing chats were not checked.');
+    }
   }
 
   private async autoContact(account: CrmRuntimeAccount) {

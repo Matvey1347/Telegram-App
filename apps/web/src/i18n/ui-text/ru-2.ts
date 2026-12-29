@@ -361,7 +361,6 @@ const ru: Record<string, string> = {
   "Close profile": "Закрыть профиль",
   "Open profile": "Открыть профиль",
   "Could not refresh the client details.": "Не удалось обновить данные клиента.",
-  "Link the chat to a client to assign tags.": "Свяжите переписку с клиентом, чтобы назначать теги.",
   "Could not load tags": "Не удалось загрузить теги",
   "Loading tags…": "Загрузка тегов…",
   "Open chat": "Открыть чат",

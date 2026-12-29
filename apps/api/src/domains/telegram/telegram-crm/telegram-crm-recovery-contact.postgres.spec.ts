@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { testPrismaClient } from '@api/test-support/test-prisma-client';
+import { ensureExistingCrmCards } from './telegram-crm-existing-cards';
 import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
 import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
 
@@ -146,6 +147,47 @@ if (
           where: { workspaceId, conversationId: old.id, tagId: tag.id },
         }),
       ).toBe(1);
+    });
+
+    it('gives every existing chat one card with its status and tags, even when two runs overlap', async () => {
+      await db.telegramCrmPeer.create({
+        data: {
+          workspaceId,
+          telegramUserId: 'old-bot',
+          username: 'zz_shop_bot',
+          conversations: {
+            create: { workspaceId, mtprotoAccountId: secondAccountId, telegramDialogId: 'old-bot' },
+          },
+        },
+      });
+      const run = () =>
+        ensureExistingCrmCards(db as never, {
+          workspaceId,
+          accountId: secondAccountId,
+          fallback: { ownerMemberId: null, userId },
+        });
+      await Promise.all([run(), run()]);
+      expect(await run()).toEqual({ linked: 0, failed: 0 });
+
+      const chats = await db.telegramCrmConversation.findMany({
+        where: { workspaceId, telegramDialogId: { in: ['old', 'old-bot'] } },
+        orderBy: { telegramDialogId: 'asc' },
+        include: { contact: { include: { tags: true } }, peer: true },
+      });
+      const old = chats.filter((chat) => chat.telegramDialogId === 'old');
+      expect(old).toHaveLength(2);
+      for (const chat of old) {
+        expect(chat.contactId).toBe(chat.peer.contactId);
+        expect(chat.manualSalesStatus).toBeNull();
+        expect(chat.contact).toMatchObject({
+          manualSalesStatus: 'DO_NOT_CONTACT',
+          isAutoCreated: true,
+          createdAt: chat.peer.createdAt,
+        });
+        expect(chat.contact!.tags).toHaveLength(1);
+      }
+      expect(chats.at(-1)).toMatchObject({ telegramDialogId: 'old-bot', contactId: null });
+      expect(await db.telegramAdvertiser.count({ where: { workspaceId } })).toBe(2);
     });
   },
 );
