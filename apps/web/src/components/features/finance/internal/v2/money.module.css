@@ -37,8 +37,8 @@
 .window :global(.nx-chips) button { font-size: 14px; padding: 6px 15px; }
 .window :global(.nx-chips) [aria-pressed="true"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 15%, transparent); }
 .heading { margin: 22px 0 6px; font-size: 17px; font-weight: 640; letter-spacing: -.025em; }
-/* The calendar button fills the control: its name lies over it and lets the press through. */
 .date { margin-bottom: 18px; }
+.heading + .date { margin-top: 14px; }
 .chosen { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .chosen button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 12px; font-size: 14px; font-weight: 560; background: var(--color-blue-950); color: var(--color-blue-300); overflow-wrap: anywhere; }
 .remove { width: 100%; min-height: 44px; margin-bottom: 18px; font-size: 15px; font-weight: 640; text-align: left; color: var(--color-rose-300); }
