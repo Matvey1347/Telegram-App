@@ -8,7 +8,7 @@ import type { TelegramAdPlacementPostPlan, TelegramAdProduct, TelegramAdSale, Te
 import { useDealText } from "../use-deal-text";
 import { canonicalTelegramUsername } from "../crm/crm-client-field";
 import { savedBuyer } from "./ad-sale-buyer";
-import { adFormatRequest, pickFormat, placementFormatId, withEveryFeed } from "./ad-format-choice";
+import { adFormatRequest, pickFormat, placementFormatChoices, placementFormatId, withEveryFeed } from "./ad-format-choice";
 import { type SaleActionKey } from "./sale-status-actions";
 import { Modal, ModalBackButton } from "@/components/ui/primitives";
 import type { Account, TelegramChannel } from "@/lib/api";
@@ -694,10 +694,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     currency,
     channelName: channels.get(placement.telegramChannelId)?.title ?? t("dealCard.channelFallback"),
     channelPhotoUrl: channels.get(placement.telegramChannelId)?.photoUrl ?? null,
-    products: [
-      ...(productsByChannelId[placement.telegramChannelId] ?? []),
-      ...(v2 ? (props.productsByChannelId[placement.telegramChannelId] ?? []).filter((product) => product.isActive === false && product.id === placement.telegramAdProductId) : []),
-    ],
+    products: placementFormatChoices(productsByChannelId[placement.telegramChannelId] ?? [], props.productsByChannelId[placement.telegramChannelId] ?? [], placement, v2),
     onChange: changePlacement,
     onLoadPosts: () => props.onLoadPlacementPosts?.(placement) ?? Promise.resolve([]),
     onSave: (managedPostDraft, postAttachment, postPlan) => save(placement.id, managedPostDraft, postAttachment, undefined, postPlan),

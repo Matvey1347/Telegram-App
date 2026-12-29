@@ -26,6 +26,11 @@ export const isPricelessFormat = (id: string) => id.startsWith(FEED);
 
 type SoldFormat = Pick<TelegramAdSalePlacement, "telegramAdProductId" | "feedDurationHoursSnapshot" | "isPermanentSnapshot">;
 
+/** Include a sold inactive product only in its own placement editor. */
+export function placementFormatChoices(products: TelegramAdProduct[], catalog: TelegramAdProduct[], placement: SoldFormat, v2: boolean) {
+  return [...products, ...(v2 ? catalog.filter((product) => product.isActive === false && product.id === placement.telegramAdProductId) : [])];
+}
+
 /** The format an existing placement was sold in; a deal without a format of the channel is named by its feed. */
 export const placementFormatId = (placement: SoldFormat) => placement.telegramAdProductId ??
   (placement.isPermanentSnapshot ? feedId(null) : placement.feedDurationHoursSnapshot != null ? feedId(placement.feedDurationHoursSnapshot) : "");
