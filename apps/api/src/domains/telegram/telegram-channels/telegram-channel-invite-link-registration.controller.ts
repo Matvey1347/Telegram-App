@@ -26,6 +26,19 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 import { TelegramInviteLinkRegistrationService } from './telegram-invite-link-registration.service';
 import { TelegramInviteLinkMaintenanceService } from './telegram-invite-link-maintenance.service';
 
+/** Links are made where they are used: channels, posts, purchases, sales and bot ads. */
+const INVITE_LINK_WRITE_KEYS = [
+  'channels',
+  'posts',
+  'advertising',
+  'adSales.sales',
+  'bots',
+].flatMap((feature) =>
+  ['create', 'editOwn', 'editAny', 'manage'].map(
+    (action) => `${feature}.${action}`,
+  ),
+);
+
 class RegisterTelegramChannelInviteLinkDto {
   @IsString() @MaxLength(512) url!: string;
 }
@@ -66,20 +79,22 @@ export class TelegramChannelInviteLinkRegistrationController {
   }
 
   @Post(':id/invite-links/register')
-  register(
+  async register(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: RegisterTelegramChannelInviteLinkDto,
   ) {
+    await this.authorization.requireAny(user.sub, INVITE_LINK_WRITE_KEYS);
     return this.registration.register(user.sub, id, dto.url);
   }
 
   @Post(':id/invite-links/create')
-  create(
+  async create(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: CreateTelegramChannelInviteLinkDto,
   ) {
+    await this.authorization.requireAny(user.sub, INVITE_LINK_WRITE_KEYS);
     return this.registration.create(user.sub, id, dto);
   }
 

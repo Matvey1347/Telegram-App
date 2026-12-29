@@ -60,7 +60,7 @@ function as(permissions: string[]) {
   const controller = new TelegramAdSalesController(
     sales,
     none,
-    { create: reached, createWorkflow: reached } as never,
+    { create: reached } as never,
     { save: reached } as never,
     none,
     {
@@ -81,8 +81,6 @@ function as(permissions: string[]) {
     reached,
     checkout: (dto: object) =>
       controller.createPaidReservedSale(user, dto as never),
-    'checkout-workflow': (dto: object) =>
-      controller.createPaidReservedSaleWorkflow(user, dto as never, none),
     'checkout-jobs': (dto: object) =>
       controller.admitCheckout(user, 'key', dto as never),
     PATCH: (expectedAccountId: string | null) =>
@@ -101,7 +99,7 @@ function as(permissions: string[]) {
 
 const payment = { accountId: 'shared', amount: 400, currency: 'UAH' };
 
-describe.each(['checkout', 'checkout-jobs', 'checkout-workflow'] as const)(
+describe.each(['checkout', 'checkout-jobs'] as const)(
   'who may record a deal paid later: %s (#9888)',
   (route) => {
     it('lets a member who may only create deals record one without money', async () => {
