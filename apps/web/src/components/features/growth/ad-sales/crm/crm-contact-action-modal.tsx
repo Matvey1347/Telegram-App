@@ -261,6 +261,7 @@ function ContactActionContent({
     () => contact.ownerMemberId ?? "",
   );
   const [avatarIconId, setAvatarIconId] = useState(contact.avatarIconId ?? "");
+  const [iconPending, setIconPending] = useState(false);
   const [avatarIcon, setAvatarIcon] = useState(contact.avatarPresentation ?? null);
   const ownerSelect = <MemberSelect
     allowAssignOthers
@@ -295,6 +296,7 @@ function ContactActionContent({
               avatarFallbackLabel={contact.displayName}
               transparentAvatarFallback
               triggerContent={<ContactAvatar imageUrl={avatarIcon?.type === "image" ? avatarIcon.url : undefined} icon={avatarIcon} />}
+              onPendingChange={setIconPending}
               onChange={(value, icon) => { setAvatarIconId(value || ""); setAvatarIcon(icon ?? null); }}
             />
             <span className="min-w-0 break-words text-xs text-neutral-400">
@@ -328,6 +330,7 @@ function ContactActionContent({
         contact={contact}
         canEdit={canEdit}
         pending={updatePending}
+        saveDisabled={iconPending}
         error={updateError}
         onSave={(payload) =>
           onInfoSave({

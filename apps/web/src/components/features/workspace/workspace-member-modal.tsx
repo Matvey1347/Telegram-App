@@ -58,6 +58,7 @@ export function WorkspaceMemberModal({
 }) {
   const formId = useId();
   const { text, roleName } = useWorkspaceText();
+  const [iconPending, setIconPending] = useState(false);
   const [identityMode, setIdentityMode] = useState<"username" | "account">(
     "username",
   );
@@ -139,7 +140,7 @@ export function WorkspaceMemberModal({
           <Button variant="secondary" type="button" onClick={onClose}>
             {text("common.memberForm.cancel")}
           </Button>
-          <Button type="submit" form={formId} loading={loading} disabled={!watch("roleDefinitionId")}>
+          <Button type="submit" form={formId} loading={loading} disabled={!watch("roleDefinitionId") || iconPending}>
             {text(mode === "create" ? "common.memberForm.submitAdd" : "common.memberForm.submitSave")}
           </Button>
         </div>
@@ -162,6 +163,7 @@ export function WorkspaceMemberModal({
             onChange={(avatarIconId) =>
               setValue("avatarIconId", avatarIconId, { shouldDirty: true })
             }
+            onPendingChange={setIconPending}
             buttonLabel={text("common.members.uploadAvatar")}
           />
         </FormField>

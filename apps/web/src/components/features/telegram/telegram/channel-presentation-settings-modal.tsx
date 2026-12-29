@@ -35,6 +35,7 @@ export function ChannelPresentationSettingsModal({
   onDraftChange,
   onDraftLoaded = onDraftChange,
   onRegisterPendingChange,
+  onIconPendingChange,
 }: {
   channel: TelegramChannel;
   onClose: () => void;
@@ -44,6 +45,8 @@ export function ChannelPresentationSettingsModal({
   /** Saved links the channel came without: they fill the form but are not a change of the member. */
   onDraftLoaded?: (patch: Partial<ChannelSettingsDraft>) => void;
   onRegisterPendingChange?: (pending: boolean) => void;
+  /** A new emoji is being saved: the window that embeds this form holds its own Save. */
+  onIconPendingChange?: (pending: boolean) => void;
 }) {
   const { say } = useWindowText();
   const queryClient = useQueryClient();
@@ -60,6 +63,7 @@ export function ChannelPresentationSettingsModal({
     folderDefaultInviteLinkIds: channel.folderDefaultInviteLinkIds ?? [],
     mutualPromotionInviteLinkIds: channel.mutualPromotionInviteLinkIds ?? [],
   });
+  const [iconPending, setIconPending] = useState(false);
   const [refreshLinksOpen, setRefreshLinksOpen] = useState(false);
   const [createdLinks, setCreatedLinks] = useState<TelegramInviteLinkOption[]>([]);
   const values = draft ?? localDraft;
@@ -261,7 +265,7 @@ export function ChannelPresentationSettingsModal({
         type="button"
         onClick={() => void save()}
         loading={saveAction.pending}
-        disabled={registerLink.isPending}
+        disabled={registerLink.isPending || iconPending}
       >
         {say("channelWindows.save")}
       </Button>
@@ -274,6 +278,7 @@ export function ChannelPresentationSettingsModal({
         {say("channelWindows.appearanceHint")}
       </p>
       <ChannelAvatarEmojiControl
+        onPendingChange={onIconPendingChange ?? setIconPending}
         channel={channel}
         selectedIconId={values.presentationIconId || null}
         selectionDirty={Boolean(values.presentationIconDirty)}

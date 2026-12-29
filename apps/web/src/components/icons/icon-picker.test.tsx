@@ -115,6 +115,40 @@ describe("IconPicker", () => {
     createEmoji.mockReset();
   });
 
+  it("keeps a saved icon or no icon chosen after an emoji that is still being saved", async () => {
+    localStorage.clear();
+    let answer = (_: unknown) => {};
+    createEmoji.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    listIcons.mockResolvedValue([{ id: "custom", type: "image", name: "Custom icon", imageUrl: "/custom.png" }]);
+    const onChange = vi.fn();
+    const onPendingChange = vi.fn();
+    render(<QueryClientProvider client={new QueryClient()}>
+      <IconPicker defaultOpen onChange={onChange} onPendingChange={onPendingChange} />
+    </QueryClientProvider>);
+    const toggle = () => fireEvent.click(document.querySelector("button[aria-expanded]")!);
+    const startEmoji = async () => {
+      fireEvent.click(await screen.findByTitle("grinning face"));
+      await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(true));
+      toggle();
+    };
+    const lateAnswerKeeps = async (chosen: string | null) => {
+      expect(onPendingChange).toHaveBeenLastCalledWith(false);
+      await act(async () => answer({ id: "late", type: "emoji", name: "grinning face", emoji: "😀" }));
+      expect(onChange.mock.lastCall?.[0]).toBe(chosen);
+    };
+    await startEmoji();
+    fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: "Custom icon" } });
+    fireEvent.click(await screen.findByTitle("Custom icon"));
+    await lateAnswerKeeps("custom");
+    toggle();
+    fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: "" } });
+    await startEmoji();
+    fireEvent.click(screen.getByRole("button", { name: /remove/i }));
+    await lateAnswerKeeps(null);
+    listIcons.mockResolvedValue([]);
+    createEmoji.mockReset();
+  });
+
   it("selects a saved custom icon and closes the picker", async () => {
     localStorage.clear();
     listIcons.mockResolvedValue([{ id: "custom", type: "image", name: "Custom icon", imageUrl: "/custom.png" }]);
