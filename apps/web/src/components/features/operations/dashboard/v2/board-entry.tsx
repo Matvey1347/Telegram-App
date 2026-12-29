@@ -104,6 +104,7 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
     views && `≈ ${shortCount(views, ru)} ${t("просм.", "views")}`, advertisedChannels.length && `${t("Рекламируем", "Advertises")}: ${advertisedChannels.map(({ title }) => title).join(", ")}`, covers && t("перекрывает топ рекламы", "covers ad"),
   ].filter(Boolean).join(", ");
   const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
+  const weeklyAd = covers !== undefined && kind === "AD";
   const small = kind === "CONTENT" || (covers !== undefined && (kind !== "AD" || !advertisedAvatar));
   const props = {
     className: styles.entry, "data-tone": tone, "data-bad": bad, "data-tall": items.length > 1 || undefined,
@@ -114,14 +115,16 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
     <b>{kind === "AD" ? t("Рекл.", "Ad") : kindName}</b>
     {ad && shortFormat(ad, ru).map((text, index) => text && <small key={index} data-check={index ? check!.state : undefined}>{text}</small>)}
   </> : <>
-    {(who || (kind === "AD" && advertisedAvatar)) && <span className={styles.face}><NameAvatar name={who?.name ?? name} photoUrl={who?.photoUrl} channel />
-      {advertisedAvatar && <span className={styles.miniAdvertised} data-advertised-avatar><NameAvatar name={advertisedAvatar.title} photoUrl={advertisedAvatar.photoUrl} channel /></span>}</span>}
+    {(who || (advertisedAvatar && items.length === 1)) && <span className={styles.face}>{who && <NameAvatar name={who.name} photoUrl={who.photoUrl} channel />}
+      {advertisedAvatar && <span className={styles.miniAdvertised} data-solo={!who || undefined} data-advertised-avatar><NameAvatar name={advertisedAvatar.title} photoUrl={advertisedAvatar.photoUrl} channel /></span>}</span>}
     <span className={styles.facts}>
       {showTime && <small>{time}</small>}
+      {weeklyAd && <small>{t("Рекл.", "Ad")}</small>}
       <b>{kind === "VP" && !who ? kindName : name || kindName}</b>
       {money && <small className={closes ? styles.roomy : undefined}>{money}</small>}
       {views != null && <small className={styles.more}>≈ {shortCount(views, ru)}</small>}
-      {format && <small className={`${styles.more} ${closes ? styles.format : ""}`}>{format}</small>}
+      {!weeklyAd && format && <small className={`${styles.more} ${closes ? styles.format : ""}`}>{format}</small>}
+      {weeklyAd && ad && shortFormat(ad, ru).map((text, index) => text && <small key={index} data-check={index ? check!.state : undefined}>{text}</small>)}
       {arrivals != null && <small>+{shortCount(arrivals, ru)}</small>}
       {closes ? <>
         <small data-check="bad" className={styles.closes}>{t(`в ${nextTime}`, `at ${nextTime}`)} {{ AD: t("реклама", "ad"), VP: t("ВП", "VP"), CONTENT: t("пост", "post") }[next.kind]}</small>
@@ -129,7 +132,7 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
           {onTop != null && `${t("в топе", "on top")} ${duration(onTop, ru)}: `}
           {ru ? <>в {nextTime} <span className={styles.verb}>{verb} </span>{nextKind}</> : <>at {nextTime} {nextKind}<span className={styles.verb}> {verb}</span></>}
         </small>
-      </> : ad && check?.state === "bad" && <small data-check="bad">{shortFormat(ad, ru)[1]}</small>}
+      </> : !weeklyAd && ad && check?.state === "bad" && <small data-check="bad">{shortFormat(ad, ru)[1]}</small>}
     </span>
     {advertisedAvatar && <span className={styles.advertisedAvatar}><NameAvatar name={advertisedAvatar.title} photoUrl={advertisedAvatar.photoUrl} channel /></span>}
   </>;

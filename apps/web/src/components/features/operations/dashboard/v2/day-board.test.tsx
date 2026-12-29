@@ -792,6 +792,9 @@ it("shows the advertised channel on a weekly deal card", async () => {
   const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
   const card = await week.findByLabelText(/Ad Anna Kim/);
   expect(card.querySelector('[data-advertised-avatar] img')).toHaveAttribute("src", "https://example.test/channel.jpg");
+  expect(within(card).getByText("Ad")).toBeVisible();
+  expect(within(card).getByText("1/24")).toBeVisible();
+  expect(within(card).getByText("→30m")).toBeVisible();
 });
 
 it("changes channel and week and sends a custom workspace time to the same menu", async () => {
