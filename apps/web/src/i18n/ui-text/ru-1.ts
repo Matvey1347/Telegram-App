@@ -466,7 +466,6 @@ const ru: Record<string, string> = {
   "Message": "Сообщение",
   "This link no longer matches the selected Telegram contact.": "Ссылка больше не соответствует выбранному контакту Telegram.",
   "Create CRM client": "Создать клиента CRM",
-  "Client could not be created. Try again.": "Не удалось создать клиента. Повторите.",
   "Your conversations, in one place": "Ваши переписки в одном месте",
   "Choose a conversation to read or reply.": "Выберите переписку, чтобы читать и отвечать.",
   "Client details": "Сведения о клиенте",

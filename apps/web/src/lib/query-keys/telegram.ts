@@ -33,6 +33,7 @@ export const telegramChannelKeys = {
   publicationSummary: (cost: boolean) => ["telegram-channels", "publication-summary", cost] as const,
   detail: (channelId: string) =>
     ["telegram-channels", "detail", channelId] as const,
+  analyticsRoot: () => ["telegram-channel-analytics"] as const,
   analytics: (channelId: string) =>
     ["telegram-channel-analytics", channelId] as const,
   analyticsSources: (channelId?: string) =>
@@ -49,6 +50,7 @@ export const telegramChannelKeys = {
   ) => ["telegram-channel-performance-history", channelId, range] as const,
   periodComparison: (channelId: string) =>
     ["telegram-channel-period-comparison", channelId] as const,
+  financialSummaries: () => ["telegram-channel-financial-summary"] as const,
   financialSummary: (channelId: string, displayCurrency?: string) =>
     ["telegram-channel-financial-summary", channelId, ...(displayCurrency ? [displayCurrency] : [])] as const,
   trafficAttributions: () => ["telegram-channel-traffic-attribution"] as const,
