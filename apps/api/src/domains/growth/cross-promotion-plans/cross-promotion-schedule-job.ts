@@ -44,19 +44,20 @@ export type CrossPromotionScheduleJobPorts = {
   store: Pick<
     CrossPromotionPlanPlacementStore,
     'saveDraftPlacements' | 'holdsDraft' | 'channelSummaries'
-  > & Partial<Pick<CrossPromotionPlanPlacementStore, 'activateDebtOnly'>> & {
-    schedulingState: (
-      workspaceId: string,
-      planId: string,
-    ) => Promise<
-      Omit<
-        Awaited<
-          ReturnType<CrossPromotionPlanPlacementStore['schedulingState']>
-        >,
-        'dto'
-      > & { dto: CreateCrossPromotionPlanDto }
-    >;
-  };
+  > &
+    Partial<Pick<CrossPromotionPlanPlacementStore, 'activateDebtOnly'>> & {
+      schedulingState: (
+        workspaceId: string,
+        planId: string,
+      ) => Promise<
+        Omit<
+          Awaited<
+            ReturnType<CrossPromotionPlanPlacementStore['schedulingState']>
+          >,
+          'dto'
+        > & { dto: CreateCrossPromotionPlanDto }
+      >;
+    };
   /** Rejects with an HTTP error when the plan can no longer be scheduled. */
   validate: (dto: CreateCrossPromotionPlanDto) => Promise<unknown>;
   groups: Pick<TelegramSystemPostGroupsService, 'ensureMutualPromotionGroup'>;
@@ -210,6 +211,8 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
       });
     if (!state)
       return { status: 'FAILED', errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND' };
+    if (state.status === 'RESCHEDULING')
+      throw new Error('Cross-promotion plan is temporarily being changed');
     if (!['DRAFT', 'SCHEDULED', 'ACTIVE'].includes(state.status))
       return {
         status: 'FAILED',
@@ -218,6 +221,11 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
     await checkpoint();
     try {
       const activated = await store.activateDebtOnly(job.workspaceId, planId);
+      if (!activated) {
+        const current = await store.schedulingState(job.workspaceId, planId);
+        if (current.status === 'RESCHEDULING')
+          throw new Error('Cross-promotion plan is temporarily being changed');
+      }
       return activated
         ? { status: 'SUCCEEDED' }
         : {
@@ -225,7 +233,8 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
             errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
           };
     } catch (error) {
-      if (!(error instanceof HttpException)) throw error;
+      if (!(error instanceof HttpException) || error.getStatus() >= 500)
+        throw error;
       const { code } = structuredErrorPayload(
         error,
         'CROSS_PROMOTION_PLAN_INVALID',

@@ -1,3 +1,4 @@
+import { planUnavailable } from './cross-promotion-plan-lock';
 import {
   CrossPromotionScheduleJob,
   type CrossPromotionScheduleJobPorts,
@@ -12,22 +13,20 @@ const emptyPost = {
 
 function setup(status = 'DRAFT', post: object = emptyPost, total = 0) {
   const store = {
-    schedulingState: jest
-      .fn()
-      .mockResolvedValue({
-        status,
-        dto: {
-          kind: 'DIRECT_MUTUAL',
-          title: 'VP',
-          publisherChannelIds: ['own'],
-          targets: [],
-          scheduledAt: '2100-01-01T10:00:00Z',
-          publicationPost: post,
-        },
-        saved: [],
-        placements: [],
-        statusById: new Map(),
-      }),
+    schedulingState: jest.fn().mockResolvedValue({
+      status,
+      dto: {
+        kind: 'DIRECT_MUTUAL',
+        title: 'VP',
+        publisherChannelIds: ['own'],
+        targets: [],
+        scheduledAt: '2100-01-01T10:00:00Z',
+        publicationPost: post,
+      },
+      saved: [],
+      placements: [],
+      statusById: new Map(),
+    }),
     activateDebtOnly: jest.fn().mockResolvedValue(true),
     holdsDraft: jest.fn(),
     saveDraftPlacements: jest.fn(),
@@ -125,4 +124,29 @@ it('refuses immediate publishing or a plan that no longer qualifies', async () =
   const refused = setup();
   refused.store.activateDebtOnly.mockResolvedValue(false);
   await expect(refused.run()).resolves.toMatchObject({ status: 'FAILED' });
+});
+
+it('retries a temporary database failure instead of finalizing the job as failed', async () => {
+  const { run, store } = setup();
+  const error = planUnavailable('plan', new Error('database unavailable'));
+  store.activateDebtOnly.mockRejectedValue(error);
+  await expect(run()).rejects.toBe(error);
+});
+
+it('retries while another operation temporarily holds the plan in rescheduling', async () => {
+  const { run, posts } = setup('RESCHEDULING');
+  await expect(run()).rejects.toThrow();
+  expect(posts.createManagedPost).not.toHaveBeenCalled();
+});
+
+it('retries if an addition claims the plan between reading and activating it', async () => {
+  const { run, store, posts } = setup();
+  const state = await store.schedulingState();
+  store.schedulingState.mockResolvedValueOnce(state).mockResolvedValueOnce({
+    ...state,
+    status: 'RESCHEDULING',
+  });
+  store.activateDebtOnly.mockResolvedValue(false);
+  await expect(run()).rejects.toThrow();
+  expect(posts.createManagedPost).not.toHaveBeenCalled();
 });
