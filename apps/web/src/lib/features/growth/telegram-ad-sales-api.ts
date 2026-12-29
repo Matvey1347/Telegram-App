@@ -1,5 +1,5 @@
 import type { PublicationConfirmationDelivery } from "@telegram-system/shared";
-import type { AxiosInstance, AxiosRequestConfig } from "axios";
+import axios, { type AxiosInstance, type AxiosRequestConfig } from "axios";
 import type {
   AdCampaignTracking,
   TelegramAdAvailabilityResponse,
@@ -27,10 +27,10 @@ import type {
   TelegramAdSalesWorkspaceSettings,
   TelegramAdSalesBulkCreateRequest,
   TelegramAdSalesBulkCreateResponse,
+  TelegramAdSaleCheckoutAdmission,
   TelegramAdSaleCheckoutAttempt,
   TelegramAdSaleCheckoutRequest,
   TelegramAdSaleCheckoutResponse,
-  TelegramAdSaleCheckoutWorkflowResponse,
   TelegramAdSaleEditWorkflowRequest,
   TelegramAdSaleEditWorkflowProgress,
   TelegramAdSaleDraft,
@@ -43,6 +43,7 @@ import type { TelegramManagedPost } from "../../api-types/telegram/telegram-post
 import { AD_SALE_CHECKOUT_KEY_USED, AD_SALE_SAVED_WITHOUT_THIS_POST } from "@telegram-system/shared";
 
 import { createTelegramAdCrmApi } from "./telegram-ad-crm-api";
+import { apiErrorMessage } from "../../http/api-client";
 import { ApiStreamError } from "../../http/api-progress";
 import { clearAdSaleCheckoutUncertainty, markAdSaleCheckoutUncertain } from "./ad-sale-checkout-attempt";
 
@@ -65,6 +66,19 @@ type TelegramAdSalesApiDeps = {
     options?: { signal?: AbortSignal; headers?: Record<string, string> },
   ) => Promise<TResult>;
 };
+
+/** A refusal of the server with its code, or that no answer came and the sale may be there. */
+function checkoutRefusal(error: unknown) {
+  if (!axios.isAxiosError(error)) return error;
+  if (!error.response) return new Error("Request timed out. The sale may have been created. Check the sales list.");
+  const { code, correlationId } = (error.response.data ?? {}) as { code?: string; correlationId?: string };
+  return new ApiStreamError(apiErrorMessage(error), {
+    status: error.response.status,
+    // The key has a deal, and what the job layer compared says that the answers differ.
+    code: code === "WORKSPACE_JOB_IDEMPOTENCY_CONFLICT" ? AD_SALE_CHECKOUT_KEY_USED : code,
+    correlationId,
+  });
+}
 
 export function createTelegramAdSalesApi({
   api,
@@ -174,41 +188,26 @@ export function createTelegramAdSalesApi({
           silent ? silentFeedbackConfig : undefined,
         )
       ).data,
-    checkoutSaleWorkflow: async (
-      payload: TelegramAdSaleCheckoutRequest,
-      onProgress: (
-        item: { operation: string; message: string; placementId?: string },
-        current: number,
-        total: number,
-      ) => void,
-      workspaceId?: string,
-    ) => {
-      const controller = new AbortController();
-      let timer: ReturnType<typeof setTimeout> | undefined;
+    /** Saves the deal under the key of the attempt; its posts are made by the job of the answer. */
+    checkoutSaleJob: async (payload: TelegramAdSaleCheckoutRequest, workspaceId?: string) => {
       const attempt = markAdSaleCheckoutUncertain(workspaceId);
       try {
-        return await Promise.race([
-          streamProgressAction<
-            TelegramAdSaleCheckoutWorkflowResponse,
-            { operation: string; message: string; placementId?: string }
-          >("/telegram-ad-sales/checkout-workflow", payload, onProgress, {
-            signal: controller.signal,
-            ...(attempt.workspaceId !== "default" ? { headers: { "X-Workspace-Id": attempt.workspaceId } } : {}),
-          }),
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => {
-              reject(new Error("Request timed out. The sale may have been created. Check the sales list."));
-              controller.abort();
-            }, 60_000);
-          }),
-        ]);
+        return (
+          await api.post<TelegramAdSaleCheckoutAdmission>("/telegram-ad-sales/checkout-jobs", payload, {
+            ...silentFeedbackConfig,
+            timeout: 60_000,
+            headers: {
+              "Idempotency-Key": attempt.key,
+              ...(attempt.workspaceId !== "default" ? { "X-Workspace-Id": attempt.workspaceId } : {}),
+            },
+          })
+        ).data;
       } catch (error) {
-        if (error instanceof ApiStreamError && error.status >= 400 && error.status < 500 && !error.afterProgress && error.code !== AD_SALE_CHECKOUT_KEY_USED && error.code !== AD_SALE_SAVED_WITHOUT_THIS_POST) {
+        const refusal = checkoutRefusal(error);
+        if (refusal instanceof ApiStreamError && refusal.status < 500 && refusal.code !== AD_SALE_CHECKOUT_KEY_USED && refusal.code !== AD_SALE_SAVED_WITHOUT_THIS_POST) {
           clearAdSaleCheckoutUncertainty(attempt);
         }
-        throw error;
-      } finally {
-        clearTimeout(timer);
+        throw refusal;
       }
     },
     /** What became of a checkout whose answer did not come, by the key it was sent with. */

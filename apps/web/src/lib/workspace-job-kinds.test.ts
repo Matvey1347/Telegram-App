@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 import enCommon from "@/i18n/locales/en/common";
 import ruCommon from "@/i18n/locales/ru/common";
 import { crossPromotionPlanKeys } from "@/lib/features/growth/cross-promotion-plans-api";
+import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import {
   telegramChannelKeys,
+  telegramPostKeys,
   telegramPublicationScheduleKeys,
 } from "@/lib/query-keys";
 import { workspaceJobKinds } from "./workspace-job-kinds";
@@ -32,6 +34,24 @@ describe("workspaceJobKinds", () => {
       workspaceJobKinds["cross_promotion.schedule"]?.refresh({} as WorkspaceJob),
     );
     expect(keys).toContainEqual(crossPromotionPlanKeys.all);
+  });
+
+  it("refreshes after the posts of a sale its deal, the posts and the calendars, and no other deal", async () => {
+    const client = new QueryClient();
+    const changed = [
+      telegramAdSalesKeys.list(),
+      telegramAdSalesKeys.detail("sale-1", "UAH"),
+      telegramPostKeys.managedList("c1", {}),
+      telegramPostKeys.managedCalendar("c1"),
+      telegramPublicationScheduleKeys.calendarRoot(),
+    ];
+    const untouched = [telegramAdSalesKeys.detail("sale-2"), telegramAdSalesKeys.drafts()];
+    for (const key of [...changed, ...untouched]) client.setQueryData(key, []);
+    const job = { subject: { type: "TELEGRAM_AD_SALE", id: "sale-1", title: "" } } as WorkspaceJob;
+    for (const queryKey of workspaceJobKinds["ad_sale.checkout"]?.refresh(job) ?? []) await client.invalidateQueries({ queryKey });
+    const stale = (key: readonly unknown[]) => client.getQueryState(key)?.isInvalidated;
+    expect(changed.map(stale)).toEqual(changed.map(() => true));
+    expect(untouched.map(stale)).toEqual(untouched.map(() => false));
   });
 
   it("refreshes what a scheduled mutual promotion changes: plans, channels and the calendar", async () => {

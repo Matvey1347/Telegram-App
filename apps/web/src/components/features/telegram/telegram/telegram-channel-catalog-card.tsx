@@ -7,6 +7,7 @@ import type {
 } from "@/lib/api";
 import { ChannelPreview } from "./channel-preview";
 import { ExternalChannelAdAnalysis } from "./external-channel-ad-analysis";
+import type { AdAnalysisPermissions } from "./telegram-channels-permissions";
 import { ChannelEconomicsSummary } from "./channel-economics-summary";
 import { ChannelTrafficAttributionSummary } from "./channel-traffic-attribution-summary";
 import { ChannelCatalogMenu } from "./channel-catalog-menu";
@@ -24,6 +25,7 @@ export function TelegramChannelCatalogCard({
   onDelete,
   onSync,
   onRefreshPublicData,
+  analysisCan,
   onEditAnalysis,
   onDeleteAnalysis,
 }: {
@@ -33,8 +35,10 @@ export function TelegramChannelCatalogCard({
   onRestore?: (channelId: string) => void;
   onArchive?: (channelId: string) => void;
   onDelete?: (channel: TelegramChannel) => void;
-  onSync: (channel: TelegramChannel) => void;
+  onSync?: (channel: TelegramChannel) => void;
   onRefreshPublicData?: (username: string) => void;
+  /** Ad analyses belong to their members, so the right is asked per analysis. */
+  analysisCan?: AdAnalysisPermissions;
   onEditAnalysis: (
     channel: TelegramChannel,
     analysis?: TelegramChannelAdAnalysis,
@@ -85,6 +89,7 @@ export function TelegramChannelCatalogCard({
       {!isOwned ? (
         <ExternalChannelAdAnalysis
           channel={channel}
+          can={analysisCan}
           onEdit={(analysis) => onEditAnalysis(channel, analysis)}
           onDelete={(analysis) => onDeleteAnalysis(channel, analysis)}
         />

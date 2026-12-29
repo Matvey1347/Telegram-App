@@ -5,6 +5,7 @@ import type { Server } from 'node:http';
 import request from 'supertest';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { TelegramBotApiError } from '@api/telegram/shared/bot/telegram-bot-api.types';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramBotInviteCreatorService } from './telegram-bot-invite-creator.service';
 import { TelegramChannelInviteLinkRegistrationController } from './telegram-channel-invite-link-registration.controller';
 import { TelegramInviteLinkMaintenanceService } from './telegram-invite-link-maintenance.service';
@@ -58,6 +59,7 @@ describe('bot invite creation HTTP response', () => {
           useValue: registration,
         },
         { provide: TelegramInviteLinkMaintenanceService, useValue: {} },
+        { provide: WorkspaceAuthorizationService, useValue: {} },
       ],
     })
       .overrideGuard(JwtAuthGuard)

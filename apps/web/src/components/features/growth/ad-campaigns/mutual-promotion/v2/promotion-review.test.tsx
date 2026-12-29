@@ -6,7 +6,7 @@ import type { Promo, TelegramChannel } from "@/lib/api";
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import type { Exits } from "./exits";
 import type { PromotionForm } from "./promotion-form";
-import { promotionReview } from "./promotion-review";
+import { missingParts, promotionReview } from "./promotion-review";
 import type { TargetSource } from "./target-source";
 import type { Copy } from "./wizard-parts";
 
@@ -32,6 +32,14 @@ const twice: Partial<Exits> = {
   publisherSettings: { formatIds: { a: "a24", b: "b48" }, dates: { a: "2030-01-10", b: "2030-01-11" }, times: { a: "18:00", b: "20:00" } },
   additionalPublisherPosts: [{ id: "second", post: { ...post, text: "Second" }, settings: { formatIds: { a: "a24", b: "a24" }, dates: {}, times: { a: "09:00", b: "09:00" } } }],
 };
+
+it("treats an explicit later exit as ready only when another post is ready", () => {
+  const later = { id: "second", post: emptyCrossPromotionPost(), answer: { source: "later" as const, laterChosen: true as const }, settings: { formatIds: {}, times: {} } };
+  const form = { direct: true, targets: [], usesOwnPost: false, exits: { publisherIds: ["a"], date: "2030-01-10", time: "18:00", post, publisherSettings: { formatIds: {}, times: {} }, additionalPublisherPosts: [later] } } as unknown as PromotionForm;
+  expect(missingParts({ copy, form, channels, sources: {} })).toEqual([]);
+  expect(missingParts({ copy, form: { ...form, exits: { ...form.exits, post: emptyCrossPromotionPost() } }, channels, sources: {} })).not.toEqual([]);
+  expect(missingParts({ copy, form: { ...form, exits: { ...form.exits, additionalPublisherPosts: [{ ...later, answer: { source: "later" } }] } }, channels, sources: {} })).not.toEqual([]);
+});
 
 it("shows every publication with a line per different time, its channels and its own post to open", () => {
   const { mine } = review(true, twice);

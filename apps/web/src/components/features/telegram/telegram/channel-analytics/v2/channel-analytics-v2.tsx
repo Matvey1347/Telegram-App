@@ -44,15 +44,18 @@ type Tab = (typeof TABS)[number];
 /** Channel analytics in the v2 design: the classic blocks, one tab at a time. */
 export function ChannelAnalyticsV2({
   id,
-  settingsAllowed,
+  canEdit,
+  canEditPosts,
   queries,
   report,
   syncMutation,
   manualMetricsMutation,
 }: {
   id: string;
-  /** Without the right to edit the channel there are no settings. */
-  settingsAllowed: boolean;
+  /** Without the right to edit the channel there are no settings and no sync. */
+  canEdit: boolean;
+  /** The right to correct the numbers of a post by hand. */
+  canEditPosts: boolean;
   queries: ReturnType<typeof useChannelAnalyticsQueries>;
   report: ReturnType<typeof useChannelAnalyticsReport>;
 } & ReturnType<typeof useChannelAnalyticsMutations>) {
@@ -83,16 +86,16 @@ export function ChannelAnalyticsV2({
       <PageHeader
         title={title}
         subtitle={activeChannel?.archivedAt ? tx("Archived") : undefined}
-        action={
+        action={canEdit ? (
           <Button loading={syncMutation.isPending} onClick={() => queries.setSyncScopeOpen(true)}>
             <RefreshCw size={16} aria-hidden /> {tx("Sync")}
           </Button>
-        }
+        ) : undefined}
         menu={{
           label: tx("Channel actions"),
           children: (
             <>
-              {settingsAllowed ? (
+              {canEdit ? (
                 <CardMenuAction
                   label={tx("Settings")}
                   icon={<Settings size={17} />}
@@ -173,6 +176,7 @@ export function ChannelAnalyticsV2({
           queries={queries}
           report={report}
           manualMetricsMutation={manualMetricsMutation}
+          canEditPosts={canEditPosts}
         />
       ) : null}
       {tab === "charts" ? (
