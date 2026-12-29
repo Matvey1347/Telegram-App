@@ -60,7 +60,7 @@ describe("day board", () => {
       now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
       channels: [], postableChannels: [], items: [],
     } as unknown as DayCalendar} /></QueryClientProvider>);
-    fireEvent.click(screen.getByRole("button", { name: "Select Choose day" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose day" }));
     fireEvent.click(screen.getAllByRole("button", { name: /^1$/ })[0]);
     expect(navigate).toHaveBeenCalledWith("2026-12-01");
     fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
@@ -69,12 +69,48 @@ describe("day board", () => {
     expect(navigate).toHaveBeenCalledWith("2026-12-22");
   });
 
+  it("keeps navigation available when a date fails to load", () => {
+    const navigate = vi.fn();
+    render(<QueryClientProvider client={new QueryClient()}><DayBoard onNavigate={navigate} calendar={{
+      now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-01"],
+      channels: [], postableChannels: [], items: [], failed: true, retry: vi.fn(),
+    } as unknown as DayCalendar} /></QueryClientProvider>);
+    expect(screen.getByText("Could not load the day calendar")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Go to today" }));
+    expect(navigate).toHaveBeenCalledWith("2026-12-22");
+  });
+
+  it("keeps the filter and navigation focus while loading another day", () => {
+    const calendar = { now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
+      channels: [], postableChannels: [], items: [] } as unknown as DayCalendar;
+    const navigate = vi.fn();
+    const client = new QueryClient();
+    const board = (loading: boolean) => <QueryClientProvider client={client}>
+      <DayBoard calendar={{ ...calendar, loading }} onNavigate={navigate} />
+    </QueryClientProvider>;
+    const { rerender } = render(board(false));
+    fireEvent.click(screen.getByRole("button", { name: "Ads" }));
+    const previous = screen.getByRole("button", { name: "Previous day" });
+    previous.focus();
+    fireEvent.click(previous);
+    rerender(board(true));
+    expect(previous).toHaveFocus();
+    rerender(board(false));
+    expect(screen.getByRole("button", { name: "All slots" })).toBeVisible();
+  });
+
   it("shows historical entries without opening editors or offering past slots", () => {
     show({ now: new Date(at("11:20", 23)), days: ["2026-12-22"],
       slots: { city: [slot("12:00")] } }, [ad()], [post("morning", "10:34")], "as is");
     expect(screen.getByRole("img", { name: /^City, 10:04, Ad Anna Kim/ })).toBeVisible();
     expect(screen.getByRole("img", { name: "City, 10:34, post morning" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /City, 12:00: free/ })).not.toBeInTheDocument();
+  });
+
+  it("names a navigated future day accurately when creating", () => {
+    show({ days: ["2026-12-23"], slots: { city: [slot("09:00", "AVAILABLE", 23)] } }, [], [], "as is");
+    fireEvent.click(screen.getByRole("button", { name: "City, 09:00: free" }));
+    expect(screen.getByRole("dialog", { name: "tomorrow, 09:00" })).toBeVisible();
   });
   it("shows posts in the same channel and minute as one conflict and opens either post", () => {
     HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
@@ -604,6 +640,19 @@ it("names the channels of the week without emoji, like the rest of the board", a
     expect.stringMatching(/City$/), expect.stringMatching(/Sea$/),
   ]);
   expect(screen.queryByText(/🏙|🌊/)).toBeNull();
+});
+
+it("keeps past entries read-only and future entries editable in the same week", async () => {
+  reads.dashboardCalendar.mockResolvedValue({ placements: [
+    ad({ id: "old", title: "Past", scheduledAt: at("10:00", 21), publishedAt: at("10:00", 21) }),
+    ad({ id: "future", title: "Future", scheduledAt: at("10:00", 23), publishedAt: null }),
+  ], publications: [], adSlotsByChannel: {} });
+  reads.occurrences.mockResolvedValue([]);
+  show({ days: ["2026-12-21"] });
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  expect(await week.findByRole("img", { name: /Ad Past/ })).toBeVisible();
+  expect(week.getByRole("button", { name: /Ad Future/ })).toBeVisible();
 });
 
 it("marks coverage carried from Sunday only until the promised top ends and respects creation rights", async () => {

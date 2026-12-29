@@ -4,7 +4,6 @@ import dynamic from "next/dynamic";
 import { useState } from "react";
 import { Settings } from "lucide-react";
 import { CardActionsMenu, CardMenuLink } from "@/components/ui/card-actions-menu";
-import { ErrorState, Skeleton } from "@/components/ui/primitives";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { DayBoard } from "./day-board";
@@ -21,8 +20,8 @@ const SaleEditor = dynamic(() =>
 export function TodayV2() {
   const ru = useOptionalI18n()?.locale === "ru";
   const displayCurrency = useFinanceValuationCurrency();
-  const [skip, setSkip] = useState(0);
-  const calendar = useDayCalendar(skip);
+  const [selected, setSelected] = useState<string | null>(null);
+  const calendar = useDayCalendar(0, selected);
   const { now, timezone: timeZone, days } = calendar;
   const [saleId, setSaleId] = useState<string | null>(null);
   const date = new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { weekday: "long", day: "numeric", month: "long", timeZone });
@@ -35,14 +34,10 @@ export function TodayV2() {
         </CardActionsMenu>
       </div>
       <TodayHero />
-      {calendar.failed ? (
-        <ErrorState text={ru ? "Не удалось загрузить календарь дня" : "Could not load the day calendar"} onRetry={calendar.retry} />
-      ) : calendar.loading ? (
-        <Skeleton className={styles.calendarSkeleton} />
-      ) : <DayBoard calendar={calendar} onOpenSale={setSaleId} onNavigate={(day) => {
+      <DayBoard calendar={calendar} onOpenSale={setSaleId} onNavigate={(day) => {
         const today = channelLocalDateKey(now, timeZone);
-        setSkip(Math.round((Date.parse(`${day}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000));
-      }} />}
+        setSelected(day === today ? null : day);
+      }} />
       {saleId && (
         <SaleEditor
           event={{ id: saleId, adSaleId: saleId, kind: "AD", channelId: "", scheduledAt: days[0], title: "", slotId: null }}

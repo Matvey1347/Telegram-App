@@ -57,9 +57,11 @@ function useFixedPopoverPosition(
   return { style, portalHost };
 }
 
-export function DateInput({ triggerLabel, ...props }: React.InputHTMLAttributes<HTMLInputElement> & {
+export function DateInput({ triggerLabel, todayDate, ...props }: React.InputHTMLAttributes<HTMLInputElement> & {
   /** Name of the button that opens the calendar; without it "Select <aria-label>". */
   triggerLabel?: string;
+  /** Current date in the caller's timezone, when it differs from the browser's. */
+  todayDate?: string;
 }) {
   const i18n = useOptionalI18n();
   const locale =
@@ -207,7 +209,7 @@ export function DateInput({ triggerLabel, ...props }: React.InputHTMLAttributes<
               <div className="grid grid-cols-7 gap-1">
                 {cells.map((cell) => {
                   const selected = cell.iso === selectedIso;
-                  const today = cell.iso === formatLocalDate(new Date());
+                  const today = cell.iso === (todayDate ?? formatLocalDate(new Date()));
                   return (
                     <button
                       key={`${cell.iso}-${cell.day}`}
@@ -237,7 +239,7 @@ export function DateInput({ triggerLabel, ...props }: React.InputHTMLAttributes<
                   className="text-blue-300 hover:text-blue-200"
                   onClick={() => {
                     const now = new Date();
-                    const iso = formatLocalDate(now);
+                    const iso = todayDate ?? formatLocalDate(now);
                     commit(iso);
                     setOpen(false);
                   }}

@@ -3,6 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 import { DateInput, DateRangeInput } from "./date-inputs";
 
 describe("date picker month arrows", () => {
+  it("uses the supplied local today for the Today shortcut", () => {
+    const change = vi.fn();
+    render(<DateInput value="2026-12-01" todayDate="2026-12-22" onChange={change} />);
+    fireEvent.click(screen.getByRole("button"));
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    expect(change.mock.calls[0][0].target.value).toBe("2026-12-22");
+  });
   it.each([
     ["single date", <DateInput key="date" value="2026-08-10" onChange={vi.fn()} />],
     [

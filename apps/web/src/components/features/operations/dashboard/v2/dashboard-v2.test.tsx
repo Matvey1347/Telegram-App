@@ -23,9 +23,9 @@ vi.mock("@/providers/finance-display-provider", () => ({
 }));
 // The calendar has its own tests; these are about the money and the moved blocks.
 vi.mock("./use-day-calendar", () => ({
-  useDayCalendar: (skip: number) => { calendarSkip(skip); return { now: new Date("2026-12-22T11:00:00Z"), timezone: "UTC", days: ["2026-12-22"], items: [], channels: [], ...day }; },
+  useDayCalendar: (_skip: number, selected: string | null) => { calendarSkip(selected); return { now: new Date("2026-12-22T11:00:00Z"), timezone: "UTC", days: ["2026-12-22"], items: [], channels: [], ...day }; },
 }));
-vi.mock("./day-board", () => ({ DayBoard: ({ onNavigate }: { onNavigate: (day: string) => void }) => <button onClick={() => onNavigate("2026-11-18")}>Past date</button> }));
+vi.mock("./day-board", () => ({ DayBoard: ({ onNavigate }: { onNavigate: (day: string) => void }) => <>{day.failed && <p>Could not load the day calendar</p>}<button onClick={() => onNavigate("2026-11-18")}>Past date</button></> }));
 vi.mock("../dashboard-theories", () => ({ DashboardTheories: () => <p>Tests block</p> }));
 vi.mock("@/lib/api", () => ({
   getDashboardSummary: vi.fn(),
@@ -61,7 +61,7 @@ describe("v2 Today", () => {
   it("loads the selected historical date", () => {
     show(<DashboardPage />);
     fireEvent.click(screen.getByRole("button", { name: "Past date" }));
-    expect(calendarSkip).toHaveBeenLastCalledWith(-34);
+    expect(calendarSkip).toHaveBeenLastCalledWith("2026-11-18");
   });
   it("shows this month's money without links to analytics", async () => {
     show(<DashboardPage />);

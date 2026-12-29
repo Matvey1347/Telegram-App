@@ -11,7 +11,7 @@ import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { useAuth } from "@/hooks/use-auth";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { Button, Modal } from "@/components/ui/v2/primitives";
-import { DateInput } from "@/components/ui/primitives";
+import { DateInput, ErrorState, Skeleton } from "@/components/ui/primitives";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { BoardEntry } from "./board-entry";
@@ -19,7 +19,7 @@ import { PostWindow } from "./post-window";
 import { PlacePostWindow } from "./place-post-window";
 import { WeekSlots } from "./week-slots";
 import { boardPostMinute, buildBoard, groupBoardPosts, isBoardConflictPost, type BoardMode } from "./day-board-model";
-import { dayLabel, type DayItem } from "./day-calendar-model";
+import { boardDays, dayLabel, type DayItem } from "./day-calendar-model";
 import { networkName } from "./channel-order";
 import { NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
@@ -117,8 +117,8 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
     <BoardEntry key={row[0].id} items={row} titles={row.map(({ channelId }) => titleOf(channelId))}
       network={networkName(row.map(({ channelId }) => channelId), channels.map(({ id }) => id), networks)} timezone={timezone} ru={ru}
       showTime={mode === "all" && covers === undefined && (row[0].kind === "CONTENT" || !column?.startsWith(channelLocalTime(row[0].at, timezone)))} covers={covers}
-      onOpenSale={!historical && onOpenSale ? (saleId) => { setWeek(false); onOpenSale(saleId); } : undefined}
-      onOpenPost={dayAction || historical ? undefined : (item) => { setWeek(false); setConflictPostId(null); setOpenPost(item); }} />
+      onOpenSale={channelLocalDateKey(row[0].at, timezone) >= today && onOpenSale ? (saleId) => { setWeek(false); onOpenSale(saleId); } : undefined}
+      onOpenPost={dayAction || channelLocalDateKey(row[0].at, timezone) < today ? undefined : (item) => { setWeek(false); setConflictPostId(null); setOpenPost(item); }} />
   );
 
   const conflictingPosts = conflict ? items.filter((item) =>
@@ -143,9 +143,11 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
       </div>
       {onNavigate && <div className={styles.navigation}>
           <button type="button" aria-label={ru ? "Предыдущий день" : "Previous day"} onClick={() => navigate(previous.toISOString().slice(0, 10))}>‹</button>
-          <DateInput key={day} aria-label={ru ? "Выбрать день" : "Choose day"} value={day} onChange={(event) => { if (event.target.value) navigate(event.target.value); }} />
+          <DateInput key={day} aria-label={ru ? "День" : "Day"} triggerLabel={ru ? "Выбрать день" : "Choose day"} todayDate={today} value={day} onChange={(event) => { if (event.target.value) navigate(event.target.value); }} />
           <button type="button" aria-label={ru ? "Вернуться к сегодня" : "Go to today"} onClick={() => navigate(today)}>{ru ? "Сегодня" : "Today"}</button>
       </div>}
+      {calendar.failed ? <ErrorState text={ru ? "Не удалось загрузить календарь дня" : "Could not load the day calendar"} onRetry={calendar.retry} />
+        : calendar.loading ? <Skeleton className={styles.calendarLoading} /> : <>
       <div className={styles.days}>
         {days.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => setPicked(key)}>{dayName(key)}</button>)}
       </div>
@@ -248,12 +250,12 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
       )}
       {placing && createPortal(
         <PlacePostWindow slot={placing} channels={channels.filter(({ id }) => postableChannels.some((channel) => channel.id === id))}
-          items={items} slots={slots} days={days} timezone={timezone} ru={ru} close={() => setPlacing(null)} />, document.body,
+          items={items} slots={slots} days={boardDays(timezone, now)} timezone={timezone} ru={ru} close={() => setPlacing(null)} />, document.body,
       )}
       {createPortal(
         <CreateSheet
           id="v2-create-place" open={placeOpen && !expired} onClose={() => setPlaceOpen(false)} slot={place}
-          title={place ? `${dayLabel(place.at, days, timezone, ru)}, ${channelLocalTime(place.at, timezone)}` : ""}
+          title={place ? `${dayLabel(place.at, boardDays(timezone, now), timezone, ru)}, ${channelLocalTime(place.at, timezone)}` : ""}
           caption={place ? (ru ? `Канал «${titleOf(place.channelId)}»` : titleOf(place.channelId)) : undefined}
           actions={place ? actionsFor(place.channelId).map((action) => ({
             ...action, href: createHrefForSlot(action, place),
@@ -263,6 +265,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
         />,
         document.body,
       )}
+      </>}
     </section>
   );
 }

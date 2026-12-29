@@ -5,6 +5,7 @@
 .link { min-height: 44px; display: inline-flex; align-items: center; color: var(--color-blue-300); font-size: 15px; font-weight: 550; cursor: pointer; }
 .navigation { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .navigation > button { min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--soft); color: var(--color-neutral-300); cursor: pointer; }
+.calendarLoading { min-height: 180px; }
 .days { display: flex; gap: 6px; margin-bottom: 10px; }
 .days button { flex: 1; min-height: 44px; border-radius: 12px; background: var(--soft); color: var(--color-neutral-300); font-size: 13px; font-weight: 560; white-space: nowrap; cursor: pointer; }
 .days button[aria-pressed="true"] { background: var(--color-blue-600); color: #fff; }
