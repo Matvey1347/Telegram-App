@@ -404,6 +404,28 @@ it("refuses a partner that cannot be saved and schedules a complete promotion wi
   expect(Date.parse(placement.deleteAt!) - Date.parse(placement.scheduledAt)).toBe(86_400_000);
 });
 
+it("schedules a ready own exit and explicitly defers the partner promo", async () => {
+  const user = userEvent.setup(), { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await user.click(screen.getByRole("button", { name: /Add a promo/ }));
+  await user.click(screen.getByRole("button", { name: "Channel a" }));
+  await user.click(screen.getByRole("button", { name: /Add later/ }));
+  await next(user);
+  await chooseMine(user, "a");
+  await openPost(user);
+  await user.click(screen.getByRole("radio", { name: /Write here/ }));
+  await user.type(screen.getByPlaceholderText("Post text"), "Partner text");
+  await next(user);
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(onSaveDraft).not.toHaveBeenCalled();
+  const payload = onSubmit.mock.calls[0][0] as typeof onSubmit.mock.calls[0][0] & { pendingPlacements: Array<{ side: string; targetChannelId: string; placements: unknown[] }> };
+  expect(payload.pendingPlacements).toEqual([expect.objectContaining({ side: "PARTNER", targetChannelId: "a", placements: [] })]);
+  expect(payload.targets).toEqual([]);
+  expect(payload.publicationPost.partnerPublications).toEqual([]);
+});
+
 it("schedules every publication with its own time, format and post, and names the one still without a post", async () => {
   const user = userEvent.setup(), { onSubmit } = open("DIRECT_MUTUAL");
   await user.type(await screen.findByLabelText("Partner"), "@new_partner");

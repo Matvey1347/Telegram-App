@@ -431,9 +431,15 @@ export function CrossPromotionPlanModal({
       ].flatMap((item) => {
         return item.deleteAt ? [new Date(item.deleteAt)] : [];
       });
+      const partnerPending = allowPending && outboundMode === "PROMO"
+        ? targets.filter((target) => target.partnerPostLater && !target.promoId).map((target) => ({
+          clientId: `partner-${target.telegramChannelId}`, side: "PARTNER" as const,
+          targetChannelId: target.telegramChannelId, placements: [],
+        })) : [];
       const configuredTargets = kind === "OWN_CHANNELS"
         ? ownPromotionTargets(targets, publisherIds)
-        : targets;
+        : targets.filter((target) => !partnerPending.some((item) => item.targetChannelId === target.telegramChannelId))
+          .map(({ partnerPostLater: _later, ...target }) => target);
       const payload = {
         kind,
         advertiserId: kind === "DIRECT_MUTUAL" ? advertiserId : null,
@@ -451,8 +457,9 @@ export function CrossPromotionPlanModal({
           publisherPlacements: sentPlacements,
           partnerPlacements,
           publisherPublications,
-          partnerPublications: (kind === "DIRECT_MUTUAL" ? configuredTargets : []).map((target, index) => {
-            const resolved = resolvedTarget(target, index);
+          partnerPublications: (kind === "DIRECT_MUTUAL" ? configuredTargets : []).flatMap((target, index) => {
+            if (partnerPending.some((item) => item.targetChannelId === target.telegramChannelId)) return [];
+            const resolved = resolvedTarget(target, targets.findIndex((item) => item.telegramChannelId === target.telegramChannelId));
             const generated =
               outboundMode === "PROMO" && resolved?.promo && resolved.inviteLink
                 ? renderSelectedPromoDraft(
@@ -460,17 +467,18 @@ export function CrossPromotionPlanModal({
                     resolved.inviteLink.url,
                   )
                 : outboundPost;
-            return {
+            return [{
               id: `partner-${index + 1}`,
               target,
               post: generated,
               placements: partnerPlacements,
-            };
+            }];
           }),
           partnerPublicationPost: (() => {
             if (outboundMode === "CUSTOM") return outboundPost;
-            const first = configuredTargets[0];
-            const resolved = first ? resolvedTarget(first, 0) : undefined;
+            const index = configuredTargets.findIndex((target) => !partnerPending.some((item) => item.targetChannelId === target.telegramChannelId));
+            const first = configuredTargets[index];
+            const resolved = first ? resolvedTarget(first, targets.findIndex((item) => item.telegramChannelId === first.telegramChannelId)) : undefined;
             return resolved?.promo && resolved.inviteLink
               ? renderSelectedPromoDraft(
                   resolved.promo,
@@ -485,7 +493,7 @@ export function CrossPromotionPlanModal({
               Math.max(...trackingBoundaries.map((item) => item.getTime())),
             ).toISOString()
           : null,
-        ...(pending.length ? { pendingPlacements: pending } : {}),
+        ...(pending.length || partnerPending.length ? { pendingPlacements: [...pending, ...partnerPending] } : {}),
       } satisfies ScheduleCrossPromotionPlanPayload;
       if (publicationId && channelId && onReplacePublicationChannelSchedule) {
         await onReplacePublicationChannelSchedule(publicationId, channelId, payload);

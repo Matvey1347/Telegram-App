@@ -41,6 +41,15 @@ it("treats an explicit later exit as ready only when another post is ready", () 
   expect(missingParts({ copy, form: { ...form, exits: { ...form.exits, additionalPublisherPosts: [{ ...later, answer: { source: "later" } }] } }, channels, sources: {} })).not.toEqual([]);
 });
 
+it("only accepts an explicitly deferred partner post, keeping old incomplete drafts missing", () => {
+  const target = { telegramChannelId: "b", promoId: null, inviteLinkId: "" };
+  const form = { direct: true, targets: [target], usesOwnPost: false, exits: { publisherIds: ["a"], date: "2030-01-10", time: "18:00", post, publisherSettings: { formatIds: {}, times: {} }, additionalPublisherPosts: [] } } as unknown as PromotionForm;
+  expect(missingParts({ copy, form, channels, sources: { b: link("b") } })).not.toEqual([]);
+  const deferred = { ...form, targets: [{ ...target, partnerPostLater: true as const }] };
+  expect(missingParts({ copy, form: deferred, channels, sources: { b: link("b") } })).toEqual([]);
+  expect(missingParts({ copy, form: { ...deferred, exits: { ...deferred.exits, post: emptyCrossPromotionPost() } }, channels, sources: { b: link("b") } })).not.toEqual([]);
+});
+
 it("shows every publication with a line per different time, its channels and its own post to open", () => {
   const { mine } = review(true, twice);
   expect(mine.map(({ title }) => title)).toEqual(["Publication 1", "Publication 2"]);

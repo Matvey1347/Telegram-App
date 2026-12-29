@@ -204,7 +204,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
   const promos: WindowStep = {
     id: "creative", question: say("Что рекламирует партнёр?", "What does the partner advertise?"), review: review.creative,
     validate: () => targets.length ? null : say("Добавь хотя бы одно промо.", "Add at least one promo."),
-    content: <PartnerPromosStep targets={targets} channels={channels} sources={sources} bot={askingBot}
+    content: <PartnerPromosStep targets={targets} channels={channels} sources={sources} bot={askingBot} allowLater={!editingPlan}
       own={{ on: form.usesOwnPost, value: form.own }}
       linkTitle={() => placementLinkName({ date: exits.date, partner: form.username || form.contact })}
       onAdd={act(form.addTarget)} onRemove={act(form.removeTarget)} onTarget={act(onDefault)} onPromo={choosePromo}

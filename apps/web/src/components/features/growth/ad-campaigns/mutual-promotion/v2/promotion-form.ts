@@ -31,7 +31,7 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
   /** One own post for all advertised channels: promos no longer matter. */
   const chooseOwnPost = () => {
     state.setOutboundMode("CUSTOM");
-    eachTarget((target) => ({ ...target, promoId: null }));
+    eachTarget(({ partnerPostLater: _later, ...target }) => ({ ...target, promoId: null }));
   };
   const ownPost = direct ? state.outboundPost : state.post;
   const setOwn = (value: PostValue) => {
@@ -84,7 +84,9 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
     choosePromo: (channelId: string, promoId: string | null) => {
       const wasOwn = state.outboundMode === "CUSTOM";
       state.setOutboundMode("PROMO");
-      eachTarget((target) => target.telegramChannelId === channelId ? { ...target, promoId } : wasOwn ? { ...target, promoId: "" } : target);
+      eachTarget(({ partnerPostLater, ...target }) => target.telegramChannelId === channelId
+        ? { ...target, promoId, ...(direct && promoId === null ? { partnerPostLater: true as const } : {}) }
+        : wasOwn ? { ...target, promoId: "" } : { ...target, ...(partnerPostLater ? { partnerPostLater } : {}) });
     },
     /** Copies who, where, format and time; the day, the post and fresh links are chosen again. */
     repeat: (plan: CrossPromotionPlan, channels: readonly TelegramChannel[]) => {

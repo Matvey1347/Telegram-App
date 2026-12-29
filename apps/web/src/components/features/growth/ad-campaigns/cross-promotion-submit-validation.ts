@@ -80,7 +80,8 @@ export function invalidCrossPromotionFields({
   if (kind === "DIRECT_MUTUAL") {
     if (!hasCrossPromotionPostContent(form.post) && !later({ post: form.post, answer: form.mainPublication?.answer })) invalid.push("Post text");
     if (form.targets.some((target) =>
-      !target.telegramChannelId || !target.inviteLinkId || (form.outboundMode === "PROMO" && !target.promoId)
+      !target.telegramChannelId || (!(pendingAllowed && ready && form.outboundMode === "PROMO" && target.partnerPostLater) &&
+        (!target.inviteLinkId || (form.outboundMode === "PROMO" && !target.promoId)))
     )) invalid.push("Partner channel, invite link or promo");
     if (form.targets.length && form.outboundMode === "CUSTOM" && !hasCrossPromotionPostContent(form.outboundPost)) {
       invalid.push("Outbound post");
