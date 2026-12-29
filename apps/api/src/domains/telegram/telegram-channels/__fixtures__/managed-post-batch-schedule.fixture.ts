@@ -7,6 +7,13 @@ import { TelegramManagedPostPublisherService } from '../telegram-managed-post-pu
 export const at = (hour: number, minute = 0) =>
   new Date(Date.UTC(2100, 0, 1, hour, minute));
 
+type PostWhere = {
+  id?: { in?: string[]; notIn?: string[]; not?: string };
+  scheduledAt?: { in: Date[] };
+  OR?: { text?: unknown }[];
+  text?: { contains?: string };
+};
+
 /** The real batch, publication and publisher over rows in memory. */
 export function setupBatchSchedule(failSource = false, extra = 0) {
   const rows = [
@@ -46,7 +53,7 @@ export function setupBatchSchedule(failSource = false, extra = 0) {
     telegramChannel: { telegramChatId: '-100123' },
   }));
   const updates: string[] = [];
-  const findMany = jest.fn(({ where }: { where: Record<string, any> }) => {
+  const findMany = jest.fn(({ where }: { where: PostWhere }) => {
     if (where.id?.in)
       return Promise.resolve(
         rows

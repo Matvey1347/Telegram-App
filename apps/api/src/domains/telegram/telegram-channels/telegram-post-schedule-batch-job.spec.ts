@@ -469,7 +469,7 @@ describe('TelegramPostScheduleBatchAdmissionService', () => {
         kind: 'posts.schedule_batch',
         subject: { type: 'TELEGRAM_CHANNEL', id: 'c1', title: 'News' },
         payload: {
-          askedAt: expect.any(String),
+          askedAt: expect.any(String) as string,
           items: [
             item('a', at(12)),
             { ...item('b', at(10)), previousAt: at(8) },
