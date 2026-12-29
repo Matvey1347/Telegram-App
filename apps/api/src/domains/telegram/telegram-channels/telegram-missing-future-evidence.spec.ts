@@ -3,23 +3,23 @@ import { readMissingFutureEvidence } from './telegram-missing-future-evidence';
 it('reads the original queue before exact lookup and complete history', async () => {
   const calls: string[] = [];
   const mtproto = {
-    getScheduledHistory: jest.fn(async () => {
+    getScheduledHistory: jest.fn(() => {
       calls.push('queue');
-      return [];
+      return Promise.resolve([]);
     }),
-    getScheduledMessagesByIds: jest.fn(async () => {
+    getScheduledMessagesByIds: jest.fn(() => {
       calls.push('exact');
-      return [];
+      return Promise.resolve([]);
     }),
-    getManagedPostMessages: jest.fn(async () => {
+    getManagedPostMessages: jest.fn(() => {
       calls.push('history');
-      return {
+      return Promise.resolve({
         scheduledLookupComplete: true,
         recentPublishedComplete: true,
         scheduled: [],
         recentPublished: [],
         scheduledQueue: [],
-      };
+      });
     }),
   };
   await expect(
@@ -96,15 +96,13 @@ it('refuses an exact lookup that found the scheduled message even without a date
     getScheduledMessagesByIds: jest
       .fn()
       .mockResolvedValue([{ id: '123', date: null }]),
-    getManagedPostMessages: jest
-      .fn()
-      .mockResolvedValue({
-        scheduledLookupComplete: true,
-        recentPublishedComplete: true,
-        scheduled: [],
-        recentPublished: [],
-        scheduledQueue: [],
-      }),
+    getManagedPostMessages: jest.fn().mockResolvedValue({
+      scheduledLookupComplete: true,
+      recentPublishedComplete: true,
+      scheduled: [],
+      recentPublished: [],
+      scheduledQueue: [],
+    }),
   };
   await expect(
     readMissingFutureEvidence(mtproto as never, {} as never, {
@@ -121,15 +119,13 @@ it('refuses an ID that the exact lookup cannot safely represent', async () => {
   const mtproto = {
     getScheduledHistory: jest.fn().mockResolvedValue([]),
     getScheduledMessagesByIds: jest.fn().mockResolvedValue([]),
-    getManagedPostMessages: jest
-      .fn()
-      .mockResolvedValue({
-        scheduledLookupComplete: true,
-        recentPublishedComplete: true,
-        scheduled: [],
-        recentPublished: [],
-        scheduledQueue: [],
-      }),
+    getManagedPostMessages: jest.fn().mockResolvedValue({
+      scheduledLookupComplete: true,
+      recentPublishedComplete: true,
+      scheduled: [],
+      recentPublished: [],
+      scheduledQueue: [],
+    }),
   };
   await expect(
     readMissingFutureEvidence(mtproto as never, {} as never, {
@@ -137,6 +133,29 @@ it('refuses an ID that the exact lookup cannot safely represent', async () => {
       scheduledIds: ['9007199254740993'],
       text: 'Example post',
       createdAt: new Date('2026-01-01'),
+      scheduledAt: new Date(Date.now() + 60000),
+    }),
+  ).rejects.toThrow('Telegram absence could not be established.');
+});
+
+it('does not use a future creation time as a complete history cutoff', async () => {
+  const mtproto = {
+    getScheduledHistory: jest.fn().mockResolvedValue([]),
+    getScheduledMessagesByIds: jest.fn().mockResolvedValue([]),
+    getManagedPostMessages: jest.fn().mockResolvedValue({
+      scheduledLookupComplete: true,
+      recentPublishedComplete: true,
+      scheduledQueue: [],
+      scheduled: [],
+      recentPublished: [],
+    }),
+  };
+  await expect(
+    readMissingFutureEvidence(mtproto as never, {} as never, {
+      senderTelegramUserId: '42',
+      scheduledIds: ['123'],
+      text: 'Example post',
+      createdAt: new Date(Date.now() + 30000),
       scheduledAt: new Date(Date.now() + 60000),
     }),
   ).rejects.toThrow('Telegram absence could not be established.');

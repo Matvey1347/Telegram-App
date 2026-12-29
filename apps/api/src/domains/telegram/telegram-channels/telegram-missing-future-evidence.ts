@@ -27,6 +27,7 @@ export async function readMissingFutureEvidence(
     ) ||
     !expected.text.trim() ||
     !Number.isFinite(+expected.createdAt) ||
+    +expected.createdAt > Date.now() ||
     !Number.isFinite(+expected.scheduledAt) ||
     Date.now() >= +expected.scheduledAt - 15_000
   )

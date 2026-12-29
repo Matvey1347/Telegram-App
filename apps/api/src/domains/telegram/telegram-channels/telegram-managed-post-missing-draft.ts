@@ -103,6 +103,7 @@ export async function missingNativeDraftGuard(
   tx: Prisma.TransactionClient,
   post: TelegramManagedPost,
   verifiedPublishedPostId?: string,
+  allowFutureScheduled = false,
 ) {
   const candidates = await tx.telegramManagedPost.findMany({
     where: {
@@ -155,7 +156,9 @@ export async function missingNativeDraftGuard(
     updatedAt: post.updatedAt,
     origin: 'SYSTEM',
     scheduleMode: 'TELEGRAM_NATIVE',
-    telegramRemoteStatus: 'MISSING',
+    telegramRemoteStatus: allowFutureScheduled
+      ? post.telegramRemoteStatus
+      : 'MISSING',
     scheduledAt: post.scheduledAt,
     sourceId: post.sourceId,
     sourceType: 'MTPROTO',

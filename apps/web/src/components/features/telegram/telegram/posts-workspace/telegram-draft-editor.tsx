@@ -41,6 +41,7 @@ import {
   POST_BATCH_FORMAT_OPTIONS,
 } from "@/components/features/telegram/telegram/posts-workspace/post-batch-format";
 import { TelegramPostSendToBotButton } from "@/components/features/telegram/telegram/telegram-post-send-to-bot-button";
+import { RecoverMissingPostButton } from "./recover-missing-post-button";
 import {
   type PublishingMode,
   localDateTimeParts,
@@ -490,6 +491,9 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
         </div>
       ) : null}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+        {editingMeta?.origin === "SYSTEM" && editingMeta.status === "SCHEDULED" && editingMeta.scheduleMode === "TELEGRAM_NATIVE" && editingMeta.telegramScheduledMessageIds.length > 0 && editingMeta.scheduledAt && Date.parse(editingMeta.scheduledAt) > Date.now() ? (
+          <RecoverMissingPostButton channelId={channelId} postId={editingMeta.id} disabled={editorIsSaving || !access.schedule} />
+        ) : null}
         {editing || canReturnScheduledPostToDraft ? (
           <div className="flex min-w-0 gap-2">
             {editing && canReturnScheduledPostToDraft ? (

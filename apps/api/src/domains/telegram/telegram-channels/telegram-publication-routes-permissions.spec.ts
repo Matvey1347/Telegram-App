@@ -5,10 +5,23 @@ import {
   WORKSPACE_ROLE_PRESETS,
 } from '@telegram-system/shared';
 import { TelegramManagedPostRecoveryController } from './telegram-managed-post-recovery.controller';
+import { TelegramMissingFutureRecoveryController } from './telegram-missing-future-recovery.controller';
 import { TelegramPostBatchesController } from './telegram-post-batches.controller';
 import { TelegramProductionRecoveryTransportController } from './telegram-production-recovery-transport.controller';
 
 const user = { sub: 'user-1', email: 'user@example.test' };
+
+it('denies recovery to users without posts.schedule before reading Telegram', async () => {
+  const support = { recover: jest.fn() };
+  const controller = new TelegramMissingFutureRecoveryController(
+    support as never,
+    authorization([]) as never,
+  );
+  await expect(
+    controller.recover(user, 'channel', 'post'),
+  ).rejects.toBeInstanceOf(ForbiddenException);
+  expect(support.recover).not.toHaveBeenCalled();
+});
 
 /** Authorization double: grants only the listed permission keys. */
 function authorization(granted: string[]) {
