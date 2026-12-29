@@ -125,6 +125,9 @@ import { TelegramChannelPostJobsController } from './telegram-channel-post-jobs.
 import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
 import { TelegramChannelRescheduleAdmissionService } from './telegram-channel-reschedule-admission.service';
 import { TelegramChannelRescheduleJob } from './telegram-channel-reschedule-job';
+import { TelegramChannelSyncAdmissionService } from './telegram-channel-sync-admission.service';
+import { TelegramChannelSyncJob } from './telegram-channel-sync-job';
+import { TelegramChannelSyncJobsController } from './telegram-channel-sync-jobs.controller';
 import { TelegramUnifiedImportAdmissionService } from './telegram-unified-import-admission.service';
 import { TelegramUnifiedImportJob } from './telegram-unified-import-job';
 import { TelegramPostScheduleBatchJob } from './telegram-post-schedule-batch-job';
@@ -199,6 +202,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
   ],
   controllers: [
     TelegramChannelPostJobsController,
+    TelegramChannelSyncJobsController,
     TelegramProductionRecoveryTransportController,
     TelegramOperatorContractController,
     ChannelAvatarEmojiController,
@@ -347,6 +351,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPostScheduleBatchAdmissionService,
     TelegramChannelRescheduleJob,
     TelegramChannelRescheduleAdmissionService,
+    TelegramChannelSyncJob,
+    TelegramChannelSyncAdmissionService,
     TelegramManagedPostBulkService,
     TelegramManagedPostMoveService,
     TelegramChannelInsightsService,

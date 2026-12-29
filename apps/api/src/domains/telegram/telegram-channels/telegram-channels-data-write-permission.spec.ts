@@ -3,6 +3,7 @@ import { WORKSPACE_ROLE_PRESETS } from '@telegram-system/shared';
 import { ChannelAvatarEmojiController } from './channel-avatar-emoji.controller';
 import { TelegramChannelAdAnalysesController } from './telegram-channel-ad-analyses.controller';
 import { TelegramChannelInviteLinkRegistrationController } from './telegram-channel-invite-link-registration.controller';
+import { TelegramChannelSyncJobsController } from './telegram-channel-sync-jobs.controller';
 import { TelegramChannelsController } from './telegram-channels.controller';
 
 /** Channel routes that write data must not be reachable with view permissions only. */
@@ -86,6 +87,32 @@ describe('TelegramChannelsController channel data write authorization', () => {
       expect(service[method]).toHaveBeenCalled();
     },
   );
+
+  it('hands a sync to a job only with channels.editAny', async () => {
+    const admission = { admit: jest.fn(), outcome: jest.fn() };
+    const require = jest.fn().mockRejectedValue(new ForbiddenException());
+    const controller = new TelegramChannelSyncJobsController(
+      { require } as never,
+      admission as never,
+    );
+    const user = { sub: 'u1' } as never;
+    const dto = { postLimit: 75 };
+    const routes = [
+      () => controller.admit(user, 'c1', dto, 'key-1'),
+      () => controller.outcome(user, 'c1', 'job-1'),
+    ];
+    for (const route of routes) {
+      await expect(route()).rejects.toBeInstanceOf(ForbiddenException);
+      expect(require).toHaveBeenLastCalledWith('u1', 'channels.editAny');
+    }
+    expect(admission.admit).not.toHaveBeenCalled();
+    expect(admission.outcome).not.toHaveBeenCalled();
+
+    require.mockResolvedValue(undefined);
+    for (const route of routes) await route();
+    expect(admission.admit).toHaveBeenCalledWith('u1', 'c1', dto, 'key-1');
+    expect(admission.outcome).toHaveBeenCalledWith('u1', 'c1', 'job-1');
+  });
 
   it('creates an ad analysis only with advertising.create', async () => {
     const createAdAnalysis = jest.fn();

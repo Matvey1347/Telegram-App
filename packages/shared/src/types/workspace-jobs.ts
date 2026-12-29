@@ -16,6 +16,7 @@ export type WorkspaceJobKind =
   | "posts.schedule_batch"
   | "posts.reschedule_channel"
   | "posts.unified_import"
+  | "channels.sync"
   | "channels.sync_all";
 
 export type WorkspaceJobStatus =
@@ -44,6 +45,8 @@ export type WorkspaceJobSubjectType =
   | "CROSS_PROMOTION_PLAN"
   | "TELEGRAM_AD_SALE"
   | "TELEGRAM_CHANNEL"
+  /** Reading a channel. Not the channel itself, whose posts may be planned meanwhile. */
+  | "CHANNEL_SYNC"
   /** All channels of the workspace; the id is the workspace itself. */
   | "WORKSPACE_CHANNELS";
 

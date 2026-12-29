@@ -4,6 +4,7 @@ import type { TranslationKey } from "@/i18n/catalog";
 import { crossPromotionPlanKeys } from "@/lib/features/growth/cross-promotion-plans-api";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import { telegramChannelQueryKeys } from "@/lib/features/telegram/telegram-query-invalidation";
 import {
   accountKeys,
   dashboardKeys,
@@ -128,6 +129,15 @@ const unifiedImport: WorkspaceJobKindPresentation = {
   ],
 };
 
+/** The same reads that a sync refreshed while the page waited for it. */
+const channelSync: WorkspaceJobKindPresentation = {
+  title: "workspaceJobs.kind.channels.sync",
+  refresh: ({ subject }) =>
+    subject
+      ? telegramChannelQueryKeys(subject.id, { sourceAccessChanged: true })
+      : [],
+};
+
 /** One run can change every channel: what its card and its traffic show. */
 const allChannelsSync: WorkspaceJobKindPresentation = {
   title: "workspaceJobs.kind.channels.sync_all",
@@ -147,6 +157,7 @@ export const workspaceJobKinds: Partial<
   "posts.schedule_batch": channelPosts("workspaceJobs.kind.posts.schedule_batch"),
   "posts.reschedule_channel": channelPosts("workspaceJobs.kind.posts.reschedule_channel"),
   "posts.unified_import": unifiedImport,
+  "channels.sync": channelSync,
   "channels.sync_all": allChannelsSync,
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
