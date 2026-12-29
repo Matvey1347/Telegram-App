@@ -115,6 +115,22 @@ export function WorkspaceJobsProvider({ children }: PropsWithChildren) {
     staleTime: LIST_FRESH_MS,
     retry: false,
   });
+  // Keep restored jobs until handled, even if another tab acknowledges them.
+  // The list can arrive before the workspace switch updates the auth scope.
+  useEffect(() => {
+    if (!scope || !listed?.length) return;
+    // Persist the observation across later list reads and scope updates.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAdmitted((current) => ({
+      scope,
+      ids: [
+        ...new Set([
+          ...(current.scope === scope ? current.ids : []),
+          ...listed,
+        ]),
+      ],
+    }));
+  }, [listed, scope]);
 
   const track = useCallback(
     (job: WorkspaceJob) => {
@@ -288,8 +304,8 @@ function WorkspaceJobFollower({
     if (!visible || settling.current === outcome) return;
     settling.current = outcome;
     // Not again in this tab, and not what another tab has acknowledged.
-    const unseen =
-      !shown.has(outcome) && (quiet ? !shown.has(told) : !job.acknowledgedAt);
+    const fresh = !shown.has(outcome);
+    const unseen = fresh && (quiet ? !shown.has(told) : !job.acknowledgedAt);
     shown.add(outcome);
     // Met before, and maybe retried since: the read on mount will tell, and
     // the watch ends with its card.
@@ -319,7 +335,7 @@ function WorkspaceJobFollower({
       if (!quiet && !job.acknowledgedAt) {
         await workspaceJobsApi.acknowledge(id).catch(() => undefined);
       }
-      if (unseen) {
+      if (fresh) {
         // Read past any answer cached before the job's last write.
         await withFreshApiReads(() =>
           Promise.all(
