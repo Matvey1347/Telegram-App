@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { ErrorState } from "@/components/ui/feedback-states";
 import { APPEARANCE_COOKIE, DESIGN_OVERRIDE_COOKIE, resolveAppearance } from "@/lib/appearance";
+import { isChunkLoadError } from "@/lib/chunk-load-error";
 import { isNewDesignPath } from "@/lib/new-design-url";
 import styles from "./error.module.css";
 
-export default function AppError({ reset }: { reset: () => void }) {
+export default function AppError({ error, reset }: { error?: Error; reset: () => void }) {
   const [theme, setTheme] = useState<"light" | "dark" | null>(null);
   useEffect(() => {
     const cookies = new Map(document.cookie.split("; ").map((part) => {
@@ -28,8 +29,8 @@ export default function AppError({ reset }: { reset: () => void }) {
       <h1>Что-то пошло не так</h1>
       <p>Попробуйте ещё раз или вернитесь назад.</p>
       <div className={styles.actions}>
-        <button type="button" onClick={reset}>Повторить</button>
-        <button type="button" onClick={() => window.history.back()}>Назад</button>
+        <button type="button" onClick={() => isChunkLoadError(error) ? window.location.reload() : reset()}>Повторить</button>
+        <button type="button" onClick={() => window.history.length > 1 ? window.history.back() : window.location.assign("/new")}>Назад</button>
       </div>
     </div>
   </main>;
