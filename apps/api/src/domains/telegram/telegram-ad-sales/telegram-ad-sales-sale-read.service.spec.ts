@@ -8,6 +8,7 @@ import {
   TelegramAdSaleStatus,
 } from '@prisma/client';
 import { TelegramAdSalesSaleReadService } from './telegram-ad-sales-sale-read.service';
+import * as advertised from './telegram-advertised-channel';
 
 const decimal = (value: string | number) => new Prisma.Decimal(value);
 
@@ -261,6 +262,15 @@ describe('TelegramAdSalesSaleReadService', () => {
     expect(prisma.telegramAdSale.count).toHaveBeenCalledTimes(1);
     expect(prisma.telegramAdSalePayment.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.telegramPost.findMany).not.toHaveBeenCalled();
+    const resolve = jest.spyOn(advertised, 'readDealAdvertisedChannels').mockResolvedValueOnce([
+      { title: 'Client channel', photoUrl: null, placementIds: ['placement-1'] },
+    ]);
+    const payable = await service.listSales('user-1', { payableLeads: 'true' });
+    expect(resolve).toHaveBeenCalledWith(prisma, 'ws-1', ['placement-1'], { scope: undefined, includePhotos: false });
+    expect(payable.items[0].advertisedChannels).toEqual([
+      { title: 'Client channel', photoUrl: null, placementIds: ['placement-1'] },
+    ]);
+    resolve.mockRestore();
   });
 
   it('keeps advertiser lookup and sale filtering inside the authorized workspace', async () => {

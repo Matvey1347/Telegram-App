@@ -64,6 +64,7 @@ export async function getSaleForDisplay(
   workspaceId: string,
   id: string,
   displayCurrency?: string,
+  scope?: { ownerMemberId?: string },
 ) {
   const row = await operations.getSaleDetails(workspaceId, id);
   const sale = operations.mapSale(row);
@@ -77,6 +78,7 @@ export async function getSaleForDisplay(
     operations.prisma,
     workspaceId,
     row.dealKind === 'LEADS' ? row.placements.map((placement) => placement.id) : [],
+    { scope },
   );
   // A post linked straight from the channel has no managed copy with a title, only its text.
   const linkedIds = row.placements.flatMap((placement) =>

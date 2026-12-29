@@ -27,18 +27,78 @@ const post = (text: string, buttonRows: unknown = []) => ({
   buttonRows,
 });
 
-function read(row: object, links = [link('1', 't.me/+AbC_1-x', 'Mirror')]) {
+function read(row: object, links: object[] = [link('1', 't.me/+AbC_1-x', 'Mirror')]) {
   const db = {
     telegramAdSalePlacement: { findMany: () => Promise.resolve([row]) },
     telegramAdvertiserLink: { findMany: () => Promise.resolve(links) },
     telegramAdvertiserChannel: { findMany: () => Promise.resolve([]) },
+    telegramCrmPeer: { findMany: () => Promise.resolve([]) },
   };
-  return readDealAdvertisedChannels(db as never, 'ws', ['p']).then(
+  return readDealAdvertisedChannels(db as never, 'ws', ['p'], { scope: {} }).then(
     (channels) => channels.map(({ title }) => title).join(', ') || undefined,
   );
 }
 
 describe('the channel a deal per request advertises (#228)', () => {
+  it('does not trust an old chosen link when the current post points elsewhere', async () => {
+    expect(await read(placement({ advertiserLinkId: '1', managedPost: post('t.me/other') }))).toBeUndefined();
+  });
+  it('does not guess when a single post link belongs to two different channels', async () => {
+    expect(await read(placement({ managedPost: post('t.me/one') }), [
+      link('1', 't.me/one', 'First'), link('2', 't.me/one', 'Second'),
+    ])).toBeUndefined();
+  });
+  it('recognises the same Telegram channel saved on two cards', async () => {
+    const identity = { telegramUsername: 'buyer', contacts: [], crmPeers: [] };
+    const row = placement({ sale: { advertiserId: 'client', advertiser: identity }, managedPost: post('t.me/one') });
+    const first = { ...link('1', 't.me/one', 'News'), channel: { id: 'a', title: 'News', telegramChatId: '42' }, advertiser: identity };
+    const second = { ...link('2', 't.me/one', 'News', 'peer'), channel: { id: 'b', title: 'News', telegramChatId: '42' }, advertiser: identity };
+    expect(await read(row, [first, second])).toBe('News');
+  });
+  it('prefers the deal client card when its link is duplicated on a related card', async () => {
+    const identity = { telegramUsername: 'buyer', contacts: [], crmPeers: [] };
+    const row = placement({ sale: { advertiserId: 'client', advertiser: identity }, managedPost: post('t.me/one') });
+    expect(await read(row, [{ ...link('1', 't.me/one', 'Target'), advertiser: identity },
+      { ...link('2', 't.me/one', 'Duplicate', 'peer'), advertiser: identity }])).toBe('Target');
+  });
+  it('keeps an explicitly chosen link in the post visible as part of the deal', async () => {
+    const row = placement({ advertiserLinkId: '2', managedPost: post('t.me/two') });
+    const db = { telegramAdSalePlacement: { findMany: () => Promise.resolve([row]) },
+      telegramAdvertiserLink: { findMany: () => Promise.resolve([link('2', 't.me/two', 'Selected', 'peer')]) },
+      telegramAdvertiserChannel: { findMany: () => Promise.resolve([]) } };
+    expect((await readDealAdvertisedChannels(db as never, 'ws', ['p'])).map(channel => channel.title)).toEqual(['Selected']);
+  });
+  it('finds a link saved on another card of the same person', async () => {
+    const identity = { telegramUsername: 'buyer', phone: null, email: null, contacts: [], crmPeers: [] };
+    const row = placement({ sale: { advertiserId: 'client', advertiser: identity }, managedPost: post('t.me/other') });
+    expect(await read(row, [{ ...link('2', 't.me/other', 'Target', 'peer'), advertiser: identity }])).toBe('Target');
+  });
+  it('does not merge people with conflicting Telegram identities even if usernames coincide', async () => {
+    const identity = { telegramUsername: 'buyer', phone: null, email: null, contacts: [], crmPeers: [{ telegramUserId: '1', username: 'buyer' }] };
+    const other = { ...identity, crmPeers: [{ telegramUserId: '2', username: 'buyer' }] };
+    const row = placement({ sale: { advertiserId: 'client', advertiser: identity }, managedPost: post('t.me/other') });
+    expect(await read(row, [{ ...link('2', 't.me/other', 'Target', 'peer'), advertiser: other }])).toBeUndefined();
+  });
+  it('does not merge two cards by a username shared by several Telegram accounts', async () => {
+    const identity = { telegramUsername: 'buyer', contacts: [], crmPeers: [] };
+    const db = {
+      telegramAdSalePlacement: { findMany: () => Promise.resolve([placement({ sale: { advertiserId: 'client', advertiser: identity }, managedPost: post('t.me/other') })]) },
+      telegramAdvertiserLink: { findMany: () => Promise.resolve([{ ...link('2', 't.me/other', 'Target', 'peer'), advertiser: identity }]) },
+      telegramCrmPeer: { findMany: () => Promise.resolve([{ username: 'buyer', telegramUserId: '1' }, { username: 'buyer', telegramUserId: '2' }]) },
+      telegramAdvertiserChannel: { findMany: () => Promise.resolve([]) },
+    };
+    expect(await readDealAdvertisedChannels(db as never, 'ws', ['p'], { scope: {} })).toEqual([]);
+  });
+  it('does not expose another owner’s card without CRM permission', async () => {
+    const identity = { telegramUsername: 'buyer', contacts: [], crmPeers: [], ownerMemberId: 'other' };
+    const db = {
+      telegramAdSalePlacement: { findMany: () => Promise.resolve([placement({ sale: { advertiserId: 'client', advertiser: { ...identity, ownerMemberId: 'mine' } }, managedPost: post('t.me/other') })]) },
+      telegramAdvertiserLink: { findMany: () => Promise.resolve([{ ...link('2', 't.me/other', 'Target', 'peer'), advertiser: identity }]) },
+      telegramAdvertiserChannel: { findMany: () => Promise.resolve([]) },
+    };
+    expect(await readDealAdvertisedChannels(db as never, 'ws', ['p'], { scope: { ownerMemberId: 'mine' } })).toEqual([]);
+    expect(await readDealAdvertisedChannels(db as never, 'ws', ['p'])).toEqual([]);
+  });
   it.each([
     [
       'a button',
@@ -65,20 +125,22 @@ describe('the channel a deal per request advertises (#228)', () => {
       },
     ],
     ['a formatted link', { managedPost: post('__https://t.me/+AbC_1-x__') }],
-    ['the link chosen in the deal', { advertiserLinkId: '1' }],
+    ['the link chosen in the deal', { advertiserLinkId: '1', managedPost: post('t.me/+AbC_1-x') }],
   ])('is found by %s', async (_, over) => {
     expect(await read(placement(over))).toBe('Mirror');
   });
 
   it('keeps the explicit link from a related card ahead of text matches', async () => {
+    const identity = { telegramUsername: 'buyer', contacts: [], crmPeers: [] };
     const row = placement({
       advertiserLinkId: '2',
-      managedPost: post('t.me/one'),
+      sale: { advertiserId: 'client', advertiser: identity },
+      managedPost: post('t.me/one t.me/two'),
     });
     expect(
       await read(row, [
         link('1', 't.me/one', 'Other'),
-        link('2', 't.me/two', 'Selected', 'peer'),
+        { ...link('2', 't.me/two', 'Selected', 'peer'), advertiser: identity },
       ]),
     ).toBe('Selected');
   });
@@ -116,8 +178,8 @@ describe('the pictures of the channels a deal advertises (nexeloq-tasks#237)', (
       telegramAdSalePlacement: {
         findMany: () =>
           Promise.resolve([
-            placement({ id: 'p1', advertiserLinkId: '1' }),
-            placement({ id: 'p2', advertiserLinkId: '2' }),
+            placement({ id: 'p1', advertiserLinkId: '1', managedPost: post('t.me/one') }),
+            placement({ id: 'p2', advertiserLinkId: '2', managedPost: post('t.me/two') }),
           ]),
       },
       telegramAdvertiserLink: {
@@ -157,9 +219,9 @@ describe('the pictures of the channels a deal advertises (nexeloq-tasks#237)', (
       telegramAdSalePlacement: {
         findMany: () =>
           Promise.resolve([
-            placement({ id: 'p1', advertiserLinkId: '1' }),
-            placement({ id: 'p2', advertiserLinkId: '2' }),
-            placement({ id: 'p3', advertiserLinkId: '3' }),
+            placement({ id: 'p1', advertiserLinkId: '1', managedPost: post('t.me/one') }),
+            placement({ id: 'p2', advertiserLinkId: '2', managedPost: post('t.me/two') }),
+            placement({ id: 'p3', advertiserLinkId: '3', managedPost: post('t.me/old') }),
           ]),
       },
       telegramAdvertiserLink: {
@@ -199,12 +261,12 @@ describe('the pictures of the channels a deal advertises (nexeloq-tasks#237)', (
           Promise.resolve([
             placement({
               id: 'p1',
-              advertiserLinkId: '1',
+              advertiserLinkId: '1', managedPost: post('t.me/one'),
               sale: { advertiserId: 'client' },
             }),
             placement({
               id: 'p2',
-              advertiserLinkId: '2',
+              advertiserLinkId: '2', managedPost: post('t.me/two'),
               sale: { advertiserId: 'other' },
             }),
           ]),
@@ -251,7 +313,7 @@ describe('the pictures of the channels a deal advertises (nexeloq-tasks#237)', (
       ]),
     );
     const rows = ['p1', 'p2'].map((id) =>
-      placement({ id, advertiserLinkId: '1' }),
+      placement({ id, advertiserLinkId: '1', managedPost: post('t.me/+AbC_1-x') }),
     );
     const db = {
       telegramAdSalePlacement: { findMany: () => Promise.resolve(rows) },

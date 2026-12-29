@@ -36,6 +36,15 @@ function moneyCents(value: string) {
   return value.trim() && Number.isSafeInteger(cents) && cents > 0 && cents / 100 === amount ? cents : null;
 }
 
+/** Distribute a shared whole count without assigning a silent zero to any selected deal. */
+export function splitClientLeadCount(deals: TelegramAdSaleListItem[], rawCount: string, price: string) {
+  const count = Number(rawCount), cents = moneyCents(price);
+  if (!deals.length || !Number.isInteger(count) || count < deals.length || count > 2147483647 ||
+      cents === null || !Number.isSafeInteger(cents * count)) return null;
+  const base = Math.floor(count / deals.length), remainder = count % deals.length;
+  return deals.map((sale, index) => ({ saleId: sale.id, count: base + (index < remainder ? 1 : 0), unitPrice: cents / 100 }));
+}
+
 export const MAX_PAID_DEALS = 100;
 
 /** Amount of every ticked deal and the request body; `sales` is null while an answer is missing or wrong. */

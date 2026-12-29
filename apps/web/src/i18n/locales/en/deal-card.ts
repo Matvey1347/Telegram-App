@@ -262,6 +262,7 @@ const dealCard = {
   "dealCard.summary.edit": "Edit",
   "dealCard.summary.add": "Add",
   "dealCard.summary.advertises": "Advertises",
+  "dealCard.summary.channelUnknown": "Channel not identified",
   "dealCard.summary.now": "Now",
   "dealCard.summary.received": "Received",
   "dealCard.summary.left": "Left to receive",

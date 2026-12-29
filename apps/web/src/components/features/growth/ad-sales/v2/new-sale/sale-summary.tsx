@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Ban, Banknote, Bot, CalendarCheck, CalendarClock, Clock, FileClock, FileText, Gift, Link2, Megaphone, Tag, UserPlus, UserRound, Users, Wallet } from "lucide-react";
-import type { TelegramAdvertiser } from "@telegram-system/shared";
+import { normalizeClientLink, type TelegramAdvertiser, type TelegramAdvertiserLink } from "@telegram-system/shared";
 import type { Account, ResolvedEmoji, TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { moneyLabel } from "@/lib/features/finance/currency-label";
@@ -8,16 +8,17 @@ import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import type { useI18n } from "@/providers/i18n-provider";
 import { formatLabel } from "../../ad-format-choice";
-import { ownLinkCount } from "../../ad-sale-client-link";
+import { ownLinkCount, placementLinkId } from "../../ad-sale-client-link";
 import { adSaleOriginOptions } from "../../ad-sale-origin";
 import { payLeadsSummary } from "../../pay-leads-model";
 import type { SalePlacementDraft } from "../../ad-sale-types";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
-import { postValue } from "./sale-post";
+import { heldPost, postValue } from "./sale-post";
 import type { SaleStepId } from "./sale-problems";
 import { counted, dayLabel, type NewSale } from "./shared";
 import { channelName } from "@/lib/channel-name";
 import { SummaryAvatar, SummaryChannels, SummaryEmoji, SummaryIcon, SummaryValue } from "./summary-value";
+import { postLeadsTo } from "./post-link";
 
 type Rows = readonly (readonly [label: string, value: ReactNode])[];
 
@@ -31,8 +32,9 @@ export function originIcon(origin: string): ResolvedEmoji | null {
 }
 
 /** What the review shows for each question: exactly the values that will be sent. */
-export function saleSummary({ sale, i18n, accounts, channels, networks, timezone, member, sellerNote, initialAdvertiser }: {
+export function saleSummary({ sale, i18n, accounts, channels, networks, timezone, member, sellerNote, initialAdvertiser, clientLinks = [] }: {
   sale: NewSale; i18n: ReturnType<typeof useI18n>; accounts: Account[]; channels: TelegramChannel[]; networks: TelegramChannelNetwork[];
+  clientLinks?: TelegramAdvertiserLink[];
   /** `sellerNote`: what the seller's row says while there is no member to show, such as «You» or that the name did not load. */
   timezone: string; member?: Member; sellerNote?: string | null; initialAdvertiser?: TelegramAdvertiser | null;
 }): Record<SaleStepId, Rows> {
@@ -76,6 +78,18 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
   const named = (icon: ReactNode, value: ReactNode) => <SummaryValue icon={icon}>{value}</SummaryValue>;
   const clientName = client?.displayName ?? sale.advertiserContact.trim();
   const origin = originIcon(sale.saleOrigin);
+  const channelKey = (item: TelegramAdvertiserLink) => item.channelId ?? `${item.advertiserId}:${item.channelName}`;
+  const selectedIds = new Set(sale.placements.flatMap(placement => placementLinkId(link, sale.selectedAdvertiserId, placement.key, sale.placements.length) ?? []));
+  const matching = clientLinks.filter(item => sale.placements.some(placement => { const post = heldPost(placement); return post && postLeadsTo(post, item.url); }));
+  const preferred = matching.filter(item => {
+    const same = matching.filter(other => normalizeClientLink(other.url) === normalizeClientLink(item.url));
+    return same.some(other => selectedIds.has(other.id)) ? selectedIds.has(item.id)
+      : same.some(other => other.advertiserId === sale.selectedAdvertiserId) ? item.advertiserId === sale.selectedAdvertiserId : true;
+  });
+  const advertised = preferred.filter(item => new Set(preferred.filter(other => normalizeClientLink(other.url) === normalizeClientLink(item.url)).map(channelKey)).size === 1)
+    .filter((item, index, all) => all.findIndex(other => (other.channelId ?? `${other.advertiserId}:${other.channelName}`) === (item.channelId ?? `${item.advertiserId}:${item.channelName}`)) === index);
+  const advertisedValue = advertised.length ? <div className="grid gap-1.5">{advertised.map(item => <SummaryValue key={item.id} icon={<SummaryAvatar channel name={item.channelName} url={item.channelPhotoUrl} />}>{item.channelName}</SummaryValue>)}</div>
+    : i18n.locale === "ru" ? "канал не определён" : "Channel not identified";
   return {
     who: [[t("newSale.type"), named(<SummaryIcon Icon={sale.leads ? UserPlus : Megaphone} />, t(type))],
       [t("newSale.client"), clientName ? named(<SummaryAvatar name={clientName} url={client?.photoUrl} />, clientName)
@@ -99,6 +113,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
         sale.paymentLater ? [t("newSale.payment"), named(<SummaryIcon Icon={Clock} />, t("newSale.later"))] : [t("newSale.paidAt"), named(<SummaryIcon Icon={CalendarCheck} />, `${dayLabel(i18n, sale.paymentDate, today)} ${sale.paymentTime}`)]],
     post: [[t("newSale.post"), <div key="post" className="grid gap-1.5">{posts.map(({ text, Icon }) =>
       <SummaryValue key={text} icon={<SummaryIcon Icon={Icon} />}>{text}</SummaryValue>)}</div>],
+      ...(sale.leads ? [[i18n.locale === "ru" ? "Рекламируем" : "Advertises", advertisedValue] as const] : []),
       ...(sale.leads && link && (link.linkId || ownLinks) ? [[t("newSale.link.title"), named(<SummaryIcon Icon={Link2} />,
         [link.linkId ? channelName(link.label) : t("newSale.link.none"), ownLinks ? t("newSale.link.ownCount", { count: ownLinks }) : ""].filter(Boolean).join(" · "))] as const] : [])],
   };
