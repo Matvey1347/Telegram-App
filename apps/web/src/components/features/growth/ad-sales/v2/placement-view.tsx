@@ -56,7 +56,16 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
   const left = sale.dealKind === "LEADS" ? outstandingAmount({ leads: true, total: toNumber(draft.agreedPrice), received: placementMoney(sale, placement).received, foreign }) : null;
   const livePost = hasLivePlacementPost(placement);
   const cancelHint = t(placement.managedPostId ? "dealCard.placement.cancelWithPost" : "dealCard.placement.cancelHint");
-  const formats = [{ id: "", name: t("dealCard.placement.noFormat") }, ...props.products];
+  const soldId = placement.telegramAdProductId;
+  const soldFeedId = placement.isPermanentSnapshot ? "feed:permanent" : `feed:${placement.feedDurationHoursSnapshot}`;
+  const soldFeed = props.products.find((product) => product.id === soldFeedId);
+  const soldProduct = props.products.find((product) => product.id === soldId && product.isActive === false);
+  const products = soldProduct
+    ? props.products.filter((product) => !product.id.startsWith("feed:") || product.name !== soldProduct.name)
+    : soldId && !props.products.some((product) => product.id === soldId) && soldFeed
+    ? props.products.map((product) => product.id === soldFeedId ? { ...product, id: soldId } : product)
+    : props.products;
+  const formats = [{ id: "", name: t("dealCard.placement.noFormat") }, ...products];
   const chosen = chosenFormatId(draft.telegramAdProductId, props.products);
 
   const shown = withDraftTime(placement, draft);
