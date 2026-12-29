@@ -1,23 +1,12 @@
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { ZERO, dec, fitsMoneyColumn, jsonSafeBelow, kept, max, min, sent, sum, text } from "@/lib/features/growth/payment-money";
 import type { PaymentDraft } from "./ad-sales-sale-detail-editors";
-import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
 
 const ONE = BigInt(1);
 
 type StoredPayment = NonNullable<TelegramAdSale["payments"]>[number];
 type DraftAllocations = NonNullable<PaymentDraft["allocations"]>;
 type SentAllocations = Array<{ placementId: string; amount: number }>;
-
-export function normalizedPaymentAllocations(payment: PaymentDraft) {
-  return (payment.allocations ?? []).map(({ placementId, amount }) => ({ placementId, amount: toNumber(amount) })).filter(({ amount }) => amount > 0);
-}
-
-export function equalPaymentAllocations(payment: PaymentDraft, original: StoredPayment) {
-  const allocations = normalizedPaymentAllocations(payment), prior = original.allocations ?? [];
-  return allocations.length === prior.length && allocations.every((value) =>
-    prior.some((entry) => entry.telegramAdSalePlacementId === value.placementId && toNumber(entry.amount) === value.amount));
-}
 
 /**
  * The price the server holds after the API saves placements: a changed draft is
