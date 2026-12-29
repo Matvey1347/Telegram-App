@@ -66,6 +66,36 @@ describe("day board", () => {
     } finally { offsetLeft.mockRestore(); offsetWidth.mockRestore(); }
   });
 
+  it("keeps today visible after the ten-day strip loads", () => {
+    const offsetLeft = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("aria-pressed") === "true" ? 400 : 0;
+    });
+    const offsetWidth = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(70);
+    try {
+      const calendar = { now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
+        channels: [], postableChannels: [], items: [] } as unknown as DayCalendar;
+      const board = (loading: boolean) => <QueryClientProvider client={new QueryClient()}>
+        <DayBoard calendar={{ ...calendar, loading }} onNavigate={() => undefined} />
+      </QueryClientProvider>;
+      const { rerender } = render(board(true));
+      rerender(board(false));
+      const today = screen.getByRole("button", { name: "Today" });
+      expect(today).toHaveAttribute("aria-pressed", "true");
+      expect(today.parentElement?.scrollLeft).toBe(248);
+    } finally { offsetLeft.mockRestore(); offsetWidth.mockRestore(); }
+  });
+
+  it("opens the first day when the loaded calendar moves to the next range", () => {
+    const calendar = { now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC",
+      days: ["2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"],
+      channels: [], postableChannels: [], items: [] } as unknown as DayCalendar;
+    render(<QueryClientProvider client={new QueryClient()}>
+      <DayBoard calendar={calendar} onNavigate={() => undefined} />
+    </QueryClientProvider>);
+    expect(screen.getByRole("button", { name: "Sun 27" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Today" })).not.toHaveAttribute("aria-pressed", "true");
+  });
+
   it("can request a past date and return to today", () => {
     const navigate = vi.fn();
     vi.setSystemTime(new Date(at("11:20")));

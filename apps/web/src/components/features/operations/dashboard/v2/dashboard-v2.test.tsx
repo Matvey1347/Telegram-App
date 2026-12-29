@@ -11,6 +11,7 @@ const design = vi.hoisted(() => ({ v2: true }));
 const replace = vi.hoisted(() => vi.fn());
 const day = vi.hoisted(() => ({ failed: false }));
 const calendarSkip = vi.hoisted(() => vi.fn());
+const calendarClock = vi.hoisted(() => ({ now: "2026-12-22T11:00:00Z" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => design.v2 }));
 vi.mock("@/components/layout/app-shell", () => ({ AppShell: ({ children }: { children: ReactNode }) => <>{children}</> }));
@@ -23,7 +24,7 @@ vi.mock("@/providers/finance-display-provider", () => ({
 }));
 // The calendar has its own tests; these are about the money and the moved blocks.
 vi.mock("./use-day-calendar", () => ({
-  useDayCalendar: (_skip: number, selected: string | null) => { calendarSkip(selected); return { now: new Date("2026-12-22T11:00:00Z"), timezone: "UTC", days: ["2026-12-22"], items: [], channels: [], ...day }; },
+  useDayCalendar: (_skip: number, selected: string | null) => { calendarSkip(selected); return { now: new Date(calendarClock.now), timezone: "UTC", days: [selected ?? calendarClock.now.slice(0, 10)], items: [], channels: [], ...day }; },
 }));
 vi.mock("./day-board", () => ({ DayBoard: ({ onNavigate }: { onNavigate: (day: string) => void }) => <>{day.failed && <p>Could not load the day calendar</p>}<button onClick={() => onNavigate("2026-11-18")}>Past date</button></> }));
 vi.mock("../dashboard-theories", () => ({ DashboardTheories: () => <p>Tests block</p> }));
@@ -51,6 +52,7 @@ function show(node: ReactNode) {
 beforeEach(() => {
   design.v2 = true;
   day.failed = false;
+  calendarClock.now = "2026-12-22T11:00:00Z";
   const week = currentCalendarWeekPeriod();
   vi.mocked(getDashboardSummary).mockReset().mockImplementation(async (period) =>
     summary(period?.dateFrom === week.dateFrom && period.dateTo === week.dateTo ? 1 : 3));
@@ -62,6 +64,16 @@ describe("v2 Today", () => {
     show(<DashboardPage />);
     fireEvent.click(screen.getByRole("button", { name: "Past date" }));
     expect(calendarSkip).toHaveBeenLastCalledWith("2026-11-18");
+  });
+  it("returns the PWA board to today after midnight", () => {
+    calendarClock.now = "2026-12-22T23:59:00Z";
+    calendarSkip.mockClear();
+    const view = show(<DashboardPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Past date" }));
+    expect(calendarSkip).toHaveBeenLastCalledWith("2026-11-18");
+    calendarClock.now = "2026-12-23T00:01:00Z";
+    view.rerender(<QueryClientProvider client={new QueryClient()}><DashboardPage /></QueryClientProvider>);
+    expect(calendarSkip).toHaveBeenLastCalledWith(null);
   });
   it("shows this month's money without links to analytics", async () => {
     show(<DashboardPage />);
