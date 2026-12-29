@@ -12,7 +12,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '@api/prisma/prisma.service';
 import { CurrencyConversionService } from '@api/common/currency-conversion.service';
-import { FINANCE_UNDO_TTL_MS } from '@consumer-finance/api/catalog/finance-defaults';
+import { undoFinanceTransaction } from '@consumer-finance/api/ledger/finance-transaction-undo';
 import { financeAccountView } from '@consumer-finance/api/catalog/finance-account-view';
 import {
   financeHistoryDateRange,
@@ -583,68 +583,34 @@ export class FinanceLedgerService {
   }
 
   async removeTransaction(profileId: string, id: string) {
-    const linked = await findLinkedInvestmentTransaction(this.prisma, profileId, id);
-    if (linked?.investmentCashFlow)
-      return this.prisma.$transaction((tx) =>
-        removeLinkedInvestmentTransaction(tx, linked),
-      );
-    const result = await this.prisma.financeTransaction.updateMany({
-      where: {
-        id,
-        profileId,
-        deletedAt: null,
-        debtSettlement: { is: null },
-        debtSettlementReceipt: { is: null },
-        recurringPaymentOccurrence: { is: null },
-        investmentCashFlow: { is: null },
-        originatedDebts: { none: {} },
-        debtGrowths: { none: {} },
-        refundOfId: null,
-        refunds: { none: {} },
-      },
-      data: { deletedAt: new Date() },
+    return this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      const linked = await findLinkedInvestmentTransaction(tx, profileId, id);
+      if (linked?.investmentCashFlow)
+        return removeLinkedInvestmentTransaction(tx, linked);
+      const result = await tx.financeTransaction.updateMany({
+        where: {
+          id,
+          profileId,
+          deletedAt: null,
+          debtSettlement: { is: null },
+          debtSettlementReceipt: { is: null },
+          recurringPaymentOccurrence: { is: null },
+          investmentCashFlow: { is: null },
+          originatedDebts: { none: {} },
+          debtGrowths: { none: {} },
+          refundOfId: null,
+          refunds: { none: {} },
+        },
+        data: { deletedAt: new Date() },
+      });
+      await assertFinanceTransactionRemoved(tx, profileId, id, result.count);
+      return { deleted: true };
     });
-    await assertFinanceTransactionRemoved(
-      this.prisma,
-      profileId,
-      id,
-      result.count,
-    );
-    return { deleted: true };
   }
 
   async undo(profileId: string, id: string) {
-    const investment = await this.prisma.financeTransaction.findFirst({
-      where: { id, profileId },
-      select: { purpose: true },
-    });
-    if (investment?.purpose === FinanceTransactionPurpose.INVESTMENT_CONTRIBUTION ||
-        investment?.purpose === FinanceTransactionPurpose.INVESTMENT_RETURN)
-      throw new BadRequestException('Investment cash flows cannot be restored through transaction undo');
-    const cutoff = new Date(Date.now() - FINANCE_UNDO_TTL_MS);
-    const result = await this.prisma.financeTransaction.updateMany({
-      where: { id, profileId, deletedAt: { gte: cutoff } },
-      data: { deletedAt: null },
-    });
-    const restored = await this.prisma.financeTransaction.findFirst({
-      where: { id, profileId },
-      select: financeTransactionSelect,
-    });
-    if (result.count && restored)
-      return {
-        undone: true,
-        duplicate: false,
-        transaction: financeTransactionView(restored),
-      };
-    if (restored?.deletedAt === null)
-      return {
-        undone: true,
-        duplicate: true,
-        transaction: financeTransactionView(restored),
-      };
-    throw new BadRequestException(
-      'Undo window has expired or transaction does not exist',
-    );
+    return undoFinanceTransaction(this.prisma, profileId, id);
   }
 
   async history(

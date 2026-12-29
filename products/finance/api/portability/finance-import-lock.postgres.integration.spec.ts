@@ -77,6 +77,72 @@ const inProgress = expect.objectContaining({
     }
   });
 
+  it('keeps a deleted transaction recoverable while an import runs', async () => {
+    const row = await db.financeTransaction.create({
+      data: {
+        profileId, accountId, type: 'EXPENSE', amount: '5', currency: 'USD',
+        amountInDefaultCurrency: '5', exchangeRateToDefault: '1',
+        occurredAt: new Date(), deletedAt: new Date(),
+      },
+    });
+    const release = await holdLock(lockFinanceImport);
+    try {
+      await expect(ledger().undo(profileId, row.id)).rejects.toEqual(inProgress);
+      expect((await db.financeTransaction.findUniqueOrThrow({ where: { id: row.id } })).deletedAt).not.toBeNull();
+    } finally {
+      await release();
+    }
+    await expect(ledger().undo(profileId, row.id)).resolves.toMatchObject({ undone: true, duplicate: false });
+  });
+
+  it('keeps an active transaction when deletion overlaps an import', async () => {
+    const row = await db.financeTransaction.create({
+      data: {
+        profileId, accountId, type: 'EXPENSE', amount: '5', currency: 'USD',
+        amountInDefaultCurrency: '5', exchangeRateToDefault: '1', occurredAt: new Date(),
+      },
+    });
+    const release = await holdLock(lockFinanceImport);
+    try {
+      await expect(ledger().removeTransaction(profileId, row.id)).rejects.toEqual(inProgress);
+      expect((await db.financeTransaction.findUniqueOrThrow({ where: { id: row.id } })).deletedAt).toBeNull();
+    } finally {
+      await release();
+    }
+    await expect(ledger().removeTransaction(profileId, row.id)).resolves.toEqual({ deleted: true });
+    expect((await db.financeTransaction.findUniqueOrThrow({ where: { id: row.id } })).deletedAt).not.toBeNull();
+  });
+
+  it('preserves an investment cash flow when deletion overlaps an import', async () => {
+    const now = new Date();
+    const investment = await db.financeInvestment.create({ data: {
+      profileId, name: 'Test investment', currency: 'USD', startedAt: now,
+      totalInvested: '5', totalInvestedInValuationCurrency: '5',
+    } });
+    const row = await db.financeTransaction.create({ data: {
+      profileId, accountId, type: 'EXPENSE', purpose: 'INVESTMENT_CONTRIBUTION', amount: '5',
+      currency: 'USD', amountInDefaultCurrency: '5', exchangeRateToDefault: '1',
+      amountInValuationCurrency: '5', occurredAt: now,
+    } });
+    const flow = await db.financeInvestmentCashFlow.create({ data: {
+      profileId, investmentId: investment.id, accountId, transactionId: row.id,
+      kind: 'CONTRIBUTION', amountInInvestmentCurrency: '5', exchangeRateToInvestment: '1',
+      investmentRateAt: now, occurredAt: now, idempotencyKey: randomUUID(), requestFingerprint: 'test',
+    } });
+    const release = await holdLock(lockFinanceImport);
+    try {
+      await expect(ledger().removeTransaction(profileId, row.id)).rejects.toEqual(inProgress);
+      expect(await db.financeInvestmentCashFlow.findUnique({ where: { id: flow.id } })).not.toBeNull();
+      expect((await db.financeTransaction.findUniqueOrThrow({ where: { id: row.id } })).deletedAt).toBeNull();
+      expect((await db.financeInvestment.findUniqueOrThrow({ where: { id: investment.id } })).totalInvested.toString()).toBe('5');
+    } finally {
+      await release();
+    }
+    await expect(ledger().removeTransaction(profileId, row.id)).resolves.toEqual({ deleted: true, undoable: false });
+    expect(await db.financeInvestmentCashFlow.findUnique({ where: { id: flow.id } })).toBeNull();
+    expect((await db.financeInvestment.findUniqueOrThrow({ where: { id: investment.id } })).totalInvested.toString()).toBe('0');
+  });
+
   it('rejects every debt write at once instead of timing out', async () => {
     const release = await holdLock(lockFinanceImport);
     try {
