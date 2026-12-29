@@ -1,7 +1,6 @@
 import { refreshInvestmentCurrent } from '@consumer-finance/api/investments/finance-investment-current';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type { PrismaService } from '@api/prisma/prisma.service';
 
 type InvestmentLink = {
   id: string;
@@ -24,7 +23,7 @@ export type LinkedInvestmentTransaction = {
 };
 
 export function findLinkedInvestmentTransaction(
-  prisma: PrismaService,
+  prisma: Pick<Prisma.TransactionClient, 'financeTransaction'>,
   profileId: string,
   id: string,
 ) {

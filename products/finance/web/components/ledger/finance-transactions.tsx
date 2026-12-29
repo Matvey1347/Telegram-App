@@ -38,6 +38,11 @@ import { DesktopTransactionTable } from "@consumer-finance/web/components/ledger
 import { financePeriodDateRange } from "@consumer-finance/web/components/planning/finance-period-selector";
 import { FinanceCursorPagination } from "@consumer-finance/web/components/ui/finance-cursor-pagination";
 
+function importInProgress(error: unknown) {
+  return isAxiosError<{ code?: string }>(error) &&
+    error.response?.data?.code === "FINANCE_IMPORT_IN_PROGRESS";
+}
+
 export function FinanceTransactions({
   botId,
   locale,
@@ -152,7 +157,10 @@ export function FinanceTransactions({
       invalidateDerived();
       pushToast(t.transactionDeleted, "info");
     },
-    onError: () => pushToast(t.transactionDeleteError, "error"),
+    onError: (error) => pushToast(
+      importInProgress(error) ? t.regularPaymentImportInProgress : t.transactionDeleteError,
+      "error",
+    ),
   });
   const undo = useMutation({
     mutationFn: (id: string) => consumerFinanceApi.undoTransaction(botId, id),
@@ -173,7 +181,7 @@ export function FinanceTransactions({
       pushToast(t.transactionRestored, "success");
     },
     onError: (error) => pushToast(
-      isAxiosError<{ code?: string }>(error) && error.response?.data?.code === "FINANCE_IMPORT_IN_PROGRESS"
+      importInProgress(error)
         ? t.regularPaymentImportInProgress
         : t.transactionUndoError,
       "error",
