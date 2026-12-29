@@ -81,3 +81,20 @@ it("keeps the selected workspace after switching and restarting", async () => {
   expect(second.client.getQueryData(keys[0])).toBeUndefined();
   second.unmount();
 });
+
+it("restores a verified session's board and week but discards a pre-redesign snapshot", async () => {
+  const first = await open();
+  first.client.setQueryData(["auth", "me"], { workspace: { id: "w" }, user: { id: "u" } });
+  for (const key of keys) first.client.setQueryData(key, ["saved"]);
+  await waitFor(() => expect(localStorage.getItem(QUERY_PERSIST_STORAGE_KEY)).toContain("saved"), { timeout: 2500 });
+  first.unmount();
+  const snapshot = JSON.parse(localStorage.getItem(QUERY_PERSIST_STORAGE_KEY)!);
+  const second = await open();
+  for (const key of keys) expect(second.client.getQueryData(key)).toEqual(["saved"]);
+  second.unmount();
+
+  localStorage.setItem(QUERY_PERSIST_STORAGE_KEY, JSON.stringify({ ...snapshot, buster: "cache-v3:workspace:w" }));
+  const legacy = await open();
+  for (const key of keys) expect(legacy.client.getQueryData(key)).toBeUndefined();
+  legacy.unmount();
+});
