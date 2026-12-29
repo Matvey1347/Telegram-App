@@ -65,7 +65,7 @@ export type CrmContactMergeResult = {
 };
 
 export type CrmUnansweredRecipientsPage = {
-  items: Array<{ conversationId: string; waterline: string }>;
+  items: Array<{ conversationId: string; waterline: string; title: string }>;
   nextCursor: string | null;
 };
 

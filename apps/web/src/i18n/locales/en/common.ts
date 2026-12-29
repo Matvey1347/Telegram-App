@@ -564,6 +564,11 @@ const common = {
   "telegramChannels.errors.importFailed": "The channel was not added.",
   "telegramChannels.errors.importNotFound": "The account no longer manages this channel.",
   "telegramChannels.errors.accountNotConnected": "The Telegram account is not connected. Connect it again.",
+  "crmMailing.errors.noRecipients": "There is nobody to write to: every client has replied.",
+  "crmMailing.errors.limited": "Telegram temporarily limits this account. Continue later.",
+  "crmMailing.errors.refused": "The message was not sent.",
+  "crmMailing.errors.unconfirmed": "Sending is not confirmed. Check the chat.",
+  "crmMailing.errors.noLongerEligible": "The client no longer waits for a reminder.",
   "telegramPosts.errors.returnedToDraft": "The publication time has passed: the post is a draft again.",
   "telegramPosts.errors.scheduleInPast":
     "Publication time must be in the future.",

@@ -1,0 +1,44 @@
+import {
+  Body,
+  Controller,
+  Headers,
+  HttpCode,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { Transform } from 'class-transformer';
+import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import {
+  CurrentUser,
+  type JwtUser,
+} from '../../../common/current-user.decorator';
+import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import { TelegramCrmFollowUpMailingAdmissionService } from './telegram-crm-follow-up-mailing-admission.service';
+
+class FollowUpMailingDto {
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4096)
+  text!: string;
+}
+
+@UseGuards(JwtAuthGuard)
+@Controller('telegram-crm')
+export class TelegramCrmFollowUpMailingController {
+  constructor(
+    private readonly admission: TelegramCrmFollowUpMailingAdmissionService,
+  ) {}
+
+  @Post('follow-up/unanswered/jobs')
+  @HttpCode(202)
+  admit(
+    @CurrentUser() user: JwtUser,
+    @Body() { text }: FollowUpMailingDto,
+    @Headers('idempotency-key') key: string | undefined,
+  ) {
+    return this.admission.admit(user.sub, text, key);
+  }
+}

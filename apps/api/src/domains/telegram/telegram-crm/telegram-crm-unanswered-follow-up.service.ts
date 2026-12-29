@@ -33,7 +33,7 @@ export class TelegramCrmUnansweredFollowUpService {
         crmConversations: { none: activeScheduledConversation },
       },
       select: {
-        id: true, lastOutboundAt: true,
+        id: true, displayName: true, lastOutboundAt: true,
         crmConversations: {
           where: { state: 'ACTIVE', lastOutboundAt: { not: null },
             mtprotoAccount: { crmSendEnabled: true, isActive: true, status: 'connected' } },
@@ -52,7 +52,7 @@ export class TelegramCrmUnansweredFollowUpService {
         const conversation = contact.crmConversations[0];
         return conversation && contact.lastOutboundAt &&
           conversation.lastOutboundAt?.getTime() === contact.lastOutboundAt.getTime()
-          ? [{ conversationId: conversation.id, waterline: contact.lastOutboundAt.toISOString() }]
+          ? [{ conversationId: conversation.id, waterline: contact.lastOutboundAt.toISOString(), title: contact.displayName }]
           : [];
       }),
     };

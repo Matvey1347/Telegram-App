@@ -27,6 +27,7 @@ const workspaceJobs = {
   "workspaceJobs.phase.SCHEDULING": "Scheduling publications",
   "workspaceJobs.phase.PUBLISHING": "Publishing posts",
   "workspaceJobs.phase.SYNCING": "Synchronizing",
+  "workspaceJobs.phase.SENDING": "Sending messages",
   "workspaceJobs.phase.SAVING": "Saving",
   "workspaceJobs.result.SUCCEEDED": "Done: {completed} of {total}",
   "workspaceJobs.result.PARTIAL": "Done {completed} of {total}, failed: {failed}",

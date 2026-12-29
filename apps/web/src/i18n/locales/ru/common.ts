@@ -630,6 +630,11 @@ const common = {
   "telegramChannels.errors.importFailed": "Канал не добавлен.",
   "telegramChannels.errors.importNotFound": "Аккаунт больше не управляет этим каналом.",
   "telegramChannels.errors.accountNotConnected": "Аккаунт Telegram не подключён. Подключите его снова.",
+  "crmMailing.errors.noRecipients": "Писать некому: все клиенты ответили.",
+  "crmMailing.errors.limited": "Telegram временно ограничил аккаунт. Продолжите позже.",
+  "crmMailing.errors.refused": "Сообщение не отправлено.",
+  "crmMailing.errors.unconfirmed": "Отправка не подтверждена. Проверьте чат.",
+  "crmMailing.errors.noLongerEligible": "Клиенту уже не нужно напоминание.",
   "telegramPosts.errors.returnedToDraft": "Время публикации прошло, пост снова в черновиках.",
   "telegramPosts.errors.scheduleInPast":
     "Время публикации должно быть в будущем.",
