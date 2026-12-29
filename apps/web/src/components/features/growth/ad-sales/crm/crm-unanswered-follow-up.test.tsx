@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
@@ -45,5 +46,22 @@ describe("CRM unanswered follow-up modal", () => {
     await confirm();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(mailing.mock.calls[1]?.[2]).toBe(mailing.mock.calls[0]?.[2]);
+  });
+
+  it.each([
+    ["CRM_MAILING_NO_RECIPIENTS", "Писать некому: все клиенты ответили."],
+    ["WORKSPACE_JOB_SUBJECT_BUSY", "Здесь ещё идёт другая операция. Дождитесь её окончания."],
+  ])("explains the refusal %s in Russian", async (code, text) => {
+    mailing.mockRejectedValueOnce(Object.assign(new Error("Request failed"), {
+      isAxiosError: true,
+      response: { status: 409, data: { code, message: "English text" } },
+    }));
+    render(<I18nProvider initialLocale="ru"><ToastProvider><CrmUnansweredFollowUp workspaceId="w" /></ToastProvider></I18nProvider>);
+    await userEvent.click(screen.getByRole("button", { name: /Отправить сообщение/ }));
+    await userEvent.type(screen.getByRole("textbox"), "Привет");
+    await userEvent.click(screen.getByRole("button", { name: /Подтвердить отправку/ }));
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+    expect(screen.queryByText("English text")).toBeNull();
+    expect(screen.getByRole("textbox")).toHaveValue("Привет");
   });
 });
