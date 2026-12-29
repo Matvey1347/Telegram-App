@@ -1,18 +1,19 @@
 import type { AdCampaign, ExchangeRate } from "@/lib/api";
+import { creditedLinkJoins } from "./ads-workspace-campaign-summary";
 import { campaignMetrics, effectiveCampaignKpiStatus } from "./campaign-performance-metrics";
 
 /** Counters, cost and KPI status of one campaign, shared by the table and the v2 rows. */
 export function campaignRowNumbers(campaign: AdCampaign, rates: ExchangeRate[] | undefined) {
   const hasWindows = Boolean(campaign.inviteLinkWindows?.length);
   const inviteLinkJoined = Number(campaign.inviteLinks?.reduce(
-      (sum, link) => sum + Number(link.joinedCount ?? 0),
+      (sum, link) => sum + creditedLinkJoins(link),
       0,
     ) ?? 0,
   );
   const inviteLinkAttributed = Number(campaign.inviteLinks?.reduce(
       (sum, link) =>
         sum +
-        Number(link.joinedCount ?? 0) +
+        creditedLinkJoins(link) +
         Number(link.requestedCount ?? 0),
       0,
     ) ?? 0,

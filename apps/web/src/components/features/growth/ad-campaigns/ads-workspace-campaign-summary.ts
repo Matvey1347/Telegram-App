@@ -7,14 +7,21 @@ export function formatMetric(value: unknown, decimals = 0) {
     minimumFractionDigits: decimals,
   });
 }
+
+/** Joins a link credits to its campaign: never above its member limit, as the API counts them. */
+export function creditedLinkJoins(link: { joinedCount?: number | null; memberLimit?: number | null }) {
+  const joined = Number(link.joinedCount ?? 0);
+  return link.memberLimit && link.memberLimit > 0 ? Math.min(joined, link.memberLimit) : joined;
+}
+
 export function campaignPendingCount(campaign: AdCampaign) {
   const inviteLinkAttributed = (campaign.inviteLinks || []).reduce(
     (sum, link) =>
-      sum + Number(link.joinedCount ?? 0) + Number(link.requestedCount ?? 0),
+      sum + creditedLinkJoins(link) + Number(link.requestedCount ?? 0),
     0,
   );
   const inviteLinkJoined = (campaign.inviteLinks || []).reduce(
-    (sum, link) => sum + Number(link.joinedCount ?? 0),
+    (sum, link) => sum + creditedLinkJoins(link),
     0,
   );
   const inviteLinkPending = Math.max(
@@ -29,7 +36,7 @@ export function campaignPendingCount(campaign: AdCampaign) {
 
 export function campaignJoinedCount(campaign: AdCampaign) {
   const inviteLinkJoined = (campaign.inviteLinks || []).reduce(
-    (sum, link) => sum + Number(link.joinedCount ?? 0),
+    (sum, link) => sum + creditedLinkJoins(link),
     0,
   );
   if (inviteLinkJoined > 0) return inviteLinkJoined;
@@ -39,7 +46,7 @@ export function campaignJoinedCount(campaign: AdCampaign) {
 export function campaignAttributedCount(campaign: AdCampaign) {
   const inviteLinkAttributed = (campaign.inviteLinks || []).reduce(
     (sum, link) =>
-      sum + Number(link.joinedCount ?? 0) + Number(link.requestedCount ?? 0),
+      sum + creditedLinkJoins(link) + Number(link.requestedCount ?? 0),
     0,
   );
   if (inviteLinkAttributed > 0) return inviteLinkAttributed;

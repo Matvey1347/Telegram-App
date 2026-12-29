@@ -17,6 +17,37 @@ function createService(prisma: object, support: object = {}) {
 }
 
 describe('TelegramChannelTrafficAttributionService', () => {
+  it('credits a campaign with joins within the member limit of its link, all time and rolling', async () => {
+    const now = new Date('2026-10-09T00:00:00.000Z');
+    const prisma = {
+      telegramChannel: { findMany: async () => [{
+        id: 'channel-1', mutualPromotionInviteLinkIds: [], folderDefaultInviteLinkIds: [],
+        audienceTransferInviteLinkId: null, botInviteLinkId: null, broadcastInviteLinkId: null,
+      }] },
+      telegramInviteLink: { findMany: async () => [{
+        id: 'ad-link', telegramChannelId: 'channel-1', adCampaignId: 'campaign-1', name: 'Ads', url: 'https://t.me/+ads',
+        joinedCount: 627, requestedCount: 0, memberLimit: 50, peakAttributedCount: 700,
+      }] },
+      adCampaign: { findMany: async () => [{
+        id: 'campaign-1', telegramChannelId: 'channel-1', title: 'Limited', status: 'active',
+        startedAt: new Date('2026-10-01T00:00:00.000Z'), endedAt: null, price: 100, currency: 'UAH',
+        priceInPrimaryCurrency: 100, joinedCount: 627, newSubscribers: null,
+      }] },
+      mutualPromotionFolderParticipant: { findMany: async () => [] },
+      crossPromotionPlan: { findMany: async () => [] },
+      workspace: { findUnique: async () => ({ primaryCurrency: 'UAH' }) },
+      telegramInviteLinkSnapshot: { findMany: async () => [
+        { inviteLinkId: 'ad-link', syncedAt: new Date('2026-10-02T00:00:00.000Z'), joinedCount: 640, requestedCount: 0 },
+      ] },
+      $queryRaw: async () => [],
+    };
+    const service = createService(prisma);
+    const expected = { acquired: 50, retained: 50 };
+    expect((await service.summariesForChannels('workspace-1', ['channel-1'])).get('channel-1')).toMatchObject(expected);
+    const rolling = await service.summariesForChannels('workspace-1', ['channel-1'], { windowDays: 30, now });
+    expect(rolling.get('channel-1')).toMatchObject(expected);
+  });
+
   it('builds channel-card sources in one batched read', async () => {
     const prisma = {
       telegramChannel: {

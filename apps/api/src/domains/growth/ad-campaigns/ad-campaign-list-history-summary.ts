@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { creditedJoins } from '../../../common/analytics/invite-link-metrics';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 type CampaignWithInviteLinks = {
@@ -6,6 +7,7 @@ type CampaignWithInviteLinks = {
   inviteLinks: Array<{
     id: string;
     joinedCount: number;
+    memberLimit: number | null;
     requestedCount: number | null;
   }>;
 };
@@ -69,13 +71,17 @@ export async function loadCampaignListHistorySummaries(
       SELECT
         currentLinks."adCampaignId",
         snapshot."syncedAt",
-        SUM(snapshot."joinedCount") AS "joinedCount",
+        SUM(credited."joined") AS "joinedCount",
         SUM(snapshot."requestedCount") AS "requestedCount",
-        SUM(snapshot."joinedCount" + snapshot."requestedCount") AS "totalAttributed"
+        SUM(credited."joined" + snapshot."requestedCount") AS "totalAttributed"
       FROM "TelegramInviteLinkSnapshot" AS snapshot
       INNER JOIN "CurrentCampaignInviteLinks" AS currentLinks
         ON currentLinks."adCampaignId" = snapshot."adCampaignId"
         AND currentLinks."inviteLinkId" = snapshot."inviteLinkId"
+      INNER JOIN "TelegramInviteLink" AS link ON link."id" = snapshot."inviteLinkId"
+      CROSS JOIN LATERAL (SELECT CASE
+        WHEN link."memberLimit" > 0 AND snapshot."joinedCount" > link."memberLimit" THEN link."memberLimit"
+        ELSE snapshot."joinedCount" END AS "joined") AS credited
       WHERE
         snapshot."workspaceId" = ${workspaceId}
       GROUP BY currentLinks."adCampaignId", snapshot."syncedAt"
@@ -89,7 +95,7 @@ export async function loadCampaignListHistorySummaries(
   return new Map(
     campaignsWithLinks.map((campaign) => {
       const currentJoinedCount = campaign.inviteLinks.reduce(
-        (sum, link) => sum + Number(link.joinedCount || 0),
+        (sum, link) => sum + creditedJoins(Number(link.joinedCount || 0), link.memberLimit),
         0,
       );
       const currentRequestedCount = campaign.inviteLinks.reduce(
