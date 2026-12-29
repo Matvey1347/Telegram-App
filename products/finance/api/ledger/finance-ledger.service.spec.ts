@@ -209,6 +209,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
   });
   it('makes undo user-scoped and idempotent', async () => {
     const prisma = {
+      $transaction: jest.fn((callback) => callback(prisma)),
       financeTransaction: {
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         findFirst: jest.fn().mockResolvedValue(restoredTransaction),
@@ -234,6 +235,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
   });
   it('restores a just soft-deleted transaction without crossing profile boundaries', async () => {
     const prisma = {
+      $transaction: jest.fn((callback) => callback(prisma)),
       financeTransaction: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findFirst: jest.fn().mockResolvedValue(restoredTransaction),

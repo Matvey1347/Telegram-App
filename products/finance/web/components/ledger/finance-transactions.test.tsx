@@ -53,6 +53,25 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe("FinanceTransactions receipt detail", () => {
+  it("keeps undo available and explains an ongoing import", async () => {
+    vi.mocked(consumerFinanceApi.transactions).mockResolvedValue({ items: [{
+      id: "tx-1", accountId: "account-1", type: "EXPENSE", purpose: "ORDINARY",
+      amount: "5", currency: "USD", occurredAt: "2026-09-01T00:00:00.000Z", description: "Coffee",
+    }], nextCursor: null });
+    vi.mocked(consumerFinanceApi.deleteTransaction).mockResolvedValue({ deleted: true });
+    vi.mocked(consumerFinanceApi.undoTransaction)
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } } })
+      .mockRejectedValueOnce(new Error("expired"));
+    renderTransactions("browser");
+    fireEvent.click(await screen.findByRole("button", { name: "Delete transaction" }));
+    const undo = await screen.findByRole("button", { name: /undo/i });
+    fireEvent.click(undo);
+    expect(await screen.findByText("Import is in progress. Please try again in a minute.")).toBeInTheDocument();
+    await waitFor(() => expect(undo).toBeEnabled());
+    fireEvent.click(undo);
+    expect(await screen.findByText("This transaction can no longer be restored.")).toBeInTheDocument();
+  });
+
   it("starts account, category and history reads before any one resolves", async () => {
     let resolveAccounts!: (value: []) => void;
     let resolveCategories!: (value: []) => void;

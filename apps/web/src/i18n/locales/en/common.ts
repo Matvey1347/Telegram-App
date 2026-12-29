@@ -578,6 +578,8 @@ const common = {
     "An identical post is already scheduled for this channel at this time. Change the time or the text.",
   "telegramPosts.errors.sendUnconfirmed":
     "Telegram has not confirmed yet whether the current post was published. It was kept. Wait for the automatic check, then replace it.",
+  "telegramPosts.errors.missingUnproven": "Could not confirm the post is missing. Check Telegram and try again.",
+  "telegramPosts.errors.recoveryChanged": "The post is busy or changed. Refresh it and try again.",
   "telegramPosts.errors.scheduleInProgress":
     "This post is already being scheduled. Wait a minute and check the result.",
   "telegramPosts.errors.changedDuringScheduling":

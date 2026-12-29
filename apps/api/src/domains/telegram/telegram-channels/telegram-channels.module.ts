@@ -120,6 +120,10 @@ import { TelegramInviteSyncService } from './telegram-invite-sync.service';
 import { TelegramInviteLinkRegistrationService } from './telegram-invite-link-registration.service';
 import { TelegramInviteLinkMaintenanceService } from './telegram-invite-link-maintenance.service';
 import { TelegramInviteLinkCreatorService } from '@api/telegram/shared/invites/telegram-invite-link-creator.service';
+import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-jobs.module';
+import { TelegramChannelPostJobsController } from './telegram-channel-post-jobs.controller';
+import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
+import { TelegramPostScheduleBatchJob } from './telegram-post-schedule-batch-job';
 import { TelegramManagedPostBulkService } from './telegram-managed-post-bulk.service';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
 import { TelegramManagedPostEditTransportService } from './telegram-managed-post-edit-transport.service';
@@ -154,6 +158,8 @@ import { TelegramExpiredNativeDuplicateService } from './telegram-expired-native
 import { TelegramMissingNativeDuplicateService } from './telegram-missing-native-duplicate.service';
 import { TelegramLegacyWithdrawalService } from './telegram-legacy-withdrawal.service';
 import { TelegramManagedPostRecoveryController } from './telegram-managed-post-recovery.controller';
+import { TelegramMissingFutureRecoveryController } from './telegram-missing-future-recovery.controller';
+import { TelegramMissingFutureRecoveryService } from './telegram-missing-future-recovery';
 import { TelegramManagedPostScheduledResetService } from './telegram-managed-post-scheduled-reset.service';
 import { TelegramManagedPostReschedulerService } from './telegram-managed-post-rescheduler.service';
 import { TelegramManagedPostRecoverySnapshotService } from './telegram-managed-post-recovery-snapshot.service';
@@ -187,8 +193,10 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     forwardRef(() => AdCampaignsModule),
     OperationsNotificationsModule,
     AiModule,
+    WorkspaceJobsModule,
   ],
   controllers: [
+    TelegramChannelPostJobsController,
     TelegramProductionRecoveryTransportController,
     TelegramOperatorContractController,
     ChannelAvatarEmojiController,
@@ -205,6 +213,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramContentHypothesesController,
     TelegramUnifiedImportController,
     TelegramManagedPostRecoveryController,
+    TelegramMissingFutureRecoveryController,
     TelegramLegacyWithdrawalController,
     TelegramPostCalendarPlannerController,
     TelegramChannelBoundedReadsController,
@@ -316,6 +325,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostScheduledResetService,
     TelegramManagedPostReschedulerService,
     TelegramManagedPostRecoverySnapshotService,
+    TelegramMissingFutureRecoveryService,
     TelegramLegacyWithdrawalService,
     TelegramExpiredNativeDuplicateService,
     TelegramMissingNativeDuplicateService,
@@ -331,6 +341,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostSendJournalService,
     TelegramManagedPostDeliveryAlertsService,
     TelegramManagedPostPremiumEmojiRepairService,
+    TelegramPostScheduleBatchJob,
+    TelegramPostScheduleBatchAdmissionService,
     TelegramManagedPostBulkService,
     TelegramManagedPostMoveService,
     TelegramChannelInsightsService,
