@@ -43,11 +43,20 @@ export type CrossPromotionScheduleJobPorts = {
   notifyScheduled: (userId: string, planId: string) => Promise<unknown>;
   store: Pick<
     CrossPromotionPlanPlacementStore,
-    | 'schedulingState'
-    | 'saveDraftPlacements'
-    | 'holdsDraft'
-    | 'channelSummaries'
-  >;
+    'saveDraftPlacements' | 'holdsDraft' | 'channelSummaries'
+  > & {
+    schedulingState: (
+      workspaceId: string,
+      planId: string,
+    ) => Promise<
+      Omit<
+        Awaited<
+          ReturnType<CrossPromotionPlanPlacementStore['schedulingState']>
+        >,
+        'dto'
+      > & { dto: CreateCrossPromotionPlanDto }
+    >;
+  };
   /** Rejects with an HTTP error when the plan can no longer be scheduled. */
   validate: (dto: CreateCrossPromotionPlanDto) => Promise<unknown>;
   groups: Pick<TelegramSystemPostGroupsService, 'ensureMutualPromotionGroup'>;
@@ -148,6 +157,10 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
   async runFor(
     context: WorkspaceJobRunContext,
     mode: 'SCHEDULE' | 'PUBLISH_NOW' = 'SCHEDULE',
+    /** Other records to work on: one partner post of a started plan. */
+    records: Partial<
+      Pick<CrossPromotionScheduleJobPorts, 'store' | 'validate'>
+    > = {},
   ) {
     const { workspaceId } = context.job;
     return this.run(context, {
@@ -168,6 +181,7 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
         TelegramChannelsService,
         workspaceId,
       ),
+      ...records,
     });
   }
 
