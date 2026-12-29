@@ -23,9 +23,10 @@ vi.mock("@/lib/api", async (importOriginal) => {
     },
   };
 });
-vi.mock("@/components/features/workspace/member-select", () => ({
-  MemberSelect: ({ unassignedLabel = "Unassigned" }: { unassignedLabel?: string }) => <button type="button">{unassignedLabel}</button>,
-}));
+vi.mock("@/components/features/workspace/member-select", async () => {
+  const { Select } = await import("@/components/ui/select");
+  return { MemberSelect: ({ unassignedLabel = "Unassigned" }: { unassignedLabel?: string }) => <Select value="" onChange={() => undefined}><option value="">{unassignedLabel}</option></Select> };
+});
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({
     startOperation: () => ({ succeed: vi.fn(), fail: vi.fn() }),
@@ -81,7 +82,12 @@ describe("a leads creative", () => {
       expect(screen.getByText("Эмодзи")).toBeVisible();
     }
     expect(screen.getByRole("button", { name: "Добавить эмодзи" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Не назначен" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Участник: Не назначен" })).toBeVisible();
+  });
+  it("announces the field and value for member and category", () => {
+    form({ defaultIsLeads: true });
+    expect(screen.getByRole("button", { name: "Member: Unassigned" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Category: Leads" })).toBeVisible();
   });
   it("does not mark types as required when no client is selected", () => {
     form({ defaultIsLeads: true });

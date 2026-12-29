@@ -52,6 +52,12 @@ describe("label in the border of a field that stands alone", () => {
     expect(screen.getByRole("button", { name: "Channel: News" })).toBeVisible();
   });
 
+  it("announces the surrounding field label and selected value for both selectors", () => {
+    show(<><FormField label="Member" nameSelect><Select value="a" onChange={noop}><option value="a">Agent Test</option></Select></FormField><FormField label="Category" nameSelect><CustomSelect value="a" onChange={noop} options={[{ value: "a", label: "Own promo" }]} /></FormField></>);
+    expect(screen.getByRole("button", { name: "Member: Agent Test" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Category: Own promo" })).toBeVisible();
+  });
+
   it("keeps the size and place of the field in its row", () => {
     const root = show(<Input aria-label="Name" className="mt-2 max-w-xs flex-1 pl-9 sm:w-40" />);
     expect(root.firstElementChild).toHaveClass("mt-2", "max-w-xs", "flex-1", "sm:w-40");
