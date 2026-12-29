@@ -147,8 +147,8 @@ html[data-design="v2"] [data-entity-avatar="photo"] > div { display: none; }
   html[data-design="v2"] .nx-layer:not([data-menu])::backdrop { backdrop-filter: none; }
   /* 44 px to catch, 20 px in the layout: the title lets the finger through, the header buttons keep their taps. */
   html[data-design="v2"] .nx-menu-grab { display: grid; place-items: start center; flex: none; height: 44px; margin: -8px -16px -16px; padding-top: 16px; touch-action: none; }
-  html[data-design="v2"] .nx-layer[data-menu] .nx-head { pointer-events: none; }
-  html[data-design="v2"] .nx-layer[data-menu] .nx-head button { pointer-events: auto; }
+  html[data-design="v2"] .nx-head { pointer-events: none; }
+  html[data-design="v2"] .nx-head :is(button, fieldset > *) { pointer-events: auto; }
   html[data-design="v2"] .nx-menu-grab::before { content: ""; width: 38px; height: 4px; border-radius: 4px; background: var(--color-neutral-700); }
   html[data-design="v2"] .nx-sheet:has(> .nx-menu-grab[data-dragging]) { transition: none; }
   html[data-design="v2"] .nx-layer[data-menu] .nx-body { display: flex; overflow: hidden; }

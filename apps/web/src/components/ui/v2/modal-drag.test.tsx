@@ -5,8 +5,9 @@ import { Modal } from "./modal";
 
 function gesture(handle: HTMLElement) {
   handle.setPointerCapture = vi.fn();
-  return (type: string, y: number) => {
+  return (type: string, y: number, time = 1000) => {
     const event = new Event(type, { bubbles: true });
+    Object.defineProperty(event, "timeStamp", { value: time });
     Object.assign(event, { pointerId: 1, isPrimary: true, button: 0, clientY: y });
     fireEvent(handle, event);
   };
@@ -36,6 +37,10 @@ it("returns a short or cancelled gesture without dismissing the sheet", () => {
   pointer("pointerup", 20);
   expect(onClose).not.toHaveBeenCalled();
   expect(sheet.style.translate).toBe("");
+  pointer("pointerdown", 0, 1000);
+  pointer("pointermove", 60, 1300);
+  pointer("pointerup", 60, 1301);
+  expect(onClose).not.toHaveBeenCalled();
   pointer("pointerdown", 0);
   pointer("pointermove", 150);
   pointer("pointercancel", 150);
@@ -49,8 +54,8 @@ it("dismisses a short fast swipe and lets the owner keep the sheet open", () => 
   const sheet = screen.getByRole("heading", { name: "Sheet" }).closest("section")!;
   const pointer = gesture(sheet.querySelector<HTMLElement>(".nx-menu-grab")!);
   pointer("pointerdown", 0);
-  pointer("pointermove", 50);
-  pointer("pointerup", 50);
+  pointer("pointermove", 50, 1020);
+  pointer("pointerup", 50, 1021);
   expect(onClose).toHaveBeenCalledOnce();
   expect(sheet.style.translate).toBe("");
   expect(screen.getByText("Unsaved draft")).toBeVisible();

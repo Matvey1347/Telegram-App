@@ -14,7 +14,7 @@ type Props = Omit<ComponentProps<typeof import("../modal").Modal>, "size" | "all
 export function Modal({ open, onClose, title, closeLabel, headerAction, leadingHeaderAction, titleIcon,
   children, footer, loading, allowCloseWhileLoading, readOnlyReason, stableHeight, anchor }: Props) {
   const ref = useRef<HTMLDialogElement>(null), id = useId();
-  const drag = useRef<{ id: number; start: number; time: number } | null>(null);
+  const drag = useRef<{ id: number; start: number; last: number; time: number; velocity: number } | null>(null);
   const backdropPress = useRef(false);
   const locked = loading || !!readOnlyReason;
   const i18n = useOptionalI18n();
@@ -42,6 +42,7 @@ export function Modal({ open, onClose, title, closeLabel, headerAction, leadingH
     // The browser picks the header's close button, which then looks already chosen; the window itself is the neutral start.
     else if (document.activeElement === panel.querySelector(".nx-head > button")) panel.focus({ preventScroll: true });
     return () => {
+      drag.current = null;
       window.removeEventListener("resize", place);
       dialog.close();
       unlock();
@@ -51,11 +52,11 @@ export function Modal({ open, onClose, title, closeLabel, headerAction, leadingH
   const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (drag.current?.id !== event.pointerId) return;
     const distance = event.clientY - drag.current.start;
-    const elapsed = Math.max(1, performance.now() - drag.current.time);
+    const velocity = event.timeStamp - drag.current.time < 100 ? drag.current.velocity : 0;
     drag.current = null;
     event.currentTarget.removeAttribute("data-dragging");
     event.currentTarget.parentElement?.style.removeProperty("translate");
-    if (event.type === "pointerup" && (distance > 85 || (distance > 30 && distance / elapsed > 0.6))) close();
+    if (event.type === "pointerup" && (distance > 85 || (distance > 30 && velocity > 0.6))) close();
   };
   if (!open) return null;
   return <FieldLabelScope labelled={false}><dialog ref={ref} className="nx-layer" aria-labelledby={id} data-menu={anchor ? true : undefined}
@@ -90,13 +91,17 @@ export function Modal({ open, onClose, title, closeLabel, headerAction, leadingH
     <section className="nx-sheet outline-none" tabIndex={-1} data-tall={stableHeight} aria-busy={loading}>
       <div className="nx-menu-grab" aria-hidden="true"
         onPointerDown={event => {
-          if (!event.isPrimary || event.button !== 0) return;
-          drag.current = { id: event.pointerId, start: event.clientY, time: performance.now() };
+          if (!event.isPrimary || event.button !== 0 || (loading && !allowCloseWhileLoading)) return;
+          drag.current = { id: event.pointerId, start: event.clientY, last: event.clientY, time: event.timeStamp, velocity: 0 };
           event.currentTarget.setPointerCapture(event.pointerId);
           event.currentTarget.setAttribute("data-dragging", "");
         }}
         onPointerMove={event => {
           if (drag.current?.id !== event.pointerId) return;
+          const now = event.timeStamp;
+          drag.current.velocity = (event.clientY - drag.current.last) / Math.max(1, now - drag.current.time);
+          drag.current.last = event.clientY;
+          drag.current.time = now;
           const distance = Math.max(0, event.clientY - drag.current.start);
           event.currentTarget.parentElement?.style.setProperty("translate", `0 ${distance}px`);
         }}
