@@ -194,6 +194,15 @@ identical SUCCESS metadata is suppressed while failures remain auditable.
 Scheduled batch success is represented by its task run summary, not a
 per-channel PostgreSQL INFO log.
 
+### Placement search
+
+The scheduled daily analytics run looks for our links in partner channels
+(R109): at most ten campaigns and mutual promotions of the last three days, 15
+seconds of reading each. It has no timer of its own, and with nothing placed
+lately it makes two database reads and no Telegram request. It prefers an
+account that does not publish, stops after FLOOD_WAIT, and yields to an MTProto
+publication within five minutes; the next daily run looks for the rest.
+
 ### Telegram invite-link catalog sync
 
 `telegram.invite_links.sync` runs daily at 23:00 Europe/Warsaw (editable), before the midnight channel full sync, so links created

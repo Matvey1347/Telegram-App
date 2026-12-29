@@ -712,3 +712,90 @@ describe('PromosService.update', () => {
     });
   });
 });
+
+describe('a promo keeps a post or the reason it has none', () => {
+  const media = [{ kind: 'PHOTO', url: 'https://cdn.test/1.jpg' }];
+  const run = (stored: Record<string, unknown> = {}) => {
+    const row = {
+      id: 'promo-1',
+      workspaceId: 'workspace-1',
+      title: 'Promo',
+      isLeads: false,
+      isClient: false,
+      leadTypes: [],
+      text: '',
+      imageData: null,
+      imageUrls: [],
+      mediaItems: [],
+      buttonRows: [],
+      ...stored,
+    };
+    const write = jest.fn((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ ...row, ...args.data }),
+    );
+    const prisma = {
+      promo: {
+        findFirst: jest.fn().mockResolvedValue(row),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(row),
+        create: write,
+        update: write,
+      },
+      $queryRaw: jest.fn(),
+      $transaction: (change: (tx: unknown) => unknown) => change(prisma),
+    };
+    const service = new PromosService(
+      prisma as never,
+      {
+        resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
+        resolveAssignedMemberId: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace-1',
+          assignedMemberId: null,
+        }),
+      } as never,
+      {} as never,
+    );
+    const plan = () => write.mock.calls.at(-1)![0].data.postPlan;
+    return {
+      created: async (dto: object) => {
+        await service.create('user-1', { title: 'Promo', ...dto });
+        return plan();
+      },
+      updated: async (dto: object) => {
+        await service.update('user-1', 'promo-1', dto);
+        return plan();
+      },
+    };
+  };
+
+  it('saves the answer of a promo without a post, and none for one that gave no answer', async () => {
+    const { created } = run();
+    expect(await created({ text: '', postPlan: 'NONE' })).toBe('NONE');
+    expect(await created({ postPlan: 'LATER' })).toBe('LATER');
+    expect(await created({ text: '' })).toBeUndefined();
+  });
+
+  it('drops the answer when a post comes with it', async () => {
+    const { created } = run();
+    expect(await created({ text: 'Post', postPlan: 'NONE' })).toBeNull();
+    expect(await created({ mediaItems: media, postPlan: 'NONE' })).toBeNull();
+  });
+
+  it('drops the saved answer when an edit brings a post, and keeps it through a rename', async () => {
+    const { updated } = run({ postPlan: 'NONE' });
+    expect(await updated({ text: 'Post' })).toBeNull();
+    expect(await updated({ imageUrls: ['https://cdn.test/1.jpg'] })).toBeNull();
+    expect(await updated({ title: 'New' })).toBeUndefined();
+    expect(await updated({ postPlan: 'LATER' })).toBe('LATER');
+  });
+
+  it('does not accept an answer for a promo whose post stays', async () => {
+    expect(
+      await run({ text: 'Post' }).updated({ postPlan: 'NONE' }),
+    ).toBeNull();
+    const pictured = run({ imageData: 'https://cdn.test/old.jpg' });
+    expect(await pictured.updated({ postPlan: 'NONE' })).toBeNull();
+    expect(
+      await pictured.updated({ text: '', imageUrls: [], postPlan: 'NONE' }),
+    ).toBe('NONE');
+  });
+});

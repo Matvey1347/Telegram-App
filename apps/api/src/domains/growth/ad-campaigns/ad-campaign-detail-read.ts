@@ -226,20 +226,15 @@ export class AdCampaignDetailRead {
       });
     }
     if (!row) throw new NotFoundException('Campaign not found');
-    const campaignJoinedCount = Array.isArray(row.inviteLinks)
-      ? row.inviteLinks.reduce(
-          (sum: number, link: any) => sum + Number(link.joinedCount || 0),
-          0,
-        )
-      : Number(row.joinedCount || row.analytics?.joinedCount || 0);
+    // Activation is a share of the joins the card shows: windows and limits applied.
+    const { analytics, hasInviteWindows } = await campaignDetailMetrics(this.prisma, row);
     const admissionViewAnalytics =
       await this.admission.preloadAdmissionViewAnalytics(
         workspaceId,
         [row.id],
         30,
-        new Map([[row.id, campaignJoinedCount]]),
+        new Map(analytics.joinedCount == null ? [] : [[row.id, analytics.joinedCount]]),
       );
-    const { analytics, hasInviteWindows } = await campaignDetailMetrics(this.prisma, row);
     const campaign = await this.shapeCampaign(
       row,
       analytics,

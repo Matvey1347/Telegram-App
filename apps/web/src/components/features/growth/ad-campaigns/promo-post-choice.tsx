@@ -8,9 +8,10 @@ import { SendPostButton } from "@/components/features/telegram/post-choice/send-
 import { usePostChoiceBot } from "@/components/features/telegram/post-choice/use-post-choice-bot";
 import type { TelegramChannel, telegramSystemBotApi } from "@/lib/api";
 import { extractAutoPrefilledPostTitle } from "@/lib/features/telegram/telegram-post-title";
+import { useI18n } from "@/providers/i18n-provider";
 import type { ReusablePromoPost } from "./promo-invite-template";
 
-const SOURCES: readonly PostSource[] = ["bot", "write", "later"];
+const SOURCES: readonly PostSource[] = ["bot", "write", "later", "none"];
 /** Leaving a saved post for later would erase it, and a promo of a bot is never saved without a post. */
 const NEEDED_SOURCES: readonly PostSource[] = ["bot", "write"];
 
@@ -36,6 +37,7 @@ export function PromoPostChoice({ owner, scope, needed, value, rendered, title, 
   /** Gets what ends the wait for the bot: a change made there is an answer too. */
   below: (stopWaiting: () => void) => ReactNode;
 }) {
+  const { t } = useI18n();
   const connected = connectionLoading ? null : connection?.connected;
   const bot = usePostChoiceBot({
     workspaceId: connection?.currentWorkspaceId, botUsername: connection?.botUsername, connected, context: "Promo", scope: `${scope}:${owner}`, wholeRow: owner,
@@ -50,6 +52,6 @@ export function PromoPostChoice({ owner, scope, needed, value, rendered, title, 
   useEffect(() => { cancel.current = bot.cancel; });
   useEffect(() => () => cancel.current(), []);
   const shown: TelegramSystemBotPostDraft = { ...rendered, title: title.trim() || "Promo", plainText: rendered.plainText ?? undefined, formattedHtml: rendered.formattedHtml ?? undefined };
-  return <div className="max-w-2xl"><PostChoice owner={owner} bot={askingBot} sources={needed ? NEEDED_SOURCES : SOURCES} value={bot.waitingFor === owner ? withSource(value, "bot") : value} onChange={onChange} channel={channel ?? {}} channelId={channel?.id}
+  return <div className="max-w-2xl"><PostChoice owner={owner} bot={askingBot} sources={needed ? NEEDED_SOURCES : SOURCES} hints={{ none: t("postChoice.promoNoneHint") }} value={bot.waitingFor === owner ? withSource(value, "bot") : value} onChange={onChange} channel={channel ?? {}} channelId={channel?.id}
     preview={shown} underPreview={value.draft && <SendPostButton connected={connected === true} draft={shown} />} below={<div className="pt-3">{below(() => bot.cancel(owner))}</div>} /></div>;
 }

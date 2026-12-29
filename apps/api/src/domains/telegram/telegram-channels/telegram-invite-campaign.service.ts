@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { sumInviteLinkJoinedSubscribers } from '../../../common/analytics/invite-link-metrics';
+import { creditedJoins } from '../../../common/analytics/invite-link-metrics';
 import { ensureDefaultCampaignInviteWindows } from '../../growth/ad-campaigns/ad-campaign-invite-window-sync';
 import { rememberLinkOwners } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -95,9 +95,12 @@ export class TelegramInviteCampaignService {
     const links = await this.prisma.telegramInviteLink.findMany({
       // A historic link of another workspace never feeds this campaign.
       where: { adCampaignId: campaignId, workspaceId },
-      select: { joinedCount: true, requestedCount: true },
+      select: { joinedCount: true, memberLimit: true },
     });
-    const joinedCount = sumInviteLinkJoinedSubscribers(links);
+    const joinedCount = links.reduce(
+      (sum, link) => sum + creditedJoins(link.joinedCount, link.memberLimit),
+      0,
+    );
     return this.prisma.adCampaign.update({
       where: { id: campaign.id },
       data: {

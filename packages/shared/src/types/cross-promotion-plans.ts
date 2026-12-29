@@ -92,6 +92,8 @@ export type CrossPromotionPendingPlacement =
   Omit<CrossPromotionPendingPlacementInput, "clientId"> & {
     id: string;
     createdAt: string;
+    /** Workspace channel names for this pending publication, keyed by id. */
+    channelTitles?: Record<string, string>;
   };
 
 /** POST cross-promotion-plans/:id/pending-placements/:pendingId/publication */

@@ -58,6 +58,28 @@ describe("appearance", () => {
     expect(root.hasAttribute("data-theme")).toBe(false);
   });
 
+  it("keeps the light status bar legible on older installed iPhone apps", () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_7 like Mac OS X)", standalone: true });
+    applyAppearance({ design: "v2", theme: "light" });
+    expect(root.dataset.legacyIosStatusBar).toBe("true");
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPad; CPU OS 17_7 like Mac OS X)", standalone: true });
+    applyAppearance({ design: "v2", theme: "light" });
+    expect(root.dataset.legacyIosStatusBar).toBe("true");
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/27.2 Mobile Safari/604.1", standalone: true });
+    new Function(appearanceScript({ design: "v2", theme: "light" }))();
+    expect(root.dataset.legacyIosStatusBar).toBeUndefined();
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Mobile/15E148", standalone: true });
+    vi.stubGlobal("CSS", { supports: (property: string, value: string) => property === "position-area" && value === "top" });
+    applyAppearance({ design: "v2", theme: "light" });
+    expect(root.dataset.legacyIosStatusBar).toBeUndefined();
+    vi.stubGlobal("CSS", { supports: () => false });
+    applyAppearance({ design: "v2", theme: "light" });
+    expect(root.dataset.legacyIosStatusBar).toBe("true");
+    applyAppearance({ design: "classic", theme: "light" });
+    expect(root.dataset.legacyIosStatusBar).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
   it("applies the same state before paint, following the system theme", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     expect(appearanceScript({ design: "classic", theme: "system" })).toBe("");

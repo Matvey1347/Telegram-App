@@ -45,10 +45,10 @@ import { adsSectionHeader } from "./ads-section-header";
 import {
   useCrossPromotionPublishNowJob,
   useCrossPromotionUpdatePublicationsJob,
+  useCrossPromotionRemovalJob,
   useCrossPromotionResumeJob,
 } from "./use-cross-promotion-schedule-job";
 import { useAppToast } from "@/providers/toast-provider";
-import { useModalAction } from "@/hooks/use-modal-action";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
 import {
@@ -108,8 +108,8 @@ function CrossPromotionPlansContent({
       queryKey: telegramPublicationScheduleKeys.calendarRoot(),
     });
   const { pushToast } = useAppToast();
-  const deleteAction = useModalAction();
   const resumeJob = useCrossPromotionResumeJob();
+  const removalJob = useCrossPromotionRemovalJob();
   const publishNowJob = useCrossPromotionPublishNowJob();
   const updatePublicationsJob = useCrossPromotionUpdatePublicationsJob();
   const [folderFlow, setFolderFlow] = useState<PromotionFolderFlow | null>(() => {
@@ -350,21 +350,18 @@ function CrossPromotionPlansContent({
     },
   });
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => crossPromotionPlansApi.remove(id),
-    onSuccess: ({ id }) => {
+    mutationFn: (id: string) => removalJob(id),
+    // The card shows the job at work and goes when the job has ended.
+    onSuccess: (job, id) => {
       qc.setQueryData<CrossPromotionPlan[]>(
         crossPromotionPlanKeys.combined,
-        (current) => current?.filter((plan) => plan.id !== id) ?? [],
+        (current) => job.status === "SUCCEEDED"
+          ? current?.filter((plan) => plan.id !== id)
+          : current?.map((plan) => plan.id === id ? { ...plan, activeJob: job } : plan),
       );
-      void Promise.all([
-        qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
-        qc.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
-        refreshCalendar(),
-        qc.invalidateQueries({
-          queryKey: telegramChannelKeys.trafficAttributions(),
-        }),
-      ]);
     },
+    // Progress and outcome are the job's toast; a refusal has only this.
+    onError: (error) => pushToast(error.message, "error"),
   });
   const dismissPendingMutation = useMutation({
     mutationFn: ({ plan, pending }: { plan: CrossPromotionPlan; pending: CrossPromotionPendingPlacement }) => crossPromotionPlansApi.dismissPending(plan.id, pending.id, tx("Publication removed")),
@@ -604,8 +601,9 @@ function CrossPromotionPlansContent({
         entityName={deletePlan?.title ?? tx("mutual promotion")}
         description={tx("Linked scheduled or published Telegram posts will be removed before this promotion is deleted.")}
         onConfirm={async () => {
-          if (!deletePlan) return;
-          await deleteAction.run(() => deleteMutation.mutateAsync(deletePlan.id), { rethrow: true });
+          if (deletePlan) await deleteMutation.mutateAsync(deletePlan.id);
+          // Not "Deleted" yet: the job tells when it is.
+          return false;
         }}
       />
       <ConfirmActionModal

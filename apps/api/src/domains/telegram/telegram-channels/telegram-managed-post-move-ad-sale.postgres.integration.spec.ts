@@ -576,6 +576,7 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
                   ...sales,
                   deletePublishedPlacement: jest.fn(),
                   telegramManagedPostPublicationService: {
+                    settleNativeCancellation: async () => 'STANDS',
                     cancelScheduledManagedPost: async () => {
                       await db.telegramManagedPost.update({
                         where: { id: soldPost.id },

@@ -150,7 +150,7 @@ function orderSql(sort: AdCampaignQueryDto['sort']) {
       sort === 'joined_asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
     return Prisma.sql`(SELECT CASE WHEN COUNT(*) = 0 THEN campaign."joinedCount"
       WHEN COUNT(*) FILTER (WHERE w."id" IS NOT NULL AND w."joinedCount" IS NULL) > 0 THEN NULL
-      ELSE SUM(CASE WHEN w."id" IS NULL THEN link."joinedCount" ELSE w."joinedCount" END) END
+      ELSE SUM(LEAST(CASE WHEN w."id" IS NULL THEN link."joinedCount" ELSE w."joinedCount" END, CASE WHEN link."memberLimit" > 0 THEN link."memberLimit" END)) END
       FROM "TelegramInviteLink" link LEFT JOIN "AdCampaignInviteLinkWindow" w
         ON w."adCampaignId" = campaign."id" AND w."inviteLinkId" = link."id"
         AND EXISTS (SELECT 1 FROM "AdCampaign" c WHERE c.id = w."adCampaignId" AND ${effectiveWindowSql})

@@ -3,6 +3,14 @@ function toCount(value: unknown) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/**
+ * Joins a link may credit to its campaign. Telegram admits at most memberLimit
+ * people through a link, so anything above it is stale or pre-ad noise.
+ */
+export function creditedJoins(joined: number, memberLimit: number | null | undefined) {
+  return memberLimit && memberLimit > 0 ? Math.min(joined, memberLimit) : joined;
+}
+
 export function inviteLinkJoinedSubscribers(
   link:
     | {

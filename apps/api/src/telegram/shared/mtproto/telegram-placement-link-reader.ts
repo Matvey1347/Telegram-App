@@ -19,6 +19,8 @@ export type TelegramPlacementChannelPosts = {
   channelTitle?: string;
   channelUsername?: string;
   matches: Array<{ messageId: number; messageDate: Date }>;
+  /** Telegram asked to wait while reading this channel. */
+  flooded?: boolean;
 };
 
 export type TelegramPlacementReadParams = {
@@ -90,7 +92,7 @@ function postLinkKeys(post: PlacementPost): Array<string | null> {
 }
 
 /**
- * One bounded, user-initiated read of recent channel posts that carry one of
+ * One bounded read of recent channel posts that carry one of
  * the links. Never joins a channel, and a missing match proves nothing.
  */
 export function readTelegramPlacementPosts(
@@ -120,7 +122,7 @@ export function readTelegramPlacementPosts(
         let pages = 0;
         try {
           const { entity } = await context.withTimeout(
-            context.resolveStoredChannel(client, channel, true),
+            context.resolveStoredChannel(client, channel, true, true),
             CALL_MS,
             'Telegram placement channel lookup',
           );
@@ -153,6 +155,7 @@ export function readTelegramPlacementPosts(
         } catch (error) {
           result.status = pages ? 'PARTIAL' : 'UNAVAILABLE';
           flooded = getTelegramFloodWaitSeconds(error) !== null;
+          if (flooded) result.flooded = true;
         }
       }
       return results;

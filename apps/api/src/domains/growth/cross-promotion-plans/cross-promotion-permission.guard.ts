@@ -58,6 +58,8 @@ export class CrossPromotionPermissionGuard implements CanActivate {
         const plan = policy.folder
           ? await this.prisma.mutualPromotionFolder.findFirst(args)
           : await this.prisma.crossPromotionPlan.findFirst(args);
+        if (!plan && !policy.folder && (await this.removed(args.where, userId)))
+          continue;
         if (plan?.createdByUserId !== userId)
           throw new ForbiddenException(
             'Insufficient workspace ownership permission',
@@ -65,5 +67,24 @@ export class CrossPromotionPermissionGuard implements CanActivate {
       }
     }
     return true;
+  }
+
+  /** The author of a finished removal may ask for it again: not an intruder. */
+  private async removed(
+    { id, workspaceId }: { id: string; workspaceId: string },
+    actorUserId: string,
+  ) {
+    const job = await this.prisma.workspaceJob.findFirst({
+      where: {
+        workspaceId,
+        actorUserId,
+        kind: 'cross_promotion.remove',
+        subjectType: 'CROSS_PROMOTION_PLAN',
+        subjectId: id,
+        status: 'SUCCEEDED',
+      },
+      select: { id: true },
+    });
+    return Boolean(job);
   }
 }
