@@ -33,3 +33,21 @@ it("keeps each promo and link attached to its own row for the same channel", asy
     { target: { promoId: "p2" }, post: { text: "Text of p2 https://t.me/+two" } },
   ]);
 });
+
+it("sends the old request shape for a unique channel with a local row key", async () => {
+  vi.spyOn(telegramAdSalesApi, "listProductsByChannels").mockResolvedValue({});
+  const post = { title: "", text: "Partner post", imageUrls: [], buttonRows: [] };
+  const legacyTarget = { telegramChannelId: "own", promoId: "p1", inviteLinkId: "l1" };
+  const draft = { title: "VP", publisherIds: ["own"], partnerIds: [], post, date: "2031-01-11", time: "12:00", targets: [{ ...legacyTarget, clientId: "local-row" }], outboundMode: "PROMO", publisherSettings: { formatIds: {}, times: {} } };
+  const initial = { id: "draft", kind: "DIRECT_MUTUAL", status: "DRAFT", title: "VP", scheduledAt: "2031-01-11T12:00:00Z", publisherChannelIds: ["own"], targets: [legacyTarget], publicationPost: { ...post, formDraft: draft }, placementPostIds: [] } as unknown as CrossPromotionPlan;
+  const onSubmit = vi.fn().mockResolvedValue(undefined);
+  renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <CrossPromotionPlanModal open kind="DIRECT_MUTUAL" initial={initial} mode="edit" channels={[{ id: "own", title: "Own" } as never]} networks={[]} loading={false} saving={false}
+      onClose={vi.fn()} onSaveDraft={vi.fn()} onSubmit={onSubmit} />
+  </QueryClientProvider>);
+  await waitFor(() => { fireEvent.click(screen.getByRole("button", { name: "Submit" })); expect(onSubmit).toHaveBeenCalled(); });
+  const body = onSubmit.mock.calls[0][0];
+  expect(body.targets).toEqual([legacyTarget]);
+  expect(body.publicationPost.partnerPublications).toMatchObject([{ id: "partner-1", target: legacyTarget }]);
+  expect(body.publicationPost.partnerPublications[0].target).not.toHaveProperty("clientId");
+});

@@ -1,4 +1,5 @@
 import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan, TelegramSystemBotPostDraft, UpdateCrossPromotionPlanDetails } from "@telegram-system/shared";
+import { wirePromotionTargets } from "./cross-promotion-wire-targets";
 
 export function publicationEditDetails(plan: CrossPromotionPlan, payload: CreateCrossPromotionPlanPayload): UpdateCrossPromotionPlanDetails {
   const direct = payload.kind === "DIRECT_MUTUAL";
@@ -10,7 +11,7 @@ export function publicationEditDetails(plan: CrossPromotionPlan, payload: Create
     ...(payload.publicationPost.iconId !== plan.publicationPost.iconId ? { iconId: payload.publicationPost.iconId } : {}),
     advertiserId: payload.advertiserId,
     partnerTelegramUsername: payload.partnerTelegramUsername,
-    ...(direct && (promotionTargetsChanged(plan, payload.targets) || sourceChanged) ? { targets: payload.targets } : {}),
+    ...(direct && (promotionTargetsChanged(plan, payload.targets) || sourceChanged) ? { targets: wirePromotionTargets(payload.targets, plan.targets) } : {}),
     ...(sourceChanged ? { partnerPostSource: mode } : {}),
     ...(postChanged ? { partnerPublicationPost: payload.publicationPost.partnerPublicationPost } : {}),
   };
@@ -18,9 +19,10 @@ export function publicationEditDetails(plan: CrossPromotionPlan, payload: Create
 
 /** Local ids for old duplicate rows are not themselves a tracking edit. */
 export function promotionTargetsChanged(plan: CrossPromotionPlan | null | undefined, targets: CreateCrossPromotionPlanPayload["targets"]) {
-  const comparable = targets.map((target) => {
+  const comparable = wirePromotionTargets(targets, plan?.targets ?? []).map((target) => {
     if (!target.clientId?.startsWith("legacy-") || plan?.targets.some((saved) => saved.clientId === target.clientId)) return target;
-    const { clientId: _temporaryId, ...persisted } = target;
+    const persisted = { ...target };
+    delete persisted.clientId;
     return persisted;
   });
   return JSON.stringify(comparable) !== JSON.stringify(plan?.targets ?? []);

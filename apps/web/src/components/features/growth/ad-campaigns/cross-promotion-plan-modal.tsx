@@ -29,6 +29,7 @@ import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
 import { FORMATS_LOADING_FALLBACK, savePartialProblem, summarizeSaveReport } from "./cross-promotion-save-report";
 import { hasInlineButtons, postFingerprint, promotionScheduleChanged, promotionTargetsChanged } from "./cross-promotion-edit-changes";
+import { wirePromotionTargets } from "./cross-promotion-wire-targets";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import type { StepProblem } from "@/components/ui/v2/step-window";
@@ -431,9 +432,10 @@ export function CrossPromotionPlanModal({
       ].flatMap((item) => {
         return item.deleteAt ? [new Date(item.deleteAt)] : [];
       });
+      const wireTargets = wirePromotionTargets(targets, initial?.targets ?? []);
       const partnerPending = allowPending && outboundMode === "PROMO"
         ? targets.filter(isExplicitPartnerLater).map((target) => ({
-          clientId: `partner-${target.clientId ?? target.telegramChannelId}`, side: "PARTNER" as const,
+          clientId: `partner-${wireTargets[targets.indexOf(target)]?.clientId ?? target.telegramChannelId}`, side: "PARTNER" as const,
           targetChannelId: target.telegramChannelId, placements: [],
         })) : [];
       const targetEntries = kind === "OWN_CHANNELS"
@@ -441,7 +443,9 @@ export function CrossPromotionPlanModal({
         : targets.map((target, index) => ({ target, index }))
           .filter(({ target }) => !(allowPending && outboundMode === "PROMO" && isExplicitPartnerLater(target)))
           .map(({ target: { partnerPostLater: _later, ...target }, index }) => ({ target, index }));
-      const configuredTargets = targetEntries.map(({ target }) => target);
+      const configuredTargets = kind === "OWN_CHANNELS"
+        ? wirePromotionTargets(targetEntries.map(({ target }) => target), initial?.targets ?? [])
+        : targetEntries.map(({ index }) => wireTargets[index]);
       const payload = {
         kind,
         advertiserId: kind === "DIRECT_MUTUAL" ? advertiserId : null,
@@ -471,8 +475,8 @@ export function CrossPromotionPlanModal({
                   )
                 : outboundPost);
             return {
-              id: previous?.id ?? (target.clientId ? `partner-${target.clientId}` : `partner-${index + 1}`),
-              target,
+              id: previous?.id ?? (configuredTargets[index]?.clientId ? `partner-${configuredTargets[index].clientId}` : `partner-${index + 1}`),
+              target: configuredTargets[index],
               post: generated,
               placements: partnerPlacements,
             };
@@ -582,7 +586,7 @@ export function CrossPromotionPlanModal({
       if (advertiserId) setPartnerAdvertiserId(advertiserId);
       await onUpdateDetails({
         title: effectiveTitle,
-        ...(trackingChanged || sourceChanged ? { targets } : {}),
+        ...(trackingChanged || sourceChanged ? { targets: wirePromotionTargets(targets, initial?.targets ?? []) } : {}),
         ...(sourceChanged ? { partnerPostSource: outboundMode } : {}),
         ...(customPostChanged ? { partnerPublicationPost: outboundPost } : {}),
         ...(iconId !== (initial?.publicationPost.iconId ?? null) ? { iconId } : {}),
