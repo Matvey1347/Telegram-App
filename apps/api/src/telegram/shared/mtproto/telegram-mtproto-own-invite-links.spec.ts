@@ -223,7 +223,7 @@ describe('invite links of an admin without owner rights', () => {
     );
   });
 
-  it('keeps the link and stops paging when its creator photo times out', async () => {
+  it('continues paging without a creator photo when the photo download times out', async () => {
     let activePages = 0;
     const creator = new Api.User({
       id: BigInt(101) as never,
@@ -234,7 +234,7 @@ describe('invite links of an admin without owner rights', () => {
       if (revoked) return Promise.resolve({ invites: [], users: [], count: 0 });
       activePages += 1;
       return Promise.resolve({
-        invites: [ownLink('https://t.me/+first')],
+        invites: [ownLink(activePages === 1 ? 'https://t.me/+first' : 'https://t.me/+second')],
         users: [creator],
         count: 2,
       });
@@ -243,12 +243,28 @@ describe('invite links of an admin without owner rights', () => {
       new Error('Telegram profile photo download timed out'),
     );
     const result = await collect();
-    expect(result.links.map((link) => link.url)).toContain(
-      'https://t.me/+first',
-    );
-    expect(result.warnings).toEqual(
+    expect(result.links.map((link) => link.url)).toEqual([
+      'https://t.me/+first', 'https://t.me/+second',
+    ]);
+    expect(result.links[0]?.creatorPhotoUrl).toBeNull();
+    expect(result.warnings).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/^INVITE_READ_TIMEOUT/)]),
     );
+    expect(activePages).toBe(2);
+  });
+
+  it('stops reading after a creator photo hits FLOOD_WAIT', async () => {
+    const creator = new Api.User({ id: BigInt(101) as never, self: true });
+    let activePages = 0;
+    const { collect, session } = connect((revoked) => {
+      if (revoked) return Promise.resolve({ invites: [], users: [], count: 0 });
+      activePages += 1;
+      return Promise.resolve({ invites: [ownLink('https://t.me/+first')], users: [creator], count: 2 });
+    });
+    session.downloadProfilePhoto.mockRejectedValue(telegramError('FLOOD_WAIT_42'));
+    const result = await collect();
+    expect(result.links.map((link) => link.url)).toContain('https://t.me/+first');
+    expect(result.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^FLOOD_WAIT_42/)]));
     expect(activePages).toBe(1);
   });
 
@@ -267,7 +283,7 @@ describe('invite links of an admin without owner rights', () => {
     expect(result.links.map((link) => link.url)).toContain(
       'https://t.me/+kept',
     );
-    expect(result.warnings).toEqual(
+    expect(result.warnings).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/^INVITE_READ_TIMEOUT/)]),
     );
   });
@@ -292,7 +308,7 @@ describe('invite links of an admin without owner rights', () => {
       'https://t.me/+first',
     );
     expect(result.warnings).toEqual(
-      expect.arrayContaining([expect.stringMatching(/^INVITE_READ_TIMEOUT/)]),
+      expect.arrayContaining([expect.stringMatching(/^INVITE_READ_TIMEOUT:.*exported chat invites/)]),
     );
     expect(readsAfterTimeout).toBe(0);
     const calls = session.invoke.mock.calls;
@@ -323,7 +339,7 @@ describe('invite links of an admin without owner rights', () => {
     );
   });
 
-  it('keeps earlier owner links when the next admin photo times out', async () => {
+  it('continues to the next admin when their photo times out', async () => {
     const { collect, session } = connect(
       (revoked) =>
         Promise.resolve({
@@ -342,7 +358,7 @@ describe('invite links of an admin without owner rights', () => {
     expect(result.links.map((link) => link.url)).toContain(
       'https://t.me/+kept',
     );
-    expect(result.warnings).toEqual(
+    expect(result.warnings).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/^INVITE_READ_TIMEOUT/)]),
     );
   });

@@ -347,7 +347,12 @@ export class TelegramMtprotoInviteAdminReader {
         offsetDate,
         offsetLink,
       }).catch((error: unknown) => {
-        readPass.record(error);
+        const stop = readPass.record(error);
+        if (stop?.kind === 'timeout') {
+          params.warnings.push(
+            'INVITE_READ_TIMEOUT: Telegram exported chat invites request timed out.',
+          );
+        }
         if (!pagesLoaded) throw error;
         const floodSeconds = getTelegramFloodWaitSeconds(error);
         params.warnings.push(

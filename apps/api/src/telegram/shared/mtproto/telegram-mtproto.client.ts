@@ -338,7 +338,7 @@ export class TelegramMtprotoClient {
       return `data:image/jpeg;base64,${photo.toString('base64')}`;
     } catch (error) {
       const stopped = stopInviteReadOnTimeout ? inviteReadStop(error) : null;
-      if (stopped) throw stopped;
+      if (stopped?.kind === 'flood') throw stopped;
       return null;
     }
   }
