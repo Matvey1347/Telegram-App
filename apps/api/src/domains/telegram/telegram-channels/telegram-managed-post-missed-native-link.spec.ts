@@ -8,6 +8,8 @@ const url = 'https://t.me/c/3976683330/8657';
 function setup(
   options: {
     missed?: number;
+    plans?: number;
+    pendingPlacements?: number;
     message?: Record<string, unknown> | null;
     updateError?: unknown;
   } = {},
@@ -37,7 +39,12 @@ function setup(
         ? { text: 'Листівки 💕', hasMedia: true, postDate }
         : options.message,
     );
+  const countPlans = jest.fn().mockResolvedValue(options.plans ?? 0);
   const prisma = {
+    crossPromotionPlan: { count: countPlans },
+    crossPromotionPendingPlacement: {
+      count: jest.fn().mockResolvedValue(options.pendingPlacements ?? 0),
+    },
     telegramManagedPost: {
       findFirst: jest.fn().mockResolvedValue(post),
       findUnique: jest.fn().mockResolvedValue(post),
@@ -76,12 +83,12 @@ function setup(
   );
   const link = () =>
     service.setManagedPostTelegramUrl('user', 'channel', 'post', url);
-  return { link, update, count, findMessage };
+  return { link, update, count, countPlans, findMessage };
 }
 
 describe('linking a missed native schedule to its published message', () => {
   it('marks the post published at the time the message went out', async () => {
-    const { link, update, count, findMessage } = setup();
+    const { link, update, count, countPlans, findMessage } = setup();
 
     await link();
 
@@ -101,6 +108,10 @@ describe('linking a missed native schedule to its published message', () => {
       status: 'SCHEDULED',
       scheduleMode: 'TELEGRAM_NATIVE',
       telegramRemoteStatus: 'MISSING',
+      text: '[Листівки](https://t.me/+invite) ![💕](tg://emoji?id=1)',
+      // An auto-delete timer would remove the message from the channel.
+      deleteAfterHours: null,
+      deleteAt: null,
       deliveryClaimOwner: null,
       deliveryAttemptCount: 0,
       sendOperations: { none: {} },
@@ -112,6 +123,12 @@ describe('linking a missed native schedule to its published message', () => {
     // The same conditions hold again when the row is written.
     expect(count).toHaveBeenCalledWith({ where: missed });
     expect(update.mock.calls[0][0].where).toEqual(missed);
+    expect(countPlans).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'workspace',
+        placementPostIds: { array_contains: [{ managedPostId: 'post' }] },
+      },
+    });
     expect(findMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -125,6 +142,18 @@ describe('linking a missed native schedule to its published message', () => {
 
   it.each([
     ['the post is not a missed native schedule', { missed: 0 }],
+    ['a mutual promotion holds the post', { plans: 1 }],
+    ['a promotion still waits for the post', { pendingPlacements: 1 }],
+    [
+      'the message only contains the text of the post',
+      {
+        message: {
+          text: 'Нові листівки 💕 щодня',
+          hasMedia: true,
+          postDate,
+        },
+      },
+    ],
     ['the channel history has no such message', { message: null }],
     [
       'the message has another text',

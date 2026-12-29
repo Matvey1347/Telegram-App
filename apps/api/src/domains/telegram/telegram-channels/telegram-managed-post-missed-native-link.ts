@@ -1,9 +1,11 @@
 import type { Prisma, TelegramManagedPost } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { normalizeManagedPostMarkup } from './telegram-managed-post-identity-text';
+import {
+  normalizeManagedPostMarkup,
+  normalizeTelegramPlainText,
+} from './telegram-managed-post-identity-text';
 import {
   NATIVE_SCHEDULE_MISSING_GRACE_MS,
-  nativePostContentMatch,
   ordinaryScheduledPostWhere,
 } from './telegram-managed-post-rescheduler-repair';
 
@@ -13,7 +15,8 @@ const LINK_MARGIN_MS = 6 * 60 * 60_000;
 /**
  * An overdue native schedule that Telegram no longer holds and that nothing has
  * tried to send. Reconciliation leaves it scheduled when several posts share one
- * text, so a person has to name the message.
+ * text, so a person has to name the message. A post with an auto-delete timer
+ * is left out: once published it would remove its message from the channel.
  */
 export function missedNativeScheduleWhere(
   post: Pick<
@@ -22,6 +25,7 @@ export function missedNativeScheduleWhere(
     | 'workspaceId'
     | 'telegramChannelId'
     | 'scheduledAt'
+    | 'text'
     | 'telegramScheduledMessageIds'
   >,
   now = new Date(),
@@ -29,6 +33,7 @@ export function missedNativeScheduleWhere(
   return {
     ...ordinaryScheduledPostWhere(post.workspaceId, post.telegramChannelId),
     id: post.id,
+    text: post.text,
     origin: 'SYSTEM',
     scheduleMode: 'TELEGRAM_NATIVE',
     sourceType: 'MTPROTO',
@@ -44,11 +49,29 @@ export function missedNativeScheduleWhere(
     telegramScheduledMessageIds: { equals: post.telegramScheduledMessageIds },
     telegramMessageIds: { isEmpty: true },
     publishedAt: null,
+    deleteAfterHours: null,
+    deleteAt: null,
     scheduleTargetAt: null,
     deliveryClaimOwner: null,
     deliveryAttemptCount: 0,
     sendOperations: { none: {} },
   } satisfies Prisma.TelegramManagedPostWhereInput;
+}
+
+/** Direct and own-channel promotions hold their posts in JSON, not in a relation. */
+async function belongsToPromotionPlan(
+  prisma: PrismaService,
+  { id: managedPostId, workspaceId }: TelegramManagedPost,
+) {
+  const where = {
+    workspaceId,
+    placementPostIds: { array_contains: [{ managedPostId }] },
+  };
+  const [plans, pending] = await Promise.all([
+    prisma.crossPromotionPlan.count({ where }),
+    prisma.crossPromotionPendingPlacement.count({ where }),
+  ]);
+  return plans + pending > 0;
 }
 
 /** When the named message really is this missed post, the moment it went out; otherwise null. */
@@ -58,10 +81,11 @@ export async function missedNativePublicationDate(
   messageId: string,
 ) {
   if (!post.scheduledAt) return null;
-  const [missed, message] = await Promise.all([
+  const [missed, promoted, message] = await Promise.all([
     prisma.telegramManagedPost.count({
       where: missedNativeScheduleWhere(post),
     }),
+    belongsToPromotionPlan(prisma, post),
     prisma.telegramPost.findFirst({
       where: {
         workspaceId: post.workspaceId,
@@ -71,15 +95,14 @@ export async function missedNativePublicationDate(
       select: { text: true, hasMedia: true, postDate: true },
     }),
   ]);
-  if (missed !== 1 || !message) return null;
+  if (missed !== 1 || promoted || !message) return null;
   const offset = Math.abs(
     message.postDate.getTime() - post.scheduledAt.getTime(),
   );
-  const matches = nativePostContentMatch(
-    normalizeManagedPostMarkup(post.text ?? ''),
-  );
-  return offset <= LINK_MARGIN_MS &&
-    matches({ text: message.text ?? '', hasMedia: message.hasMedia })
-    ? message.postDate
-    : null;
+  // The match that forbids a repeated send accepts a fragment; this one permits.
+  const expected = normalizeManagedPostMarkup(post.text ?? '');
+  const sameContent =
+    normalizeTelegramPlainText(message.text ?? '') === expected &&
+    (Boolean(expected) || message.hasMedia);
+  return offset <= LINK_MARGIN_MS && sameContent ? message.postDate : null;
 }
