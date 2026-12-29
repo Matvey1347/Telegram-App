@@ -1,6 +1,7 @@
 "use client";
 
 import colors from "@/components/chat/telegram-chat-colors.module.css";
+import layout from "./crm-inbox.module.css";
 import { useCopilotText } from "./copilot/copilot-copy";
 
 import { forwardRef, useImperativeHandle, useState, type ReactNode } from "react";
@@ -154,7 +155,7 @@ export const CrmMessageComposer = forwardRef<
     <CrmInlineMessageEditor key={edit.messageId} edit={edit} disabled={disabled || sending} />
   </div>;
   return (
-    <div role="group" aria-label={tx("Message composer")} className={`mx-2 mb-[max(0.5rem,var(--chat-safe-bottom,env(safe-area-inset-bottom)))] mt-1 shrink-0 p-1.5 md:mx-3 ${colors.glass}`}>
+    <div role="group" aria-label={tx("Message composer")} data-crm-composer className={`shrink-0 border-t px-2 pb-[max(0.5rem,var(--chat-safe-bottom,env(safe-area-inset-bottom)))] pt-2 md:px-3 ${layout.crmComposer} ${colors.chrome} ${colors.glass}`}>
       {context}
       <div onKeyDown={(event) => {
         if (event.key === "Escape" && templateToken !== undefined) {
@@ -171,7 +172,7 @@ export const CrmMessageComposer = forwardRef<
             }));
           }} />
         )}
-        <CrmCompactEditor value={value.text} onChange={updateText} disabled={sending || disabled} onSubmit={() => void submit()} onExpand={() => setEditorOpen(true)}
+        <CrmCompactEditor className={layout.crmComposerRow} value={value.text} dataAttribute="data-crm-composer-row" onChange={updateText} disabled={sending || disabled} onSubmit={() => void submit()} onExpand={() => setEditorOpen(true)}
           leading={extraControls?.(Boolean(value.text))}
           trailing={alwaysShowSend || value.text ? <button type="button" className="order-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-500 text-white hover:bg-sky-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-40" aria-label={tx("Send message")} title={tx("Send message")} disabled={disabled || sending || dirtyAi || templateToken !== undefined || !value.text.trim() || value.text.length > 4096} onClick={() => void submit()}><Send size={18} aria-hidden /></button> : null} />
         <CrmExpandedMessageEditor open={editorOpen} value={value.text} onChange={updateText}
