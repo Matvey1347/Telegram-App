@@ -237,6 +237,7 @@ function groupSetup(failSource = false, concurrentDependant = false) {
     { workspace: () => Promise.resolve('workspace') } as never,
     { normalizePostGroupNumbering: () => Promise.resolve() } as never,
     { cancelScheduledManagedPost: cancel } as never,
+    { createManagedPostRevision: () => Promise.resolve() } as never,
   );
   return { rows, order, findMany, service, cancel, update };
 }
