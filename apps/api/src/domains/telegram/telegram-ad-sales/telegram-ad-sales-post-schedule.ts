@@ -40,7 +40,12 @@ export async function prepareAdPostSchedule(
     longTextMode?: ScheduleTelegramManagedPostDto['longTextMode'];
   },
 ): Promise<() => Promise<void>> {
-  const { workspaceId, telegramChannelId, managedPostId, scheduledAt: to } = input;
+  const {
+    workspaceId,
+    telegramChannelId,
+    managedPostId,
+    scheduledAt: to,
+  } = input;
   const find = () =>
     operations.prisma.telegramManagedPost.findFirst({
       where: {
