@@ -23,7 +23,8 @@ export function TelegramChannelsHeaderActions({
   canCreateChannels: boolean;
   onCreateNetwork: () => void;
   onConnectAccount: () => void;
-  onSyncAll: () => void;
+  /** Left out without `channels.editAny`. */
+  onSyncAll?: () => void;
   onExport: () => void;
   onImport: () => void;
 }) {
@@ -40,14 +41,16 @@ export function TelegramChannelsHeaderActions({
   }
   return (
     <div className="flex flex-wrap justify-end gap-2">
-      <Button
-        type="button"
-        onClick={onSyncAll}
-        className="inline-flex items-center gap-2"
-      >
-        <RefreshCw size={16} />
-        {tx("Sync all channels")}
-      </Button>
+      {onSyncAll ? (
+        <Button
+          type="button"
+          onClick={onSyncAll}
+          className="inline-flex items-center gap-2"
+        >
+          <RefreshCw size={16} />
+          {tx("Sync all channels")}
+        </Button>
+      ) : null}
       <Button
         type="button"
         onClick={onExport}

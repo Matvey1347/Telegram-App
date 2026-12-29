@@ -135,6 +135,7 @@ export function ChannelPostMetricsSection({
   report,
   id,
   manualMetricsMutation,
+  canEditPosts,
 }: {
   queries: Pick<
     AnalyticsQueries,
@@ -157,6 +158,7 @@ export function ChannelPostMetricsSection({
   manualMetricsMutation: ReturnType<
     typeof useChannelAnalyticsMutations
   >["manualMetricsMutation"];
+  canEditPosts: boolean;
 }) {
   const tx = useUiText();
   const {
@@ -226,8 +228,8 @@ export function ChannelPostMetricsSection({
                         ? manualMetricsMutation.variables?.postId
                         : null
                     }
-                    onSaveManualMetrics={(postId, payload) =>
-                      manualMetricsMutation.mutateAsync({ postId, payload })
+                    onSaveManualMetrics={canEditPosts ? (postId, payload) =>
+                      manualMetricsMutation.mutateAsync({ postId, payload }) : undefined
                     }
                   />
                   {postsData?.pagination ? (
