@@ -175,6 +175,11 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       'batchJob',
     ],
     [
+      'batch-job',
+      '/telegram-channels/c1/managed-posts/schedule-batch-jobs',
+      'batchJob',
+    ],
+    [
       'sequence',
       '/telegram-channels/post-groups/g1/schedule-sequence',
       'sequence',
