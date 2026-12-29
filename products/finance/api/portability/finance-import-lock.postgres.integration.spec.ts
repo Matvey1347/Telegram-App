@@ -5,6 +5,7 @@ import { FinanceCoreService } from '@consumer-finance/api/catalog/finance-core.s
 import { FinanceProposalService } from '@consumer-finance/api/chat-flows/finance-proposal.service';
 import { FinanceLedgerService } from '@consumer-finance/api/ledger/finance-ledger.service';
 import { FinanceDebtService } from '@consumer-finance/api/obligations/debts/finance-debt.service';
+import { FinanceTransferService } from '@consumer-finance/api/transfers/finance-transfer.service';
 import { FinanceRegularPaymentService } from '@consumer-finance/api/obligations/regular-payments/finance-regular-payment.service';
 import {
   lockFinanceImport,
@@ -63,6 +64,30 @@ const inProgress = expect.objectContaining({
 
   const ledger = () => new FinanceLedgerService(db as never);
   const debts = () => new FinanceDebtService(db as never, ledger(), { reschedule: jest.fn(), notify: jest.fn() } as never, {} as never);
+
+  it('prevents transfer writes while an import holds the lock', async () => {
+    const destination = await db.financeAccount.create({ data: { profileId, name: 'Cash', type: 'CASH', currency: 'USD' } });
+    const now = new Date();
+    const existing = await db.financeTransfer.create({ data: {
+      profileId, fromAccountId: accountId, toAccountId: destination.id,
+      fromAmount: '5', fromCurrency: 'USD', toAmount: '5', toCurrency: 'USD', occurredAt: now,
+    } });
+    const transfers = new FinanceTransferService(db as never, {} as never);
+    const input = { fromAccountId: accountId, toAccountId: destination.id, amount: '5', toAmount: '5', occurredAt: now.toISOString() };
+    const release = await holdLock(lockFinanceImport);
+    try {
+      await expect(transfers.remove(profileId, existing.id)).rejects.toEqual(inProgress);
+      await expect(transfers.create(profileId, input)).rejects.toEqual(inProgress);
+      await expect(transfers.update(profileId, existing.id, input)).rejects.toEqual(inProgress);
+      expect((await db.financeTransfer.findUniqueOrThrow({ where: { id: existing.id } })).deletedAt).toBeNull();
+      expect(await db.financeTransfer.count({ where: { profileId } })).toBe(1);
+    } finally {
+      await release();
+    }
+    await expect(transfers.update(profileId, existing.id, input)).resolves.toMatchObject({ id: existing.id });
+    await expect(transfers.create(profileId, input)).resolves.toMatchObject({ fromAccountId: accountId, toAccountId: destination.id });
+    await expect(transfers.remove(profileId, existing.id)).resolves.toMatchObject({ id: existing.id });
+  });
 
   it('rejects regular-payment changes while an import holds the lock', async () => {
     const release = await holdLock(lockFinanceImport);

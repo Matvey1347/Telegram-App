@@ -25,6 +25,8 @@ import {
   Select,
 } from "@consumer-finance/web/components/ui";
 import { consumerFinanceApi } from "@consumer-finance/web/lib/api/consumer-finance-api";
+import { isFinanceImportInProgress } from "@consumer-finance/web/lib/api/finance-import-error";
+import { financeTransactionsCopy } from "@consumer-finance/web/components/i18n/transactions";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
 import { formatMoney } from "@consumer-finance/web/lib/formatters/consumer-finance-money";
 import { financeAccountSelectEmoji } from "@consumer-finance/web/components/accounts/finance-account-select-icon";
@@ -34,6 +36,7 @@ import {
 } from "@consumer-finance/web/lib/cache/consumer-finance-cache";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import { FinanceConfirmModal } from "@consumer-finance/web/components/shared/finance-confirm-modal";
+import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { FinanceTransferEditor } from "@consumer-finance/web/components/ledger/finance-transfer-editor";
 import { useDebouncedValue } from "@consumer-finance/web/components/hooks/use-debounced-value";
 import { financeIntlLocale, type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
@@ -64,6 +67,7 @@ export function FinanceTransfers({
   onSpecialAction?: (action: "expense" | "income") => void;
 }) {
   const client = useQueryClient();
+  const { pushToast } = useFinanceFeedback();
   const t = financeTransfersCopy(locale);
   const [filters, setFilters] = useState<ConsumerFinanceTransferQuery>({
     limit: 50,
@@ -131,6 +135,10 @@ export function FinanceTransfers({
       setDeleting(null);
       if (items.length === 1 && page > 0) setPage(page - 1);
       invalidateDerived();
+    },
+    onError: (error) => {
+      if (isFinanceImportInProgress(error))
+        pushToast(financeTransactionsCopy(locale).regularPaymentImportInProgress, "error");
     },
   });
   const update = (changes: Partial<ConsumerFinanceTransferQuery>) => {
@@ -291,13 +299,14 @@ export function FinanceTransfers({
         onPrevious={() => setPage((current) => Math.max(0, current - 1))}
         onNext={() => void nextPage()}
       />
-      {remove.isError ? (
+      {remove.isError && !isFinanceImportInProgress(remove.error) ? (
         <p className="text-sm text-rose-300">{t.transferDeleteError}</p>
       ) : null}
       <FinanceConfirmModal
         open={!!deleting}
         locale={locale}
         onClose={() => setDeleting(null)}
+        suppressErrorToast={isFinanceImportInProgress}
         onConfirm={() =>
           deleting ? remove.mutateAsync(deleting.id) : Promise.resolve()
         }
