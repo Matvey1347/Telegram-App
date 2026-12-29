@@ -6,11 +6,10 @@ import type {
   CrossPromotionSaveReport,
   CrossPromotionPublicationTimesMoveResponse,
   CrossPromotionPlanKind,
-  CrossPromotionSchedulingProgress,
   PublicationConfirmationDelivery,
   WorkspaceJobAdmission,
 } from "@telegram-system/shared";
-import { api, streamProgressAction } from "@/lib/api";
+import { api } from "@/lib/api";
 import { silentFeedbackConfig, withFeedback } from "@/lib/http/api-client";
 
 const basePath = "/cross-promotion-plans";
@@ -148,21 +147,24 @@ export const crossPromotionPlansApi = {
         payload,
       )
     ).data,
-  replacePublicationAndPublishNow: (
+  /** Starts the job that republishes one partner post at once. */
+  publishPublicationNowJob: async (
     id: string,
     publicationId: string,
     payload: CreateCrossPromotionPlanPayload,
-    onProgress: (
-      item: CrossPromotionSchedulingProgress,
-      current: number,
-      total: number,
-    ) => void,
+    idempotencyKey: string,
   ) =>
-    streamProgressAction<CrossPromotionPlan, CrossPromotionSchedulingProgress>(
-      `${basePath}/${id}/publications/${publicationId}/publish-now-stream`,
-      payload,
-      onProgress,
-    ),
+    (
+      await api.post<WorkspaceJobAdmission>(
+        `${basePath}/${id}/publications/${encodeURIComponent(publicationId)}/publish-now-jobs`,
+        payload,
+        withFeedback({
+          headers: { "Idempotency-Key": idempotencyKey },
+          // Accepted is not done: the job's toast reports the posts.
+          feedback: { mode: "silent" },
+        }),
+      )
+    ).data,
   /** Starts the server job that creates the posts a saved draft lacks. */
   resumeJob: async (id: string, idempotencyKey: string) =>
     (

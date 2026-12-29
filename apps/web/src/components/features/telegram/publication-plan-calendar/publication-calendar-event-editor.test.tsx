@@ -100,7 +100,7 @@ vi.mock(
   "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job",
   () => ({
     useCrossPromotionRescheduleJob: () => rescheduleJob,
-    useCrossPromotionPublishNowJob: () => publishNowJob,
+    useCrossPromotionPublishNowJob: () => publishNowJob, useCrossPromotionPublishPublicationNowJob: () => vi.fn(),
     useCrossPromotionUpdatePublicationsJob: () => updatePublicationsJob,
   }),
 );
@@ -113,7 +113,6 @@ vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
     saveDraft: vi.fn(),
     updateCompleted: vi.fn(),
     updateDetails,
-    replacePublicationAndPublishNow: vi.fn(),
   },
 }));
 

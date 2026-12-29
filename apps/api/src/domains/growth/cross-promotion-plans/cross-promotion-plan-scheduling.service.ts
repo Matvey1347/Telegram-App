@@ -20,7 +20,6 @@ import {
   type ScheduledPost,
 } from './cross-promotion-placement-input';
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
-import { CrossPromotionPlacementReplacement } from './cross-promotion-placement-replacement';
 import { restoreSlots, unsentRemovals, type UnsentRemoval } from './cross-promotion-unsent-removal';
 import { unsentChanges, restoreUnapplied } from './cross-promotion-unsent-changes';
 import { applyUnsentChanges, MoveLimitRefused } from './cross-promotion-unsent-changes-apply';
@@ -40,7 +39,6 @@ const planTaken = (error: unknown) =>
 export class CrossPromotionPlanSchedulingService {
   private readonly logger = new Logger(CrossPromotionPlanSchedulingService.name);
   private readonly placementPublisher: CrossPromotionPlacementPublisher;
-  private readonly replacement: CrossPromotionPlacementReplacement;
 
   constructor(
     private readonly plans: CrossPromotionPlansService,
@@ -53,12 +51,6 @@ export class CrossPromotionPlanSchedulingService {
       plans,
       telegramChannels,
       systemPostGroups,
-    );
-    this.replacement = new CrossPromotionPlacementReplacement(
-      plans,
-      telegramChannels,
-      remoteDeletion,
-      this.placementPublisher,
     );
   }
 
@@ -259,98 +251,6 @@ export class CrossPromotionPlanSchedulingService {
       }
     }
     return { removed, failed };
-  }
-
-  async replacePublicationAndPublishNow(
-    userId: string,
-    id: string,
-    publicationId: string,
-    dto: CreateCrossPromotionPlanDto,
-    onProgress: Progress,
-    signal: AbortSignal,
-  ) {
-    const publication = publisherPublications(dto).find(
-      (item) => item.id === publicationId,
-    );
-    if (!publication) throw new BadRequestException('Partner post not found');
-    const previous = (
-      await this.plans.placementsForReschedule(userId, id)
-    ).filter((item) => item.publicationId === publicationId);
-    if (!previous.length)
-      throw new BadRequestException(
-        'Partner post has no Telegram publications',
-      );
-    await this.plans.assertReplaceable(
-      userId,
-      previous.map((item) => item.managedPostId),
-      publication.placements.map((placement) => ({
-        telegramChannelId: placement.telegramChannelId,
-        post: managedPostPayload(dto, publication.post, placement),
-      })),
-    );
-    const context = await this.plans.removalContext(userId, id);
-    const previousIds = new Set(previous.map((item) => item.managedPostId));
-    const remotePostIds = context.remotePostIds.filter((item) =>
-      previousIds.has(item),
-    );
-    const immediate = withImmediatePublisherTimes(
-      {
-        ...dto,
-        publicationPost: {
-          ...dto.publicationPost,
-          publisherPublications: [publication],
-        },
-      },
-      new Date().toISOString(),
-    );
-    const createdPosts: ScheduledPost[] = [];
-    const total = publication.placements.length + 2;
-    try {
-      if (remotePostIds.length) {
-        onProgress(
-          { phase: 'DELETING', message: 'Deleting this partner post' },
-          1,
-          total,
-        );
-        const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
-          workspaceId: context.workspaceId,
-          managedPostIds: remotePostIds,
-        });
-        if (deletion.failed)
-          throw new Error('Existing Telegram posts could not be deleted');
-      }
-      // Rows of cancelled, never published posts go away with the unsent ones.
-      const { cancelledPostIds } = await this.plans.removalContext(userId, id);
-      await this.replacement.deleteUnpublished(
-        userId,
-        previous,
-        remotePostIds.filter((item) => !cancelledPostIds?.includes(item)),
-      );
-      await this.placementPublisher.publishPostsNow(
-        userId,
-        immediate,
-        createdPosts,
-        onProgress,
-        total,
-        signal,
-      );
-      return this.plans.replacePublicationPlacements(
-        userId,
-        id,
-        publicationId,
-        dto,
-        createdPosts,
-        'ACTIVE',
-      );
-    } catch (error) {
-      await this.placementPublisher.rollback(
-        userId,
-        createdPosts,
-        onProgress,
-        total,
-      );
-      throw error;
-    }
   }
 
   async updatePublicationChannelSchedule(

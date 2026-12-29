@@ -8,6 +8,7 @@ import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-pl
 import {
   useCrossPromotionRescheduleJob,
   useCrossPromotionPublishNowJob,
+  useCrossPromotionPublishPublicationNowJob,
   useCrossPromotionRemovalJob,
   useCrossPromotionResumeJob,
   useCrossPromotionScheduleJob,
@@ -293,6 +294,23 @@ describe("useCrossPromotionRescheduleJob", () => {
       expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/),
     );
     expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-2" });
+  });
+
+  it("starts the publish-now job of one partner post and hands it to the shared job layer", async () => {
+    const start = vi
+      .spyOn(crossPromotionPlansApi, "publishPublicationNowJob")
+      .mockResolvedValue(admitted("job-3"));
+    const { result } = renderHook(() => useCrossPromotionPublishPublicationNowJob());
+
+    await result.current("plan-1", "pub-1", form("Spring"));
+
+    expect(start).toHaveBeenCalledExactlyOnceWith(
+      "plan-1",
+      "pub-1",
+      form("Spring"),
+      expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/),
+    );
+    expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-3" });
   });
 
   it("repeats a lost answer under the same key and a changed form under another", async () => {
