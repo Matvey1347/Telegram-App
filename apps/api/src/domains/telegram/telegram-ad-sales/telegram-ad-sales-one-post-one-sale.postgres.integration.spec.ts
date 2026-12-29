@@ -27,7 +27,10 @@ import {
 } from './telegram-ad-sales-sale-projections';
 import { cancelSalePublications } from './telegram-ad-sales-publication-lifecycle';
 import { deleteSale } from './telegram-ad-sales-sale-records';
-import { linkPostToAd, serializableWithRetry } from './telegram-ad-sales-sold-post';
+import {
+  linkPostToAd,
+  serializableWithRetry,
+} from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -536,7 +539,9 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
       expect(refused).toHaveLength(5);
       for (const reason of refused) {
         expect(reason).toBeInstanceOf(ConflictException);
-        expect((reason as Error).message).toMatch(/already sold|being published/);
+        expect((reason as Error).message).toMatch(
+          /already sold|being published/,
+        );
       }
       expect(
         await w.placements({
@@ -603,22 +608,60 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
     const w = await world();
     const { post } = await w.published();
     const product = await timedProduct(w);
-    await w.checkouts.reserveWithoutPayment(userId, {
-      advertiserName: 'Synthetic advertiser', origin: 'DIRECT', settlementCurrency: 'UAH',
-      financeSkipped: true, idempotencyKey: randomUUID(),
-      placements: [{ telegramChannelId: w.channel.id, scheduledAt: postDate.toISOString(), timezone: 'UTC', pricingMode: 'MANUAL', agreedPrice: 10, expectedViews: 100, recommendedPrice: 0, minimumPrice: 0, currency: 'UAH', telegramAdProductId: product.id }],
-    } as never, { managedPostId: post.id });
-    const placement = await db.telegramAdSalePlacement.findFirstOrThrow({ where: { managedPostId: post.id } });
+    await w.checkouts.reserveWithoutPayment(
+      userId,
+      {
+        advertiserName: 'Synthetic advertiser',
+        origin: 'DIRECT',
+        settlementCurrency: 'UAH',
+        financeSkipped: true,
+        idempotencyKey: randomUUID(),
+        placements: [
+          {
+            telegramChannelId: w.channel.id,
+            scheduledAt: postDate.toISOString(),
+            timezone: 'UTC',
+            pricingMode: 'MANUAL',
+            agreedPrice: 10,
+            expectedViews: 100,
+            recommendedPrice: 0,
+            minimumPrice: 0,
+            currency: 'UAH',
+            telegramAdProductId: product.id,
+          },
+        ],
+      } as never,
+      { managedPostId: post.id },
+    );
+    const placement = await db.telegramAdSalePlacement.findFirstOrThrow({
+      where: { managedPostId: post.id },
+    });
     expect(placement.deleteAfterHoursSnapshot).toBe(24);
-    expect((await db.telegramManagedPost.findUniqueOrThrow({ where: { id: post.id } })).deleteAfterHours).toBe(24);
+    expect(
+      (
+        await db.telegramManagedPost.findUniqueOrThrow({
+          where: { id: post.id },
+        })
+      ).deleteAfterHours,
+    ).toBe(24);
   });
 
   it('moves the sold removal time when the bot links an existing placement', async () => {
     const w = await world();
     const { post } = await w.published();
     const placement = await w.sold({ deleteAfterHoursSnapshot: 48 });
-    await linkPostToAd(prisma, { workspaceId: w.workspaceId, placementId: placement.id }, post.id);
-    expect((await db.telegramManagedPost.findUniqueOrThrow({ where: { id: post.id } })).deleteAfterHours).toBe(48);
+    await linkPostToAd(
+      prisma,
+      { workspaceId: w.workspaceId, placementId: placement.id },
+      post.id,
+    );
+    expect(
+      (
+        await db.telegramManagedPost.findUniqueOrThrow({
+          where: { id: post.id },
+        })
+      ).deleteAfterHours,
+    ).toBe(48);
   });
 
   it('does not bring back a link that was taken off meanwhile', async () => {
@@ -864,8 +907,9 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
         userId,
         old.telegramAdSaleId,
       );
+      // The new ad has taken the second post: only the old placement is left.
       expect(remove).toHaveBeenCalledTimes(1);
-      expect([deleted, failed]).toEqual([1, 1]);
+      expect([deleted, failed]).toEqual([2, 0]);
     });
 
     it('cancels a publication that nobody can sell meanwhile', async () => {
@@ -943,7 +987,9 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
         data: { telegramChannelId: elsewhere.id },
       });
       const timed = await timedProduct(w);
-      await expect(w.patch(old, { telegramAdProductId: timed.id })).rejects.toThrow(ConflictException);
+      await expect(
+        w.patch(old, { telegramAdProductId: timed.id }),
+      ).rejects.toThrow(ConflictException);
       expect((await w.stored(old)).deleteAfterHoursSnapshot).toBeNull();
     });
 
@@ -1375,8 +1421,15 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
     it('releases the claim when a post cannot be linked while publishing', async () => {
       const { w, item, commit, assertAvailable } = await existing();
       const free = await w.sold();
-      assertAvailable.mockImplementationOnce(() => db.telegramManagedPost.update({ where: { id: item.post.id }, data: { status: 'PUBLISHING' } }));
-      await expect(commit({ existingPlacementId: free.id }, true)).rejects.toThrow(ConflictException);
+      assertAvailable.mockImplementationOnce(() =>
+        db.telegramManagedPost.update({
+          where: { id: item.post.id },
+          data: { status: 'PUBLISHING' },
+        }),
+      );
+      await expect(
+        commit({ existingPlacementId: free.id }, true),
+      ).rejects.toThrow(ConflictException);
       expect((await w.stored(free)).attachmentIdempotencyKey).toBeNull();
     });
 

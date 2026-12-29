@@ -197,6 +197,18 @@ describe("CrmInbox", () => {
     expect(screen.getByText("Выберите переписку, чтобы читать и отвечать.")).toBeInTheDocument();
   });
 
+  it("loads sender accounts while conversation details are still pending", async () => {
+    let resolveConversation!: (value: CrmConversationListItem) => void;
+    vi.mocked(telegramCrmApi.getConversation).mockReturnValue(new Promise((resolve) => {
+      resolveConversation = resolve;
+    }));
+    renderInbox();
+    await waitFor(() => expect(telegramCrmApi.getConversation).toHaveBeenCalled());
+    await waitFor(() => expect(telegramUserAccountsApi.list).toHaveBeenCalled());
+    resolveConversation(conversation);
+    expect(await screen.findByText("Exact thread conversation-exact")).toBeInTheDocument();
+  });
+
   it("shows the same unread conversation count in navigation and the inbox filter", async () => {
     vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 3, unread: 2,
       statuses: { UNCLASSIFIED: 3, INTERESTED: 0, CLOSED: 0, HUMAN_REVIEW: 0, NO_REPLY: 0, SCHEDULED: 0, VIP: 0, VP: 0, LEADS: 0 }, tags: [] });

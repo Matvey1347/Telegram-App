@@ -8,6 +8,10 @@ import { TelegramManagedPostMoveService } from '../telegram-channels/telegram-ma
 import { cancelNativeManagedPost } from '../telegram-channels/telegram-managed-post-native-cancellation';
 import { cancelPlacement } from './telegram-ad-placement-cancellation';
 import {
+  cancelPublication,
+  isCancellationPending,
+} from './telegram-ad-sales-publication-cancellation';
+import {
   attachManagedPost,
   updatePlacement,
 } from './telegram-ad-sales-placement-editing';
@@ -692,5 +696,159 @@ integration('Cancelling a placement with PostgreSQL', () => {
     h.open();
     await Promise.all([scheduling, linking]);
     expect(await stored(placement, post.id)).toEqual(cancelledUnpaid);
+  });
+
+  describe('cancelling the publications of a deal', () => {
+    const publicationOf = (row: { id: string; telegramAdSaleId: string }) =>
+      [userId, row.telegramAdSaleId, row.id] as const;
+
+    it('takes the waiting post off Telegram and cancels its placement', async () => {
+      const post = await createPost();
+      const placement = await createPlacement(post.id);
+      const { operations, remote } = setup(post);
+
+      await cancelPublication(operations, ...publicationOf(placement));
+
+      expect(remote.queue.size).toBe(0);
+      expect(await stored(placement, post.id)).toMatchObject({
+        status: 'CANCELLED',
+        linked: null,
+      });
+    });
+
+    it('keeps a post that went out before its turn came', async () => {
+      const post = await createPost();
+      const placement = await createPlacement(post.id);
+      const { operations } = setup(post);
+      await db.telegramManagedPost.update({
+        where: { id: post.id },
+        data: { status: 'PUBLISHED', telegramMessageIds: ['77'] },
+      });
+
+      await expect(
+        cancelPublication(operations, ...publicationOf(placement)),
+      ).rejects.toThrow('already published');
+
+      expect(await stored(placement, post.id)).toMatchObject({
+        status: 'SCHEDULED',
+        linked: post.id,
+      });
+      const kept = await db.telegramAdSalePlacement.findUniqueOrThrow({
+        where: { id: placement.id },
+      });
+      expect(kept.lastDeletionAttemptAt).toBeNull();
+    });
+
+    const started = new Date(Date.now() - 10 * 60_000);
+    const minutesAgo = (minutes: number) =>
+      new Date(Date.now() - minutes * 60_000);
+    const hold = (id: string, since: Date) =>
+      db.telegramAdSalePlacement.update({
+        where: { id },
+        data: { lastDeletionAttemptAt: since },
+      });
+
+    it('takes over the hold its stopped run left and removes the post', async () => {
+      const post = await createPost();
+      const placement = await createPlacement(post.id);
+      const { operations, remote } = setup(post);
+      await hold(placement.id, minutesAgo(2));
+
+      await cancelPublication(operations, ...publicationOf(placement), started);
+
+      expect(remote.queue.size).toBe(0);
+      const row = await db.telegramAdSalePlacement.findUniqueOrThrow({
+        where: { id: placement.id },
+      });
+      expect(row).toMatchObject({
+        status: 'CANCELLED',
+        managedPostId: null,
+        lastDeletionAttemptAt: null,
+      });
+    });
+
+    it('waits for a removal that began before its own work', async () => {
+      const post = await createPost();
+      const placement = await createPlacement(post.id);
+      const { operations, remote } = setup(post);
+      await hold(placement.id, minutesAgo(2));
+
+      const refused = await cancelPublication(
+        operations,
+        ...publicationOf(placement),
+        minutesAgo(1),
+      ).catch((error: unknown) => error);
+
+      expect(isCancellationPending(refused)).toBe(true);
+      expect(remote.queue.size).toBe(1);
+    });
+
+    it.each([
+      ['waits while the stopped cancellation may still be running', 1],
+      ['finishes a cancellation stopped after it had asked Telegram', 4],
+    ])('%s', async (_name, age) => {
+      const post = await createPost();
+      const placement = await createPlacement(post.id);
+      const { operations, remote } = setup(post);
+      await db.$executeRaw`UPDATE "TelegramManagedPost" SET "deliveryClaimOwner" = ${`native-cancel:${randomUUID()}`}, "updatedAt" = ${minutesAgo(age)} WHERE id = ${post.id}`;
+
+      const result = await cancelPublication(
+        operations,
+        ...publicationOf(placement),
+        started,
+      ).catch((error: unknown) => error);
+
+      const done = age > 3;
+      expect(isCancellationPending(result)).toBe(!done);
+      expect(remote.queue.size).toBe(done ? 0 : 1);
+      expect((await stored(placement, post.id)).status).toBe(
+        done ? 'CANCELLED' : 'SCHEDULED',
+      );
+    });
+
+    it('leaves a placement that got a post meanwhile, so the post is not lost', async () => {
+      const post = await createPost();
+      const placement = await createPlacement(null, 'RESERVED');
+      const { operations } = setup(post);
+      const placements = db.telegramAdSalePlacement;
+      const client = {
+        ...(operations as object),
+        prisma: {
+          telegramAdSalePlacement: {
+            findFirst: async (args: never) => {
+              const row = await placements.findFirst(args);
+              await placements.update({
+                where: { id: placement.id },
+                data: { managedPostId: post.id },
+              });
+              return row;
+            },
+            updateMany: (args: never) => placements.updateMany(args),
+          },
+        },
+      } as never;
+
+      await expect(
+        cancelPublication(client, ...publicationOf(placement)),
+      ).rejects.toThrow('changed while');
+
+      expect(await stored(placement, post.id)).toMatchObject({
+        status: 'RESERVED',
+        linked: post.id,
+      });
+    });
+
+    it('finishes a placement whose post was removed before a restart', async () => {
+      const post = await createPost();
+      const placement = await createPlacement(post.id);
+      const { operations } = setup();
+      await db.telegramManagedPost.delete({ where: { id: post.id } });
+
+      await cancelPublication(operations, ...publicationOf(placement));
+
+      expect(await stored(placement, post.id)).toMatchObject({
+        status: 'CANCELLED',
+      });
+    });
   });
 });
