@@ -141,7 +141,6 @@ export class TelegramAdSaleEditJob implements OnModuleInit {
         await this.save(step, { userId, saleId, sale, payload, read }, ports);
       } catch (error) {
         const failure = await this.failure(step, error, payload, ports);
-        await progress({ phase: step.phase, completed, failed: 1 });
         return {
           status: completed ? 'PARTIAL' : 'FAILED',
           failures: [failure],

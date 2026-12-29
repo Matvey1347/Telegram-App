@@ -91,7 +91,6 @@ describe('TelegramAdSaleCancelPublicationsJob', () => {
     expect(progress).toHaveBeenLastCalledWith({
       phase: 'DELETING',
       completed: 2,
-      failed: 0,
     });
   });
 
@@ -109,6 +108,17 @@ describe('TelegramAdSaleCancelPublicationsJob', () => {
     expect(progress).toHaveBeenLastCalledWith(
       expect.objectContaining({ completed: 3 }),
     );
+  });
+
+  it('counts no failure while a publication waits, so a later success is clean', async () => {
+    const { run, sales, progress } = setup([placement('a'), placement('b')]);
+    sales.cancelPublication
+      .mockRejectedValueOnce(new Error('Telegram is away'))
+      .mockRejectedValueOnce(new PostBeingRemovedException());
+    await expect(run()).rejects.toThrow('still being taken off');
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    for (const [update] of progress.mock.calls as [object][])
+      expect(update).not.toHaveProperty('failed');
   });
 
   it('touches only the placements the request was made for', async () => {
@@ -195,7 +205,6 @@ describe('TelegramAdSaleCancelPublicationsJob', () => {
     expect(progress).toHaveBeenLastCalledWith({
       phase: 'DELETING',
       completed: 1,
-      failed: 0,
     });
     // Its own hold is told from another's by the time of the request.
     expect(sales.cancelPublication).toHaveBeenLastCalledWith(
