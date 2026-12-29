@@ -3,15 +3,15 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Select } from "@/components/ui/v2/primitives";
-import { StepField, StepHint } from "@/components/ui/v2/step-parts";
-import { promosApi, telegramAdSalesApi, type Promo } from "@/lib/api";
+import { StepField } from "@/components/ui/v2/step-parts";
+import { promosApi, type Promo } from "@/lib/api";
 import { useI18n } from "@/providers/i18n-provider";
 import { creativeKey, type CreativeClient } from "../../ad-sale-client-link";
 import { postFromPromo } from "../../../ad-campaigns/promo-form-model";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
-import { postAddresses, postLeadsTo, postLinks, withPostLink } from "./post-link";
+import { clientTarget, linkAddress, postAddresses, postLeadsTo, withPostLink } from "./post-link";
 
-const address = (url: string) => url.startsWith("@") ? `https://t.me/${url.slice(1)}` : /^https?:\/\//i.test(url) ? url : `https://${url}`;
+import { useSaleLinks } from "./client-link-choice";
 
 /** A «Заливы» creative: the client's own first, then the free ones, filtered by type. */
 export function CreativePost({ workspaceId, client, draft, onChoose }: {
@@ -30,14 +30,9 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
       return [first, ...rest].flatMap(page => page.items);
     },
   });
-  // The same read as the choice of the link on the price step.
-  const links = useQuery({
-    queryKey: ["telegram-advertiser-links", advertiserId, false],
-    queryFn: () => telegramAdSalesApi.listAdvertiserLinks(advertiserId, false),
-    enabled: Boolean(advertiserId),
-  });
+  const links = useSaleLinks(advertiserId);
   const chosenLink = links.data?.find(link => link.id === client.linkId);
-  const clientUrl = chosenLink && !client.mixed ? address(chosenLink.url) : null;
+  const clientUrl = chosenLink && !client.mixed ? linkAddress(chosenLink.url) : null;
   // Without the chosen link a copy would go out with the creative's own address.
   const waiting = Boolean(client.linkId) && !client.mixed && !chosenLink;
   const linkLost = waiting && (links.isError || Boolean(links.data));
@@ -50,12 +45,11 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
   const stale = Boolean(chosen) && !client.mixed && (draft?.creativeFor !== creativeKey(client) || Boolean(client.linkId) && !draft?.creativeLink);
   // The client pays for requests through this very link, so the post must have it.
   const lacking = draft && chosen && !stale && clientUrl && !postLeadsTo(draft, clientUrl) ? draft : null;
-  const telegram = lacking ? postLinks(lacking) : [], replaceable = lacking && !telegram.length ? postAddresses(lacking) : telegram;
 
   const choose = (item: Promo) => {
     const next = { title: item.title, ...postFromPromo(item), promoId: item.id, creativeFor: creativeKey(client), creativeLink: clientUrl ?? undefined } as PlacementManagedPostDraft;
-    const own = postLinks(next);
-    onChoose(clientUrl && own.length === 1 ? withPostLink(next, own[0], clientUrl) : next);
+    const own = clientTarget(next, links.data ?? []);
+    onChoose(clientUrl && own ? withPostLink(next, own, clientUrl) : next);
   };
 
   return <div>
@@ -75,11 +69,6 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
         {shown.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
       </Select>
     </StepField>
-    {lacking && !replaceable.length && <p role="alert" className="mt-2 break-all text-[13px] text-amber-300">{t("newSale.creativeLinkAbsent")} {clientUrl}</p>}
-    {draft && replaceable.length > 0 && <div className="mt-2">
-      <StepHint>{t("newSale.creativeWhichLink", { name: chosenLink!.channelName })}</StepHint>
-      {replaceable.map(link => <Button key={link} variant="secondary" className="mt-2 w-full break-all"
-        onClick={() => onChoose(withPostLink(draft, link, clientUrl!))}>{link}</Button>)}
-    </div>}
+    {lacking && !postAddresses(lacking).length && <p role="alert" className="mt-2 break-all text-[13px] text-amber-300">{t("newSale.creativeLinkAbsent")} {clientUrl}</p>}
   </div>;
 }

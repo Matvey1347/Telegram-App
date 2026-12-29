@@ -8,6 +8,7 @@ import { Plus } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type {
   CreateCrossPromotionPlanPayload,
+  AddCrossPromotionPendingPublicationPayload,
   UpdateCrossPromotionPlanDetails,
   CrossPromotionPlan,
   CrossPromotionPendingPlacement,
@@ -36,6 +37,7 @@ import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
 import { publicationEditDetails } from "./cross-promotion-edit-changes";
 import { BackgroundModalMount } from "@/providers/background-modal-provider";
 import { ConfirmActionModal } from "@/components/ui/confirm-action-modal";
+import { PendingPublicationModal } from "./pending-publication-modal";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion/mutual-promotion-finance-cache";
 import { MutualPromotionFolderCard } from "./mutual-promotion/mutual-promotion-folder-card";
@@ -66,6 +68,8 @@ import { PromotionKindWindow, usePromotionPlanWindow } from "./use-promotion-pla
 import { useUiText } from "@/i18n/ui-text";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { pendingPlacementLabel } from "./pending-placement-label";
+import { matchesPendingPublication } from "./pending-publication-result";
+import { safeApiErrorMessage } from "@/i18n/error-localization";
 
 const EMPTY_TAB: Record<CrossPromotionPlanTab, string> = {
   DRAFT: "No draft promotions.",
@@ -77,6 +81,8 @@ const EMPTY_TAB: Record<CrossPromotionPlanTab, string> = {
 const FolderModals = dynamic(() =>
   import("./mutual-promotion/mutual-promotion-folder-modals").then((module) => module.MutualPromotionFolderModals),
 );
+
+class PromotionWorkspaceChangedError extends Error {}
 
 export function CrossPromotionPlansPage({
   kind,
@@ -169,6 +175,7 @@ function CrossPromotionPlansContent({
   };
   const [deletePlan, setDeletePlan] = useState<CrossPromotionPlan | null>(null);
   const [pendingToDismiss, setPendingToDismiss] = useState<{ plan: CrossPromotionPlan; pending: CrossPromotionPendingPlacement } | null>(null);
+  const [pendingToComplete, setPendingToComplete] = useState<{ plan: CrossPromotionPlan; pending: CrossPromotionPendingPlacement; workspaceId?: string } | null>(null);
   const [previewPromoId, setPreviewPromoId] = useState<string | null>(null);
   const { workspace: authWorkspace } = useAuth();
   const [planTab, setPlanTab] = useRememberedTab({
@@ -372,6 +379,28 @@ function CrossPromotionPlansContent({
     },
     onSettled: () => { void qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }); },
   });
+  const completePendingMutation = useMutation({
+    mutationFn: ({ selection, payload }: { selection: NonNullable<typeof pendingToComplete>; payload: AddCrossPromotionPendingPublicationPayload }) => {
+      if (selection.workspaceId && selection.workspaceId !== authWorkspace?.id) throw new PromotionWorkspaceChangedError();
+      return selection.workspaceId
+        ? crossPromotionPlansApi.completePending(selection.plan.id, selection.pending.id, payload, selection.workspaceId)
+        : crossPromotionPlansApi.completePending(selection.plan.id, selection.pending.id, payload);
+    },
+    onMutate: async () => { await qc.cancelQueries({ queryKey: crossPromotionPlanKeys.combined }); },
+    onSuccess: (plan, { selection, payload }) => {
+      qc.setQueryData<CrossPromotionPlan[]>(crossPromotionPlanKeys.combined, (current) => current?.map((item) => item.id === plan.id ? plan : item));
+      qc.setQueryData<CrossPromotionPlan>(crossPromotionPlanKeys.detail(plan.id), (current) => current ? plan : current);
+      if (matchesPendingPublication(plan, selection.pending.id, payload)) pushToast(tx("Publication scheduled"), "success");
+      else pushToast(tx("The saved result differs from the request. Check the promotion."), "info");
+    },
+    onError: (error) => {
+      const message = error instanceof PromotionWorkspaceChangedError
+        ? tx("Switch back to the original workspace to submit this promotion.")
+        : i18n ? safeApiErrorMessage(error, i18n.locale, i18n.t, tx("Could not schedule publication.")) : tx("Could not schedule publication.");
+      pushToast(message, "error");
+    },
+    onSettled: () => { void qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }); void refreshCalendar(); },
+  });
   const resumeMutation = useMutation({
     mutationFn: (plan: CrossPromotionPlan) => resumeJob(plan.id),
     // Progress and outcome are the job's toast; a refusal has only this.
@@ -478,6 +507,7 @@ function CrossPromotionPlansContent({
                     sendingToBot={sendToBotMutation.isPending}
                     onOpenPromo={setPreviewPromoId}
                     onDismissPending={(pending) => setPendingToDismiss({ plan, pending })}
+                    onCompletePending={(pending) => setPendingToComplete({ plan, pending, workspaceId: authWorkspace?.id })}
                   />
                 </div>
               );
@@ -614,6 +644,8 @@ function CrossPromotionPlansContent({
         description={tx("The pending publication will be removed without creating a post.")}
         onConfirm={async () => { if (pendingToDismiss) await dismissPendingMutation.mutateAsync(pendingToDismiss); }}
       />
+      {pendingToComplete && <PendingPublicationModal key={pendingToComplete.pending.id} plan={pendingToComplete.plan} pending={pendingToComplete.pending} timezone={timezone}
+        onClose={() => setPendingToComplete(null)} onSubmit={async (payload) => { await completePendingMutation.mutateAsync({ selection: pendingToComplete, payload }); }} />}
     </>
   );
 }

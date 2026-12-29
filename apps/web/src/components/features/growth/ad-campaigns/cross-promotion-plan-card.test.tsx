@@ -116,6 +116,16 @@ const plan: CrossPromotionPlan = {
 };
 
 describe("CrossPromotionPlanCard", () => {
+  it("only offers recovery for the pending publication that owns the interrupted claim", () => {
+    const pendingPlacements = [
+      { id: "first", side: "MINE" as const, placements: [{ telegramChannelId: "mine-1", scheduledAt: "2035-01-01T10:00:00Z" }], createdAt: plan.createdAt },
+      { id: "second", side: "MINE" as const, placements: [{ telegramChannelId: "other", scheduledAt: "2035-01-01T11:00:00Z" }], createdAt: plan.createdAt },
+    ];
+    render(<CrossPromotionPlanCard plan={{ ...plan, additionInterrupted: true, recoveryPendingId: "first", pendingPlacements }} onEdit={vi.fn()} onDelete={vi.fn()} onDismissPending={vi.fn()} onCompletePending={vi.fn()} v2 />);
+    expect(screen.getByRole("button", { name: /Add post.*My Publisher/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Add post.*Channel other/ })).toBeDisabled();
+    expect(screen.getByText("The addition was interrupted. Check the post and time before retrying this publication.")).toBeVisible();
+  });
   it("shows channel names supplied with a debt even when the channel is not in the plan's results", () => {
     const pending = { id: "pending", side: "PARTNER" as const, placements: [], targetChannelId: "outside", channelTitles: { outside: "Partner channel" }, createdAt: plan.createdAt };
     render(<CrossPromotionPlanCard plan={{ ...plan, pendingPlacements: [pending] }} onEdit={vi.fn()} onDelete={vi.fn()} onDismissPending={vi.fn()} v2 />);

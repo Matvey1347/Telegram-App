@@ -25,7 +25,12 @@ describe('AdHypothesesService', () => {
       findFirst,
       count,
     },
-    telegramChannel: { findMany: channelFindMany, findFirst: channelFindFirst },
+    telegramChannel: {
+      // The bot-request split reads channels with their ads; no channel here has a bot link.
+      findMany: (args: { select?: { adCampaigns?: unknown } }) =>
+        args?.select?.adCampaigns ? Promise.resolve([]) : channelFindMany(args),
+      findFirst: channelFindFirst,
+    },
     telegramChannelNetwork: {
       findMany: networkFindMany,
       findFirst: networkFindFirst,
@@ -36,7 +41,6 @@ describe('AdHypothesesService', () => {
     $transaction: transaction,
     $queryRaw: queryRaw,
     adCampaignInviteLinkWindow: { findMany: windowFindMany },
-    adCampaignBotInviteLink: { findMany: async () => [] },
   };
 
   const workspaceService = {

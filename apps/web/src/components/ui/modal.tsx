@@ -33,6 +33,7 @@ export function Modal({
   allowOverflow = false,
   stableHeight = false,
   compactTitle = false,
+  centered = false,
   loading = false,
   allowCloseWhileLoading = false,
   readOnlyReason,
@@ -50,6 +51,7 @@ export function Modal({
   allowOverflow?: boolean;
   stableHeight?: boolean;
   compactTitle?: boolean;
+  centered?: boolean;
   loading?: boolean;
   allowCloseWhileLoading?: boolean;
   readOnlyReason?: string;
@@ -145,6 +147,7 @@ export function Modal({
     <div
       ref={overlayRef}
       data-modal-overlay="true"
+      data-centered={centered || undefined}
       className="fixed inset-x-0 top-[var(--modal-top,0px)] z-50 flex h-[var(--modal-vh,100dvh)] items-center justify-center bg-black/70 sm:inset-0 sm:h-auto pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:pb-4 sm:pl-4 sm:pr-4 sm:pt-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && (!loading || allowCloseWhileLoading)) onClose();

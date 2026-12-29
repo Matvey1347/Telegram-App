@@ -3,7 +3,7 @@ import type { DashboardRequestPrice } from '@telegram-system/shared';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma, TransactionType } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
-import { COUNTED_LINK_SELECT, countCampaignLinks, loadDashboardCampaignInputs } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
+import { COUNTED_LINK_SELECT, countCampaignLinks, loadDashboardCampaignWindows } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import {
@@ -110,8 +110,8 @@ export class DashboardReadService {
    */
   private async loadPeriodCampaigns(workspaceId: string, from: Date, to: Date) {
     // The slowest dashboard read: it is sent first, before the other queries are prepared.
-    const [inputs, campaigns] = await Promise.all([
-      loadDashboardCampaignInputs(this.prisma, workspaceId, from, to),
+    const [windows, campaigns] = await Promise.all([
+      loadDashboardCampaignWindows(this.prisma, workspaceId, from, to),
       this.prisma.adCampaign.findMany({
         where: campaignPeriodWhere(workspaceId, from, to),
         omit: CAMPAIGN_ANALYTICS_OMIT,
@@ -136,7 +136,7 @@ export class DashboardReadService {
         },
       }),
     ]);
-    return countCampaignLinks(this.prisma, workspaceId, campaigns, inputs.windows, inputs.botLinkIds);
+    return countCampaignLinks(this.prisma, workspaceId, campaigns, windows);
   }
 
   async load(

@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { campaignDetailMetrics } from './ad-campaign-detail-metrics';
-import { loadDashboardCampaignInputs, loadEffectiveWindowIds } from './ad-campaign-effective-windows';
+import { loadDashboardCampaignWindows, loadEffectiveWindowIds } from './ad-campaign-effective-windows';
 import { ensureDefaultCampaignInviteWindows, loadDueCampaignInviteWindows } from './ad-campaign-invite-window-sync';
 import { replaceCampaignInviteLinks } from './ad-campaign-link-selection';
 import { loadCampaignListHistorySummaries } from './ad-campaign-list-history-summary';
@@ -120,24 +120,9 @@ integration('campaign invite windows in PostgreSQL', () => {
     await window(included.id, first.id, 1, 'manual');
     await window(outside.id, second.id, 1, 'manual');
 
-    const { windows } = await loadDashboardCampaignInputs(prisma(), workspaceId,
+    const windows = await loadDashboardCampaignWindows(prisma(), workspaceId,
       new Date('2026-12-01T00:00:00Z'), new Date('2026-12-31T23:59:59Z'));
     expect(windows.map(({ adCampaignId }) => adCampaignId)).toEqual([included.id]);
-  });
-
-  it('preloads bot links for campaigns in the dashboard period even without invite windows', async () => {
-    const included = await campaign('included bot', '2026-12-07');
-    const outside = await campaign('outside bot', '2026-11-07');
-    const bot = await link(included.id, 0, 0, 'bot');
-    const other = await link(outside.id, 0, 0, 'other');
-    await db.adCampaignBotInviteLink.createMany({ data: [
-      { adCampaignId: included.id, inviteLinkId: bot.id },
-      { adCampaignId: outside.id, inviteLinkId: other.id },
-    ] });
-    const inputs = await loadDashboardCampaignInputs(prisma(), workspaceId,
-      new Date('2026-12-01T00:00:00Z'), new Date('2026-12-31T23:59:59Z'));
-    expect(inputs.windows).toEqual([]);
-    expect(inputs.botLinkIds).toEqual([bot.id]);
   });
 
   it('does not count an earlier campaign twice when its link moves on before any sync', async () => {
