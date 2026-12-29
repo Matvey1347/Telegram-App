@@ -8,7 +8,7 @@ const database = process.env.PUBLICATION_TEST_DATABASE_URL;
 if (
   database &&
   (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(database).hostname) ||
-    !/_test$/.test(new URL(database).pathname))
+    !/(_qa_|_test$)/.test(new URL(database).pathname))
 ) {
   throw new Error('Disposable localhost test database required');
 }
