@@ -1,60 +1,80 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Plus } from "lucide-react";
+import { useId, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { DraftModalScaffold } from "@/components/ui/draft-modal-scaffold";
+import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
+import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
+import { MetricPreviewLabel } from "@/lib/metric-preview-icons";
+import { ChevronDown, Plus } from "lucide-react";
 import type { TelegramAdvertiserChannel, TelegramAdvertiserChannelPage } from "@telegram-system/shared";
 import { Button, IconButton, Input } from "@/components/ui/primitives";
 import { StepAvatar, StepField } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
-import { ChannelChoice } from "./crm-client-channel-choice";
 import { ClientChannelPrice } from "./crm-client-channel-price";
 import { AddLinkForm, LinkError, LinkRow, LinkUsage } from "./crm-client-link-row";
-import { nameNeeded, useClientChange, useLinkText } from "./crm-client-link-text";
+import { clientChannelsKey, clientLinksKey, linkErrorKey, nameNeeded, useClientChange, useLinkText } from "./crm-client-link-text";
 import { DeleteButton } from "./crm-client-row-button";
 
-/** A channel is named by its link; only one Telegram does not show has to be named by hand. */
+const emptyChannel = () => ({ url: "", title: "", unknown: false });
+
 export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
   const { t } = useLinkText();
-  const change = useClientChange(advertiserId);
-  const [url, setUrl] = useState("");
-  const [title, setTitle] = useState("");
-  const [unknown, setUnknown] = useState(false);
-  const add = (event: FormEvent) => {
-    event.preventDefault();
-    change.mutate(
-      () => telegramAdSalesApi.createAdvertiserChannel(advertiserId, {
-        url: url.trim(),
-        ...(title.trim() ? { title: title.trim() } : {}),
-      }),
-      {
-        onSuccess: () => { setUrl(""); setTitle(""); setUnknown(false); },
-        onError: (error) => { if (nameNeeded(error)) setUnknown(true); },
-      },
-    );
-  };
-  return (
-    <form className="space-y-2" onSubmit={add}>
-      <StepField label={t("crmClients.channels.url")}>
-        <Input value={url} maxLength={512} disabled={change.isPending} aria-label={t("crmClients.channels.url")}
-          onChange={(event) => {
-            setUrl(event.target.value);
-            setTitle("");
-            setUnknown(false);
-            change.reset();
-          }} />
-      </StepField>
-      {unknown && <StepField label={t("crmClients.channels.name")}>
-        <Input value={title} maxLength={160} disabled={change.isPending} aria-label={t("crmClients.channels.name")}
-          onChange={(event) => setTitle(event.target.value)} />
-      </StepField>}
-      <Button type="submit" disabled={change.isPending || !url.trim() || (unknown && !title.trim())}>
-        {t("crmClients.channels.add")}
-      </Button>
-      {unknown ? <p role="status" className="text-xs text-amber-200">{t("crmClients.channels.typeName")}</p> : null}
-      <LinkError errorKey={change.errorKey} />
-    </form>
-  );
+  const formId = useId();
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState(emptyChannel);
+  const { url, title, unknown } = form;
+  const drafts = useWorkspaceModalDrafts({
+    namespace: `crm-client-channel:${advertiserId}`, workspaceId: selectedWorkspaceDraftScope(),
+    open, enabled: true, value: form, createInitialValue: emptyChannel, schemaVersion: 1,
+    isMeaningful: value => Boolean(value.url.trim()), onRestore: setForm,
+  });
+  const create = useMutation({
+    mutationFn: () => telegramAdSalesApi.createAdvertiserChannel(advertiserId, {
+      url: url.trim(), ...(title.trim() ? { title: title.trim() } : {}),
+    }),
+    onSuccess: async channel => {
+      const key = clientChannelsKey(advertiserId);
+      await client.cancelQueries({ queryKey: key });
+      client.setQueryData<TelegramAdvertiserChannel[]>([...key, false], rows =>
+        [channel, ...(rows ?? []).filter(row => row.id !== channel.id)]);
+      void client.invalidateQueries({ queryKey: [...key, true] });
+      void client.invalidateQueries({ queryKey: [...key, "pages"] });
+      void client.invalidateQueries({ queryKey: clientLinksKey(advertiserId) });
+      drafts.clearCurrentDraft();
+      setOpen(false);
+    },
+    onError: error => { if (nameNeeded(error)) setForm({ ...form, unknown: true }); },
+  });
+  const label = t("crmClients.channels.add");
+  return <div>
+    <Button type="button" onClick={() => { create.reset(); setForm(emptyChannel()); setOpen(true); }}>
+      <Plus size={16} aria-hidden />{label}
+    </Button>
+    <DraftModalScaffold open={open} centered size="xs" title={label} loading={create.isPending} onClose={() => setOpen(false)}
+      drafts={drafts.pendingDrafts} draftTitleFor={value => value.title || label}
+      onContinueDraft={drafts.continueDraft} onDeleteDraft={drafts.deleteDraft} onCreateDraft={drafts.createNewDraft}
+      footer={!drafts.pendingDrafts.length && <Button type="submit" form={formId} loading={create.isPending}
+        disabled={!url.trim() || (unknown && !title.trim())}>{t("crmClients.links.save")}</Button>}>
+      <form id={formId} className="space-y-2" onSubmit={event => {
+        event.preventDefault();
+        if (!create.isPending && url.trim() && (!unknown || title.trim())) create.mutate();
+      }}>
+        <StepField label={t("crmClients.channels.url")}>
+          <Input value={url} inputMode="url" maxLength={512} disabled={create.isPending} aria-label={t("crmClients.channels.url")}
+            onChange={event => { setForm({ ...emptyChannel(), url: event.target.value }); create.reset(); }} />
+        </StepField>
+        {unknown && <StepField label={t("crmClients.channels.name")}>
+          <Input value={title} maxLength={160} disabled={create.isPending} aria-label={t("crmClients.channels.name")}
+            onChange={event => setForm({ ...form, title: event.target.value })} />
+        </StepField>}
+        {unknown && <p role="status" className="text-xs text-amber-200">{t("crmClients.channels.typeName")}</p>}
+        <LinkError errorKey={linkErrorKey(create.error)} />
+      </form>
+    </DraftModalScaffold>
+  </div>;
 }
 
 /** Whether we can get the channel's links, and through whom; a channel that is not ours and gives none says nothing. */
@@ -78,17 +98,14 @@ function ChannelAccess({ channel: { access, telegramChannelId } }: { channel: Te
 export function ClientChannelCard({ channel, page, canEdit, archived }: {
   channel: TelegramAdvertiserChannel; page?: TelegramAdvertiserChannelPage | null; canEdit: boolean; archived: boolean;
 }) {
-  const { t, count } = useLinkText();
+  const { t, count, compactCount } = useLinkText();
   const { id, advertiserId } = channel;
   const change = useClientChange(advertiserId);
+  const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [title, setTitle] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const name = channelName(channel.title);
-  const rename = (event: FormEvent) => {
-    event.preventDefault();
-    if (!title?.trim() || title.trim() === channel.title) return setTitle(null);
-    change.mutate(() => telegramAdSalesApi.renameAdvertiserChannel(advertiserId, id, title.trim()), { onSuccess: () => setTitle(null) });
-  };
+  const editable = canEdit && !archived;
 
   const actions = canEdit ? (
     <>
@@ -98,7 +115,7 @@ export function ClientChannelCard({ channel, page, canEdit, archived }: {
       ) : (
         <>
           <IconButton kind="edit" size="sm" aria-label={t("crmClients.links.edit", { name })} title={t("crmClients.links.edit", { name })} disabled={change.isPending}
-            onClick={() => { change.reset(); setTitle(channel.title); }} />
+            onClick={() => { change.reset(); setEditing(true); }} />
           <IconButton kind="archive" size="sm" aria-label={t("crmClients.links.archive", { name })} title={t("crmClients.links.archive", { name })} disabled={change.isPending}
             onClick={() => change.mutate(() => telegramAdSalesApi.archiveAdvertiserChannel(advertiserId, id))} />
         </>
@@ -110,59 +127,47 @@ export function ClientChannelCard({ channel, page, canEdit, archived }: {
 
   return (
     <li className="space-y-2 rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2">
-      {title === null ? (
+      {!editing || !editable ? (
         <div className="flex items-start gap-2">
           <StepAvatar channel name={name} url={channel.photoUrl ?? page?.photoUrl} />
           <div className="min-w-0 flex-1">
             <p className="break-words text-sm font-medium text-neutral-200">{name}</p>
             {page === undefined ? null : (
               <p className="text-xs text-neutral-400">
-                {page?.subscribers == null ? t("crmClients.channels.noSubscribers") : t("crmClients.channels.subscribers", { count: count(page.subscribers) })}
+                {page?.subscribers == null ? t("crmClients.channels.noSubscribers") : <span aria-label={t("crmClients.channels.subscribers", { count: count(page.subscribers) })}>
+                  <MetricPreviewLabel metricKey="subscribers" label={compactCount(page.subscribers)} className="inline-flex items-center gap-1" />
+                </span>}
               </p>
             )}
           </div>
           {actions}
         </div>
       ) : (
-        <form className="grid gap-3" onSubmit={rename}>
-          <StepField label={t("crmClients.channels.name")}>
-            <Input value={title} maxLength={160} aria-label={t("crmClients.channels.name")} onChange={(event) => setTitle(event.target.value)} />
-          </StepField>
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={change.isPending || !title.trim()}>{t("crmClients.links.save")}</Button>
-            <Button type="button" variant="secondary" onClick={() => setTitle(null)}>{t("crmClients.links.cancel")}</Button>
-          </div>
-        </form>
+        <ClientChannelPrice channel={channel} close={() => setEditing(false)} />
       )}
       <LinkError errorKey={change.errorKey} />
       <div>
         <ChannelAccess channel={channel} />
         <LinkUsage lastUsedAt={channel.lastUsedAt} plannedAt={channel.plannedAt} />
       </div>
-      <ClientChannelPrice channel={channel} canEdit={canEdit && !archived} />
-      {canEdit && !archived ? <ChannelChoice channel={channel} /> : null}
-      <div className="space-y-2 border-t border-neutral-800 pt-2">
-        <h4 className="text-xs font-semibold text-neutral-400">{t(channel.links.length ? "crmClients.channels.links" : "crmClients.channels.noLinks")}</h4>
-        {channel.links.length ? (
-          <ul className="space-y-2">
-            {channel.links.map((link) => (
-              // A link of an archived channel comes back, and goes, with the channel.
-              <li key={link.id}><LinkRow link={link} canEdit={canEdit && !archived} archived={archived} inChannel /></li>
-            ))}
-          </ul>
-        ) : null}
-        {canEdit && !archived ? (
-          adding ? (
-            <AddLinkForm advertiserId={advertiserId} channelId={id} onDone={() => setAdding(false)} />
-          ) : (
-            // Wrapped: a window pins a bordered block with a button of its own to its bottom edge.
-            <div>
-              <Button type="button" variant="secondary" className="h-8 px-2 text-xs" onClick={() => setAdding(true)}>
-                <Plus size={14} aria-hidden="true" /> {t("crmClients.links.add")}
-              </Button>
-            </div>
-          )
-        ) : null}
+      {(!editing || !editable) && <ClientChannelPrice channel={channel} />}
+      <div>
+        <button type="button" className="flex min-h-11 border-t border-neutral-800 w-full items-center justify-between gap-2 text-sm font-medium text-blue-300"
+          aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {t("crmClients.channels.links", { count: count(channel.links.length) })}
+          <ChevronDown size={16} aria-hidden className={expanded ? "rotate-180" : ""} />
+        </button>
+        {expanded && <div className="space-y-2 pb-1">
+          {channel.links.length ? <ul className="space-y-2">
+            {channel.links.map(link => <li key={link.id}>
+              <LinkRow link={link} canEdit={editable} archived={archived} inChannel />
+            </li>)}
+          </ul> : <p className="text-xs text-neutral-500">{t("crmClients.channels.noLinks")}</p>}
+          {editable && (adding ? <AddLinkForm advertiserId={advertiserId} channelId={id} onDone={() => setAdding(false)} /> :
+            <Button type="button" variant="secondary" onClick={() => setAdding(true)}>
+              <Plus size={14} aria-hidden /> {t("crmClients.links.add")}
+            </Button>)}
+        </div>}
       </div>
     </li>
   );

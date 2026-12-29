@@ -159,6 +159,8 @@ html[data-design="v2"] [data-entity-avatar="photo"] > div { display: none; }
   html[data-design="v2"] [data-modal-overlay] { align-items: end; padding: 0; }
   /* min-width wins over the size classes of the modal without !important. */
   html[data-design="v2"] [data-app-modal] { min-width: 100%; max-height: 92%; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
+  html[data-design="v2"] [data-modal-overlay][data-centered] { align-items: center; }
+  html[data-design="v2"] [data-modal-overlay][data-centered] > [data-app-modal] { min-width: 0; max-height: 80%; border-width: 1px; border-radius: 20px; }
   html[data-design="v2"] [data-app-modal] button:not([data-field], .nx-field, [role="switch"], :has(> .rounded-full.bg-white)),
   html[data-design="v2"] [data-app-modal] :is(input:not([data-field], .nx-field, [type="checkbox"], [type="radio"], [type="hidden"], [type="file"]), select:not([data-field], .nx-field)) { min-height: 44px; }
   /* A switch keeps its 36 x 20 shape and widens only its touch zone. */
@@ -188,6 +190,7 @@ html[data-design="v2"] [data-entity-avatar="photo"] > div { display: none; }
   html[data-design="v2"] .nx-btn { transition: background 160ms cubic-bezier(.23,1,.32,1); }
   @starting-style {
     html[data-design="v2"] :is(.nx-sheet, [data-app-modal]) { translate: 0 100%; opacity: 0; }
+    html[data-design="v2"] [data-centered] > [data-app-modal] { translate: 0 12px; }
     html[data-design="v2"] .nx-undo { translate: 0 150%; }
     @media (min-width: 768px) {
       html[data-design="v2"] :is(.nx-sheet, [data-app-modal]) { translate: 0 12px; }

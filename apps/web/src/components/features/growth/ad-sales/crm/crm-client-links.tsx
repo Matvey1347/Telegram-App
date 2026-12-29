@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { TelegramAdvertiserChannelPage } from "@telegram-system/shared";
+import type { TelegramAdvertiserChannel, TelegramAdvertiserChannelPage } from "@telegram-system/shared";
 import { SegmentedControl } from "@/components/ui/v2/primitives";
 import { telegramAdSalesApi } from "@/lib/api";
 import { useAppearance } from "@/providers/appearance-provider";
@@ -36,7 +36,8 @@ function ClientLinks({ advertiserId, canEdit, compact = false }: Props) {
     queryKey: pagesKey,
     queryFn: async () => {
       const current = await telegramAdSalesApi.listAdvertiserChannelPages(advertiserId);
-      const liveIds = new Set(channels.data?.map((channel) => channel.id) ?? []);
+      const live = queryClient.getQueryData<TelegramAdvertiserChannel[]>([...clientChannelsKey(advertiserId), false]);
+      const liveIds = new Set(live?.map(channel => channel.id));
       const previous = queryClient.getQueryData<TelegramAdvertiserChannelPage[]>(pagesKey) ?? [];
       const merged = new Map(previous.filter((page) => liveIds.has(page.channelId)).map((page) => [page.channelId, page]));
       for (const page of current) if (liveIds.has(page.channelId)) merged.set(page.channelId, page);
@@ -74,6 +75,7 @@ function ClientLinks({ advertiserId, canEdit, compact = false }: Props) {
       {!loading && !failed && !cards.size && !loose.length ? (
         <p className="text-xs text-neutral-500">{t(archived ? "crmClients.links.emptyArchive" : texts.empty)}</p>
       ) : null}
+      {canEdit && !archived && !loading && !plain && channels.data ? <AddClientChannel key={advertiserId} advertiserId={advertiserId} /> : null}
       {channels.data?.length ? (
         <ul className="space-y-2">
           {channels.data.map((channel) => (
@@ -93,9 +95,7 @@ function ClientLinks({ advertiserId, canEdit, compact = false }: Props) {
           </ul>
         </>
       ) : null}
-      {canEdit && !archived && !loading ? (
-        plain ? <AddLinkForm advertiserId={advertiserId} /> : channels.data ? <AddClientChannel advertiserId={advertiserId} /> : null
-      ) : null}
+      {canEdit && !archived && !loading && plain ? <AddLinkForm advertiserId={advertiserId} /> : null}
     </section>
   );
 }

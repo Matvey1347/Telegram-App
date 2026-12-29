@@ -29,7 +29,10 @@ export function useLinkText() {
       .replace(/\.(?=\s|$)/g, "");
   };
   const count = (value: number) => value.toLocaleString(i18n?.locale === "ru" ? "ru-RU" : "en-GB");
-  return { t, day, count };
+  const compactCount = (value: number) => value.toLocaleString(i18n?.locale === "ru" ? "ru-RU" : "en-GB", {
+    notation: "compact", maximumFractionDigits: 1,
+  });
+  return { t, day, count, compactCount };
 }
 
 export const clientLinksKey = (advertiserId: string) => ["telegram-advertiser-links", advertiserId];
@@ -53,8 +56,12 @@ export function useClientChange(advertiserId: string) {
         queryClient.invalidateQueries({ queryKey: clientLeadPriceKey(advertiserId) }),
       ]),
   });
-  const failure = failureOf(change.error);
-  const errorKey: LinkTextKey | null = !change.isError || nameNeeded(change.error)
+  return { ...change, errorKey: linkErrorKey(change.error) };
+}
+
+export function linkErrorKey(error: unknown): LinkTextKey | null {
+  const failure = failureOf(error);
+  return !error || nameNeeded(error)
     ? null
     : failure?.data?.code === CLIENT_INVITE_LINK_EXPIRED
       ? "crmClients.channels.expired"
@@ -66,5 +73,4 @@ export function useClientChange(advertiserId: string) {
         : failure.data?.message === "Rename the channel itself"
           ? "crmClients.links.inChannel"
           : "crmClients.links.invalid";
-  return { ...change, errorKey };
 }
