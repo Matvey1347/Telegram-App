@@ -31,10 +31,11 @@ const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
 
 /** Channels × slots of one day. Starts with every publication; ads alone only when the owner asks. */
-export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
+export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate, showPastDays }: {
   calendar: DayCalendar;
   onOpenSale?: (saleId: string) => void;
   onNavigate?: (day: string) => void;
+  showPastDays?: boolean;
   /** Inside another window the board only shows the days: nothing opens or is created, and this acts on the day in view. */
   dayAction?: (day: string, name: string) => ReactNode;
 }) {
@@ -47,7 +48,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
     const start = days[0];
     return aroundToday.includes(start) ? aroundToday : boardStripDays("UTC", new Date(`${start}T12:00:00Z`), start);
   }, [days, now, timezone]);
-  const stripDays = onNavigate ? overviewDays : days;
+  const stripDays = showPastDays ? overviewDays : days;
   const [picked, setPicked] = useState<string | null>(null);
   const day = picked && days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("all");
@@ -161,7 +162,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
       </div>}
       {calendar.failed ? <ErrorState text={ru ? "Не удалось загрузить календарь дня" : "Could not load the day calendar"} onRetry={calendar.retry} />
         : calendar.loading ? <Skeleton className={styles.calendarLoading} /> : <>
-      <div ref={stripRef} className={styles.days}>
+      <div ref={stripRef} className={`${styles.days} ${showPastDays ? styles.daysScrollable : ""}`}>
         {stripDays.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => navigate(key)}>{dayName(key)}</button>)}
       </div>
       {expired && <p role="alert" className={styles.warning}>

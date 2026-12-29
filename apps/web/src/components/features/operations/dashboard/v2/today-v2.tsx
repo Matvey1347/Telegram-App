@@ -41,7 +41,7 @@ export function TodayV2() {
         </CardActionsMenu>
       </div>
       <TodayHero />
-      <DayBoard calendar={calendar} onOpenSale={setSaleId} onNavigate={(day) => {
+      <DayBoard calendar={calendar} showPastDays onOpenSale={setSaleId} onNavigate={(day) => {
         const today = channelLocalDateKey(new Date(), timeZone);
         setSelected(day === today ? null : day);
       }} />

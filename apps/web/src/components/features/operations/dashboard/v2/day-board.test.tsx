@@ -8,6 +8,7 @@ import { CreateWindowHost } from "@/components/layout/v2/create-window-host";
 import { DayBoard } from "./day-board";
 import { buildBoard } from "./day-board-model";
 import { calendarItems, shortFormat } from "./day-calendar-model";
+import styles from "./day-board.module.css";
 import type { DayCalendar } from "./use-day-calendar";
 
 vi.mock("@/components/layout/v2/create-windows", () => ({
@@ -33,7 +34,7 @@ function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications
   const onOpenSale = vi.fn();
   const now = over.now ?? new Date(at("11:20"));
   vi.setSystemTime(now);
-  render(<QueryClientProvider client={new QueryClient()}><DayBoard onOpenSale={onOpenSale} onNavigate={() => undefined} calendar={{
+  render(<QueryClientProvider client={new QueryClient()}><DayBoard onOpenSale={onOpenSale} showPastDays onNavigate={() => undefined} calendar={{
     now, refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22", "2026-12-23"], channels: [{ id: "city", title: "City" }], postableChannels: [{ id: "city" }],
     items: calendarItems({ placements, publications }),
     slots: { city: [slot("08:00", "PAST"), slot("10:00", "OCCUPIED"), slot("12:00"), slot("18:30"), slot("09:00", "AVAILABLE", 23)] },
@@ -75,7 +76,7 @@ describe("day board", () => {
       const calendar = { now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
         channels: [], postableChannels: [], items: [] } as unknown as DayCalendar;
       const board = (loading: boolean) => <QueryClientProvider client={new QueryClient()}>
-        <DayBoard calendar={{ ...calendar, loading }} onNavigate={() => undefined} />
+        <DayBoard calendar={{ ...calendar, loading }} showPastDays onNavigate={() => undefined} />
       </QueryClientProvider>;
       const { rerender } = render(board(true));
       rerender(board(false));
@@ -90,7 +91,7 @@ describe("day board", () => {
       days: ["2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"],
       channels: [], postableChannels: [], items: [] } as unknown as DayCalendar;
     render(<QueryClientProvider client={new QueryClient()}>
-      <DayBoard calendar={calendar} onNavigate={() => undefined} />
+      <DayBoard calendar={calendar} showPastDays onNavigate={() => undefined} />
     </QueryClientProvider>);
     expect(screen.getByRole("button", { name: "Sun 27" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Today" })).not.toHaveAttribute("aria-pressed", "true");
@@ -270,6 +271,7 @@ describe("day board", () => {
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByRole("button", { name: "Full week" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Mon 21" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Today" }).parentElement).not.toHaveClass(styles.daysScrollable);
     fireEvent.click(screen.getByRole("button", { name: "Wed 23" }));
     fireEvent.click(screen.getByRole("button", { name: "Pick Wed 23" }));
     expect(pick).toHaveBeenCalledWith("2026-12-23");

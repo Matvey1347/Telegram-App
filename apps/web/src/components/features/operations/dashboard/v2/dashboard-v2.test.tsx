@@ -26,7 +26,7 @@ vi.mock("@/providers/finance-display-provider", () => ({
 vi.mock("./use-day-calendar", () => ({
   useDayCalendar: (_skip: number, selected: string | null) => { calendarSkip(selected); return { now: new Date(calendarClock.now), timezone: "UTC", days: [selected ?? calendarClock.now.slice(0, 10)], items: [], channels: [], ...day }; },
 }));
-vi.mock("./day-board", () => ({ DayBoard: ({ onNavigate }: { onNavigate: (day: string) => void }) => <>{day.failed && <p>Could not load the day calendar</p>}<button onClick={() => onNavigate("2026-11-18")}>Past date</button></> }));
+vi.mock("./day-board", () => ({ DayBoard: ({ onNavigate }: { onNavigate: (day: string) => void }) => <>{day.failed && <p>Could not load the day calendar</p>}<button onClick={() => onNavigate("2026-11-18")}>Past date</button><button onClick={() => onNavigate("2027-01-03")}>Future date</button></> }));
 vi.mock("../dashboard-theories", () => ({ DashboardTheories: () => <p>Tests block</p> }));
 vi.mock("@/lib/api", () => ({
   getDashboardSummary: vi.fn(),
@@ -72,6 +72,11 @@ describe("v2 Today", () => {
     fireEvent.click(screen.getByRole("button", { name: "Past date" }));
     expect(calendarSkip).toHaveBeenLastCalledWith("2026-11-18");
     calendarClock.now = "2026-12-23T00:01:00Z";
+    view.rerender(<QueryClientProvider client={new QueryClient()}><DashboardPage /></QueryClientProvider>);
+    expect(calendarSkip).toHaveBeenLastCalledWith(null);
+    fireEvent.click(screen.getByRole("button", { name: "Future date" }));
+    expect(calendarSkip).toHaveBeenLastCalledWith("2027-01-03");
+    calendarClock.now = "2026-12-24T00:01:00Z";
     view.rerender(<QueryClientProvider client={new QueryClient()}><DashboardPage /></QueryClientProvider>);
     expect(calendarSkip).toHaveBeenLastCalledWith(null);
   });
