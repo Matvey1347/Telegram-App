@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { TelegramQrLoginAccount } from "@telegram-system/shared";
 import {
   adCampaignKeys,
@@ -126,73 +126,51 @@ export async function invalidateTelegramAccessQueries(
   ]);
 }
 
+/** Everything that shows a channel: what its sync or its edit may change. */
+export function telegramChannelQueryKeys(
+  channelId: string,
+  { sourceAccessChanged = false }: { sourceAccessChanged?: boolean } = {},
+): QueryKey[] {
+  return [
+    telegramChannelKeys.lists(),
+    telegramChannelKeys.cardLists(),
+    dashboardKeys.summary(),
+    telegramChannelKeys.selects(),
+    networkKeys.list(),
+    telegramChannelKeys.detail(channelId),
+    telegramChannelKeys.analytics(channelId),
+    telegramPostKeys.channelPosts(channelId),
+    telegramChannelKeys.analyticsSources(channelId),
+    ...(sourceAccessChanged ? [
+      [...telegramChannelKeys.sources(), channelId],
+      telegramChannelKeys.publishingCapabilities(),
+    ] : []),
+    telegramChannelKeys.audience(channelId),
+    telegramChannelKeys.financialSummary(channelId),
+    telegramChannelKeys.trafficAttribution(channelId),
+    telegramChannelKeys.inviteLinks(channelId),
+    telegramChannelKeys.audienceSnapshots(channelId),
+    telegramPostKeys.managedLists(channelId),
+    telegramPostKeys.managedCalendar(channelId),
+    telegramPublicationScheduleKeys.occurrencesRoot(),
+    telegramPublicationScheduleKeys.occurrencesByChannelsRoot(),
+    telegramPostKeys.postGroups(channelId),
+    telegramPostKeys.linkTargets(channelId),
+    adCampaignKeys.list(),
+    telegramChannelKeys.campaigns(channelId),
+  ];
+}
+
 export async function invalidateTelegramChannelQueries(
   queryClient: QueryClient,
   channelId: string,
-  { sourceAccessChanged = false }: { sourceAccessChanged?: boolean } = {},
+  options?: { sourceAccessChanged?: boolean },
 ) {
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.cardLists(),
-    }),
-    queryClient.invalidateQueries({ queryKey: dashboardKeys.summary() }),
-    queryClient.invalidateQueries({ queryKey: telegramChannelKeys.selects() }),
-    queryClient.invalidateQueries({ queryKey: networkKeys.list() }),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.detail(channelId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.analytics(channelId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramPostKeys.channelPosts(channelId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.analyticsSources(channelId),
-    }),
-    ...(sourceAccessChanged ? [
-      queryClient.invalidateQueries({ queryKey: [...telegramChannelKeys.sources(), channelId] }),
-      queryClient.invalidateQueries({ queryKey: telegramChannelKeys.publishingCapabilities() }),
-    ] : []),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.audience(channelId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.financialSummary(channelId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.trafficAttribution(channelId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.inviteLinks(channelId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.audienceSnapshots(channelId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramPostKeys.managedLists(channelId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramPostKeys.managedCalendar(channelId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramPublicationScheduleKeys.occurrencesRoot(),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramPublicationScheduleKeys.occurrencesByChannelsRoot(),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramPostKeys.postGroups(channelId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramPostKeys.linkTargets(channelId),
-    }),
-    queryClient.invalidateQueries({ queryKey: adCampaignKeys.list() }),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.campaigns(channelId),
-    }),
-  ]);
+  await Promise.all(
+    telegramChannelQueryKeys(channelId, options).map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey }),
+    ),
+  );
 }
 
 /** Refreshes only reads affected by a channel post-metrics correction. */

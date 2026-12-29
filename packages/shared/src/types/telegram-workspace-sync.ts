@@ -32,3 +32,36 @@ export type TelegramWorkspaceFullSyncResult = {
     reason: string;
   }>;
 };
+
+/** What a finished sync of one channel tells the person who asked for it. */
+export type TelegramChannelSyncOutcome = {
+  status: "success" | "partial" | "failed";
+  steps: { step: string; status: import("./operations").OperationStatus }[];
+  publicInfo: {
+    updated: boolean;
+    subscribersCount: number | null;
+    reason: string | null;
+  };
+  historical: {
+    imported: number;
+    updated: number;
+    postsUpdated: number;
+    inviteLinksScope: string | null;
+    inviteLinksFetchedTotal: number;
+    inviteLinksExpectedTotal: number;
+    inviteLinksMissingTotal: number;
+  };
+  postsMetricsSync: { syncedPosts: number };
+  olderPostsBackfill: { syncedPosts: number };
+  channelStatsSync: {
+    success: boolean;
+    pointsUpserted: number;
+    snapshot: {
+      normalizedStats: {
+        status: string | null;
+        period: Record<string, string | number | null> | null;
+      };
+    } | null;
+  };
+  managedPosts: number;
+};

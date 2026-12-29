@@ -1,6 +1,9 @@
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
-import type { SyncStepResult } from '@telegram-system/shared';
+import type {
+  SyncStepResult,
+  TelegramWorkspaceSyncSelection,
+} from '@telegram-system/shared';
 import { Logger } from '@nestjs/common';
 
 export type SourceResult = {
@@ -57,19 +60,24 @@ export async function trackChannelSource<T>(
   return value;
 }
 
+/** The section of the sync scope each step of a sync belongs to. */
+export const SYNC_STEP_SECTIONS: Record<
+  string,
+  keyof TelegramWorkspaceSyncSelection
+> = {
+  channel_info: 'syncIncludePublicInfo',
+  invite_links: 'syncIncludeInviteLinks',
+  historical_posts: 'syncIncludeHistoricalPosts',
+  post_metrics: 'syncIncludePostMetrics',
+  older_post_backfill: 'syncIncludeOlderPosts',
+  broadcast_stats: 'syncIncludeChannelStats',
+  managed_posts: 'syncIncludeManagedPosts',
+  audience_snapshot: 'syncIncludeAudienceSnapshot',
+};
+
 export function outcomesFromSyncSteps(steps: SyncStepResult[]): SourceResult[] {
-  const keys: Record<string, string> = {
-    channel_info: 'syncIncludePublicInfo',
-    invite_links: 'syncIncludeInviteLinks',
-    historical_posts: 'syncIncludeHistoricalPosts',
-    post_metrics: 'syncIncludePostMetrics',
-    older_post_backfill: 'syncIncludeOlderPosts',
-    broadcast_stats: 'syncIncludeChannelStats',
-    managed_posts: 'syncIncludeManagedPosts',
-    audience_snapshot: 'syncIncludeAudienceSnapshot',
-  };
   return steps.flatMap<SourceResult>((step) => {
-    const source = keys[step.step];
+    const source = SYNC_STEP_SECTIONS[step.step];
     const disabledBackfill =
       step.step === 'older_post_backfill' && step.metadata?.disabled === true;
     if (
