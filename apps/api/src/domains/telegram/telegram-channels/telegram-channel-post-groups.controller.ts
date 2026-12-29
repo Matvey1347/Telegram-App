@@ -21,7 +21,6 @@ import {
   MovePostChannelDto,
   PostGroupsQueryDto,
   PostIdsDto,
-  PublishPostGroupDto,
   ReorderPostGroupDto,
   UpdatePostGroupDto,
 } from './dto';
@@ -167,54 +166,19 @@ export class TelegramChannelPostGroupsController {
     );
   }
 
-  @Post('post-groups/:groupId/publish-all')
-  async publishPostGroup(
-    @CurrentUser() user: JwtUser,
-    @Param('groupId') groupId: string,
-    @Body() dto: PublishPostGroupDto,
-  ) {
-    await this.authorization.require(user.sub, 'posts.publish');
-    return this.service.publishPostGroup(user.sub, groupId, dto);
-  }
-
-  @Post('post-groups/:groupId/publish-all-stream')
-  async publishPostGroupStream(
-    @CurrentUser() user: JwtUser,
-    @Param('groupId') groupId: string,
-    @Body() dto: PublishPostGroupDto,
-    @Res() res: Response,
-  ) {
-    await this.authorization.require(user.sub, 'posts.publish');
-    return this.streamBulkAction(
-      res,
-      (onProgress) =>
-        this.service.publishPostGroup(user.sub, groupId, dto, onProgress),
-      'telegram_channel.post_group_publish_stream',
-    );
-  }
-
-  @Post('post-groups/:groupId/reset-drafts')
-  async resetPostGroupToDrafts(
-    @CurrentUser() user: JwtUser,
-    @Param('groupId') groupId: string,
-  ) {
-    await this.authorization.require(user.sub, 'posts.editAny');
-    return this.service.resetPostGroupToDrafts(user.sub, groupId);
-  }
-
-  @Post('post-groups/:groupId/reset-drafts-stream')
-  async resetPostGroupToDraftsStream(
-    @CurrentUser() user: JwtUser,
-    @Param('groupId') groupId: string,
-    @Res() res: Response,
-  ) {
-    await this.authorization.require(user.sub, 'posts.editAny');
-    return this.streamBulkAction(
-      res,
-      (onProgress) =>
-        this.service.resetPostGroupToDrafts(user.sub, groupId, onProgress),
-      'telegram_channel.post_group_reset_stream',
-    );
+  /** Retired: a page opened before the group jobs is told to refresh. */
+  @Post([
+    'post-groups/:groupId/publish-all',
+    'post-groups/:groupId/publish-all-stream',
+    'post-groups/:groupId/reset-drafts',
+    'post-groups/:groupId/reset-drafts-stream',
+  ])
+  retiredGroupAction(): never {
+    throw new GoneException({
+      code: 'TELEGRAM_POST_GROUP_ACTION_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'publish-jobs, reset-jobs',
+    });
   }
 
   /** Retired: a page opened before `schedule-sequence-jobs` is told to refresh. */

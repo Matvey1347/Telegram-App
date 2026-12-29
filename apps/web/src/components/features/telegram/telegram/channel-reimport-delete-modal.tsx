@@ -1,9 +1,8 @@
 "use client";
 
 
-import { useUiText } from "@/i18n/ui-text";
 import { useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   ClipboardList,
   ExternalLink,
@@ -15,7 +14,7 @@ import { Button, Modal } from "@/components/ui/primitives";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramPostKeys } from "@/lib/query-keys";
-import { invalidateManagedPostScheduleReads } from "./managed-post-cache";
+import { usePostsDeleteJob } from "./use-posts-delete-job";
 import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { telegramManagedPostStatusKey } from "@/lib/features/telegram/telegram-posts-i18n";
@@ -107,10 +106,9 @@ export function ChannelReimportDeleteModal({
   onClose: () => void;
 }) {
   const { locale, t } = useI18n();
-  const tx = useUiText();
-  const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const deleteAction = useModalAction();
+  const deleteByJob = usePostsDeleteJob(channelId);
   const [content, setContent] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const busy = deleteAction.pending;
@@ -179,36 +177,16 @@ export function ChannelReimportDeleteModal({
   const execute = async () => {
     if (!parsed.value || !canDelete) return;
     const value = parsed.value;
-    const total = value.postIds.length + value.groupIds.length;
     const result = await deleteAction.run(
       async () => {
-        if (value.postIds.length) {
-          const response = await telegramChannelsApi.deleteManagedPosts(
-            channelId,
-            value.postIds,
-          );
-          if (response.failedCount)
-            throw new Error(tx("{count} posts could not be deleted.", { count: response.failedCount }));
-        }
-        for (const groupId of value.groupIds) {
-          await telegramChannelsApi.deletePostGroup(groupId);
-        }
-        await Promise.all([
-          queryClient.invalidateQueries({
-            queryKey: telegramPostKeys.managedLists(channelId),
-          }),
-          invalidateManagedPostScheduleReads(queryClient, channelId),
-          queryClient.invalidateQueries({
-            queryKey: telegramPostKeys.postGroups(channelId),
-          }),
-        ]);
+        await deleteByJob(value);
       },
       {
-        successMessage: t("telegram.posts.import.deletedItems", { count: total }),
         errorMessage: (error) =>
           safeApiErrorMessage(error, locale, t, t("telegram.posts.import.deleteError")),
       },
     );
+    // The server has the work: the shared job layer shows how it goes.
     if (result.status === "success") {
       setContent("");
       setFileName(null);

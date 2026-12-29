@@ -16,13 +16,6 @@ const GROUPS = [
   ['reorderPostGroup', ['g1', {}], 'posts.editAny'],
   ['movePostGroup', ['g1', {}], 'posts.editAny'],
   ['movePostGroupStream', ['g1', {}, {}], 'posts.editAny', 'movePostGroup'],
-  ['resetPostGroupToDrafts', ['g1'], 'posts.editAny'],
-  [
-    'resetPostGroupToDraftsStream',
-    ['g1', {}],
-    'posts.editAny',
-    'resetPostGroupToDrafts',
-  ],
 ] as const;
 const PLANNER = [
   ['createFormat', ['c1', {}], 'posts.schedule'],

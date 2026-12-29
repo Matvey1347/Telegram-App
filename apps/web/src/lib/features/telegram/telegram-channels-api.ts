@@ -524,47 +524,38 @@ export function createTelegramChannelsApi({
               background ? silentFeedbackConfig : undefined,
             )
           ).data,
-    publishPostGroup: async (
+    /** Publishes the posts of a group now as a server job. */
+    publishPostGroupJob: async (
       groupId: string,
       payload: {
         includeScheduled?: boolean;
         includeFailed?: boolean;
         republishPublished?: boolean;
-      } = {},
-      background = false,
-      onProgress?: BulkProgressHandler,
+      },
+      idempotencyKey: string,
     ) =>
-      onProgress
-        ? streamBulkAction(
-            `/telegram-channels/post-groups/${groupId}/publish-all-stream`,
-            payload,
-            onProgress,
-          )
-        : (
-            await api.post<BulkActionResult>(
-              `/telegram-channels/post-groups/${groupId}/publish-all`,
-              payload,
-              background ? silentFeedbackConfig : undefined,
-            )
-          ).data,
-    resetPostGroupToDrafts: async (
-      groupId: string,
-      background = false,
-      onProgress?: BulkProgressHandler,
-    ) =>
-      onProgress
-        ? streamBulkAction(
-            `/telegram-channels/post-groups/${groupId}/reset-drafts-stream`,
-            {},
-            onProgress,
-          )
-        : (
-            await api.post<BulkActionResult>(
-              `/telegram-channels/post-groups/${groupId}/reset-drafts`,
-              {},
-              background ? silentFeedbackConfig : undefined,
-            )
-          ).data,
+      (
+        await api.post<WorkspaceJobAdmission>(
+          `/telegram-channels/post-groups/${groupId}/publish-jobs`,
+          payload,
+          {
+            ...silentFeedbackConfig,
+            headers: { "Idempotency-Key": idempotencyKey },
+          },
+        )
+      ).data,
+    /** Returns the posts of a group to drafts as a server job. */
+    resetPostGroupJob: async (groupId: string, idempotencyKey: string) =>
+      (
+        await api.post<WorkspaceJobAdmission>(
+          `/telegram-channels/post-groups/${groupId}/reset-jobs`,
+          {},
+          {
+            ...silentFeedbackConfig,
+            headers: { "Idempotency-Key": idempotencyKey },
+          },
+        )
+      ).data,
     /** Plans the posts of a group as a server job. */
     schedulePostGroupSequenceJob: async (
       groupId: string,
@@ -693,24 +684,30 @@ export function createTelegramChannelsApi({
           `/telegram-channels/${channelId}/managed-posts/${postId}/unpublished`,
         )
       ).data,
-    deleteManagedPosts: async (
+    deleteManagedPosts: async (channelId: string, postIds: string[]) =>
+      (
+        await api.post<BulkActionResult>(
+          `/telegram-channels/${channelId}/managed-posts/delete-batch`,
+          { postIds },
+          silentFeedbackConfig,
+        )
+      ).data,
+    /** Deletes several posts, and groups after them, as a server job. */
+    deleteManagedPostsJob: async (
       channelId: string,
-      postIds: string[],
-      onProgress?: BulkProgressHandler,
+      payload: { postIds: string[]; groupIds?: string[] },
+      idempotencyKey: string,
     ) =>
-      onProgress
-        ? streamBulkAction(
-            `/telegram-channels/${channelId}/managed-posts/delete-batch-stream`,
-            { postIds },
-            onProgress,
-          )
-        : (
-            await api.post<BulkActionResult>(
-              `/telegram-channels/${channelId}/managed-posts/delete-batch`,
-              { postIds },
-              silentFeedbackConfig,
-            )
-          ).data,
+      (
+        await api.post<WorkspaceJobAdmission>(
+          `/telegram-channels/${channelId}/managed-posts/delete-jobs`,
+          payload,
+          {
+            ...silentFeedbackConfig,
+            headers: { "Idempotency-Key": idempotencyKey },
+          },
+        )
+      ).data,
     adAnalyses: async (channelId: string) =>
       (
         await api.get<TelegramChannelAdAnalysis[]>(

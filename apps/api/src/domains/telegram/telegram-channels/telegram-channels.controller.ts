@@ -423,20 +423,14 @@ export class TelegramChannelsController {
     return this.service.deleteManagedPostsBatch(user.sub, id, dto);
   }
 
+  /** Retired: a page opened before `delete-jobs` is told to refresh. */
   @Post(':id/managed-posts/delete-batch-stream')
-  async deleteManagedPostsBatchStream(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: PostIdsDto,
-    @Res() res: Response,
-  ) {
-    await this.authorization.require(user.sub, 'posts.deleteAny');
-    return this.streamBulkAction(
-      res,
-      (onProgress) =>
-        this.service.deleteManagedPostsBatch(user.sub, id, dto, onProgress),
-      'telegram_channel.managed_posts_delete_batch_stream',
-    );
+  retiredDeleteBatchStream(): never {
+    throw new GoneException({
+      code: 'TELEGRAM_POST_DELETE_STREAM_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'delete-jobs',
+    });
   }
 
   @Delete(':id/managed-posts/:postId')

@@ -30,7 +30,6 @@ import {
 import { MemberBadge } from "@/components/features/workspace/member-badge";
 import {
   telegramChannelsApi,
-  type BulkActionResult,
   type PostGroup,
   type TelegramChannelSelectOption as TelegramChannel,
   type TelegramManagedPost,
@@ -52,10 +51,6 @@ import {
   ResetGroupDraftsModal,
   ScheduleGroupModal,
 } from "./managed-post-group-publication-modals";
-import {
-  BulkPartialFailureError,
-  bulkFailureMessage,
-} from "./managed-post-bulk-outcome";
 import { MovePostModal } from "./managed-post-move-modal";
 import { ManagedPostGroupList } from "./managed-post-group-list";
 
@@ -323,47 +318,21 @@ export function PostGroupsWorkspace({
     }, 700);
   };
 
-  /** One group-wide action inside its modal: no progress toast, one result alert. */
-  const runGroupBulk = async (request: () => Promise<BulkActionResult>) => {
-    const result = await request();
-    void invalidateManagedPostScheduleReadsForChannels(queryClient, [channelId]);
-    void refresh();
-    const failure = bulkFailureMessage(result, locale, t);
-    if (failure) throw new BulkPartialFailureError(failure);
-    pushToast(
-      t("telegram.posts.bulk.completed", {
-        success: result.successCount,
-        failed: result.failedCount,
-        skipped: result.skippedCount,
-      }),
-      "success",
-      7000,
-    );
-  };
-  // The window closes once the server has the plan; the shared job layer shows
+  // The window closes once the server has the work; the shared job layer shows
   // the progress and the outcome and refreshes the lists.
-  const scheduleSequence = async (
-    groupId: string,
-    payload: Parameters<
-      typeof telegramChannelsApi.schedulePostGroupSequenceJob
-    >[1],
+  const hand = async (
+    action: string,
+    request: Parameters<typeof admitAnew>[0],
   ) => {
-    await admitJob(
-      `${groupId}:${JSON.stringify(payload)}`,
-      admitAnew((key) =>
-        telegramChannelsApi.schedulePostGroupSequenceJob(groupId, payload, key),
-      ),
-    ).catch((error: Error) => {
+    await admitJob(action, admitAnew(request)).catch((error: Error) => {
       throw error.cause ?? error;
     });
   };
   const groupActionError = (title: string) => (error: unknown) =>
-    error instanceof BulkPartialFailureError
-      ? error.message
-      : localizedApiError(
-          error,
-          t("telegram.posts.groups.actionFailed", { action: title }),
-        );
+    localizedApiError(
+      error,
+      t("telegram.posts.groups.actionFailed", { action: title }),
+    );
 
   const groupActionButtonClass =
     "inline-flex h-9 items-center gap-2 rounded-md border border-neutral-700 px-3 text-sm font-medium text-neutral-200 transition hover:bg-neutral-800";
@@ -672,8 +641,8 @@ export function PostGroupsWorkspace({
             t("telegram.posts.groups.publishProgress"),
           )}
           onSubmit={(options) =>
-            runGroupBulk(() =>
-              telegramChannelsApi.publishPostGroup(group!.id, options),
+            hand(`publish:${group!.id}:${JSON.stringify(options)}`, (key) =>
+              telegramChannelsApi.publishPostGroupJob(group!.id, options, key),
             )
           }
         />
@@ -685,7 +654,13 @@ export function PostGroupsWorkspace({
             t("telegram.posts.groups.scheduleProgress"),
           )}
           onSubmit={(payload) =>
-            scheduleSequence(group!.id, payload)
+            hand(`schedule:${group!.id}:${JSON.stringify(payload)}`, (key) =>
+              telegramChannelsApi.schedulePostGroupSequenceJob(
+                group!.id,
+                payload,
+                key,
+              ),
+            )
           }
         />
         <ResetGroupDraftsModal
@@ -695,8 +670,8 @@ export function PostGroupsWorkspace({
             t("telegram.posts.groups.draftProgress"),
           )}
           onSubmit={() =>
-            runGroupBulk(() =>
-              telegramChannelsApi.resetPostGroupToDrafts(group!.id),
+            hand(`reset:${group!.id}`, (key) =>
+              telegramChannelsApi.resetPostGroupJob(group!.id, key),
             )
           }
         />

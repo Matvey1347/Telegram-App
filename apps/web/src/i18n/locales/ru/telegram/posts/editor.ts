@@ -145,7 +145,6 @@ const messages = {
   "telegram.posts.editor.returnDraftError":
     "Не удалось вернуть публикацию в черновики.",
   "telegram.posts.editor.deleted": "«{title}» удалена.",
-  "telegram.posts.editor.deletedCount": "Удалено публикаций: {count}.",
   "telegram.posts.editor.deleteResultShort":
     "Удалено: {successful}; с ошибкой: {failed}.",
   "telegram.posts.editor.deleteError": "Не удалось удалить публикации.",

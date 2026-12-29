@@ -290,7 +290,6 @@ const ru: Record<string, string> = {
   "Telegram link is unavailable for this post.": "У этого поста нет ссылки в Telegram.",
   "Message ID": "ID сообщения",
   "Media preview is available only for image posts.": "Просмотр медиа доступен только для постов с картинкой.",
-  "{count} posts could not be deleted.": "Не удалось удалить посты: {count}.",
   "⚠️ No planned content": "⚠️ Нет запланированного контента",
   "Free today": "Свободно сегодня",
   "Content planned through {date}": "Контент запланирован до {date}",
