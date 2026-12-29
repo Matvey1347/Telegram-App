@@ -41,3 +41,11 @@ it("keeps adjacent emoji and underline while replacing scheme-less addresses and
     formattedHtml: `<u>Канал: ${url}</u> ${url}🔥 ${url} <a href="${url}">Go</a> ${url}`,
   });
 });
+
+it("keeps ordinary sentences, filenames and email addresses intact alongside real domains", () => {
+  const copy = "Привет.Мы открылись. Конец фразы.Подписывайтесь john.doe@gmail.com Node.js ASP.NET Отчёт.pdf";
+  const text = `${copy} example.com пример.рф [Go](example.com/x)`;
+  const post = { title: "Test", imageUrls: [], buttonRows: [], text, plainText: copy, formattedHtml: copy };
+  const url = "https://t.me/+new";
+  expect(withAllPostLinks(post, url)).toEqual({ ...post, text: `${copy} ${url} ${url} [Go](${url})` });
+});

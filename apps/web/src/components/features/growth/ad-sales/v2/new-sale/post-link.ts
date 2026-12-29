@@ -1,3 +1,4 @@
+import { parse as parseDomain } from "tldts";
 import { replaceAllLinksInPost } from "@telegram-system/shared";
 import { PROMO_INVITE_LINK_TOKEN } from "../../../ad-campaigns/promo-invite-template";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
@@ -10,7 +11,7 @@ const SCHEME = /(?<![\p{L}\p{N}])(?:https?\\?:\/\/|tg:\/\/(?:join|resolve|user)\
 const DOMAIN = /(?<![\p{L}\p{N}_.@:/=-])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}(?![\p{L}\p{N}])/u;
 // A URL may contain balanced parentheses inside a Markdown link target.
 const TAIL = /(?:\\[_#+~:]|\((?:[^\s<>()]|\([^\s<>()]*\))*\)|[^\s<>()[\]"'`*|\\])*/;
-const ADDRESS = new RegExp(`(?:${SCHEME.source}|${DOMAIN.source})${TAIL.source}`, "giu");
+const ADDRESS = new RegExp(`(?:${SCHEME.source}|(${DOMAIN.source}))${TAIL.source}`, "giu");
 const TELEGRAM = /^(?:https?:\/\/)?(?:t|telegram)\.me\/./i;
 const ONE_LINK = /^(?:https?:\/\/)?(?:t|telegram)\.me\/[\w+/?=&-]*[\w/=-]$/i;
 /** The punctuation that follows an address in a sentence. The signs an address itself may end with, like "=", stay in it. */
@@ -31,7 +32,14 @@ export const sameLink = (one: string, other: string) => bare(one) === bare(other
 function mapAddresses(value: string, markup: boolean, change: (address: string) => string) {
   const open = new Set<string>();
   let end = 0;
-  return value.replace(ADDRESS, (match, offset: number) => {
+  return value.replace(ADDRESS, (match, domain: string | undefined, offset: number) => {
+    // Plain copy may contain email, filenames, product names or a missed space after a period.
+    if (domain) {
+      const suffix = domain.slice(domain.lastIndexOf(".") + 1);
+      const tail = match.slice(domain.length);
+      if (tail.split("/")[0].includes("@") ||
+        (!tail.startsWith("/") && (suffix !== suffix.toLowerCase() || !parseDomain(domain).isIcann))) return match;
+    }
     const between = value.slice(end, offset);
     const plain = between.replace(/\\[\s\S]/g, "");
     if (markup) for (const marker of MARKERS) if (plain.split(marker).length % 2 === 0 && !open.delete(marker)) open.add(marker);
