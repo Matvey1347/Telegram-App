@@ -1,12 +1,13 @@
 import { placementKey } from "./ad-sale-placement-draft";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
-import { postAddresses, postLeadsTo } from "./v2/new-sale/post-link";
+import { postLeadsTo } from "./v2/new-sale/post-link";
 
 /** The client's link a leads deal advertises, chosen for one client. */
 export type AdSaleClientLink = {
   advertiserId: string;
   linkId: string;
-  /** Unlike older sale-wide choices, this link belongs only to its post. */
+  /** Destinations chosen on the post step follow the placement across post sources. */
+  urls?: Record<string, string>;
   fromPost?: boolean;
   /** The client's channel of `linkId`, for the review. */
   label: string;
@@ -27,14 +28,6 @@ export function placementLinkId(
 ) {
   if (!choice || choice.advertiserId !== advertiserId) return undefined;
   return (ownLink(choice, placementKey, placements) ?? choice.linkId) || undefined;
-}
-
-export function activePostLinks(choice: AdSaleClientLink | null, placements: Array<{ key: string; managedPostDraft?: PlacementManagedPostDraft | null }>) {
-  if (!choice?.fromPost) return choice;
-  const replaced = placements.filter(item => !item.managedPostDraft?.creativeLink);
-  if (!replaced.length) return choice;
-  if (replaced.length === placements.length) return null;
-  return { ...choice, own: { ...choice.own, ...Object.fromEntries(replaced.map(item => [item.key, ""])) } };
 }
 
 export type LinkedPlacement = { key: string; channelId: string };
@@ -86,7 +79,7 @@ export function ownLinkCount(choice: AdSaleClientLink, placementKeys: string[]) 
 }
 
 /** Who buys, and the link they gave. `mixed`: the publications that share the post have different links. */
-export type CreativeClient = { advertiserId: string | null; linkId?: string; mixed?: boolean };
+export type CreativeClient = { advertiserId: string | null; linkId?: string; url?: string; mixed?: boolean };
 
 /** The client of the publications that share one post. */
 export function creativeClient(
@@ -97,7 +90,7 @@ export function creativeClient(
 ): CreativeClient {
   const ids = new Set(postKeys.map((key) => placementLinkId(choice, advertiserId, key, placements)));
   const [linkId] = ids;
-  return { advertiserId, linkId: ids.size === 1 ? linkId : undefined, mixed: ids.size > 1 };
+  return ids.size === 1 ? { advertiserId, linkId, url: linkId ? choice?.urls?.[linkId] : undefined, mixed: false } : { advertiserId, mixed: ids.size > 1 };
 }
 
 /** What a creative is copied for. There is none for `mixed`: one post cannot carry different links. */
@@ -119,7 +112,7 @@ export function creativeProblem(sale: {
     if (client.mixed) return "newSale.creativeMixedLinks" as const;
     if (post.creativeFor !== creativeKey(client) || (client.linkId && !post.creativeLink)) return "newSale.creativeStale" as const;
     if (post.creativeLink && !postLeadsTo(post, post.creativeLink))
-      return postAddresses(post).length ? "newSale.creativeLinkOpen" as const : "newSale.creativeLinkAbsent" as const;
+      return "newSale.creativeLinkAbsent" as const;
   }
   return null;
 }

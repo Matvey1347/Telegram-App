@@ -1,4 +1,4 @@
-import { normalizeClientLink } from "@telegram-system/shared";
+import { replaceAllLinksInPost } from "@telegram-system/shared";
 import { PROMO_INVITE_LINK_TOKEN } from "../../../ad-campaigns/promo-invite-template";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 
@@ -62,15 +62,13 @@ export function postLinks(post: PlacementManagedPostDraft) {
 
 export const linkAddress = (url: string) => url.startsWith("@") ? `https://t.me/${url.slice(1)}` : /^https?:\/\//i.test(url) ? url : `https://${url}`;
 
-/** Saved destinations take precedence. An unrelated button is never a fallback. */
-export function clientTarget(post: PlacementManagedPostDraft, saved: { url: string }[]) {
-  const links = postLinks(post);
-  if (links[0] === PROMO_INVITE_LINK_TOKEN) return links[0];
-  const known = new Set(saved.map(link => normalizeClientLink(link.url)).filter(Boolean));
-  const matches = postAddresses(post).filter(url => known.has(normalizeClientLink(url)));
-  if (matches.length) return matches.length === 1 ? matches[0] : undefined;
-  const invites = links.filter(link => /^https?:\/\/t\.me\/\+[\w-]+$/i.test(link));
-  return invites.length === 1 ? invites[0] : undefined;
+/** Bot imports escape the scheme and the placeholder in managed markup. */
+export function withAllPostLinks<T extends PlacementManagedPostDraft>(draft: T, url: string): T {
+  const text = mapAddresses(draft.text, true, address =>
+    address.includes("\\") ? PROMO_INVITE_LINK_TOKEN : address
+  ).replaceAll(escaped(PROMO_INVITE_LINK_TOKEN), PROMO_INVITE_LINK_TOKEN);
+  const { post } = replaceAllLinksInPost({ ...draft, text, buttonRows: [] }, url);
+  return { ...post, buttonRows: draft.buttonRows.map(row => row.map(button => ({ ...button, url }))) };
 }
 
 /** Every different web address of the post, not only the Telegram ones. */

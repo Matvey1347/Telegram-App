@@ -25,10 +25,10 @@ import { saleDraftRows, savedSaleDraftRows, type AdSaleModalDraft } from "../../
 import { saleImportOwner } from "../../sale-import-owner";
 import { isTimeOpen, isTimeUnanswered, isTimeUnconfirmed, settleOpenTimes } from "../../ad-sale-placement-time";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
-import { placementLinkId } from "../../ad-sale-client-link";
+import { creativeClient, placementLinkId } from "../../ad-sale-client-link";
 import { PostStep } from "./post-step";
 import { LeadStep, PriceStep, useChannelLeadPrice } from "./price-step";
-import { ALL_PLACEMENTS, postValue, restorePosts, withPostValue } from "./sale-post";
+import { ALL_PLACEMENTS, linkedPost, postValue, restorePosts, withPostValue } from "./sale-post";
 import { saleProblem, type SaleStepId } from "./sale-problems";
 import { saleSummary } from "./sale-summary";
 import { counted, quoteProblem } from "./shared";
@@ -67,7 +67,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     workspaceId: props.systemBotWorkspaceId, botUsername: props.systemBotUsername, connected: props.systemBotConnected, context: "Ad sale",
     scope: sale.draftId && saleImportOwner(sale.draftId), wholeRow: ALL_PLACEMENTS, enabled: open && !sale.externalSale && !sale.pendingDrafts.length && placements.length > 0,
     onImported: (owner, draft) => setPlacements(current => current.map(item => item.telegramPostId || owner !== ALL_PLACEMENTS && owner !== item.key ? item
-      : withPostValue(item, withBotPost(postValue(item), draft)))),
+      : withPostValue(item, linkedPost(withBotPost(postValue(item), draft),
+        creativeClient(sale.clientLink, sale.selectedAdvertiserId, [item.key], current.length))))),
   });
   // The placement that waited for its own post is no longer in the sale.
   const waitsForNothing = Boolean(bot.waitingFor) && bot.waitingFor !== ALL_PLACEMENTS && placements.length > 0 && !placements.some(item => item.key === bot.waitingFor);
@@ -142,7 +143,14 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const shown = (form: AdSaleModalDraft): AdSaleModalDraft => {
     // Before every placement had its own answer, "no post" was one switch for the whole sale.
     const none = form.postMode === "none", { placements, separate } = restorePosts(form.placements, none);
-    return { ...form, placements, postMode: !none && separate ? "individual" : none ? "shared" : form.postMode };
+    // Sales saved before the destination map kept the chosen address on the post alone.
+    const clientLink = form.clientLink;
+    const urls = { ...clientLink?.urls };
+    if (clientLink?.fromPost) for (const item of placements) {
+      const id = placementLinkId(clientLink, form.selectedAdvertiserId ?? null, item.key, placements.length);
+      if (id && item.managedPostDraft?.creativeLink) urls[id] ??= item.managedPostDraft.creativeLink;
+    }
+    return { ...form, clientLink: clientLink?.fromPost ? { ...clientLink, urls } : clientLink, placements, postMode: !none && separate ? "individual" : none ? "shared" : form.postMode };
   };
   const resume = (form: AdSaleModalDraft) => {
     originTouchedRef.current = true;

@@ -384,7 +384,7 @@ it("keeps link selection off the lead price step", async () => {
   expect(screen.queryByText("A separate link for each publication")).toBeNull();
 });
 
-it.each([["30", "b"], ["50", "new"]])("keeps the accepted lead price %s after choosing a link and drops that link with its post", async (price, id) => {
+it.each([["30", "b"], ["50", "new"]])("keeps the accepted lead price %s and applies the chosen link to the next post", async (price, id) => {
   api.getClientLeadPrice.mockResolvedValueOnce({ leadUnitPrice: id === "b" ? "30" : null, leadCurrency: "UAH" });
   api.listAdvertiserChannels.mockResolvedValue([
     { id: "a", leadUnitPrice: "50", leadCurrency: "UAH", links: [{ id: "a" }] },
@@ -408,7 +408,7 @@ it.each([["30", "b"], ["50", "new"]])("keeps the accepted lead price %s after ch
   await next(); await question("Review");
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
-  expect(sentPlacements(props)[0].advertiserLinkId).toBeUndefined();
+  expect(sentPlacements(props)[0]).toMatchObject({ advertiserLinkId: id, managedPostDraft: { text: "Replacement https://t.me/+new" } });
 });
 
 it("updates the automatic price on review when the client is changed there", async () => {
