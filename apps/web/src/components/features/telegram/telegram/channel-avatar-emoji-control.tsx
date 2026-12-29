@@ -16,11 +16,13 @@ export function ChannelAvatarEmojiControl({
   selectedIconId,
   selectionDirty,
   onChange,
+  onPendingChange,
 }: {
   channel: TelegramChannel;
   selectedIconId: string | null;
   selectionDirty?: boolean;
   onChange: (iconId: string | null, manualChange?: boolean) => void;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const tx = useUiText();
   const { say } = useWindowText();
@@ -60,6 +62,7 @@ export function ChannelAvatarEmojiControl({
             iconId={displayedIconId}
             icon={current.presentationIconPresentation}
             onChange={(iconId) => onChange(iconId, true)}
+            onPendingChange={onPendingChange}
             allowImages={false}
             disabled={operation.isPending}
             compact

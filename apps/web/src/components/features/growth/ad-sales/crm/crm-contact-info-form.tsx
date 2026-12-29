@@ -32,6 +32,7 @@ export function CrmContactInfoForm({
   contact,
   canEdit,
   pending,
+  saveDisabled,
   error,
   onSave,
   onSyncTelegram,
@@ -39,6 +40,7 @@ export function CrmContactInfoForm({
   contact: CrmContactDetail;
   canEdit: boolean;
   pending: boolean;
+  saveDisabled?: boolean;
   error: boolean;
   onSave: (payload: UpdateCrmContactPayload) => void;
   onSyncTelegram: (reference: string) => void;
@@ -103,7 +105,7 @@ export function CrmContactInfoForm({
       ) : null}
       {canEdit ? (
         <div className="flex justify-end">
-          <Button type="submit" loading={pending}>
+          <Button type="submit" loading={pending} disabled={saveDisabled}>
             {t("crmThread.saveEdit")}
           </Button>
         </div>

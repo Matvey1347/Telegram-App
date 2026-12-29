@@ -204,6 +204,7 @@ function ProfileForm({
   onSubmit: (values: ProfileValues) => void;
 }) {
   const { t } = useI18n();
+  const [iconPending, setIconPending] = useState(false);
   return (
     <Card className="max-w-3xl">
       <form className="space-y-5" onSubmit={form.handleSubmit(onSubmit)}>
@@ -213,6 +214,7 @@ function ProfileForm({
             iconId={avatarIconId}
             icon={data.avatarPresentation}
             onChange={setAvatarIconId}
+            onPendingChange={setIconPending}
             iconOnly
             ariaLabel={t("account.avatar.change")}
             className="!h-14 !w-14 !overflow-hidden !rounded-xl !border-neutral-700 !bg-neutral-950 text-xl"
@@ -262,7 +264,7 @@ function ProfileForm({
         </div>
         <FormError message={error} />
         <div className="flex justify-end">
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" disabled={pending || iconPending}>
             {pending ? t("account.actions.saving") : t("account.actions.save")}
           </Button>
         </div>

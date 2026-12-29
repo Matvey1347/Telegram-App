@@ -92,6 +92,7 @@ export function ChannelSettingsModal({
   >({});
   const [autoSyncChange, setAutoSyncChange] = useState<boolean>();
   const [registerPending, setRegisterPending] = useState(false);
+  const [iconPending, setIconPending] = useState(false);
   const [botCheckPending, setBotCheckPending] = useState(false);
   const [botFooterEl, setBotFooterEl] = useState<HTMLDivElement | null>(null);
   const [publicationScheduleDraft, setPublicationScheduleDraft] =
@@ -233,6 +234,7 @@ export function ChannelSettingsModal({
             loading={modalAction.pending}
             disabled={
               registerPending ||
+              iconPending ||
               (activeTab === "schedule" &&
                 publicationScheduleDraft !== null &&
                 (!publicationScheduleDraft.scheduleId ||
@@ -290,6 +292,7 @@ export function ChannelSettingsModal({
               type="button"
               role="tab"
               aria-selected={activeTab === tab.id}
+              disabled={iconPending}
               onClick={() => setActiveTab(tab.id)}
               aria-label={say(tab.label)}
               className={`inline-flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm transition ${
@@ -327,6 +330,7 @@ export function ChannelSettingsModal({
             updateDraft(patch);
           }}
           onRegisterPendingChange={setRegisterPending}
+          onIconPendingChange={setIconPending}
           embedded
         />
       ) : null}

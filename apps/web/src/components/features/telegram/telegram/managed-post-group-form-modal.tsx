@@ -31,6 +31,7 @@ export function GroupFormModal({
   const [title, setTitle] = useState(editing?.title || "");
   const [description, setDescription] = useState(editing?.description || "");
   const [icon, setIcon] = useState<string | null>(editing?.icon || null);
+  const [iconPending, setIconPending] = useState(false);
   const [statusNumberingEnabled, setStatusNumberingEnabled] = useState(
     Boolean(editing?.statusNumberingEnabled),
   );
@@ -74,7 +75,7 @@ export function GroupFormModal({
             {t("common.cancel")}
           </Button>
           <Button
-            disabled={!title.trim()}
+            disabled={!title.trim() || iconPending}
             loading={action.pending}
             onClick={save}
           >
@@ -94,6 +95,7 @@ export function GroupFormModal({
           <IconPicker
             iconId={icon}
             onChange={setIcon}
+            onPendingChange={setIconPending}
             buttonLabel={t("telegram.posts.icon.addIcon")}
             iconOnly
           />
