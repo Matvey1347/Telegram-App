@@ -1,5 +1,5 @@
 import {
-  premiumEmojiPreparation,
+  publicationSendGuard,
   wantsPremiumEmojiSender,
 } from './managed-post-premium-emoji-sender';
 import {
@@ -176,7 +176,7 @@ describe('preparation limit', () => {
   const prepare = () =>
     managedPostDeliveryContext.run(
       delivery({ premiumSender: 'MTPROTO:premium' }),
-      premiumEmojiPreparation,
+      () => publicationSendGuard(),
     );
 
   it('stops a stuck account before the send', () => {

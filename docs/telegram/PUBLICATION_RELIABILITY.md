@@ -343,6 +343,19 @@ Local QA with a test workspace and stubbed Telegram transport: make the link
 write fail once during a synchronous create. The workspace has no new draft
 post; repeating the request leaves one linked post per channel.
 
+## Premium emoji posts go out through the Premium account (nexeloq-tasks 178)
+
+Telegram drops custom emoji from bot messages. At its time, a server-scheduled
+organic post with custom emoji, without inline buttons and rich formatting, is
+first sent by the connected Premium account and is never edited afterwards. Ads,
+VP and posts a bot already started stay on the bot path. Nothing is scheduled
+inside Telegram. The account gets one attempt, on the first claim with an empty
+journal and only if a bot can take over. It has 10 seconds to connect and
+prepare; the limit ends before the send request. Any definite non-send, 429 and
+content refusals included, is recorded as `SENDER_REFUSED`, and the bot sends
+the post in the same claim. An unclear outcome stays UNKNOWN as before.
+Regression: `managed-post-premium-emoji-sender.spec.ts`.
+
 ## Migration and verification
 
 The additive migration creates operation journals and per-post claim/retry

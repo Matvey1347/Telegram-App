@@ -23,7 +23,7 @@ type Source = Parameters<typeof orderedMtprotoPublishingSources>[0][number] & {
   isPremium?: boolean | null;
 };
 
-export function isOrganicManagedPost(post: {
+export function isOrganicPost(post: {
   _count?: { adSalePlacements: number };
   group?: { systemKey: string | null } | null;
   mutualPromotionDelivery?: unknown;
@@ -38,7 +38,7 @@ export function isOrganicManagedPost(post: {
 
 /** Telegram drops custom emoji from bot messages; only plain posts can avoid the bot. */
 export function wantsPremiumEmojiSender(
-  post: Parameters<typeof isOrganicManagedPost>[0] &
+  post: Parameters<typeof isOrganicPost>[0] &
     Pick<
       TelegramManagedPost,
       'text' | 'scheduleMode' | 'publishMode' | 'telegramMessageIds'
@@ -52,7 +52,7 @@ export function wantsPremiumEmojiSender(
     !hasInlineButtons &&
     !post.botAdLink &&
     !post.telegramMessageIds?.length &&
-    isOrganicManagedPost(post) &&
+    isOrganicPost(post) &&
     parseTelegramCustomEmojiTokens(text).length > 0 &&
     !requiresNativeTelegramRichMessage(text)
   );
@@ -82,15 +82,23 @@ export function premiumEmojiSender<T extends Source>(
   return source;
 }
 
-/** Limits only the preparation: a request that may have left is never cut. */
-export function premiumEmojiPreparation() {
+/**
+ * The signal of the running claim. For the Premium account it also limits the
+ * preparation, but never a request that may have left.
+ */
+export function publicationSendGuard(rescheduleSignal?: AbortSignal) {
   const delivery = managedPostDeliveryContext.getStore();
-  if (!delivery?.premiumFirst || !delivery.premiumSender) return {};
+  const signal = rescheduleSignal ?? delivery?.signal;
+  if (!signal || !delivery?.premiumFirst || !delivery.premiumSender)
+    return { signal };
   const preparation = new AbortController();
   const timer = setTimeout(() => preparation.abort(), PREPARATION_MS);
   timer.unref?.();
   return {
-    signal: AbortSignal.any([delivery.signal, preparation.signal]),
-    beforeSend: async () => clearTimeout(timer),
+    signal: AbortSignal.any([signal, preparation.signal]),
+    beforeSend: () => {
+      clearTimeout(timer);
+      return Promise.resolve();
+    },
   };
 }

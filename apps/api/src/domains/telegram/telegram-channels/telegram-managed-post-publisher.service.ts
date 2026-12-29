@@ -22,8 +22,8 @@ import {
   rescheduleContext,
 } from './telegram-managed-post-rescheduler.remote';
 import {
-  isOrganicManagedPost,
-  premiumEmojiPreparation,
+  isOrganicPost,
+  publicationSendGuard,
   wantsPremiumEmojiSender,
 } from './managed-post-premium-emoji-sender';
 import { managedPostPublisherInclude } from './managed-post-publisher-read-model';
@@ -221,11 +221,12 @@ export class TelegramManagedPostPublisherService {
     }
     const {
       _count,
-      group: _group,
-      mutualPromotionDelivery: _delivery,
+      group,
+      mutualPromotionDelivery,
       botAdLink,
       ...initialPost
     } = foundPost;
+    const organic = isOrganicPost({ _count, group, mutualPromotionDelivery });
     let post = initialPost;
     let mediaItems = normalizeTelegramPostMediaItems(
       post.mediaItems,
@@ -497,10 +498,7 @@ export class TelegramManagedPostPublisherService {
                       ),
                     )
                 : undefined,
-              signal:
-                rescheduleContext.getStore()?.signal ??
-                managedPostDeliveryContext.getStore()?.signal,
-              ...premiumEmojiPreparation(),
+              ...publicationSendGuard(rescheduleContext.getStore()?.signal),
               onUploadProgress: (progressPercent) =>
                 onRescheduleProgress?.(
                   'SCHEDULING_AGAIN',
@@ -547,7 +545,7 @@ export class TelegramManagedPostPublisherService {
           render: { ...render, legacyRichText: resolvedText },
           hasAcknowledgedActor: Boolean(actor),
           isOperatorRequest: Boolean(operator),
-          repairOrganicPhotoEmoji: isOrganicManagedPost(foundPost),
+          repairOrganicPhotoEmoji: organic,
         });
         ids = botDelivery.messageIds;
         if (botDelivery.needsEmojiRepair || botDelivery.verifyPhotoCaption) {
