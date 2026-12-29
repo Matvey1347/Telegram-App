@@ -10,7 +10,6 @@ import { ViewsEmojiV2 } from "./views-emoji-v2";
 export function useMessageTemplateEditorLookV2(): MessageTemplateEditorLook {
   const { say } = useMessageTemplateText();
   return {
-    // "Эмодзи" is wider than the 40px button, so the column follows the label.
     beforePlaceholder: say("messageTemplates.text.beforePlaceholder"),
     beforeHint: say("messageTemplates.text.totalHint", {
       total: "{{total_subscribers}}",

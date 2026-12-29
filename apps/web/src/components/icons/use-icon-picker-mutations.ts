@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { iconsApi, type Icon, type ResolvedEmoji } from "@/lib/api";
 import { iconToResolvedEmoji } from "@/lib/resolved-emoji";
@@ -27,14 +27,23 @@ export function useIconPickerMutations({
   setSearch, setUpload, setUploadName, setSaveReusableOpen, setTab,
 }: Options) {
   const qc = useQueryClient();
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+  // Only the last choice counts: an answer to an earlier one must neither replace it nor end its wait.
+  const lastChoice = useRef(0);
+  const reportPending = useRef<(() => void) | null>(null);
+  const start = () => {
+    reportPending.current = () => onPendingChange?.(false);
+    onPendingChange?.(true);
+    return ++lastChoice.current;
+  };
+  const finish = useCallback(() => {
+    reportPending.current?.();
+    reportPending.current = null;
   }, []);
+  // A form that closes takes its picker along: the choice is dropped, so the form must not wait for it.
+  useEffect(() => () => { lastChoice.current += 1; finish(); }, [finish]);
 
   const createEmojiMutation = useMutation({
-    onMutate: () => onPendingChange?.(true),
+    onMutate: start,
     mutationFn: async (payload: EmojiIcon) => ({
       icon: await iconsApi.createEmoji({
         name: payload.name,
@@ -42,8 +51,8 @@ export function useIconPickerMutations({
       }),
       payload,
     }),
-    onSuccess: ({ icon, payload }) => {
-      if (!mountedRef.current) return;
+    onSuccess: ({ icon, payload }, _, choice) => {
+      if (choice !== lastChoice.current) return;
       const recentItem: RecentStandardIcon = {
         kind: "standard",
         name: payload.name,
@@ -54,7 +63,7 @@ export function useIconPickerMutations({
       qc.setQueryData(["icon", icon.id], icon);
       setOptimisticIcon(icon);
       onChange(icon.id, iconToResolvedEmoji(icon));
-      onPendingChange?.(false);
+      finish();
       setRecentIcons((prev) =>
         [
           recentItem,
@@ -68,17 +77,17 @@ export function useIconPickerMutations({
       setSearch("");
       qc.invalidateQueries({ queryKey: ["icons"] });
     },
-    onError: () => setOptimisticIcon(null),
-    onSettled: () => {
-      if (mountedRef.current) onPendingChange?.(false);
+    onError: (_error, _, choice) => { if (choice === lastChoice.current) setOptimisticIcon(null); },
+    onSettled: (_data, _error, _, choice) => {
+      if (choice === lastChoice.current) finish();
     },
   });
 
   const createCustomMutation = useMutation({
-    onMutate: () => onPendingChange?.(true),
+    onMutate: start,
     mutationFn: iconsApi.createCustom,
-    onSuccess: (icon) => {
-      if (!mountedRef.current) return;
+    onSuccess: (icon, _, choice) => {
+      if (choice !== lastChoice.current) return;
       const recentItem: RecentSavedIcon = {
         kind: "saved",
         icon: {
@@ -92,7 +101,7 @@ export function useIconPickerMutations({
       qc.setQueryData(["icon", icon.id], icon);
       setOptimisticIcon(icon);
       onChange(icon.id, iconToResolvedEmoji(icon));
-      onPendingChange?.(false);
+      finish();
       setRecentIcons((prev) =>
         [
           recentItem,
@@ -108,28 +117,28 @@ export function useIconPickerMutations({
       setSearch("");
       qc.invalidateQueries({ queryKey: ["icons"] });
     },
-    onSettled: () => {
-      if (mountedRef.current) onPendingChange?.(false);
+    onSettled: (_data, _error, _, choice) => {
+      if (choice === lastChoice.current) finish();
     },
   });
 
   const createTemporaryImageMutation = useMutation({
-    onMutate: () => onPendingChange?.(true),
+    onMutate: start,
     mutationFn: iconsApi.createTemporaryImage,
-    onSuccess: (icon) => {
-      if (!mountedRef.current) return;
+    onSuccess: (icon, _, choice) => {
+      if (choice !== lastChoice.current) return;
       qc.setQueryData(["icon", icon.id], icon);
       setOptimisticIcon(icon);
       onChange(icon.id, iconToResolvedEmoji(icon));
-      onPendingChange?.(false);
+      finish();
       setOpen(false);
       setUpload(null);
       setUploadName("");
       setSaveReusableOpen(false);
       setSearch("");
     },
-    onSettled: () => {
-      if (mountedRef.current) onPendingChange?.(false);
+    onSettled: (_data, _error, _, choice) => {
+      if (choice === lastChoice.current) finish();
     },
   });
 

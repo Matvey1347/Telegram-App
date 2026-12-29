@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type {
   ResolvedEmoji,
@@ -47,7 +46,6 @@ export function PublicationScheduleEditor({
   onChange: (next: TelegramPublicationScheduleInput) => void;
 }) {
   const { say } = usePublicationScheduleText();
-  useEffect(() => () => onIconPending?.(false), [onIconPending]);
   const patchSlot = (
     index: number,
     patch: Partial<TelegramPublicationScheduleInput["slots"][number]>,
