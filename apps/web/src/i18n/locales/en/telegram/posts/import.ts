@@ -27,15 +27,14 @@ const messages = {
   "telegram.posts.import.importingGroups": "Importing groups…",
   "telegram.posts.import.result":
     "Import finished: {successful} successful, {failed} failed.",
+  "telegram.posts.import.stopped":
+    "Import stopped: {successful} successful, {failed} failed. The other rows can be imported again.",
   "telegram.posts.import.groupsError": "Could not import groups.",
   "telegram.posts.import.groupsButton": "Import {count} groups",
   "telegram.posts.import.deleteTitle": "Delete by reimport file",
   "telegram.posts.import.deleteHint":
     "Only IDs found in this channel can be deleted. Posts are deleted first; deleting a group does not delete posts outside the file.",
   "telegram.posts.import.deleteOperation": "Delete channel content",
-  "telegram.posts.import.deleting": "Deleting selected posts and groups…",
-  "telegram.posts.import.postsDeleted": "Posts deleted. Removing groups…",
-  "telegram.posts.import.deletingGroups": "Deleting groups…",
   "telegram.posts.import.deleteError": "Could not delete channel content.",
   "telegram.posts.import.unknownIds": "Unknown IDs in this channel: {ids}",
   "telegram.posts.import.postsToDelete": "Posts to delete · {count}",

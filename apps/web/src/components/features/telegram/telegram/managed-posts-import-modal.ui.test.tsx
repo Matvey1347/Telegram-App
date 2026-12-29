@@ -135,4 +135,21 @@ describe("managed posts import modal feedback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(onClose).toHaveBeenCalledOnce();
   });
+
+  it("says that a stopped import was stopped, not finished", async () => {
+    api.importManagedPostsJob.mockResolvedValueOnce({
+      job: job({
+        status: "CANCELLED",
+        progress: { phase: "SAVING", completed: 0, total: 1, failed: 0 },
+      }),
+      replayed: false,
+    });
+    api.fileImportOutcome.mockResolvedValueOnce({ done: [] });
+    renderModal();
+    fireEvent.click(screen.getByRole("button", { name: /import posts/i }));
+    expect(
+      await screen.findByText(/^Import stopped: 0 successful, 0 failed\./),
+    ).toBeVisible();
+    expect(screen.queryByText(/Import finished/)).toBeNull();
+  });
 });

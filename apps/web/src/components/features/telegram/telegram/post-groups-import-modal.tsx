@@ -138,10 +138,12 @@ export function PostGroupsImportModal({
     const reason = end.failed[0]?.error ?? end.error;
     setImportError(
       [
-        t("telegram.posts.import.result", {
-          successful: end.done.size,
-          failed: end.failedCount,
-        }),
+        t(
+          end.status === "CANCELLED"
+            ? "telegram.posts.import.stopped"
+            : "telegram.posts.import.result",
+          { successful: end.done.size, failed: end.failedCount },
+        ),
         reason ? telegramImportRowErrorText(reason, locale, t) : "",
       ]
         .filter(Boolean)

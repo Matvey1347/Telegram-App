@@ -116,8 +116,6 @@ export function createMarketingApi({
     inviteLinkWindows: async (id: string) => (await api.get<CampaignInviteWindow[]>(`/ad-campaigns/${id}/invite-link-windows`, { headers: { "X-Bypass-Response-Cache": "true" } })).data,
     setInviteLinkWindows: async (id: string, windows: Array<CampaignInviteRule & { inviteLinkId: string }>) =>
       (await api.put<{ windows: CampaignInviteWindow[]; failed: string[] }>(`/ad-campaigns/${id}/invite-link-windows`, { windows }, quietMutationConfig)).data,
-    refreshInviteLinkWindows: async (id: string) =>
-      (await api.post<string[]>(`/ad-campaigns/${id}/invite-link-windows/refresh`, {}, quietMutationConfig)).data,
     listPage: async (
       params?: PaginationParams & {
         displayCurrency?: string;

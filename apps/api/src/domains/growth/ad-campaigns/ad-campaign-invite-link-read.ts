@@ -30,7 +30,6 @@ export class AdCampaignInviteLinkRead {
       current: number,
       total: number,
     ) => void,
-    signal?: AbortSignal,
   ) {
     const campaign = await this.prisma.adCampaign.findFirst({
       where: { id, workspaceId },
@@ -64,11 +63,6 @@ export class AdCampaignInviteLinkRead {
     }> = [];
     let refreshedLinks = 0;
     for (const [index, link] of uniqueLinks.entries()) {
-      if (signal?.aborted) {
-        const abortError = new Error('Invite-link refresh was cancelled');
-        abortError.name = 'AbortError';
-        throw abortError;
-      }
       try {
         const observed = await this.inviteLinkRegistration.register(
           userId,

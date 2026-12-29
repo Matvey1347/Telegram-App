@@ -274,13 +274,13 @@ export function ManagedPostsImportModal({
         error,
       })),
     });
+    const counts = { successful: end.done.size, failed: end.failedCount };
     setLocalError(
-      end.error && !end.failed.length
-        ? telegramImportRowErrorText(end.error, locale, t)
-        : `${t("telegram.posts.import.complete", {
-            successful: end.done.size,
-            failed: end.failedCount,
-          })} ${t("telegram.posts.import.failedRowsHint")}`,
+      end.status === "CANCELLED"
+        ? t("telegram.posts.import.stopped", counts)
+        : end.error && !end.failed.length
+          ? telegramImportRowErrorText(end.error, locale, t)
+          : `${t("telegram.posts.import.complete", counts)} ${t("telegram.posts.import.failedRowsHint")}`,
     );
   };
   const handleFile = async (file?: File | null) => {

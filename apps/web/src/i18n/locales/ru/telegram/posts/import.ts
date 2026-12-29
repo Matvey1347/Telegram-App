@@ -27,15 +27,14 @@ const messages = {
   "telegram.posts.import.importingGroups": "Импортируем группы…",
   "telegram.posts.import.result":
     "Импорт завершён: успешно — {successful}, с ошибкой — {failed}.",
+  "telegram.posts.import.stopped":
+    "Импорт остановлен: успешно — {successful}, с ошибкой — {failed}. Остальные строки можно импортировать снова.",
   "telegram.posts.import.groupsError": "Не удалось импортировать группы.",
   "telegram.posts.import.groupsButton": "Импортировать группы: {count}",
   "telegram.posts.import.deleteTitle": "Удалить по файлу повторного импорта",
   "telegram.posts.import.deleteHint":
     "Можно удалить только ID, найденные в этом канале. Сначала удаляются публикации; удаление группы не затронет публикации вне файла.",
   "telegram.posts.import.deleteOperation": "Удалить содержимое канала",
-  "telegram.posts.import.deleting": "Удаляем выбранные публикации и группы…",
-  "telegram.posts.import.postsDeleted": "Публикации удалены. Удаляем группы…",
-  "telegram.posts.import.deletingGroups": "Удаляем группы…",
   "telegram.posts.import.deleteError": "Не удалось удалить содержимое канала.",
   "telegram.posts.import.unknownIds": "Неизвестные ID в этом канале: {ids}",
   "telegram.posts.import.postsToDelete": "Публикации для удаления · {count}",

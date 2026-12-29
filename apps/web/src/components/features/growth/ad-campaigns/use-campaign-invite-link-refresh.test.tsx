@@ -8,13 +8,11 @@ import { useCampaignInviteLinkRefresh } from "./use-campaign-invite-link-refresh
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
-  windows: vi.fn(),
   toast: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
   adCampaignsApi: {
     refreshInviteLinkData: mocks.refresh,
-    refreshInviteLinkWindows: mocks.windows,
   },
 }));
 vi.mock("@/providers/toast-provider", () => ({
@@ -31,8 +29,7 @@ it("invalidates the campaign window, history and channel invite list after a par
     telegramChannelKeys.inviteLinks(channelId),
   ];
   for (const key of keys) client.setQueryData(key, { known: 8 });
-  mocks.refresh.mockResolvedValue({ refreshedLinks: 1, totalLinks: 1, failedLinks: [] });
-  mocks.windows.mockResolvedValue(["retained-window"]);
+  mocks.refresh.mockResolvedValue({ refreshedLinks: 1, totalLinks: 1, failedLinks: [], failedWindows: ["retained-window"] });
   const { result, unmount } = renderHook(useCampaignInviteLinkRefresh, {
     wrapper: ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -52,7 +49,7 @@ it("invalidates the campaign window, history and channel invite list after a par
   client.clear();
 });
 
-it("refetches an active consumer after the second request fails following a persisted write", async () => {
+it("refetches an active consumer after a refresh that fails following a persisted write", async () => {
   mocks.toast.mockClear();
   const campaignId = "campaign-partial";
   const channelId = "channel-partial";
@@ -62,9 +59,8 @@ it("refetches an active consumer after the second request fails following a pers
   const load = vi.fn(async () => saved);
   mocks.refresh.mockImplementationOnce(async () => {
     saved = 9;
-    return { refreshedLinks: 1, totalLinks: 1, failedLinks: [] };
+    throw new Error("window refresh interrupted");
   });
-  mocks.windows.mockRejectedValueOnce(new Error("window request interrupted"));
   const { result, unmount } = renderHook(() => ({
     ...useCampaignInviteLinkRefresh(),
     joined: useQuery({ queryKey: key, queryFn: load }).data,
@@ -79,7 +75,7 @@ it("refetches an active consumer after the second request fails following a pers
   } as Parameters<typeof result.current.refreshInviteLinks>[0]));
   await waitFor(() => expect(result.current.joined).toBe(9));
   expect(load).toHaveBeenCalledTimes(2);
-  expect(mocks.toast).toHaveBeenCalledWith("window request interrupted", "error");
+  expect(mocks.toast).toHaveBeenCalledWith("window refresh interrupted", "error");
   unmount();
   client.clear();
 });
