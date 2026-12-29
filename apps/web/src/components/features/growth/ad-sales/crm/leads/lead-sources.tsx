@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type {
   LeadDiscoveryConfig,
   LeadSourceListFilter,
@@ -11,10 +11,9 @@ import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import {
   leadKeys,
   leadQueryPolicy,
-  invalidateLeadResults,
-  patchLeadEntity,
 } from "@/lib/features/growth/lead-discovery-query";
-import { useAppToast } from "@/providers/toast-provider";
+import { admitAnew, useJobAdmission } from "@/hooks/use-job-admission";
+import { useModalAction } from "@/hooks/use-modal-action";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { LeadSourceCard, sourceState } from "./lead-source-card";
 import { LeadSourceStatus } from "./lead-source-status";
@@ -29,8 +28,7 @@ export function LeadSources({
   config: LeadDiscoveryConfig;
 }) {
   const tx = useUiText();
-  const client = useQueryClient();
-  const { setProgress } = useAppToast();
+  const admitJob = useJobAdmission();
   const ru = useOptionalI18n()?.locale !== "en";
   const [filter, setFilter] = useState<LeadSourceListFilter>({ limit: 20 });
   const [pageIndex, setPageIndex] = useState(0);
@@ -54,31 +52,18 @@ export function LeadSources({
     { label: ru ? "Кандидаты" : "Candidates", key: "uniqueCandidates" as const },
     { label: ru ? "Статус" : "Status" }, { label: ru ? "Обновлён" : "Updated" }, { label: ru ? "Действия" : "Actions" },
   ];
-  const refreshAll = useMutation({
-    retry: false,
-    mutationFn: async () => {
-      const id = `lead-refresh:${workspace}`;
-      setProgress({ id, title: ru ? "Обновление источников" : tx("Refreshing sources"), message: ru ? "Подготовка каналов…" : tx("Preparing channels…") });
-      try {
-        const result = await leadDiscoveryApi.refreshSources((item, current, total) => {
-          void patchLeadEntity(client, leadKeys.sourcesRoot(workspace), item.source);
-          const metrics = item.source.metrics;
-          setProgress({ id, title: ru ? "Обновление источников" : tx("Refreshing sources"), current, total,
-            message: `${item.source.title}: ${item.status === "failed" ? (ru ? "ошибка" : "failed") : item.status === "skipped" ? (ru ? "пропущен" : "skipped") : `${ru ? "проверено" : "scanned"} ${item.scanned}, ${ru ? "реклама" : "ads"} ${metrics.advertisements}, ${ru ? "взаимопиар" : "mutual promotion"} ${metrics.mutualPromotions ?? 0}, ${ru ? "кандидаты" : "candidates"} ${metrics.uniqueCandidates}${item.truncated ? " (500+)" : ""}`}` });
-        });
-        setProgress({ id, title: ru ? "Обновление завершено" : tx("Refresh complete"), completed: true, successCount: result.updated, failedCount: result.failed, skippedCount: result.skipped });
-        return result;
-      } catch (error) {
-        setProgress({ id, title: ru ? "Ошибка обновления" : tx("Refresh failed"), completed: true, failedCount: 1 });
-        throw error;
-      }
-    },
-    onSettled: () => invalidateLeadResults(client, workspace),
-  });
+  const refreshAll = useModalAction();
+  // The shared job layer shows the progress and refreshes the list at the end.
+  const startRefresh = () =>
+    refreshAll.run(() =>
+      admitJob(
+        "lead-sources",
+        admitAnew((key) => leadDiscoveryApi.refreshSourcesJob(null, key)),
+        workspace,
+      ),
+    );
   return (
     <section className="min-w-0 space-y-4">
-      {refreshAll.data ? <p role="status" className="text-xs text-neutral-400">{ru ? `Обновлено: ${refreshAll.data.updated} · Ошибок: ${refreshAll.data.failed} · Пропущено: ${refreshAll.data.skipped}` : `Updated: ${refreshAll.data.updated} · Errors: ${refreshAll.data.failed} · Skipped: ${refreshAll.data.skipped}`}</p> : null}
-      {refreshAll.isError ? <p role="alert" className="text-xs text-amber-200">{tx("Could not refresh channels. Try again.")}</p> : null}
       <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
@@ -97,7 +82,7 @@ export function LeadSources({
           ]} />
         </FormField></div>
         <Button type="submit"><Search size={16} aria-hidden="true" />{ru ? "Найти" : tx("Search")}</Button>
-        {config.canManage ? <Button type="button" variant="secondary" disabled={!config.enabled || refreshAll.isPending} onClick={() => refreshAll.mutate()}><RefreshCw size={16} aria-hidden="true" />{refreshAll.isPending ? (ru ? "Обновляем каналы…" : tx("Refreshing channels…")) : (ru ? "Обновить все каналы" : tx("Refresh all channels"))}</Button> : null}
+        {config.canManage ? <Button type="button" variant="secondary" disabled={!config.enabled || refreshAll.pending} onClick={() => void startRefresh()}><RefreshCw size={16} aria-hidden="true" />{refreshAll.pending ? (ru ? "Обновляем каналы…" : tx("Refreshing channels…")) : (ru ? "Обновить все каналы" : tx("Refresh all channels"))}</Button> : null}
       </form>
       <LeadQueryState
         loading={query.isLoading}

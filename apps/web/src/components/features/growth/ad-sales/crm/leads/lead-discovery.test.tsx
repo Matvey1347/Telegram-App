@@ -17,6 +17,7 @@ import {
   sourceFixture,
 } from "./lead-fixtures.test-support";
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ setProgress: vi.fn(), pushToast: vi.fn(), clearProgress: vi.fn() }) }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJobs: () => ({ track: vi.fn() }) }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/ad-sales/leads",
@@ -99,16 +100,6 @@ describe("Lead Discovery operational UI", () => {
     expect(screen.getByRole("row", { name: /Evidence source 1.*3 1.*1 Active/ })).toBeTruthy();
     expect(screen.queryByText("Coverage: GAPPED")).toBeNull();
     expect(screen.queryByText(/^NO_ADS_30D$/)).toBeNull();
-  });
-  it("refreshes all connected sources across pages and reports individual failures", async () => {
-    vi.mocked(leadDiscoveryApi.sources).mockImplementation(async (params) => params.cursor === "next"
-      ? { items: [sourceFixture(2), { ...sourceFixture(3), channelId: null }], hasMore: false, nextCursor: null }
-      : { items: [sourceFixture()], hasMore: true, nextCursor: "next" });
-    vi.spyOn(leadDiscoveryApi, "refreshSources").mockResolvedValue({ updated: 1, failed: 1, skipped: 1 });
-    mount(<LeadSources workspace="workspace-one" config={leadConfig} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Обновить все каналы" }));
-    expect(await screen.findByText(/Обновлено: 1 · Ошибок: 1 · Пропущено: 1/)).toBeTruthy();
-    expect(leadDiscoveryApi.refreshSources).toHaveBeenCalledTimes(1);
   });
   it("disables management controls for read-only users", async () => {
     mount(

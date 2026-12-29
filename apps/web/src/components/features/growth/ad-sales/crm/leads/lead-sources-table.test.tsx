@@ -5,7 +5,9 @@ import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { LeadSources } from "./lead-sources";
 import { leadConfig, sourceFixture } from "./lead-fixtures.test-support";
 
-vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ setProgress: vi.fn() }) }));
+const track = vi.hoisted(() => vi.fn());
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJobs: () => ({ track }) }));
 
 describe("source table", () => {
   it("shows compact source details and filters the current cursor page by monitoring state", async () => {
@@ -54,21 +56,23 @@ describe("source table", () => {
     expect(query).toHaveBeenCalledTimes(2);
     query.mockRestore();
   });
-  it("refreshes connected sources across pages and reports failures and skipped sources", async () => {
-    const first = sourceFixture(1);
-    const second = sourceFixture(2);
-    const disabled = { ...sourceFixture(3), monitoringState: "DISABLED" as const };
-    const query = vi.spyOn(leadDiscoveryApi, "sources").mockImplementation(async ({ cursor }) => cursor ? { items: [second, disabled], hasMore: false, nextCursor: null } : { items: [first], hasMore: true, nextCursor: "next" });
-    const scan = vi.spyOn(leadDiscoveryApi, "refreshSources").mockResolvedValue({ updated: 1, failed: 1, skipped: 1 });
+  it("hands the refresh of all sources and of one to a server job", async () => {
+    localStorage.setItem("selected-workspace-id", "workspace-one");
+    const first = { ...sourceFixture(1), workspaceId: "workspace-one" };
+    const query = vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({ items: [first], hasMore: false, nextCursor: null });
+    const admit = vi.spyOn(leadDiscoveryApi, "refreshSourcesJob").mockResolvedValue({ job: { id: "job-1" }, replayed: false } as never);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><LeadSources workspace="workspace-one" config={leadConfig} /></QueryClientProvider>);
     await screen.findByRole("heading", { name: first.title });
     fireEvent.click(screen.getByRole("button", { name: "Обновить все каналы" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Обновлено: 1 · Ошибок: 1 · Пропущено: 1");
-    expect(scan).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+    expect(admit).toHaveBeenLastCalledWith(null, expect.any(String));
+    fireEvent.click(screen.getByRole("button", { name: "Обновить" }));
+    await waitFor(() => expect(track).toHaveBeenCalledTimes(2));
+    expect(admit).toHaveBeenLastCalledWith(first.id, expect.any(String));
     expect(screen.queryByRole("button", { name: /Действия источника/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /История за 90 дней/ })).not.toBeInTheDocument();
-    scan.mockRestore();
+    admit.mockRestore();
     query.mockRestore();
   });
 });

@@ -25,7 +25,8 @@ export type WorkspaceJobKind =
   | "channels.import_account"
   | "channels.sync"
   | "channels.sync_all"
-  | "crm.follow_up_mailing";
+  | "crm.follow_up_mailing"
+  | "leads.refresh_sources";
 
 export type WorkspaceJobStatus =
   | "QUEUED"
@@ -61,7 +62,9 @@ export type WorkspaceJobSubjectType =
   /** All channels of the workspace; the id is the workspace itself. */
   | "WORKSPACE_CHANNELS"
   /** Messages to all clients who did not reply; the id is the workspace. */
-  | "CRM_FOLLOW_UP";
+  | "CRM_FOLLOW_UP"
+  /** A lead source, or all of them when the id is the workspace. */
+  | "LEAD_SOURCES";
 
 export type WorkspaceJobSubject = {
   type: WorkspaceJobSubjectType;
