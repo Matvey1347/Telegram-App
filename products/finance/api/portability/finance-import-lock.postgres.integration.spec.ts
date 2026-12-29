@@ -77,6 +77,24 @@ const inProgress = expect.objectContaining({
     }
   });
 
+  it('keeps a deleted transaction recoverable while an import runs', async () => {
+    const row = await db.financeTransaction.create({
+      data: {
+        profileId, accountId, type: 'EXPENSE', amount: '5', currency: 'USD',
+        amountInDefaultCurrency: '5', exchangeRateToDefault: '1',
+        occurredAt: new Date(), deletedAt: new Date(),
+      },
+    });
+    const release = await holdLock(lockFinanceImport);
+    try {
+      await expect(ledger().undo(profileId, row.id)).rejects.toEqual(inProgress);
+      expect((await db.financeTransaction.findUniqueOrThrow({ where: { id: row.id } })).deletedAt).not.toBeNull();
+    } finally {
+      await release();
+    }
+    await expect(ledger().undo(profileId, row.id)).resolves.toMatchObject({ undone: true, duplicate: false });
+  });
+
   it('rejects every debt write at once instead of timing out', async () => {
     const release = await holdLock(lockFinanceImport);
     try {
