@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import {
   Modal,
   Card,
@@ -132,6 +133,17 @@ export function TelegramCalendarImportModal({ model }: { model: Model }) {
     rerollAutoPlannerDay,
     calendarSchedulablePosts,
   } = model;
+  // The window may be closed while the job runs, and another import opened in
+  // its place. The end of the job closes only the window it was started from.
+  const openedWindow = useRef(0);
+  useEffect(() => {
+    openedWindow.current += 1;
+  }, [importMode]);
+  const scheduleAll = async () => {
+    const startedFrom = openedWindow.current;
+    const done = await scheduleAutoPlannerPreview();
+    if (done && openedWindow.current === startedFrom) onImportModeChange(null);
+  };
   return (
     <Modal
       open={importMode === "calendar"}
@@ -170,10 +182,7 @@ export function TelegramCalendarImportModal({ model }: { model: Model }) {
                 preview={autoPlannerPreview}
                 busy={autoPlannerBusy}
                 rerollingDate={null}
-                onScheduleAll={async () => {
-                  if (await scheduleAutoPlannerPreview())
-                    onImportModeChange(null);
-                }}
+                onScheduleAll={scheduleAll}
                 availablePosts={calendarPlanImportPosts}
                 onRemoveAssignment={removeAutoPlannerAssignment}
                 onReplaceAssignmentPost={replaceAutoPlannerAssignmentPost}
@@ -318,10 +327,7 @@ export function TelegramCalendarImportModal({ model }: { model: Model }) {
                 busy={autoPlannerBusy}
                 rerollingDate={autoPlannerRerollingDate}
                 onRerollDay={rerollAutoPlannerDay}
-                onScheduleAll={async () => {
-                  if (await scheduleAutoPlannerPreview())
-                    onImportModeChange(null);
-                }}
+                onScheduleAll={scheduleAll}
                 availablePosts={calendarSchedulablePosts.map((post) => ({
                   id: post.id,
                   title: post.title,
