@@ -4,7 +4,7 @@ import {
   type TelegramPostMediaItem,
 } from "@telegram-system/shared";
 import type { Promo } from "@/lib/api";
-import { EMPTY_POST, type PostValue } from "@/components/features/telegram/post-choice/post-value";
+import { EMPTY_POST, hasPost, type PostValue } from "@/components/features/telegram/post-choice/post-value";
 import type { ReusablePromoPost } from "./promo-invite-template";
 
 /** The client of a client promo, as much of it as the form has to show. */
@@ -30,6 +30,8 @@ export type PromoFormPayload = {
   isClient?: boolean;
   isLeads?: boolean;
   leadTypes?: string[];
+  /** Why there is no post; only the new design says it. */
+  postPlan?: "LATER" | "NONE";
 };
 
 export type PromoModalDraft = {
@@ -53,8 +55,15 @@ export type PromoPostAnswer = Pick<PostValue, "source" | "kept"> & {
 
 /** The bot is where a post usually comes from; a promo saved without a post is still waiting for one. */
 export const promoPostAnswer = (promo?: Promo): PromoPostAnswer => ({
-  source: promo && !hasPromoPostContent(postFromPromo(promo)) ? "later" : "bot",
+  source: !promo || hasPromoPostContent(postFromPromo(promo)) ? "bot" : promo.postPlan === "NONE" ? "none" : "later",
 });
+
+/** What to save instead of a post. A promo that never said "no post" is waiting for one, so that is not sent. */
+export const promoPostPlan = (post: ReusablePromoPost, answer: PromoPostAnswer, initial?: Promo): Pick<PromoFormPayload, "postPlan"> => {
+  if (hasPost(promoPostValue(post, answer).draft)) return {};
+  if (answer.source === "none") return { postPlan: "NONE" };
+  return initial?.postPlan ? { postPlan: "LATER" } : {};
+};
 
 export const promoPostValue = (
   post: ReusablePromoPost,

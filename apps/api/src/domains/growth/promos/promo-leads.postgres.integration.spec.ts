@@ -235,4 +235,24 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     await service.setArchived(user, free.id, true);
     await expect(sell(dima, free.id)).rejects.toThrow(refused);
   });
+
+  it('keeps "no post" until a post comes, also when both come at once', async () => {
+    const plan = async (id: string) =>
+      (await service.findOne(user, id)).postPlan;
+    const empty = await service.create(user, {
+      title: 'Empty',
+      postPlan: 'NONE',
+    });
+    expect(empty.postPlan).toBe('NONE');
+    await service.update(user, empty.id, { title: 'Renamed' });
+    expect(await plan(empty.id)).toBe('NONE');
+    for (let round = 0; round < 5; round += 1) {
+      const { id } = await service.create(user, { title: 'Raced' });
+      await Promise.all([
+        service.update(user, id, { postPlan: 'NONE' }),
+        service.update(user, id, { text: 'Post' }),
+      ]);
+      expect(await plan(id)).toBeNull();
+    }
+  });
 });

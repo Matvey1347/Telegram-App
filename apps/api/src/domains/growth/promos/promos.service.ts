@@ -23,6 +23,7 @@ import { assertImageUpload } from '../../../common/security/image-signature';
 import { adsChannelWhere } from '../ads-channel-scope';
 import { leadsFields, leadsWhere, listLeadTypes } from './promo-leads';
 import { createLeadType, listLeadCatalog } from './promo-lead-catalog';
+import { promoPostPlan } from './promo-post-plan';
 import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 
 const PROMO_PREVIEW_TEXT_MAX_LENGTH = 360;
@@ -102,6 +103,7 @@ const promoDetailSelect = {
   isClient: true,
   isLeads: true,
   leadTypes: true,
+  postPlan: true,
   assignedMemberId: true,
   createdByUserId: true,
   advertiserId: true,
@@ -288,6 +290,7 @@ export class PromosService {
           isClient: true,
           isLeads: true,
           leadTypes: true,
+          postPlan: true,
           assignedMemberId: true,
           advertiserId: true,
           advertiser: promoAdvertiserSelect,
@@ -365,6 +368,7 @@ export class PromosService {
         assignedMemberId,
         createdByUserId: userId,
         text: dto.text ?? '',
+        postPlan: promoPostPlan(dto),
         previewText: promoPreviewText(dto),
         previewImageUrl: promoPreviewImageUrl(dto),
       },
@@ -430,6 +434,10 @@ export class PromosService {
           isClient: true,
           advertiserId: true,
           leadTypes: true,
+          text: true,
+          imageData: true,
+          imageUrls: true,
+          mediaItems: true,
         },
       });
       const leads = await leadsFields(tx, existing.workspaceId, {
@@ -445,6 +453,8 @@ export class PromosService {
         where: { id },
         data: {
           ...dto,
+          // The post is read under the same lock, so a parallel edit cannot leave both.
+          postPlan: promoPostPlan(dto, stored),
           // Only what the edit carries: a rename must not undo someone's types.
           isLeads: dto.isLeads === undefined ? undefined : leads.isLeads,
           leadTypes:

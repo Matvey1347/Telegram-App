@@ -10,6 +10,7 @@ const postChoice = {
   "postChoice.laterHint": "сохраним без поста, сам он не выйдет",
   "postChoice.none": "Без поста",
   "postChoice.noneHint": "его выпустит другой сервис",
+  "postChoice.promoNoneHint": "промо останется без текста и медиа",
   "postChoice.creative": "Сохранённый креатив",
   "postChoice.creativeHint": "из креативов пространства",
   "postChoice.chooseCreative": "Выбери креатив",
