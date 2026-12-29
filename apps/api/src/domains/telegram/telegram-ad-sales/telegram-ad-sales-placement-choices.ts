@@ -4,7 +4,7 @@ import { assertClientLinks } from './telegram-advertiser-link-rules';
 
 type Db = Pick<
   PrismaClient | Prisma.TransactionClient,
-  'telegramAdvertiserLink' | 'promo'
+  'telegramAdvertiserLink' | 'telegramAdvertiser' | 'promo'
 >;
 
 /** What each placement says it advertises must be the buying client's to use. */

@@ -104,7 +104,7 @@ export function creativeProblem(sale: {
   if (!sale.leads || sale.postMode === "none") return null;
   const keys = sale.placements.map((placement) => placement.key);
   for (const { key, managedPostDraft: post } of sale.placements) {
-    if (!post?.promoId) continue;
+    if (!post?.promoId && !post?.creativeLink) continue;
     const client = creativeClient(sale.clientLink, sale.selectedAdvertiserId, sale.postMode === "individual" ? [key] : keys, keys.length);
     if (client.mixed) return "newSale.creativeMixedLinks" as const;
     if (post.creativeFor !== creativeKey(client) || (client.linkId && !post.creativeLink)) return "newSale.creativeStale" as const;
