@@ -70,7 +70,7 @@ describe("client of a client promo", () => {
       { id: "client-1", displayName: "Дима", telegramUsername: "@dima_ads" },
     ]);
     const onSubmit = form({ defaultIsClient: true });
-    await userEvent.click(screen.getByRole("button", { name: "No client" }));
+    await userEvent.click(screen.getByRole("button", { name: "Client: No client" }));
     await userEvent.type(screen.getByPlaceholderText("Search clients"), "Ди");
     await userEvent.click(await screen.findByRole("button", { name: /Дима/ }));
     expect(mocks.searchAdvertisers).toHaveBeenCalledWith({ q: "Ди", limit: 20 });

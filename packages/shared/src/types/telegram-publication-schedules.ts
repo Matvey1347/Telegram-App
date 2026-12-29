@@ -1,5 +1,6 @@
 import type { ResolvedEmoji } from "./resolved-emoji";
 import type { DisplayMoney } from "./display-money";
+import type { TelegramAdvertisedChannel } from "./telegram-ad-sales";
 
 export type TelegramPublicationSlotKind = "CONTENT" | "AD";
 
@@ -196,6 +197,8 @@ export type TelegramDashboardCalendar = {
   adSlotsByChannel: TelegramPublicationSlotOccurrencesByChannel;
   publications: DashboardPublication[];
   placements: DashboardAdPlacement[];
+  /** Advertised channels are shared by placements so their pictures are sent only once. */
+  advertisedChannels?: TelegramAdvertisedChannel[];
   /** Ads placed before `from` whose promised time on top still lasts inside the range: one per deal in a channel. */
   carriedTops: { channelId: string; until: string; adSaleId?: string }[];
 };
@@ -203,5 +206,8 @@ export type TelegramDashboardCalendar = {
 /** The ad on top of a channel at one instant; only its start is needed to warn. */
 export type TelegramChannelAdTop = { startedAt: string | null };
 
-/** An ad being sold (`channelId`, `at`) and the first ordinary post inside its hours on top. */
-export type TelegramPostUnderTop = { channelId: string; at: string; postAt: string };
+/**
+ * An ad being sold (`channelId`, `at`) and the post at its exact time, or the first ordinary one inside its hours on top.
+ * The title is empty where the reader may not see the post, and missing from an API older than the web app.
+ */
+export type TelegramPostUnderTop = { channelId: string; at: string; postAt: string; postTitle?: string | null };

@@ -94,6 +94,9 @@ node tools/agents/delegate.mjs run --tier standard --kind ui \
 Идентификаторы видны в
 `delegate.mjs status`.
 
+Для незащищённого Codex-аккаунта `accounts[id].maxRuns` задаёт общий лимит
+одновременных прогонов всех его экземпляров (по умолчанию 1); защищённые аккаунты всегда ограничены одним.
+
 Для подтверждённых пар профиля и модели Codex можно явно задать
 `codexDefaultServiceTierModels: {"<id экземпляра>": ["<модель>"]}`
 в том же локальном config.json. Только перечисленным парам маршрутизатор
@@ -176,8 +179,10 @@ Pro-профиля `codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e`; без свеж
    требуемое число каналов (`--required-channels`). Для разрешённого черновика
    без каналов проверь версию деплоя и рабочую область. Вошедший браузер под
    Test Agent в workspace `Test` даёт `node tools/agents/nexeloq-test-login.mjs`
-   (как пройти в нём сценарий: `docs/agents/NEXELOQ_TEST_LOGIN.md`), для Groshly —
-   `node tools/agents/groshly-test-login.mjs`. Код или пароль у владельца не
+   (как пройти в нём сценарий: `docs/agents/NEXELOQ_TEST_LOGIN.md`). Для T3 preview
+   используй `--preview-file` по инструкции в этом документе; для Groshly —
+   `node tools/agents/groshly-test-login.mjs --preview-bridge` и
+   `docs/agents/GROSHLY_TEST_LOGIN.md`. Код или пароль у владельца не
    проси, профиль T3 `default` не нужен. Фикстуры помечай
    уникальным маркером и записывай ID созданных сущностей. Публикации и
    расписания проверяй вне окна ±30 минут от рекламных и ВП-публикаций.

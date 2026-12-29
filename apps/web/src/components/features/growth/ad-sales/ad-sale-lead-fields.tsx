@@ -44,7 +44,7 @@ export function AdSaleLeadFields({ disabled, ...input }: LeadFieldsInput & { dis
   const { draft, change, total } = useAdSaleLeadFields(input), { leads, currency } = input;
   if (!leads) return null;
   return (
-    <div className="min-w-0 md:col-span-3">
+    <div className="col-span-2 min-w-0">
       <DealLeadFields
         draft={draft}
         onChange={change}

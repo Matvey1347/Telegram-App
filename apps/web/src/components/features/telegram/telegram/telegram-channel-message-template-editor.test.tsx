@@ -91,6 +91,8 @@ describe("TelegramChannelMessageTemplateEditor", () => {
       "aria-checked",
       "true",
     );
+    expect(screen.getByRole("switch", { name: /TgStat link/ }).querySelector("[data-shared-switch]"))
+      .toHaveClass("bg-emerald-600");
     expect(
       screen.getByRole("switch", { name: /Short description/ }),
     ).toHaveAttribute("aria-checked", "false");

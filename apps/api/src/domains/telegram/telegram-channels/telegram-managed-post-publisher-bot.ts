@@ -11,7 +11,11 @@ import type {
 import type { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import { toTelegramBotInlineKeyboard } from '@api/telegram/shared/markup/telegram-inline-keyboard';
-import { telegramHtmlToMtprotoHtml } from '@api/telegram/shared/markup/telegram-markup';
+import {
+  telegramHtmlToMtprotoHtml,
+  telegramMarkupToRichHtml,
+  telegramMarkupToLegacyRichHtml,
+} from '@api/telegram/shared/markup/telegram-markup';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
 import type { BotMessageEntity } from './telegram-channels.internal';
@@ -65,7 +69,8 @@ interface PublisherBotInput {
   render: Pick<
     ReturnType<TelegramManagedPostPresentationService['renderManagedPostText']>,
     'richHtml' | 'captionHtml' | 'followupHtmlParts' | 'textHtmlParts'
-  >;
+  > & { legacyRichText?: string };
+  legacyRichHtml?: string | null;
   hasAcknowledgedActor: boolean;
   isOperatorRequest: boolean;
   repairOrganicPhotoEmoji?: boolean;
@@ -83,11 +88,25 @@ export async function publishManagedPostViaBot({
   source,
   buttonRows,
   mediaItems,
-  render: { richHtml, captionHtml, followupHtmlParts, textHtmlParts },
+  render: {
+    richHtml,
+    captionHtml,
+    followupHtmlParts,
+    textHtmlParts,
+    legacyRichText,
+  },
+  legacyRichHtml,
   hasAcknowledgedActor,
   isOperatorRequest,
   repairOrganicPhotoEmoji,
 }: PublisherBotInput) {
+  if (richHtml && legacyRichText !== undefined) {
+    const currentTextHtml = telegramMarkupToRichHtml(legacyRichText);
+    if (richHtml.endsWith(currentTextHtml))
+      legacyRichHtml =
+        richHtml.slice(0, richHtml.length - currentTextHtml.length) +
+        telegramMarkupToLegacyRichHtml(legacyRichText);
+  }
   const token = await channelAccess.botTokenForSource(
     workspaceId,
     source.sourceId,
@@ -240,6 +259,25 @@ export async function publishManagedPostViaBot({
           return result.ack;
         },
         (result) => operation.messageIds(result),
+        ...(operation.method === 'sendRichMessage' && legacyRichHtml
+          ? ([
+              {
+                payload: {
+                  method: operation.method,
+                  body: {
+                    chat_id: chatId,
+                    ...operation.body,
+                    rich_message: { html: legacyRichHtml },
+                  },
+                },
+                call: () =>
+                  call(operation.method, {
+                    ...operation.body,
+                    rich_message: { html: legacyRichHtml },
+                  }),
+              },
+            ] as const)
+          : ([] as const)),
       ),
     journaledMessageIds,
     call,

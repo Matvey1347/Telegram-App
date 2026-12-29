@@ -24,6 +24,7 @@ beforeEach(() => {
       adSlotsByChannel: Object.fromEntries(batch.map((id) => [id, []])),
       publications: batch.map((id) => ({ id: `post-${id}` })), placements: batch.map((id) => ({ id: `ad-${id}` })),
       carriedTops: batch.map((id) => ({ channelId: id, until: range.from })),
+      advertisedChannels: [{ title: `advertised-${batch[0]}`, photoUrl: "photo", placementIds: [`ad-${batch[0]}`] }],
     } as never;
   });
 });
@@ -35,6 +36,7 @@ it("reads more than 100 channels in parts and joins them without gaps or repeats
   expect(result.current.data!.publications.map(({ id }) => id)).toEqual(ids(120).map((id) => `post-${id}`));
   expect(result.current.data!.placements.map(({ id }) => id)).toEqual(ids(120).map((id) => `ad-${id}`));
   expect(result.current.data!.carriedTops.map(({ channelId }) => channelId)).toEqual(ids(120));
+  expect(result.current.data!.advertisedChannels?.map(({ title }) => title)).toEqual(["advertised-c0", "advertised-c50", "advertised-c100"]);
 });
 
 it("reads the whole board in one request up to the API limit", async () => {

@@ -6,7 +6,14 @@ import { consumerFinanceRequestId } from "@consumer-finance/web/lib/assets/consu
 
 export type DebtSettlementIntent = {
   id: string;
-  accountId: string;
+  /** Account the money moves through; absent for an offset. */
+  accountId?: string;
+  /** Settle against an opposite debt instead of an account. */
+  offset?: {
+    counterDebtId: string;
+    debtVersion: number;
+    counterDebtVersion: number;
+  };
   amount: string;
   settlementDate: string;
 };
@@ -33,7 +40,7 @@ function readPending(prefix: string): DebtSettlementCommand | null {
         value &&
         [
           value.id,
-          value.accountId,
+          value.accountId ?? value.offset?.counterDebtId,
           value.amount,
           value.settlementDate,
           value.clientCommandId,
@@ -54,7 +61,9 @@ export function isSettledDebtRejection(error: unknown) {
   return (
     isAxiosError<{ code?: unknown }>(error) &&
     error.response?.status === 409 &&
-    error.response.data?.code === "FINANCE_DEBT_ALREADY_SETTLED"
+    ["FINANCE_DEBT_ALREADY_SETTLED", "FINANCE_DEBT_CHANGED"].includes(
+      String(error.response.data?.code),
+    )
   );
 }
 

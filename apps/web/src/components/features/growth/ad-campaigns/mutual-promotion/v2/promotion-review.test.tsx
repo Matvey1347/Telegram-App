@@ -21,7 +21,7 @@ const link = (id: string) => ({ promos: [], link: { id: `l-${id}`, name: `Link $
 const post = { ...emptyCrossPromotionPost(), text: "Text" };
 
 const review = (direct: boolean, exits: Partial<Exits>, targets: CrossPromotionTargetInput[] = [], sources: Record<string, TargetSource> = { a: link("a"), b: link("b") }) => promotionReview({
-  copy, channels, networks: [], products, sources, modeOf: () => "write", onPreview,
+  copy, channels, networks: [], products, sources, onPreview,
   partner: { key: "partner", name: "Partner Name", username: "@partner", advertiserId: null, photoUrl: "https://example.test/partner.jpg", known: true },
   form: { direct, contact: "@partner", targets, usesOwnPost: false, ownPost: post,
     exits: { publisherIds: [], date: "2030-01-10", time: "18:00", post, publisherSettings: { formatIds: {}, times: {} }, additionalPublisherPosts: [], ...exits } } as unknown as PromotionForm,

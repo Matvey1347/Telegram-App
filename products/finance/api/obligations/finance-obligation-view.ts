@@ -37,7 +37,16 @@ export const financeDebtSelect = {
   note: true,
   settledAt: true,
   settlementTransactionId: true,
-  settlementReceipts: { select: { id: true }, take: 1 },
+  settlementReceipts: {
+    select: {
+      id: true,
+      amount: true,
+      occurredAt: true,
+      counterDebt: { select: { id: true, name: true } },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 20,
+  },
   originTransactionId: true,
   version: true,
   createdAt: true,
@@ -173,6 +182,16 @@ export function financeDebtView(
     settledAt: row.settledAt?.toISOString() ?? null,
     settlementTransactionId: row.settlementTransactionId,
     hasSettlementHistory: Boolean(row.settlementReceipts?.length),
+    ...(row.settlementReceipts?.length
+      ? {
+          settlements: row.settlementReceipts.map((receipt) => ({
+            id: receipt.id,
+            amount: receipt.amount.toString(),
+            occurredAt: receipt.occurredAt.toISOString(),
+            counterDebt: receipt.counterDebt ?? null,
+          })),
+        }
+      : {}),
     originTransactionId: row.originTransactionId,
     version: row.version,
     createdAt: row.createdAt.toISOString(),

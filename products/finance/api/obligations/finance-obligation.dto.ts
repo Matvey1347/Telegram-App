@@ -49,6 +49,18 @@ export class FinanceDebtSettlementDto {
   @IsOptional() @IsString() @Matches(DATE_ONLY) settlementDate?: string;
 }
 
+export class FinanceDebtOffsetDto {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(160)
+  @Matches(/^\S+$/u)
+  clientCommandId!: string;
+  @IsString() @Matches(/\S/u) @MaxLength(120) counterDebtId!: string;
+  @IsNumberString() amount!: string;
+  @IsInt() @Min(1) debtVersion!: number;
+  @IsInt() @Min(1) counterDebtVersion!: number;
+}
+
 class FinanceExpenseRefundDto {
   @IsString() @Matches(/\S/u) accountId!: string;
   @IsNumberString() amount!: string;

@@ -690,6 +690,29 @@ describe('TelegramAdSalesService', () => {
     }
   });
 
+  it('reads the text of a post linked from the channel, which has no managed copy', async () => {
+    const { service, prisma } = createService();
+    const sale = makeSale({
+      placements: [
+        makePlacement({
+          managedPost: null,
+          telegramPostId: 'post-1',
+          telegramPost: { id: 'post-1', workspaceId: 'ws-1', telegramChannelId: 'channel-1', telegramMessageId: '42', postDate: new Date() },
+        }),
+      ],
+    });
+    prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
+    prisma.telegramPost.findMany.mockResolvedValue([{ id: 'post-1', text: 'First line' }]);
+
+    const result = await service.getSaleForDisplay('ws-1', sale.id, 'USD');
+
+    expect(result.placements[0].telegramPost?.text).toBe('First line');
+    expect(prisma.telegramPost.findMany).toHaveBeenCalledWith({
+      where: { workspaceId: 'ws-1', id: { in: ['post-1'] } },
+      select: { id: true, text: true },
+    });
+  });
+
   it('shows a zeroed external deal as free (total 0)', async () => {
     const { service, prisma } = createService();
     const sale = makeSale({ externalAgreedAmount: decimal(0), placements: [] });

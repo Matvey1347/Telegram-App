@@ -1,6 +1,7 @@
 "use client";
 
 import { BriefcaseBusiness, Megaphone, UserPlus } from "lucide-react";
+import type { ReactNode } from "react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { Icon, Promo, TelegramChannel } from "@/lib/api";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -59,6 +60,8 @@ export function PromoFormView(props: {
   isLeads: boolean;
   leadTypes: string[];
   onLeadTypesChange: (types: string[]) => void;
+  /** The post in the new design; the classic one keeps its own section. */
+  postChoice?: ReactNode;
   post: ReusablePromoPost;
   renderedPost: ReusablePromoPost;
   selectedChannel?: TelegramChannel;
@@ -152,15 +155,11 @@ export function PromoFormView(props: {
           <>
             <div className={leads ? "grid grid-cols-2 items-start gap-3" : "grid gap-3"}>
               {v2 && (p.isClient || p.isLeads) ? (
-                <FormField
-                  label={
-                    p.isLeads
-                      ? tr("ads.promo_pinned_client", "Only for one client")
-                      : tr("ads.promo_field_client", "Client")
-                  }
-                >
                   <CrmClientField
                     existingOnly={{
+                      fieldLabel: p.isLeads
+                        ? tr("ads.promo_pinned_client", "Only for one client")
+                        : tr("ads.promo_field_client", "Client"),
                       emptyLabel: tr("ads.promo_no_client", "No client"),
                       loadDefaultClients: p.isLeads ? loadLeadClients : undefined,
                       searchPlaceholder: tr(
@@ -198,7 +197,6 @@ export function PromoFormView(props: {
                       )
                     }
                   />
-                </FormField>
               ) : (
                 <FormField label={tr("ads.promo_field_channel", "Channel")}>
                   <CustomSelect
@@ -288,7 +286,7 @@ export function PromoFormView(props: {
             </div>
           </>
         ) : null}
-        <PromoPostEditorSection
+        {p.postChoice ?? <PromoPostEditorSection
           expanded={p.postEditorExpanded}
           hasContent={hasPromoPostContent(p.post)}
           connected={p.botConnected}
@@ -341,7 +339,7 @@ export function PromoFormView(props: {
               </PostBotAction>
             </div>
           </div>
-        </PromoPostEditorSection>
+        </PromoPostEditorSection>}
         {p.error ? <FormError message={p.error} /> : null}
         <fieldset disabled={p.sendStatus === "working"} className="contents">
           <div className="flex justify-end gap-2">

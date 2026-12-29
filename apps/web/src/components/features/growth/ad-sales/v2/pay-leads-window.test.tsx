@@ -53,6 +53,14 @@ beforeEach(() => {
   ] });
 });
 
+it("shows a compact payment window when there are no deals", async () => {
+  api.listSalesPage.mockResolvedValue({ items: [] });
+  open();
+  const message = await screen.findByText(/no deals/i);
+  expect(message.closest(".nx-sheet")).not.toHaveAttribute("data-tall", "true");
+  expect(submit()).toBeDisabled();
+});
+
 it("shows only the deals of the chosen client, with the price of each and no emoji in channel names", async () => {
   open();
   expect(await screen.findByRole("button", { name: "Client" })).toHaveTextContent("Choose a client");

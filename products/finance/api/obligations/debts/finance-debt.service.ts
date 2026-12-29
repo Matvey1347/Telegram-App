@@ -21,6 +21,7 @@ import {
 } from '@consumer-finance/api/obligations/finance-obligation-presentation.port';
 import type {
   FinanceDebtInputDto,
+  FinanceDebtOffsetDto,
   FinanceDebtQueryDto,
   FinanceDebtSettlementDto,
 } from '@consumer-finance/api/obligations/finance-obligation.dto';
@@ -29,6 +30,7 @@ import {
   financeObligationProfile,
 } from '@consumer-finance/api/obligations/finance-obligation-context';
 import { financeObligationDate } from '@consumer-finance/api/obligations/finance-obligation-date';
+import { offsetFinanceDebts } from './finance-debt-offset';
 import { settleFinanceDebt } from './finance-debt-settlement';
 import { growFinanceReceivable } from './finance-debt-growth';
 import { financeSharedExpenseOwnShare } from './finance-shared-expense-split';
@@ -628,6 +630,17 @@ export class FinanceDebtService {
       input,
       async (tx, debt) =>
         this.schedule(tx, await financeObligationProfile(tx, profileId), debt),
+    );
+  }
+
+  offset(profileId: string, id: string, input: FinanceDebtOffsetDto) {
+    return offsetFinanceDebts(
+      this.prisma,
+      this.delivery,
+      profileId,
+      id,
+      input,
+      (tx, debtId) => this.refreshDebtReminder(tx, profileId, debtId),
     );
   }
 

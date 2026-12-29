@@ -24,8 +24,8 @@ export function useSortText() {
   };
 }
 
-/** A square icon button of the same size and look as the sort order, such as the filters beside it. */
-export function SquareButton({ label, ...props }: Omit<ComponentProps<"button">, "className"> & { label: string }) {
+/** A square icon button of the same size and look as the sort order. */
+function SquareButton({ label, ...props }: Omit<ComponentProps<"button">, "className"> & { label: string }) {
   return <button type="button" title={label} aria-label={label} {...props} className={styles.square} />;
 }
 

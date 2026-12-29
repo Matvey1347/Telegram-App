@@ -1,6 +1,7 @@
 "use client";
 import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
+import { SwitchTrack } from "@/components/ui/buttons";
 import { useEffect, useRef, useState } from "react";
 import Link from "@/components/navigation/link";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
@@ -349,7 +350,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                     number="1"
                     title={leads ? tx("Client") : tx("Client and sale origin")}
                   />
-                  <div className="grid min-w-0 gap-3 md:grid-cols-3 [&>div>span:first-child]:flex [&>div>span:first-child]:h-7 [&>div>span:first-child]:items-center">
+                  <div className="grid min-w-0 grid-cols-2 gap-3 [&>div:first-child>div:first-child]:min-h-14 sm:[&>div:first-child>div:first-child]:min-h-7 [&>div>span:first-child]:flex [&>div>span:first-child]:h-14 sm:[&>div>span:first-child]:h-7 [&>div>span:first-child]:items-center">
                     <AdSaleClientField
                       key={open ? "open" : "closed"}
                       contact={advertiserContact}
@@ -759,9 +760,9 @@ function InlineSwitch({
         aria-label={ariaLabel}
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 items-center rounded-full border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 ${checked ? "border-blue-500/70 bg-blue-500/30" : "border-neutral-700 bg-neutral-900"}`}
+        className="relative inline-flex shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
       >
-        <span className={`absolute h-3.5 w-3.5 rounded-full bg-white transition ${checked ? "left-[17px]" : "left-1"}`} />
+        <SwitchTrack checked={checked} />
       </button>
     </div>
   );

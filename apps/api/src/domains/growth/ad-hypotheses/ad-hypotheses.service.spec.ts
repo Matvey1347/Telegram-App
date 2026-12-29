@@ -17,6 +17,7 @@ describe('AdHypothesesService', () => {
   const queryRaw = jest.fn();
   const windowFindMany = jest.fn();
   const membershipGroupBy = jest.fn();
+  const snapshotGroupBy = jest.fn();
 
   const prisma = {
     adHypothesis: {
@@ -30,7 +31,7 @@ describe('AdHypothesesService', () => {
       findFirst: networkFindFirst,
     },
     adCampaign: { findMany: campaignFindMany },
-    telegramInviteLinkSnapshot: { findMany: snapshotFindMany },
+    telegramInviteLinkSnapshot: { findMany: snapshotFindMany, groupBy: snapshotGroupBy },
     telegramInviteLinkMember: { groupBy: membershipGroupBy },
     $transaction: transaction,
     $queryRaw: queryRaw,
@@ -55,6 +56,7 @@ describe('AdHypothesesService', () => {
     snapshotFindMany.mockResolvedValue([]);
     queryRaw.mockReset().mockResolvedValue([]);
     membershipGroupBy.mockReset().mockResolvedValue([]);
+    snapshotGroupBy.mockReset().mockResolvedValue([]);
     findMany.mockResolvedValue([
       {
         id: 'hyp-1',
@@ -137,7 +139,9 @@ describe('AdHypothesesService', () => {
     }];
     // Raw reads: which windows are effective, then the peaks of campaigns without one.
     queryRaw.mockImplementation((query: TemplateStringsArray | { sql: string }) =>
-      Promise.resolve('sql' in query ? peaks : windowed ? ['cheap-1', 'cheap-2', 'expensive'].map((id) => ({ id })) : []));
+      Promise.resolve('sql' in query ? peaks : windowed ? [['cheap-1', 1], ['cheap-2', 1], ['expensive', 10]].map(([id, joinedCount]) => ({
+        adCampaignId: id, inviteLinkId: `${id}-link`, joinedCount, pendingCount: 0, fromDate: null, currentRequests: false, timezone: 'UTC',
+      })) : []));
     windowFindMany.mockResolvedValue([['cheap-1', 1], ['cheap-2', 1], ['expensive', 10]].map(([id, joinedCount]) => ({
       adCampaignId: id, inviteLinkId: `${id}-link`, joinedCount, pendingCount: 0, inviteLink: { memberLimit: null },
     })));
@@ -345,8 +349,9 @@ describe('AdHypothesesService', () => {
     const result = await service.list('user-1', { pageSize: 20 });
     expect(result.items).toHaveLength(3);
     for (const row of result.items as any[]) {
-      expect(row.summary).toMatchObject({ observedMembershipJoined: 10, observedMembershipLeft: 2, membershipIncomplete: true });
+      expect(row.summary).toMatchObject({ observedMembershipJoined: 10, observedMembershipLeft: 2, membershipIncomplete: true, membershipEstimated: false });
     }
+    expect(snapshotGroupBy).not.toHaveBeenCalled();
   });
 
   it('does not use whole-link observations for a campaign with a narrowed window', async () => {
@@ -354,17 +359,17 @@ describe('AdHypothesesService', () => {
     channelFindMany.mockResolvedValue([channel]);
     campaignFindMany.mockResolvedValue([{ id: 'campaign', title: 'Campaign', currency: 'USD',
       telegramChannel: channel, inviteLinks: [{ id: 'link', joinedCount: 8, requestedCount: 0, joinedObserved: true, requestedObserved: true }] }]);
-    queryRaw.mockResolvedValue([{ id: 'window' }]);
+    queryRaw.mockResolvedValue([{ adCampaignId: 'campaign', inviteLinkId: 'link', joinedCount: 8, pendingCount: 0, fromDate: null, currentRequests: false, timezone: 'UTC' }]);
     membershipGroupBy.mockResolvedValue([
       { inviteLinkId: 'link', leftAt: null, _count: { _all: 8 } },
       { inviteLinkId: 'link', leftAt: new Date(), _count: { _all: 2 } },
     ]);
-    windowFindMany.mockResolvedValue([{ adCampaignId: 'campaign', inviteLinkId: 'link', joinedCount: 8, pendingCount: 0 }]);
     findMany.mockResolvedValue([]);
     count.mockResolvedValue(0);
     const result = await service.list('user-1', { pageSize: 20 });
     expect(result.items).toHaveLength(2);
     expect(membershipGroupBy).not.toHaveBeenCalled();
+    expect(snapshotGroupBy).not.toHaveBeenCalled();
     for (const row of result.items as any[]) {
       expect(row.summary).toMatchObject({ observedMembershipJoined: null, observedMembershipLeft: null });
     }

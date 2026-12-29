@@ -317,12 +317,9 @@ export function telegramMarkupToRichHtml(raw: string) {
   return toRichParagraphs(telegramMarkupToHtml(raw, true));
 }
 
-/**
- * Rich HTML collapses newlines like a web page does, so text lines need
- * explicit `<p>`/`<br>` tags or the post is published as one solid block.
- */
-function toRichParagraphs(html: string) {
-  return html
+/** Preserve the exact pre-spacing payload for operations already in the send journal. */
+export function telegramMarkupToLegacyRichHtml(raw: string) {
+  return telegramMarkupToHtml(raw, true)
     .split(
       /(<(?:pre|table|aside|blockquote|h[1-6])\b[^>]*>[\s\S]*?<\/(?:pre|table|aside|blockquote|h[1-6])>|<img\b[^>]*\/>)/,
     )
@@ -339,12 +336,45 @@ function toRichParagraphs(html: string) {
     .join('');
 }
 
-/** Splits on blank lines, keeping formatting that spans them in one block. */
+/**
+ * Rich HTML collapses newlines like a web page does, so text lines need
+ * explicit `<p>`/`<br>` tags or the post is published as one solid block.
+ */
+function toRichParagraphs(html: string) {
+  const parts = html.split(
+    /(<(?:pre|table|aside|blockquote|h[1-6])\b[^>]*>[\s\S]*?<\/(?:pre|table|aside|blockquote|h[1-6])>|<img\b[^>]*\/>)/,
+  );
+  const spacer = '<p>⠀</p>';
+  return parts
+    .map((part, index) => {
+      if (index % 2)
+        return part.startsWith('<blockquote')
+          ? part.replace(/\n/g, '<br>')
+          : part;
+      const before = index > 0 && /^\n{2,}/.test(part) ? spacer : '';
+      const after =
+        index < parts.length - 1 && /\n{2,}$/.test(part) ? spacer : '';
+      if (!part.trim()) return before || after;
+      const chunks = paragraphs(part.trim());
+      return (
+        before +
+        chunks
+          .map(
+            (text) =>
+              `<p>${text.replace(/\n\n/g, '\n⠀\n').replace(/\n/g, '<br>')}</p>`,
+          )
+          .join(spacer) +
+        after
+      );
+    })
+    .join('');
+}
+
+/** Keep formatting spanning blank lines together; avoid exceeding Rich block limits. */
 function paragraphs(text: string) {
   const result: string[] = [];
   let open = 0;
   const chunks = text.split(/\n{2,}/);
-  // Telegram caps a Rich Message at 500 blocks; `<br>` adds none.
   if (chunks.length > 100) return [text];
   for (const chunk of chunks) {
     if (open > 0) result[result.length - 1] += `\n\n${chunk}`;

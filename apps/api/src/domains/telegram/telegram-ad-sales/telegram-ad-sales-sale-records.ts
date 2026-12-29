@@ -36,7 +36,7 @@ import {
 } from './telegram-ad-sales-sold-post';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
-import { readAdvertisedChannels } from './telegram-advertised-channel';
+import { readDealAdvertisedChannels } from './telegram-advertised-channel';
 
 const checkoutAdvertiserResolver = new TelegramAdvertiserCheckoutResolverService();
 
@@ -72,16 +72,31 @@ export async function getSaleForDisplay(
       where: { id: workspaceId },
       select: { primaryCurrency: true },
     })).primaryCurrency;
-  const advertised = await readAdvertisedChannels(
+  const advertised = await readDealAdvertisedChannels(
     operations.prisma,
     workspaceId,
     row.dealKind === 'LEADS' ? row.placements.map((placement) => placement.id) : [],
   );
+  // A post linked straight from the channel has no managed copy with a title, only its text.
+  const linkedIds = row.placements.flatMap((placement) =>
+    placement.managedPost ? [] : (placement.telegramPost?.id ?? []));
+  const linkedTexts = new Map(linkedIds.length
+    ? (await operations.prisma.telegramPost.findMany({
+        where: { workspaceId, id: { in: linkedIds } },
+        select: { id: true, text: true },
+      })).map((post) => [post.id, post.text] as const)
+    : []);
   return {
     ...sale,
+    advertisedChannels: advertised,
     placements: sale.placements.map((placement) => ({
       ...placement,
-      advertisedChannel: advertised.get(placement.id) ?? null,
+      ...(placement.telegramPost && linkedTexts.has(placement.telegramPost.id) && {
+        telegramPost: { ...placement.telegramPost, text: linkedTexts.get(placement.telegramPost.id) ?? null },
+      }),
+      advertisedChannel: advertised
+        .filter((channel) => channel.placementIds.includes(placement.id))
+        .map((channel) => channel.title).join(', ') || null,
     })),
     ...(await valueSaleDetailMoney(conversion, workspaceId, target, row)),
   };

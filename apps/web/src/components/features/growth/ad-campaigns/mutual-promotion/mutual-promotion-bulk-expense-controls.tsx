@@ -1,5 +1,7 @@
 "use client";
 
+import { SwitchInput } from "@/components/ui/buttons";
+
 import type { Account } from "@/lib/api";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { CustomSelect, FormField } from "@/components/ui/primitives";
@@ -22,13 +24,12 @@ export function MutualPromotionBulkExpenseControls({
   return (
     <section className="rounded-xl border border-amber-800/60 bg-amber-950/20 p-3">
       <label className="flex cursor-pointer items-start gap-3">
-        <input
-          type="checkbox"
+        <SwitchInput
+
           checked={value.enabled}
           onChange={(event) =>
             onChange({ ...value, enabled: event.target.checked })
           }
-          className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
         />
         <span className="min-w-0">
           <span className="block text-sm font-semibold text-amber-100">

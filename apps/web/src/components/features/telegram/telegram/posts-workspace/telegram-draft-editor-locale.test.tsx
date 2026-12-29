@@ -74,17 +74,22 @@ describe("post editor language", () => {
 
   it("shows the whole editor in Russian", async () => {
     renderIn("ru");
+    expect(screen.getByRole("textbox", { name: /Внутреннее название/ })).toBeRequired();
     expect(await screen.findByRole("button", { name: /23:50 · .*Необязательный/ })).toBeInTheDocument();
     expect(screen.getAllByText("Не удалять автоматически").length).toBeGreaterThan(0);
     expect(screen.getByText("Медиа (фото, видео, GIF)")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Выбрать файлы" })).toBeInTheDocument();
+    expect(screen.getByText("Ссылка на медиа")).toBeVisible();
     expect(englishTexts()).toEqual([]);
     enterUrl("Прямая ссылка на фото, видео или GIF", "Добавить");
+    expect(screen.getByText("Ссылка на медиа")).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Ссылка на медиа" })).toHaveValue("not a link");
     expect(pushToast).toHaveBeenCalledWith("Вставьте ссылку, которая начинается с http или https.", "error");
   });
 
   it("keeps the English texts for the English interface", async () => {
     renderIn("en");
+    expect(screen.getByRole("textbox", { name: /Internal title/ })).toBeRequired();
     expect(await screen.findByRole("button", {
       name: "23:50 · 📝 Regular publication · Вечер · Available · Optional — can be skipped on some days",
     })).toBeInTheDocument();

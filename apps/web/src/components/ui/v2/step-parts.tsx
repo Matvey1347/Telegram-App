@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
 import { cloneElement, createContext, isValidElement, useContext, useEffect, useId, useRef, type AriaAttributes, type ComponentProps, type ReactNode } from "react";
 import { initials } from "@/lib/initials";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+import { SwitchTrack } from "@/components/ui/buttons";
 
 /** The id of the message why this question is not answered yet; null until "Next" has refused the answer. */
 export const StepRefusal = createContext<string | null>(null);
@@ -101,7 +102,7 @@ export function StepSwitch({ label, caption, Icon, checked, onChange }:
     className="nx-line flex min-h-13 w-full items-center gap-3 border-b border-neutral-800 py-2 text-left text-[15px] last:border-0">
     {Icon && <StepIcon Icon={Icon} tone={checked ? "green" : "plain"} />}
     <span className="min-w-0 flex-1">{label}{caption && <span className="block text-[13px] text-neutral-500">{caption}</span>}</span>
-    <span aria-hidden className="nx-mark" data-mark="switch" data-on={checked || undefined} />
+    <SwitchTrack checked={checked} />
   </button>;
 }
 

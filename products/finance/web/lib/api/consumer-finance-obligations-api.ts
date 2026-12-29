@@ -2,6 +2,8 @@ import type {
   ConsumerFinanceApplyOccurrenceAmountInput,
   ConsumerFinanceDebt,
   ConsumerFinanceDebtInput,
+  ConsumerFinanceDebtOffset,
+  ConsumerFinanceDebtOffsetInput,
   ConsumerFinanceDebtPage,
   ConsumerFinanceDebtQuery,
   ConsumerFinanceDebtSettlement,
@@ -54,6 +56,18 @@ export const consumerFinanceObligationsApi = {
     (
       await consumerFinanceHttp.delete<{ deleted: true }>(
         `${consumerFinanceRoot(botId)}/debts/${id}`,
+        consumerRequest(),
+      )
+    ).data,
+  offsetDebt: async (
+    botId: string,
+    id: string,
+    input: ConsumerFinanceDebtOffsetInput,
+  ) =>
+    (
+      await consumerFinanceHttp.post<ConsumerFinanceDebtOffset>(
+        `${consumerFinanceRoot(botId)}/debts/${id}/offset`,
+        input,
         consumerRequest(),
       )
     ).data,

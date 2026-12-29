@@ -1,5 +1,7 @@
 "use client";
 
+import { SwitchInput } from "@/components/ui/buttons";
+
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type {
   TelegramMessageTemplateChannelSource,
@@ -225,9 +227,7 @@ export function TelegramChannelMessageTemplateOrder({
         <ol className="space-y-1.5">{channels.map(renderChannel)}</ol>
       )}
       <label className="flex cursor-pointer items-start gap-2 text-sm text-neutral-200">
-        <input
-          type="checkbox"
-          className="mt-0.5 h-4 w-4 accent-blue-500"
+        <SwitchInput
           checked={groupChannels}
           onChange={(event) => onGroupChannelsChange(event.target.checked)}
         />

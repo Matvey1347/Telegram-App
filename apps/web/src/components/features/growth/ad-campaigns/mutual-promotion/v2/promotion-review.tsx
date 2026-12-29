@@ -11,7 +11,7 @@ import { renderSelectedPromoDraft } from "../../promo-invite-template";
 import { describeChannels } from "./channel-picker";
 import { orderedPublications } from "./exits";
 import type { Partner } from "./partners";
-import { publicationName, publicationLines, publicationPost, type ModeOf } from "./publication-rows";
+import { publicationName, publicationLines, publicationPost } from "./publication-rows";
 import type { PromotionForm } from "./promotion-form";
 import type { TargetSource } from "./target-source";
 import { dayLabel } from "./when-step";
@@ -21,7 +21,6 @@ import styles from "./promotion-wizard.module.css";
 type Input = {
   copy: Copy;
   form: PromotionForm;
-  modeOf: ModeOf;
   channels: readonly TelegramChannel[];
   networks: readonly TelegramChannelNetworkOption[];
   products: Readonly<Record<string, readonly TelegramAdProduct[]>>;
@@ -32,14 +31,14 @@ type Input = {
 };
 
 /** What the promotion still lacks. It is saved as a draft until this list is empty. */
-export function missingParts({ copy: { say }, form, modeOf, channels, sources }: Pick<Input, "copy" | "form" | "modeOf" | "channels" | "sources">) {
+export function missingParts({ copy: { say }, form, channels, sources }: Pick<Input, "copy" | "form" | "channels" | "sources">) {
   const { exits, targets, direct } = form;
   // A default post or link that is still on its way is not missing yet.
   const arrived = (target: (typeof targets)[number]) => sources[target.telegramChannelId]?.loading === false;
   const title = (id: string) => channelName(channels.find((channel) => channel.id === id)?.title) || "—";
   const parts: string[] = [];
   const placements = direct ? orderedPublications(exits) : [];
-  parts.push(...placements.flatMap((item, index) => modeOf(item) !== "later" && hasCrossPromotionPostContent(item.post) ? []
+  parts.push(...placements.flatMap((item, index) => hasCrossPromotionPostContent(item.post) ? []
     : [placements.length > 1 ? `${say("пост", "the post of")} «${publicationName({ say }, index)}»` : say("пост партнёра", "the partner post")]));
   const needsPost = direct ? targets : targets.slice(0, 1);
   if (form.usesOwnPost) {
@@ -51,7 +50,7 @@ export function missingParts({ copy: { say }, form, modeOf, channels, sources }:
   return parts;
 }
 
-export function promotionReview({ copy, form, modeOf, channels, networks, products, sources, partner, onPreview }: Input) {
+export function promotionReview({ copy, form, channels, networks, products, sources, partner, onPreview }: Input) {
   const { say, locale } = copy, { direct, exits, targets } = form;
   const title = (id: string) => channelName(channels.find((channel) => channel.id === id)?.title) || "—";
   const channelOf = (id: string) => channels.find((channel) => channel.id === id);
@@ -66,12 +65,12 @@ export function promotionReview({ copy, form, modeOf, channels, networks, produc
   const when = direct ? [] : exits.publisherIds.map((id) => [title(id), plan.map((item) => at(item, id)).join("\n")] as const);
   /** Every publication is a card, equal ones too: the owner must see that a post goes out twice. */
   const mine: ReviewBlock[] = plan.map((item, index) => {
-    const name = publicationName(copy, index), mode = modeOf(item);
+    const name = publicationName(copy, index);
     return { title: name, rows: [
       ...publicationLines(copy, item, exits.publisherIds, products).map(([line, ids]) => [line, <div key={line} className="grid gap-1.5">
         {ids.map((id) => <SummaryValue key={id} icon={face(id)}>{title(id)}</SummaryValue>)}</div>] as const),
-      [say("Пост", "Post"), withPreview(publicationPost(copy, item, mode), name,
-        mode !== "later" && hasCrossPromotionPostContent(item.post) ? item.post : undefined, channelOf(exits.publisherIds[0]))],
+      [say("Пост", "Post"), withPreview(publicationPost(copy, item), name,
+        hasCrossPromotionPostContent(item.post) ? item.post : undefined, channelOf(exits.publisherIds[0]))],
     ] };
   });
   const views = (items: typeof plan) => {

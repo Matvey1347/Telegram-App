@@ -26,6 +26,7 @@ import {
   CampaignListHistorySummary,
   loadCampaignListHistorySummaries,
 } from './ad-campaign-list-history-summary';
+import { type CampaignUnsubscribes, loadCampaignUnsubscribes } from './ad-campaign-unsubscribes';
 
 const CAMPAIGN_LIST_SELECT = {
   id: true,
@@ -235,13 +236,14 @@ export class AdCampaignListReadService {
       rows.filter((row) => row.inviteLinkWindows.length).map((row) => row.id),
     );
     rows = rows.map((row) => ({ ...row, inviteLinkWindows: row.inviteLinkWindows.filter((window) => effective.has(window.id)) }));
-    const [legacyChannels, historySummaries, botShares] = await Promise.all([
+    const [legacyChannels, historySummaries, botShares, unsubscribes] = await Promise.all([
       this.resolveLegacyChannels(workspaceId, rows),
       loadCampaignListHistorySummaries(this.prisma, workspaceId, rows),
       campaignBotRequestShares(this.prisma, workspaceId, rows.map((row) => row.id)),
+      loadCampaignUnsubscribes(this.prisma, workspaceId, rows),
     ]);
     const items = applyCreativeBenchmarks(
-      rows.map((row) => this.mapRow(row, legacyChannels, historySummaries, botShares.get(row.id) ?? 0)),
+      rows.map((row) => this.mapRow(row, legacyChannels, historySummaries, botShares.get(row.id) ?? 0, unsubscribes.get(row.id))),
     );
     const valued = items.length
       ? await this.valueResults(
@@ -340,6 +342,7 @@ export class AdCampaignListReadService {
     legacyChannels: Map<string, TelegramSource>,
     historySummaries: Map<string, CampaignListHistorySummary>,
     botShare = 0,
+    unsubscribes: CampaignUnsubscribes | null = null,
   ) {
     const linkedPromos = new Map(
       [row.promo, ...row.promos.map((link) => link.promo)]
@@ -409,6 +412,7 @@ export class AdCampaignListReadService {
       attributionType: attributionCount > 1 ? 'mixed' : 'clean',
       isMixedAttribution: attributionCount > 1,
       inviteLinkHistorySummary: row.inviteLinkWindows.length ? null : historySummaries.get(row.id) ?? null,
+      unsubscribes,
       periodCountsUnavailable: unavailable,
       analytics: {
         joinedCount: effectiveJoined,

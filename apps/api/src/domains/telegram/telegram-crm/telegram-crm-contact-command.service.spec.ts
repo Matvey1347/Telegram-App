@@ -26,6 +26,22 @@ describe('TelegramCrmContactCommandService', () => {
     _count: { sales: 0 },
   };
 
+  it('assigns the internal tag when a client is moved to leads', async () => {
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      telegramCrmPeer: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramAdvertiser: { update: jest.fn().mockResolvedValue({ ...contactRow, manualSalesStatus: 'LEADS' }) },
+      telegramAdvertiserTag: { findFirst: jest.fn().mockResolvedValue({ id: 'internal-tag' }) },
+      telegramAdvertiserTagAssignment: { findUnique: jest.fn().mockResolvedValue(null), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    const prisma = { ...tx, telegramAdvertiser: { ...tx.telegramAdvertiser, findFirst: jest.fn().mockResolvedValue(contactRow) }, $transaction: jest.fn((work) => work(tx)) };
+    const authorization = { require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }), context: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1', memberId: 'member-1' }), can: jest.fn().mockResolvedValue(true), requireOwnOrAny: jest.fn().mockResolvedValue(undefined) };
+    const service = new TelegramCrmContactCommandService(prisma as never, authorization as never, {} as never);
+    await service.update('user-1', 'contact-1', { manualSalesStatus: 'LEADS' });
+    expect(tx.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledWith({ data: [{ workspaceId: 'workspace-1', advertiserId: 'contact-1', tagId: 'internal-tag' }], skipDuplicates: true });
+  });
+
   it('creates a separate client when another client has the same display name', async () => {
     const prisma = { telegramAdvertiser: {
       findFirst: jest.fn().mockImplementation(({ where }) => Promise.resolve(where.OR.some((value: { displayName?: unknown }) => value.displayName) ? { id: 'existing' } : null)),

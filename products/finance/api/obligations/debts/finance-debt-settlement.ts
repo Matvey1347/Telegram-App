@@ -32,7 +32,7 @@ type DebtRow = Prisma.FinanceDebtGetPayload<{
   select: typeof financeDebtSelect;
 }>;
 
-function settlementAmount(value: string) {
+export function settlementAmount(value: string) {
   try {
     const amount = new Prisma.Decimal(value);
     // Reject inputs that the DECIMAL(65,30) storage would silently round.

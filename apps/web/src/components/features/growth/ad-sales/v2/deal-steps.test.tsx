@@ -147,7 +147,7 @@ describe("one time for all placements", () => {
   });
 
   it("is not offered when only one placement is ahead", () => {
-    show(<PlacementsStep overview={overview(sale(ahead("w", "UTC"), ahead("past", "UTC", "2020-01-01T10:00:00.000Z")))} part="when" bot={{}} onView={vi.fn()} />);
+    show(<PlacementsStep overview={overview(sale(ahead("w", "UTC"), ahead("past", "UTC", "2020-01-01T10:00:00.000Z")))} part="when" onView={vi.fn()} />);
     expect(screen.queryByRole("button", { name: /for all/ })).toBeNull();
   });
 });
@@ -165,7 +165,7 @@ describe("placement steps", () => {
   });
 
   it.each(["where", "when", "post"] as const)("does not say «booked» in the list of the «%s» step", (part) => {
-    show(<PlacementsStep overview={overview(deal("PLACEMENT"))} part={part} bot={{}} onView={vi.fn()} />);
+    show(<PlacementsStep overview={overview(deal("PLACEMENT"))} part={part} onView={vi.fn()} />);
     expect(screen.getByRole("button", { name: /^News/ })).toBeInTheDocument();
     expect(booked()).toBeNull();
   });
@@ -192,7 +192,7 @@ describe("placement steps", () => {
   });
 
   it("does not call a missing post a problem", () => {
-    show(<PlacementsStep overview={overview(deal("PLACEMENT"))} part="when" bot={{}} onView={vi.fn()} />);
+    show(<PlacementsStep overview={overview(deal("PLACEMENT"))} part="when" onView={vi.fn()} />);
     expect(screen.getByRole("button", { name: /^News/ })).not.toHaveTextContent(/post/i);
   });
 
@@ -214,7 +214,7 @@ describe("placement steps", () => {
   it("saves the published post chosen from the channel", async () => {
     const onSave = vi.fn(async () => true);
     show(placementView(deal("PLACEMENT"), "post", { onSave, onLoadPosts: async () => [{ id: "tg-1", title: "Autumn sale", publishedAt: "2030-01-01T00:00:00.000Z" }] }));
-    fireEvent.click(screen.getByRole("radio", { name: /^Select post/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Published post/ }));
     fireEvent.click(screen.getByRole("button", { name: "Published post" }));
     fireEvent.click(await screen.findByRole("option", { name: "Autumn sale" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -229,7 +229,7 @@ describe("placement steps", () => {
   it("keeps the link of a refused save for the next try", async () => {
     const onSave = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
     show(placementView(deal("PLACEMENT"), "post", { onSave }));
-    fireEvent.click(screen.getByRole("radio", { name: /^Paste link/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Published post/ }));
     const link = screen.getByPlaceholderText(/t\.me/), save = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     fireEvent.change(link, { target: { value: "https://t.me/news/5" } });
     save();
@@ -244,7 +244,7 @@ describe("placement steps", () => {
   it("keeps the chosen published post of a refused save for the next try", async () => {
     const onSave = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
     show(placementView(deal("PLACEMENT"), "post", { onSave, onLoadPosts: async () => [{ id: "tg-1", title: "Autumn sale", publishedAt: "2030-01-01T00:00:00.000Z" }] }));
-    fireEvent.click(screen.getByRole("radio", { name: /^Select post/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Published post/ }));
     fireEvent.click(screen.getByRole("button", { name: "Published post" }));
     fireEvent.click(await screen.findByRole("option", { name: "Autumn sale" }));
     const save = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));

@@ -41,6 +41,11 @@ module.exports = {
     await tap(page.getByRole('button', { name: /Choose my channels/ }));
     await pick(alpha);
     await next('Done');
+    // Leaving the post for later is an answer of its own: without one the window asks for it.
+    await next('Next');
+    await page.getByRole('alert').getByText('Add the post or choose “Add later”.').waitFor();
+    await tap(page.getByRole('button', { name: /^Add the post for this placement/ }));
+    await tap(page.getByRole('radio', { name: /Add later/ }));
     await next('Next');
     await page.getByText(/Missing: the partner post\./).waitFor();
     await next('Save as a draft');

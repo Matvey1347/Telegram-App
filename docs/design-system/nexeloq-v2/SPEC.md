@@ -167,7 +167,7 @@ Telegram previews keep Telegram's dark colours in both themes: they imitate the 
 | New sale | `ad-sale-modal*` | steps: client, channels, when, format, amount, paid, post, review |
 | Ads: Slots | `telegram/publication-plan-calendar` | week, month, 3 months; one calendar instead of two |
 | Ads: VP | `growth/ad-campaigns/mutual-promotion` | list by status; steps for VP, own channels, folder |
-| Ads: Purchases | `growth/ad-campaigns` | rows with price per subscriber; table, hypotheses, promos under "⋯" |
+| Ads: Purchases | `growth/ad-campaigns` | rows with price per subscriber; hypotheses and promos are tabs, filters button right of the tabs |
 | Posts | `telegram/telegram/posts-workspace` | list, calendar, AI; editor with preview beside it on desktop |
 | AI Posting | `telegram/ai-posting` | groups of settings as rows; stays per channel |
 | Money | `finance/internal`, `finance/accounts` | tabs accounts (with the total), categories, operations; one "Record money" for income, expense, transfer |

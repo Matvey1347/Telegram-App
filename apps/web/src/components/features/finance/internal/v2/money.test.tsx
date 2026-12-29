@@ -478,3 +478,11 @@ it("follows the category type chosen in the creation form", async () => {
   await waitFor(() => expect(transactionCategoriesApi.create).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Bonus", type: "income" })));
   expect(await screen.findByRole("region", { name: "Income" })).toBeVisible();
 });
+
+it.each([["Income", "Income"], ["Expenses", "Expense"]])("shows the type of the open %s list in the creation form", async (tab, type) => {
+  openMoney("categories");
+  fireEvent.click(await screen.findByRole("button", { name: tab }));
+  fireEvent.click(within(screen.getByRole("region", { name: tab })).getByRole("button", { name: "Add" }));
+  const dialog = await screen.findByRole("dialog", { name: "Create category" });
+  expect(within(dialog).getByRole("button", { name: "Type" })).toHaveTextContent(type);
+});

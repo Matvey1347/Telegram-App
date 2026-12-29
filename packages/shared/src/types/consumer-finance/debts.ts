@@ -27,10 +27,20 @@ export type ConsumerFinanceDebt = {
   settlementTransactionId?: string | null;
   /** New receipt-backed history prevents editing/deleting its source debt. */
   hasSettlementHistory?: boolean;
+  /** Latest settlements, newest first. */
+  settlements?: ConsumerFinanceDebtSettlementEntry[];
   originTransactionId?: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
+};
+
+export type ConsumerFinanceDebtSettlementEntry = {
+  id: string;
+  amount: string;
+  occurredAt: string;
+  /** Opposite debt of a non-cash offset; null when money moved. */
+  counterDebt: { id: string; name: string } | null;
 };
 
 export type ConsumerFinanceSharedExpenseInput = {
@@ -112,4 +122,21 @@ export type ConsumerFinanceDebtSettlementInput = {
   amount?: string;
   /** Profile-local calendar date in YYYY-MM-DD format. */
   settlementDate?: string;
+};
+
+/** Reduces two opposite debts in one currency by the same amount, without cash. */
+export type ConsumerFinanceDebtOffsetInput = {
+  /** Stable across retries of this one offset command. */
+  clientCommandId: string;
+  counterDebtId: string;
+  amount: string;
+  /** Versions the user saw; a debt changed since then rejects the offset. */
+  debtVersion: number;
+  counterDebtVersion: number;
+};
+
+export type ConsumerFinanceDebtOffset = {
+  debt: ConsumerFinanceDebt;
+  counterDebt: ConsumerFinanceDebt;
+  duplicate: boolean;
 };

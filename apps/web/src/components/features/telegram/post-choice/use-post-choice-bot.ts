@@ -12,7 +12,9 @@ export type PostChoiceBot = ReturnType<typeof usePostChoiceBot>;
  * (`scope`): it goes on after a reload and never reaches another draft.
  */
 export function usePostChoiceBot({ workspaceId, botUsername, connected, scope, wholeRow, context, enabled = true, onImported }: {
-  workspaceId?: string | null; botUsername?: string | null; connected?: boolean;
+  workspaceId?: string | null; botUsername?: string | null;
+  /** Null while it is not known yet: until then the bot is neither offered nor said to be missing. */
+  connected?: boolean | null;
   scope?: string | null;
   /** The row that stands for all of them, if the window has one: a wait stored without a row was for it. */
   wholeRow?: string;
@@ -57,6 +59,15 @@ export function usePostChoiceBot({ workspaceId, botUsername, connected, scope, w
       if (owner) onImported(owner, draft);
     },
   });
+  // The bot gave the wait up: the row goes back to its own answer, and only says that nothing came.
+  const { terminalStatus } = flow;
+  useEffect(() => {
+    if (!waiting || !terminalStatus || terminalStatus === "COMPLETED") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLast(waiting);
+    forget();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the wait ends: another draft may already wait for its own post
+  }, [terminalStatus]);
   const take = async (owner: string) => {
     setStarting(owner); setLast(owner);
     // Asks before it replaces the post that another row waits for.
@@ -79,5 +90,5 @@ export function usePostChoiceBot({ workspaceId, botUsername, connected, scope, w
     /** The server does not hear the bot, so trying again changes nothing. */
     notListening: flow.notListening,
   });
-  return { connected: connected === true, username: botUsername?.trim().replace(/^@+/, "") || null, waitingFor: waiting, take, cancel, status };
+  return { connected: connected === null ? null : connected === true, username: botUsername?.trim().replace(/^@+/, "") || null, waitingFor: waiting, take, cancel, status };
 }

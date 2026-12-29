@@ -94,7 +94,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
       : !grid ? <p role="status">{ru ? "Загрузка…" : "Loading…"}</p>
       : !grid.times.length ? <p className={styles.empty}>{ru ? "Нет слотов и публикаций" : "No slots or publications"}</p>
       : <table className={styles.week}>
-        <thead><tr><th />{days.map((key) => <th scope="col" key={key} aria-current={key === calendar.days[0] ? "date" : undefined}>
+        <thead><tr><th />{days.map((key) => <th scope="col" key={key} aria-current={key === channelLocalDateKey(now, timezone) ? "date" : undefined}>
           {date(key, { weekday: "short" }).replace(/^./, (c) => c.toUpperCase())}<br />{Number(key.slice(8))}
         </th>)}</tr></thead>
         <tbody>{grid.times.map((time) => <tr key={time}><th scope="row">{time}</th>
@@ -134,7 +134,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
         <span><i data-tone="plain" />{ru ? "Время поста" : "Post time"}</span>
         <span><i data-bad="true" />{ru ? "Нарушение формата или перекрытие топа" : "Broken format or ad covered"}</span>
       </p>
-      {enabled && days[6] >= calendar.days[0] && <CustomTime key={days[0]} days={days} initial={days.includes(day) ? day : days[0]}
+      {enabled && days[6] >= channelLocalDateKey(now, timezone) && <CustomTime key={days[0]} days={days} initial={days.includes(day) ? day : days[0]}
         timezone={timezone} now={now} ru={ru} ready={Boolean(grid) || failed} busy={busy} onPick={(at) => create({ channelId: id, at })} />}
       {missed && <p role="alert" className={styles.warning}>{missed}</p>}
     </div>

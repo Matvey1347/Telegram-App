@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { cleanupNote, finishedThreads } from "./thread-cleanup.mjs";
 import { TITLE_ID, prTaskId, withNamedTask } from "./issue-queue.mjs";
 import { writeQueueSnapshot } from "./progress-queue.mjs";
+import { oneLine } from "./one-line.mjs";
 
 export { prTaskId };
 
@@ -51,10 +52,11 @@ export const CLAUDE_BURN_UNTIL = Date.parse("2026-12-25T00:00:00Z");
 export const preferFor = (index, critical, attempts = 0, now = Date.now(), pace = null) =>
   ((!critical && pace && pace.usedPct < pace.allowedPct - pace.slackPct) || now < CLAUDE_BURN_UNTIL || attempts >= 2 || (attempts === 0 && !critical && index % 4 === 0) ? ["--prefer", "claude"] : []);
 const LIVE = ["running", "starting", "waiting", "limited"];
+const PREVIEW_LOGIN = "Для входа в собственный preview-браузер используй `node tools/agents/nexeloq-test-login.mjs --preview-file` и docs/agents/NEXELOQ_TEST_LOGIN.md; для Groshly — `node tools/agents/groshly-test-login.mjs --preview-bridge` и docs/agents/GROSHLY_TEST_LOGIN.md. Отдельная Playwright-сессия не переносится в preview.";
 const PREFACE = {
   build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
   finish: "Задача уже начата (ищи ветку r<номер>-*, открытый PR и записи в tasks/). Не начинай заново и не открывай второй PR: найди, что сделано, доведи открытый PR до зелёного CI и мержа. Если открытых PR по задаче несколько, оставь один с наибольшим прогрессом, остальные закрой со ссылкой на него. Если открытых PR нет, но критерии приёмки не закрыты (в tasks/ и ROADMAP остались срезы), НЕ завершайся с отчётом «остались срезы»: возьми следующий непокрытый срез (ветка от свежего main, TDD, один PR до ~300 строк), доведи до зелёного CI и слияния; повторяй срез за срезом, пока критерии не выполнены, и тогда ставь status: accepting (дымовую проверку после деплоя делает проверяющий и закрывает как done; прод-приёмка по сценарию только для классов из ENGINEERING_RULES.md#acceptance-local-first). Заканчивать без PR можно только если нужен ответ владельца, и тогда назови вопрос одной строкой.",
-  verify: "Ты только проверяющий: код не правь. Проверь задачу на проде по сценарию приёмки, свои тестовые данные удали и убедись, что их нет, поставь status: done (или верни в in_progress с описанием бага).",
+  verify: `Ты только проверяющий: код не правь. ${PREVIEW_LOGIN} Проверь задачу на проде по сценарию приёмки, свои тестовые данные удали и убедись, что их нет, поставь status: done (или верни в in_progress с описанием бага).`,
 };
 const COMMON = `Ты исполнитель. Тяжёлые проверки (tsc, jest, vitest, сборки) запускай только через \`~/.config/nexeloq-agents/heavy.sh <команда>\`, тесты — не больше 2 воркеров (\`--maxWorkers=2\`): Mac общий. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером (при недоступности Codex Claude проверяет свои изменения) ты сам вливаешь PR (прямо перед мержем запусти \`node tools/agents/merge-window.mjs\`: вливай только при коде 0; при 1 жди названного времени и проверь снова; при 2 проверка не удалась: не вливай, повтори, а если не проходит, напиши причину в отчёте; правило и исключение: ENGINEERING_RULES.md, Development workflow), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status только в своём файле tasks/ (docs/ROADMAP.md не трогай). Проверки на проде Nexeloq делай ТОЛЬКО в workspace Test под пользователем Test Agent из .env.users (читай значения внутри процесса, не печатай, не передавай в argv; вошедший браузер: \`node tools/agents/nexeloq-test-login.mjs\`, docs/agents/NEXELOQ_TEST_LOGIN.md); в рабочий workspace Business никаких тестовых записей. В Test подключены каналы «Test Hi Bot» и «Test 2», MTProto @tgManage770 и группа уведомлений «Test Nexeloq Group». Groshly: только тестовый админ из .env.users, никогда личный Groshly владельца. Все созданные данные помечай маркером ZZ-<задача>-<дата>, записывай ID, сразу после проверки удаляй через приложение и убеждайся, что их нет. Если создал что-то в Business, сразу удали и сообщи ID. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2. Автономный режим: скилл tdd требует согласовать швы тестирования с пользователем, здесь пользователя нет — запиши швы в план сам, считай их подтверждёнными и сразу пиши тест; никогда не останавливайся с вопросом и не жди ответа. Статус после мержа: всегда accepting, никогда сразу done: done ставит проверяющий после дымовой проверки прода (обычные задачи) или после полной прод-приёмки (классы из ENGINEERING_RULES.md#acceptance-local-first: публикация и планирование, Telegram-интеграции, миграции с данными, деньги, деплой и инфраструктура, а также задачи, чей сценарий локально не воспроизводится).`;
 
@@ -116,7 +118,7 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
   return { launch: out, reason: "ok", live: used };
 }
 
-const SMOKE_PREFACE = "Ты только проверяющий: код не правь. Задача не из классов обязательной прод-приёмки и уже принята локально. Сделай только дымовую проверку: версия деплоя из health (api.nexeloq.com/api/health, www.nexeloq.com/health, groshly.nexeloq.com/health) содержит коммит PR (git merge-base --is-ancestor <коммит PR> <SHA деплоя>) и приложение открывается. Данные на проде не создавай; общие инструкции выше про тестовые данные и preflight на прод к этой задаче не относятся. Если проверка прошла, поставь status: done; если нет, верни в in_progress с описанием.";
+const SMOKE_PREFACE = `Ты только проверяющий: код не правь. ${PREVIEW_LOGIN} Задача не из классов обязательной прод-приёмки и уже принята локально. Сделай только дымовую проверку: версия деплоя из health (api.nexeloq.com/api/health, www.nexeloq.com/health, groshly.nexeloq.com/health) содержит коммит PR (git merge-base --is-ancestor <коммит PR> <SHA деплоя>) и приложение открывается. Данные на проде не создавай; общие инструкции выше про тестовые данные и preflight на прод к этой задаче не относятся. Если проверка прошла, поставь status: done; если нет, верни в in_progress с описанием.`;
 
 const RETRY_PREFACE = "ПОВТОРНЫЙ ЗАПУСК: прошлая попытка остановилась без PR или результата. «Невозможно» и «нужен ответ» здесь почти всегда неверно. Задача переписана: сначала git status/log и открытые PR по задаче, потом одним непрерывным ходом доведи до PR и зелёного CI; блокер обходи (локальная приёмка и тестовый пользователь НЕ блокеры PR, приёмку сделает верификатор). Не пиши план вместо работы.";
 // A task from a GitHub Issue keeps its status there, not in tasks/.
@@ -145,11 +147,6 @@ function sh(cmd, args, opts = {}) {
 const NOTICE = new RegExp([/^over budget #\d+ /, /^tasks not read \(.*\); budget flags skipped$/, /^tasks: skipped \S+\.md: /,
   /^tasks: \S+ not found, using /, /^Quota collection failed; using last saved/, /^starting on \S+ \S+ \(/, /^ {2}\S+ not used: /,
   /^ {2}\S+: weekly quota unknown; provider will check availability$/, /^ {2}Claude: недельный темп /, /^ {2}.+, trying the next model$/].map((r) => r.source).join("|"));
-const SECRET_FIELD = /((?:token|secret|password|passwd|api[_-]?key|authorization|credential|cookie)s?["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"?|'[^']*'?|(?:(?:Bearer|Basic)\s+)?[^\s"',;&}]+)/gi;
-const oneLine = (text) => String(text)
-  .replace(/(:\/\/)[^\s/@]+@/g, "$1[redacted]@").replace(/(:\/\/[^\s?#"']+[?#])[^\s"']+/g, "$1[redacted]").replace(SECRET_FIELD, "$1[redacted]")
-  .replace(/\b(Bearer\s+|gh[a-z]_|github_pat_|sk-|eyJ)[\w.-]{8,}/gi, "[redacted]")
-  .replace(/\s+/g, " ").trim().slice(0, 300);
 
 // The provider's error is in the JSON on stdout; other failures are the error
 // line, or else the last line, of stderr once the notices are dropped.
@@ -411,7 +408,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     // Its own process: a long launch pass must never delay an interrupt (#215).
     if (!dryRun) keepQuotaGuard();
     // Its own process too: tells the owner when production web falls behind main.
-    const webLag = () => { if (!dryRun) execFile(process.execPath, [new URL("web-lag.mjs", import.meta.url).pathname, "--alert"], { timeout: 180_000 }, () => {}); };
+    const webLag = () => { if (!dryRun) execFile(process.execPath, [new URL("web-lag.mjs", import.meta.url).pathname, "--alert"], { timeout: 180_000 }, (e, out, err) => { if (err.trim()) console.error(err.trim()); if (e?.killed) console.error("web-lag: timed out"); }); };
     // Its own process as well: a merge into the preview may install packages for minutes (#188).
     const preview = () => { if (!dryRun) execFile(process.execPath, [new URL("auto-preview.mjs", import.meta.url).pathname], { timeout: 30 * 60_000 }, (e, out, err) => { const text = `${out}${err}`.trim(); if (text) console.log(text); else if (e) console.error(`preview: ${oneLine(e.message)}`); }); };
     for (;;) { webLag(); preview(); try { await tick({ dryRun }); } catch (e) { console.error(e.message); } await new Promise((r) => setTimeout(r, 5 * 60_000)); }

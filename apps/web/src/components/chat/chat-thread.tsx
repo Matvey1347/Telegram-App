@@ -15,6 +15,9 @@ function defaultDayLabel(day: Date, locale?: string) {
 
 const olderChip = "pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1 text-xs text-neutral-300 shadow-md";
 
+/** Button brings page colours; on the chat wallpaper the chat theme wins. */
+const themedOlder = "!bg-[color:var(--chat-chrome-bg)] !text-[color:var(--chat-icon)] hover:!bg-[color:var(--chat-icon-hover)]";
+
 export function ChatThread({
   header,
   historyOverlay,
@@ -177,7 +180,7 @@ export function ChatThread({
         }}
         className="app-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-4 md:px-5"
       >
-        {!olderOnScroll && hasOlder && onLoadOlder ? <div className="mb-4 text-center"><Button variant="secondary" disabled={loadingOlder} onClick={onLoadOlder}>{loadingOlder ? tx("Loading…") : tx("Load older messages")}</Button></div> : null}
+        {!olderOnScroll && hasOlder && onLoadOlder ? <div className="mb-4 text-center"><Button variant="secondary" className={presentation === "telegram" ? themedOlder : undefined} disabled={loadingOlder} onClick={onLoadOlder}>{loadingOlder ? tx("Loading…") : tx("Load older messages")}</Button></div> : null}
         {loading && !messages.length ? <p role="status" className="py-12 text-center text-sm text-neutral-400">{tx("Loading messages…")}</p> : null}
         {error && <ErrorState text={tx("Messages could not be loaded.")} onRetry={onRetry} />}
         {!loading && !error && !messages.length ? <p role="status" className="py-12 text-center text-sm text-neutral-400">{emptyText}</p> : null}

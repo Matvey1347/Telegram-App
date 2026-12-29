@@ -6,7 +6,7 @@ import { ChatThread } from "@/components/chat/chat-thread";
 import { crmChatDayLabel } from "./crm-chat-day-label";
 import { chatDetailsAreMobile, useChatDetailsMobile } from "@/components/chat/use-chat-details-mobile";
 import { Button } from "@/components/ui/primitives";
-import { CircleCheck, Sparkles } from "lucide-react";
+import { CircleCheck } from "lucide-react";
 import { crmChatCapabilities, toChatMessage } from "./crm-chat-adapter";
 import {
   CrmMessageComposer,
@@ -20,6 +20,7 @@ import { CrmCopilot, type CrmCopilotHandle } from "./copilot/crm-copilot";
 import { messageAiApproval } from "./crm-composer-draft";
 import { CrmMessageActionDialog, type MessageActionSelection } from "./crm-message-action-dialog";
 import { CrmChatMediaControls } from "./crm-chat-media-controls";
+import { CrmAiEditorButton } from "./crm-composer-control";
 import { useCrmChatActions } from "./use-crm-chat-actions";
 import type { ChatActionAnchor, ChatMessage } from "@/components/chat/types";
 import { CrmQuickForwardRecipients } from "./crm-forward-recipients";
@@ -264,7 +265,7 @@ function CrmThreadSession({
                 const sent = await chat.upload(body, signal);
                 if (sent) setReply(null);
                 return sent;
-              }} /><button type="button" aria-label={tx("AI editor")} title={tx("AI editor")} className="order-none inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-blue-300 hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 disabled:opacity-40" disabled={chat.blocked || thread.send.isPending || thread.unknownSend || !thread.query.isSuccess} onClick={() => copilot.current?.activate(composer.current?.text() ?? "")}><Sparkles size={18} aria-hidden /></button></>}
+              }} /><CrmAiEditorButton disabled={chat.blocked || thread.send.isPending || thread.unknownSend || !thread.query.isSuccess} onClick={() => copilot.current?.activate(composer.current?.text() ?? "")} /></>}
               onReviewAiEdit={(id, text) => {
                 setApprovalSource({ aiDraftId: id, text });
                 copilot.current?.review(id, text);

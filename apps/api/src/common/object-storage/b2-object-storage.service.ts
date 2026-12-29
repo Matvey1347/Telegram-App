@@ -48,8 +48,9 @@ export class B2ObjectStorageService {
 
   async persistImmutableImages(
     images: ImmutableImage[],
+    folder: 'post-images' | 'post-uploads' = 'post-images',
   ): Promise<ImmutableImageUploadResult> {
-    return this.persistImmutableObjects(images, 'post-images');
+    return this.persistImmutableObjects(images, folder);
   }
 
   async persistImmutableMedia(
@@ -61,7 +62,7 @@ export class B2ObjectStorageService {
 
   private async persistImmutableObjects(
     images: ImmutableMedia[],
-    folder: 'post-images' | 'post-media',
+    folder: 'post-images' | 'post-uploads' | 'post-media',
     signal?: AbortSignal,
   ): Promise<ImmutableImageUploadResult> {
     if (!images.length) return { urls: [], uploaded: 0, reused: 0 };

@@ -2,7 +2,9 @@ import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { planLeadsFolderStatus } from './telegram-crm-folder-leads-policy';
+import { assignLeadsInternalTags } from './telegram-crm-leads-internal-tag';
 import { retryCrmDeadlock } from './telegram-crm-shared-status';
+import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
 
 const rowSelect = {
   id: true,
@@ -109,7 +111,7 @@ function needsReconcile(row: Conversation, member: boolean) {
   );
 }
 
-/** Lock conversations, then peers, then contacts, matching live message writes. */
+/** Lock tags, conversations, peers, then contacts, matching manual status and live message writes. */
 async function planAndUpdateContacts(
   tx: Prisma.TransactionClient,
   scope: Scope,
@@ -168,6 +170,7 @@ async function planAndUpdateContacts(
       ),
     ),
   ];
+  await lockCrmTagSettings(tx, scope.workspaceId);
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramCrmConversation"
     WHERE "workspaceId" = ${scope.workspaceId} AND id IN (${Prisma.join(rows.map((row) => row.id))}) ORDER BY id FOR UPDATE`);
   const peerIds = [...new Set(rows.map((row) => row.telegramCrmPeerId))];
@@ -278,6 +281,12 @@ async function planAndUpdateContacts(
         assignUnlinked: plan.assign && !row.contactId,
       });
   }
+  await assignLeadsInternalTags(tx, scope.workspaceId, {
+    contactIds: [...updatedContacts]
+      .filter(([, contact]) => contact.manualSalesStatus === 'LEADS')
+      .map(([contactId]) => contactId),
+    conversationIds: [],
+  });
   return { decisions, changed };
 }
 
@@ -301,7 +310,9 @@ async function applyConversationDecisions(
     ({ row, member }) => members.has(row.id) === member,
   );
   if (current.length) {
-    await tx.$executeRaw(Prisma.sql`UPDATE "TelegramCrmConversation" AS conversation
+    const updated = await tx.$queryRaw<
+      Array<{ id: string; assign: boolean }>
+    >(Prisma.sql`UPDATE "TelegramCrmConversation" AS conversation
       SET "leadsFolderProcessed" = incoming.processed,
           "manualSalesStatus" = CASE WHEN incoming.assign THEN 'LEADS'::"TelegramCrmManualSalesStatus" ELSE conversation."manualSalesStatus" END,
           "salesStatusChangedAt" = CASE WHEN incoming.assign THEN NOW() ELSE conversation."salesStatusChangedAt" END
@@ -311,7 +322,12 @@ async function applyConversationDecisions(
         AND conversation."contactId" IS NOT DISTINCT FROM incoming.contact
         AND conversation."leadsFolderProcessed" IS NOT DISTINCT FROM incoming.previous
         AND EXISTS (SELECT 1 FROM "TelegramCrmPeer" peer WHERE peer.id = conversation."telegramCrmPeerId" AND peer."workspaceId" = conversation."workspaceId" AND peer."contactId" IS NOT DISTINCT FROM incoming.contact)
-        AND (NOT incoming.assign OR (conversation."manualSalesStatus"::text IS NOT DISTINCT FROM incoming.status AND conversation."salesStatusChangedAt" IS NOT DISTINCT FROM incoming.changed))`);
+        AND (NOT incoming.assign OR (conversation."manualSalesStatus"::text IS NOT DISTINCT FROM incoming.status AND conversation."salesStatusChangedAt" IS NOT DISTINCT FROM incoming.changed))
+      RETURNING conversation.id, incoming.assign`);
+    await assignLeadsInternalTags(tx, scope.workspaceId, {
+      contactIds: [],
+      conversationIds: updated.filter((row) => row.assign).map((row) => row.id),
+    });
   }
   if (!hasFolder && refreshDefinitions) {
     const needsReset = await tx.telegramCrmConversation.findFirst({

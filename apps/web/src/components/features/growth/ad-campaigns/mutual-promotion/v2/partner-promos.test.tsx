@@ -8,12 +8,12 @@ import type { Promo, TelegramChannel, TelegramInviteLinkOption } from "@/lib/api
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import { PartnerPromosStep } from "./partner-promos-step";
-import type { WizardBot } from "./post-dialogs";
+import type { PostChoiceBot } from "@/components/features/telegram/post-choice/use-post-choice-bot";
 import type { TargetSource } from "./target-source";
 
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 const channels = ["a", "b", "c"].map((id) => ({ id, title: `Channel ${id}` }) as TelegramChannel);
-const bot: WizardBot = { connected: true, importStatus: () => "idle", sendStatus: "idle", error: "", take: vi.fn(), cancel: vi.fn(), send: vi.fn() };
+const bot: PostChoiceBot = { connected: true, username: "sys_bot", waitingFor: "", take: vi.fn(), cancel: vi.fn(), status: () => ({ state: "idle", failed: false, notListening: false }) };
 const source = (id: string): TargetSource => ({
   promos: [{ id: `p-${id}`, title: `Promo ${id}`, text: `Text ${id}`, previewImageUrl: "https://example.test/big.jpg", iconPresentation: { type: "unicode", value: "🌴" } } as unknown as Promo,
     { id: `q-${id}`, title: `Second ${id}`, text: "More" } as Promo],
@@ -25,7 +25,7 @@ function show(ids: string[], props: Partial<ComponentProps<typeof PartnerPromosS
   const spies = { onAdd: vi.fn(), onRemove: vi.fn(), onTarget: vi.fn(), onPromo: vi.fn(), onLater: vi.fn(), onOwn: vi.fn(), onOwnPost: vi.fn() };
   renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <PartnerPromosStep targets={ids.map((id) => ({ telegramChannelId: id, promoId: `p-${id}`, inviteLinkId: `l-${id}` }))} channels={channels}
-      sources={Object.fromEntries(channels.map(({ id }) => [id, source(id)]))} own={{ on: false, post: emptyCrossPromotionPost(), botTarget: "outbound" }}
+      sources={Object.fromEntries(channels.map(({ id }) => [id, source(id)]))} own={{ on: false, value: { source: "bot", draft: null } }}
       bot={bot} linkTitle={() => "Link"} {...spies} {...props} />
   </QueryClientProvider>);
   return spies;
@@ -61,7 +61,7 @@ it("writes an own post instead of a promo", async () => {
 
 it("takes the own post once it is written and confirmed", async () => {
   const user = userEvent.setup(), written = { ...emptyCrossPromotionPost(), text: "Mine" };
-  const spies = show(["a"], { own: { on: false, post: written, botTarget: "outbound" } });
+  const spies = show(["a"], { own: { on: false, value: { source: "write", draft: written } } });
   await user.click(screen.getByRole("button", { name: /Promo a.*Change/ }));
   await user.click(screen.getByRole("button", { name: /Create a post/ }));
   await user.click(screen.getByRole("button", { name: "Done" }));
