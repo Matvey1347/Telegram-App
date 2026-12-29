@@ -7,8 +7,9 @@ export function reloadPage() { window.location.reload(); }
 export async function reportBoundaryError(error: Error) {
   try {
     const { applicationLogsApi } = await import("@/lib/api");
+    const name = ["Error", "TypeError", "SyntaxError", "RangeError", "ReferenceError", "ChunkLoadError"].includes(error.name) ? error.name : "Error";
     await applicationLogsApi.createClientLog({
-      message: `${safeErrorMessage(error.name || "Error")}: ${safeErrorMessage(error.message || "Unknown error")}`,
+      message: `${name}: ${safeErrorMessage(`${error.name}: ${error.message}`)}`,
       metadata: { source: "error-boundary", buildVersion: publicWebEnvironment.buildVersion || "unknown" },
     });
   } catch { /* Reporting must never stop recovery. */ }

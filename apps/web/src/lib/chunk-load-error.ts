@@ -14,11 +14,11 @@ export function claimChunkReload(error: Error | undefined, storage: Pick<Storage
   } catch { return false; }
 }
 
-/** Errors can contain signed URLs or credentials; do not send them to the application log. */
+/** Log only fixed diagnostic messages: arbitrary exception text can contain credentials. */
 export function safeErrorMessage(value: string) {
-  return value.replace(/https?:\/\/[^\s]+/gi, "[url]")
-    .replace(/\b(token|password|secret|authorization|apikey|api_key)\s*[:=]\s*[^\s,;]+/gi, "$1=[redacted]")
-    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
-    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[redacted]")
-    .slice(0, 1000);
+  if (/Loading CSS chunk .* failed|CSS_CHUNK_LOAD_FAILED/i.test(value)) return "Loading CSS chunk failed";
+  if (/Loading chunk .* failed|ChunkLoadError/i.test(value)) return "Loading chunk failed";
+  if (/Failed to fetch dynamically imported module/i.test(value)) return "Failed to fetch dynamically imported module";
+  if (/Importing a module script failed/i.test(value)) return "Importing a module script failed";
+  return "[redacted]";
 }

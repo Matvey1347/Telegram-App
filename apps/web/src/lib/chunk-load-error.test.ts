@@ -15,6 +15,7 @@ describe("recovering a missing chunk", () => {
     expect(claimChunkReload(new Error("Loading chunk 42 failed"), { getItem: () => { throw new Error(); }, setItem: () => {} })).toBe(false);
   });
   it("removes URLs and credentials from diagnostic messages", () => {
-    expect(safeErrorMessage("Loading chunk https://example.test/a?token=secret failed; token=secret Bearer abc123")).toBe("Loading chunk [url] failed; token=[redacted] Bearer [redacted]");
+    expect(safeErrorMessage("Loading chunk https://example.test/a?token=secret failed; token=secret Bearer abc123")).toBe("Loading chunk failed");
+    expect(safeErrorMessage("Password is abcd1234")).toBe("[redacted]");
   });
 });
