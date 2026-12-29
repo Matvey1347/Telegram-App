@@ -761,6 +761,10 @@ const common = {
     "Размещение удалено или отменено.",
   "telegramPosts.errors.adSaleCheckoutNeedsCheck":
     "Проверьте пост перед повторной отправкой.",
+  "telegramPosts.errors.adSaleCancelPublicationsFailed":
+    "Не удалось отменить публикации сделки. Откройте её и повторите.",
+  "telegramPosts.errors.adSaleCancelPublicationsPublished":
+    "Посты сделки уже опубликованы, отменять нечего.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default common;
