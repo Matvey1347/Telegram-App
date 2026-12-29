@@ -9,7 +9,7 @@ import { AppearanceProvider } from "@/providers/appearance-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
 import "@/components/ui/v2/dialog-test";
-import { SaleDetailsModal } from "../ad-sales-sale-details-modal";
+import { SaleDetailsModal, SaveRefusedError } from "../ad-sales-sale-details-modal";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales" }));
 const auth = vi.hoisted(() => ({ access: { isOwner: true, permissionKeys: [] as string[] } }));
@@ -476,7 +476,7 @@ describe("v2 deal: more actions", () => {
   });
 
   it("keeps the specific explanation when the server does not save the requested time", async () => {
-    props.onSave = vi.fn(async () => { throw new Error("The server did not save the requested publication date or format."); });
+    props.onSave = vi.fn(async () => { throw new SaveRefusedError("The server did not save the requested publication date or format."); });
     render(card(many));
     edit("When");
     fireEvent.click(button("Date, time or format for all"));
