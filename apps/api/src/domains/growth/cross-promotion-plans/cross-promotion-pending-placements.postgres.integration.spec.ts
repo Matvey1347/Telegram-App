@@ -337,85 +337,103 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     },
   );
 
-  it('does not add a second future post to an unbound merged legacy slot', async () => {
-    const { plans, telegram } = setup();
-    const { planId } = await seed({
-      status: 'COMPLETED',
-      start: -2,
-      side: 'PARTNER',
-    });
-    const unsent = await db.telegramManagedPost.create({
-      data: {
-        workspaceId,
-        telegramChannelId: channels[0],
-        assignedMemberId,
-        title: 'old',
-        text: 'old',
-        status: 'SCHEDULED',
-        scheduledAt: new Date(at(1)),
-      },
-    });
-    const old = (id: string, placementPostIds: unknown[]) => ({
-      id,
-      kind: 'DIRECT_MUTUAL',
-      status: 'ACTIVE',
-      advertiserId: 'a',
-      scheduledAt: new Date(at(-2)),
-      trackingEndsAt: null,
-      publisherChannelIds: [channels[0]],
-      partnerChannelIds: [],
-      targets: [],
-      publicationPost: post('Old'),
-      placementPostIds,
-      baselineTargetCounters: [],
-      baselinePublisherSubscribers: [],
-    });
-    const merged = combineHistoricalPlans(
-      old('1', [
-        { telegramChannelId: channels[0], managedPostId: unsent.id },
-      ]),
-      old('2', []),
-    );
-    await db.crossPromotionPlan.update({
-      where: { id: planId },
-      data: {
-        publicationPost: merged.publicationPost as never,
-        placementPostIds: merged.placementPostIds as never,
-      },
-    });
-    const scheduling = new CrossPromotionPlanSchedulingService(
-      ...([
-        plans,
-        telegram,
-        { ensureMutualPromotionGroup: () => Promise.resolve({ id: 'group' }) },
-        {},
-        {},
-        {},
-      ] as unknown as ConstructorParameters<
-        typeof CrossPromotionPlanSchedulingService
-      >),
-    );
-    const body = {
-      kind: 'DIRECT_MUTUAL',
-      title: 'VP',
-      publisherChannelIds: [channels[0]],
-      targets: [],
-      scheduledAt: at(-2),
-      publicationPost: {
-        ...post('New'),
-        publisherPublications: [
-          { id: 'new', post: post('New'), placements: slots([channels[0]], 6) },
-        ],
-      },
-    };
-    await expect(
-      scheduling.addPlacements('user', planId, body as never, allowed),
-    ).rejects.toMatchObject({
-      response: { code: 'CROSS_PROMOTION_UNSENT_SLOT_CHANGE' },
-    });
-    expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
-    expect(await posts()).toHaveLength(1);
-  });
+  it.each([1, 2])(
+    'does not add %i future publications to an unbound merged legacy slot',
+    async (count) => {
+      const { plans, telegram } = setup();
+      const { planId } = await seed({
+        status: 'COMPLETED',
+        start: -2,
+        side: 'PARTNER',
+      });
+      const unsent = await db.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: channels[0],
+          assignedMemberId,
+          title: 'old',
+          text: 'old',
+          status: 'SCHEDULED',
+          scheduledAt: new Date(at(1)),
+        },
+      });
+      const old = (id: string, placementPostIds: unknown[]) => ({
+        id,
+        kind: 'DIRECT_MUTUAL',
+        status: 'ACTIVE',
+        advertiserId: 'a',
+        scheduledAt: new Date(at(-2)),
+        trackingEndsAt: null,
+        publisherChannelIds: [channels[0]],
+        partnerChannelIds: [],
+        targets: [],
+        publicationPost: post('Old'),
+        placementPostIds,
+        baselineTargetCounters: [],
+        baselinePublisherSubscribers: [],
+      });
+      const merged = combineHistoricalPlans(
+        old('1', [
+          { telegramChannelId: channels[0], managedPostId: unsent.id },
+        ]),
+        old('2', []),
+      );
+      await db.crossPromotionPlan.update({
+        where: { id: planId },
+        data: {
+          publicationPost: merged.publicationPost as never,
+          placementPostIds: merged.placementPostIds as never,
+        },
+      });
+      const scheduling = new CrossPromotionPlanSchedulingService(
+        ...([
+          plans,
+          telegram,
+          {
+            ensureMutualPromotionGroup: () => Promise.resolve({ id: 'group' }),
+          },
+          {},
+          {},
+          {},
+        ] as unknown as ConstructorParameters<
+          typeof CrossPromotionPlanSchedulingService
+        >),
+      );
+      const body = {
+        kind: 'DIRECT_MUTUAL',
+        title: 'VP',
+        publisherChannelIds: [channels[0]],
+        targets: [],
+        scheduledAt: at(-2),
+        publicationPost: {
+          ...post('New'),
+          publisherPublications: [
+            {
+              id: 'new',
+              post: post('New'),
+              placements: slots([channels[0]], 6),
+            },
+            ...(count === 2
+              ? [
+                  {
+                    id: 'new-2',
+                    post: post('New 2'),
+                    placements: slots([channels[0]], 7),
+                  },
+                ]
+              : []),
+          ],
+        },
+      };
+      await expect(
+        scheduling.addPlacements('user', planId, body as never, allowed),
+      ).rejects.toMatchObject({
+        response: { code: 'CROSS_PROMOTION_UNSENT_SLOT_CHANGE' },
+      });
+      expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
+      expect(await posts()).toHaveLength(1);
+    },
+  );
 
   it('closes the first own debt after the partner publication starts', async () => {
     const { service, telegram } = setup();
@@ -457,8 +475,13 @@ integration('publications whose post is added later, on PostgreSQL', () => {
   it('does not relax an active plan with configured posts whose links are missing', async () => {
     const { service } = setup();
     const { planId, pendingId } = await seed({ status: 'ACTIVE', start: -1 });
-    await db.crossPromotionPlan.update({ where: { id: planId }, data: { placementPostIds: [] } });
-    await expect(service.addPublication('user', planId, pendingId, added(), allowed)).rejects.toThrow();
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: { placementPostIds: [] },
+    });
+    await expect(
+      service.addPublication('user', planId, pendingId, added(), allowed),
+    ).rejects.toThrow();
     expect(await posts()).toHaveLength(0);
     expect((await plan(planId)).pendingPlacements[0].resolvedAt).toBeNull();
   });
