@@ -8,6 +8,7 @@ import type {
   BulkActionResultItem,
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { noScheduleIntent } from './managed-post-schedule-intent-reset';
 import { PublishPostGroupDto, SchedulePostGroupSequenceDto } from './dto';
 import {
   bulkActionCounts,
@@ -126,6 +127,7 @@ export class TelegramManagedPostGroupBulkService {
               deliveryClaimExpiresAt: null,
               telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
               scheduledAt: null,
+              ...noScheduleIntent,
               telegramScheduledMessageIds: [],
               telegramMessageIds: [],
               telegramMessageUrls: [],
@@ -329,6 +331,7 @@ export class TelegramManagedPostGroupBulkService {
               deliveryClaimExpiresAt: null,
               telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
               scheduledAt: null,
+              ...noScheduleIntent,
               scheduleMode: null,
               publicationSlotId: null,
               publishedAt: null,
