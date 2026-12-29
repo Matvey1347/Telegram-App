@@ -541,6 +541,7 @@ describe('TelegramPostScheduleBatchAdmissionService', () => {
         kind: 'posts.schedule_batch',
         subject: { type: 'TELEGRAM_CHANNEL', id: 'c7', title: 'Group channel' },
         payload: {
+          askedAt: expect.any(String) as string,
           items: [{ ...item('g', at(9)), longTextMode: 'CAPTION_THEN_TEXT' }],
         },
         total: 1,
