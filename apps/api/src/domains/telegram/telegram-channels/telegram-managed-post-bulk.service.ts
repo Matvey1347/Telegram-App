@@ -36,15 +36,18 @@ export class TelegramManagedPostBulkService {
     private readonly telegramManagedPostPublicationService: TelegramManagedPostPublicationService,
   ) {}
 
-  async scheduleManagedPostsBatch(
+  /** Refuses a batch that cannot be scheduled as asked. Changes nothing. */
+  async checkScheduleBatch(
     userId: string,
     channelId: string,
     dto: ScheduleManagedPostsBatchDto | ScheduleManagedPostsBatchPayload,
-    onProgress?: BulkProgressCallback,
-  ): Promise<BulkActionResult> {
+  ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
-    await this.telegramChannelCatalogService.findOne(userId, channelId);
+    const channel = await this.telegramChannelCatalogService.findOne(
+      userId,
+      channelId,
+    );
     const items = dto.items ?? [];
     if (!items.length) {
       throw telegramPostsBadRequest(
@@ -147,7 +150,19 @@ export class TelegramManagedPostBulkService {
         'One or more schedule times are already occupied',
       );
     }
+    return { workspaceId, channel, items, posts, postById };
+  }
 
+  /** `beforePost` runs right before a post is changed; its error ends the batch. */
+  async scheduleManagedPostsBatch(
+    userId: string,
+    channelId: string,
+    dto: ScheduleManagedPostsBatchDto | ScheduleManagedPostsBatchPayload,
+    onProgress?: BulkProgressCallback,
+    beforePost?: () => Promise<void>,
+  ): Promise<BulkActionResult> {
+    const { workspaceId, items, posts, postById } =
+      await this.checkScheduleBatch(userId, channelId, dto);
     const results: BulkActionResultItem[] = [];
     const chronological = items
       .map((item, originalIndex) => ({ item, originalIndex }))
@@ -258,6 +273,7 @@ export class TelegramManagedPostBulkService {
         );
         continue;
       }
+      await beforePost?.();
       try {
         await assertLiveScheduleLinks(
           this.prisma,

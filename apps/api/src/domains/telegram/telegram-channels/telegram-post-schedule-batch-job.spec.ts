@@ -1,0 +1,283 @@
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import type { BulkActionResultItem } from '@telegram-system/shared';
+import { WorkspaceJobStop } from '../../operations/workspace-jobs/workspace-job-registry.service';
+import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
+import {
+  TelegramPostScheduleBatchJob,
+  type ScheduleBatchPayload,
+} from './telegram-post-schedule-batch-job';
+
+const at = (hour: number) => new Date(Date.UTC(2100, 0, 1, hour)).toISOString();
+const item = (postId: string, scheduledAt: string, previousAt?: string) => ({
+  postId,
+  scheduledAt,
+  title: `Post ${postId}`,
+  previousAt: previousAt ?? null,
+});
+type Row = {
+  id: string;
+  title: string;
+  status: string;
+  scheduledAt: Date | null;
+};
+const row = (id: string, status = 'DRAFT', time?: string): Row => ({
+  id,
+  title: `Post ${id}`,
+  status,
+  scheduledAt: time ? new Date(time) : null,
+});
+
+/** `refused` posts get an answer of their own, `taken` times end the call. */
+function setup(
+  items: ScheduleBatchPayload['items'],
+  rows: Row[],
+  refused: string[] = [],
+  taken: string[] = [],
+) {
+  const calls: string[][] = [];
+  const bulk = {
+    scheduleManagedPostsBatch: jest.fn(
+      async (
+        _user: string,
+        _channel: string,
+        dto: { items: { postId: string; scheduledAt: string }[] },
+        onProgress: (item: BulkActionResultItem) => Promise<void>,
+        beforePost: () => Promise<void>,
+      ) => {
+        calls.push(dto.items.map(({ postId }) => postId));
+        if (dto.items.some(({ scheduledAt }) => taken.includes(scheduledAt)))
+          throw new BadRequestException({
+            code: 'TELEGRAM_POST_INVALID_SCHEDULE',
+            message: 'Taken',
+          });
+        for (const { postId, scheduledAt } of dto.items) {
+          await beforePost();
+          const success = !refused.includes(postId);
+          if (success)
+            Object.assign(rows.find(({ id }) => id === postId)!, {
+              status: 'SCHEDULED',
+              scheduledAt: new Date(scheduledAt),
+            });
+          await onProgress({
+            postId,
+            index: 1,
+            total: 1,
+            action: success ? 'SCHEDULED' : 'FAILED',
+            success,
+            message: 'Post',
+            ...(success ? {} : { error: 'No rights', errorCode: 'NO_RIGHTS' }),
+          } as BulkActionResultItem);
+        }
+      },
+    ),
+  };
+  const checkpoint = jest.fn().mockResolvedValue(undefined);
+  const progress = jest.fn().mockResolvedValue(undefined);
+  const authorize = jest.fn().mockResolvedValue(undefined);
+  const none = {} as never;
+  const run = () =>
+    new TelegramPostScheduleBatchJob(none, none, none).run(
+      {
+        job: {
+          actorUserId: 'u1',
+          subjectId: 'c1',
+          payload: { items },
+        } as never,
+        checkpoint,
+        progress,
+      },
+      {
+        bulk: bulk as never,
+        authorize,
+        posts: (ids) =>
+          Promise.resolve(
+            rows.filter(({ id }) => ids.includes(id)).map((r) => ({ ...r })),
+          ),
+      },
+    );
+  return { run, calls, checkpoint, progress, authorize };
+}
+
+describe('TelegramPostScheduleBatchJob', () => {
+  it('schedules every post, one step each', async () => {
+    const { run, calls, checkpoint, progress } = setup(
+      [item('b', at(12)), item('a', at(10))],
+      [row('a'), row('b')],
+    );
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(calls).toEqual([['a', 'b']]);
+    expect(checkpoint).toHaveBeenCalledTimes(2);
+    expect(progress).toHaveBeenLastCalledWith({
+      phase: 'SCHEDULING',
+      completed: 2,
+    });
+  });
+
+  it('goes on after a restart with the posts that are left', async () => {
+    const { run, calls, checkpoint, progress } = setup(
+      [item('a', at(10)), item('b', at(11)), item('c', at(12), at(9))],
+      [row('a'), row('b'), row('c', 'SCHEDULED', at(9))],
+    );
+    checkpoint
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new WorkspaceJobStop('shutdown'));
+    await expect(run()).rejects.toBeInstanceOf(WorkspaceJobStop);
+
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+
+    expect(calls[1]).toEqual(['b', 'c']);
+    expect(progress).toHaveBeenLastCalledWith(
+      expect.objectContaining({ completed: 3 }),
+    );
+  });
+
+  it('counts a post that went out at its time and asks nothing for it', async () => {
+    const { run, calls } = setup(
+      [item('a', '2020-01-01T10:00:00.000Z')],
+      [row('a', 'PUBLISHED', '2020-01-01T10:00:00.000Z')],
+    );
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(calls).toEqual([]);
+  });
+
+  it('leaves alone what changed since the request and names each reason', async () => {
+    const past = '2020-01-01T10:00:00.000Z';
+    const { run, calls } = setup(
+      [
+        item('out', at(9)),
+        item('moved', at(10), at(8)),
+        item('late', past),
+        item('gone', at(11)),
+        item('ok', at(12)),
+      ],
+      [
+        row('out', 'PUBLISHED', at(1)),
+        row('moved', 'SCHEDULED', at(20)),
+        row('late'),
+        row('ok'),
+      ],
+    );
+    const result = await run();
+    expect(calls).toEqual([['ok']]);
+    expect(result.status).toBe('PARTIAL');
+    expect(
+      Object.fromEntries(
+        result.failures!.map((f) => [f.stepKey, [f.error.code, f.retryable]]),
+      ),
+    ).toEqual({
+      out: ['TELEGRAM_POST_NOT_EDITABLE', false],
+      moved: ['TELEGRAM_POST_CHANGED_DURING_SCHEDULING', false],
+      late: ['TELEGRAM_POST_SCHEDULE_IN_PAST', false],
+      gone: ['TELEGRAM_MANAGED_POST_NOT_FOUND', false],
+    });
+  });
+
+  it('names a refused post by its title and schedules the others', async () => {
+    const { run } = setup(
+      [item('a', at(10)), item('b', at(11))],
+      [row('a'), row('b')],
+      ['a'],
+    );
+    await expect(run()).resolves.toEqual({
+      status: 'PARTIAL',
+      failures: [
+        {
+          stepKey: 'a',
+          title: 'Post a',
+          channel: null,
+          error: { code: 'NO_RIGHTS', message: 'No rights' },
+          retryable: true,
+        },
+      ],
+    });
+  });
+
+  it('does not let one taken time hold the other posts', async () => {
+    const { run, calls } = setup(
+      [item('a', at(10)), item('b', at(11))],
+      [row('a'), row('b')],
+      [],
+      [at(10)],
+    );
+    const result = await run();
+    expect(calls).toEqual([['a', 'b'], ['a'], ['b']]);
+    expect(result).toMatchObject({
+      status: 'PARTIAL',
+      failures: [
+        { stepKey: 'a', error: { code: 'TELEGRAM_POST_INVALID_SCHEDULE' } },
+      ],
+    });
+  });
+
+  it('ends without a change when the author lost the right', async () => {
+    const { run, calls, authorize } = setup([item('a', at(10))], [row('a')]);
+    authorize.mockRejectedValue(new ForbiddenException());
+    await expect(run()).resolves.toMatchObject({ status: 'FAILED' });
+    expect(calls).toEqual([]);
+  });
+
+  it('runs again when the database did not answer', async () => {
+    const { run, authorize } = setup([item('a', at(10))], [row('a')]);
+    authorize.mockRejectedValue(new Error('connection lost'));
+    await expect(run()).rejects.toThrow('connection lost');
+  });
+});
+
+describe('TelegramPostScheduleBatchAdmissionService', () => {
+  const make = (replay: unknown = null) => {
+    const jobs = {
+      findReplay: jest.fn().mockResolvedValue(replay),
+      admit: jest.fn().mockResolvedValue({ job: { id: 'j1' } }),
+    };
+    const bulk = {
+      checkScheduleBatch: jest.fn().mockResolvedValue({
+        channel: { title: 'News' },
+        postById: new Map([
+          ['a', row('a')],
+          ['b', row('b', 'SCHEDULED', at(8))],
+        ]),
+      }),
+    };
+    const service = new TelegramPostScheduleBatchAdmissionService(
+      { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('w1') } as never,
+      bulk as never,
+      jobs as never,
+    );
+    const items = [
+      { postId: 'a', scheduledAt: at(12) },
+      { postId: 'b', scheduledAt: at(10) },
+    ];
+    return {
+      jobs,
+      bulk,
+      admit: () => service.admit('u1', 'c1', { items }, 'key-12345'),
+    };
+  };
+
+  it('keeps the times of the posts and takes the nearest as the deadline', async () => {
+    const { admit, jobs } = make();
+    await admit();
+    expect(jobs.admit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'posts.schedule_batch',
+        subject: { type: 'TELEGRAM_CHANNEL', id: 'c1', title: 'News' },
+        payload: {
+          items: [
+            item('a', at(12)),
+            { ...item('b', at(10)), previousAt: at(8) },
+          ],
+        },
+        total: 2,
+        deadlineAt: new Date(at(10)),
+      }),
+    );
+  });
+
+  it('answers a repeat with the first job, before any check', async () => {
+    const replay = { job: { id: 'j0' }, replayed: true };
+    const { admit, bulk, jobs } = make(replay);
+    await expect(admit()).resolves.toBe(replay);
+    expect(bulk.checkScheduleBatch).not.toHaveBeenCalled();
+    expect(jobs.admit).not.toHaveBeenCalled();
+  });
+});
