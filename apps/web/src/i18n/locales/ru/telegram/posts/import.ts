@@ -146,6 +146,8 @@ const messages = {
   "telegram.posts.import.unifiedApplyError": "Не удалось применить импорт",
   "telegram.posts.import.unifiedAccepted":
     "Импорт идёт на сервере. Окно и страницу можно закрыть.",
+  "telegram.posts.import.unifiedUnread":
+    "Импорт запущен, но его итог не прочитался. Нажмите «Импорт» ещё раз, чтобы прочитать итог: повторно ничего не создастся.",
   "telegram.posts.import.unifiedStopped":
     "Импорт остановлен. Готовые строки отмечены, остальные можно импортировать снова.",
   "telegram.posts.import.unifiedPartial":
