@@ -19,10 +19,14 @@ const place = (element: HTMLElement, node: HTMLElement) =>
  * included, asks for nothing more, wherever the thread has moved meanwhile. Nothing is
  * asked for on open, by the thread moving itself, while a request runs, or after a
  * failure: the end of the saved history continues in Telegram, through accounts that also publish.
+ *
+ * The reader's place is held here and in ChatThread, for portions and for pictures that grow
+ * above it. The browser's own scroll anchoring must be off, or the thread moves twice.
  */
-export function useOlderOnScroll({ enabled, element: ref, hasOlder, busy, failed, onLoad, messages, threadId }: {
+export function useOlderOnScroll({ enabled, element: ref, nearBottom, hasOlder, busy, failed, onLoad, messages, threadId }: {
   enabled: boolean;
   element: { current: HTMLDivElement | null };
+  nearBottom: { readonly current: boolean };
   hasOlder: boolean;
   busy: boolean;
   failed: boolean;
@@ -66,6 +70,7 @@ export function useOlderOnScroll({ enabled, element: ref, hasOlder, busy, failed
 
   const first = useRef({ threadId, id: "", top: 0 });
   const added = useRef(0);
+  const places = useRef<{ node: HTMLElement; top: number }[]>([]);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!enabled || !element) return;
@@ -79,14 +84,29 @@ export function useOlderOnScroll({ enabled, element: ref, hasOlder, busy, failed
     first.current = { threadId, id: node?.dataset.messageId ?? "", top: node ? place(element, node) : 0 };
     lastTop.current = element.scrollTop;
     byPerson.current = false;
+    const savePlaces = () => { places.current = nodes.map((item) => ({ node: item, top: place(element, item) })); };
+    savePlaces();
     const measure = () => setShort(element.scrollHeight <= element.clientHeight);
     measure();
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver((entries) => {
+      // The thread itself resized at its end: it is pinned to the last message instead.
+      if (!nearBottom.current || entries.every((entry) => entry.target !== element)) {
+        const { scrollTop } = element;
+        const seen = places.current.find((item) => item.top >= scrollTop) ?? places.current.at(-1);
+        const moved = seen ? place(element, seen.node) - seen.top : 0;
+        if (moved) {
+          element.scrollTop += moved;
+          lastTop.current = element.scrollTop;
+        }
+      }
+      savePlaces();
+      measure();
+    });
     observer.observe(element);
     for (const child of element.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [enabled, ref, messages, threadId]);
+  }, [enabled, ref, nearBottom, messages, threadId]);
 
   /** How far the message that used to be first has moved down, whatever else has changed its height since. */
   const addedAbove = useCallback(() => added.current, []);

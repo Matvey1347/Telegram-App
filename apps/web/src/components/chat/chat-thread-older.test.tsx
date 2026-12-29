@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ChatThread } from "./chat-thread";
 import type { ChatMessage } from "./types";
@@ -30,7 +30,7 @@ function setup({ height = 2000, top = 1500 }: { height?: number; top?: number } 
   return { onLoadOlder, history, scrollTo, wheel, wait: (ms: number) => { now += ms; }, update: (props: Parameters<typeof tree>[0]) => view.rerender(tree(props)) };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it("asks for nothing on open or when the thread moves by itself", () => {
   const { onLoadOlder, scrollTo } = setup();
@@ -181,4 +181,37 @@ it("keeps the reader on the same message when a portion arrives above", () => {
   added = 940;
   update({ ids: ["m-1", "m0", "m1", "m2", "m3"] });
   expect(history.scrollTop).toBe(1040);
+});
+
+it("holds the reader's place alone, without the browser moving the thread a second time", () => {
+  const { history } = setup();
+  expect(history.style.overflowAnchor).toBe("none");
+});
+
+it("keeps the reader on the same message when a picture above it finishes loading", () => {
+  const resized: ((entries: { target: Element }[]) => void)[] = [];
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: (entries: { target: Element }[]) => void) { resized.push(callback); }
+    observe() {}
+    disconnect() {}
+  });
+  const { history, update } = setup({ top: 500 });
+  const tops: Record<string, number> = { m1: 0, m2: 600, m3: 900 };
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const id = this.dataset?.messageId;
+    return { top: id ? tops[id] - history.scrollTop : 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 } as DOMRect;
+  });
+  update({ ids: ["m1", "m2", "m3"] });
+  const list = [{ target: screen.getByRole("list", { name: "Messages" }) }];
+  const resize = (entries: { target: Element }[]) => act(() => resized.at(-1)!(entries));
+  // The picture in m1 grows: m2, the first message in view, stays where it was.
+  Object.assign(tops, { m2: 850, m3: 1150 });
+  resize(list);
+  expect(history.scrollTop).toBe(750);
+  resize(list);
+  expect(history.scrollTop).toBe(750);
+  // A picture below the first message in view moves nothing.
+  tops.m3 = 1400;
+  resize(list);
+  expect(history.scrollTop).toBe(750);
 });
