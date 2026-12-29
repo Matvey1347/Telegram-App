@@ -118,7 +118,7 @@ integration('publications whose post is added later, on PostgreSQL', () => {
             deleteAfterHours?: number | null;
           },
           options: {
-            onCreated: (
+            onCreated?: (
               tx: Prisma.TransactionClient,
               id: string,
             ) => Promise<void>;
@@ -136,7 +136,7 @@ integration('publications whose post is added later, on PostgreSQL', () => {
                 status: 'DRAFT',
               },
             });
-            await options.onCreated(tx, row.id);
+            await options?.onCreated?.(tx, row.id);
             return row;
           }),
       ),
@@ -337,9 +337,13 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     },
   );
 
-  it.each([1, 2])(
-    'does not add %i future publications to an unbound merged legacy slot',
-    async (count) => {
+  it.each([
+    [1, false],
+    [2, false],
+    [2, true],
+  ] as const)(
+    'handles %i future publications beside an unbound post (published: %s)',
+    async (count, published) => {
       const { plans, telegram } = setup();
       const { planId } = await seed({
         status: 'COMPLETED',
@@ -353,7 +357,7 @@ integration('publications whose post is added later, on PostgreSQL', () => {
           assignedMemberId,
           title: 'old',
           text: 'old',
-          status: 'SCHEDULED',
+          status: published ? 'PUBLISHED' : 'SCHEDULED',
           scheduledAt: new Date(at(1)),
         },
       });
@@ -425,15 +429,59 @@ integration('publications whose post is added later, on PostgreSQL', () => {
           ],
         },
       };
-      await expect(
-        scheduling.addPlacements('user', planId, body as never, allowed),
-      ).rejects.toMatchObject({
-        response: { code: 'CROSS_PROMOTION_UNSENT_SLOT_CHANGE' },
-      });
-      expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
-      expect(await posts()).toHaveLength(1);
+      const request = scheduling.addPlacements(
+        'user',
+        planId,
+        body as never,
+        allowed,
+      );
+      if (published) {
+        await expect(request).resolves.toBeDefined();
+        expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(count);
+        expect(await posts()).toHaveLength(count + 1);
+      } else {
+        await expect(request).rejects.toMatchObject({
+          response: { code: 'CROSS_PROMOTION_UNSENT_SLOT_CHANGE' },
+        });
+        expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
+        expect(await posts()).toHaveLength(1);
+      }
     },
   );
+
+  it('closes own debt beside a uniquely bound legacy post without publication id', async () => {
+    const { service, telegram } = setup();
+    const { planId, pendingId } = await seed({ owed: [channels[0]] });
+    const existing = await db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channels[0],
+        assignedMemberId,
+        title: 'First',
+        text: 'First',
+        status: 'SCHEDULED',
+        scheduledAt: new Date(at(20)),
+      },
+    });
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: {
+        placementPostIds: [
+          { telegramChannelId: channels[0], managedPostId: existing.id },
+        ],
+      },
+    });
+    await service.addPublication(
+      'user',
+      planId,
+      pendingId,
+      { post: post('Second'), placements: slots([channels[0]], 30) },
+      allowed,
+    );
+    expect((await plan(planId)).pendingPlacements[0].resolvedAt).not.toBeNull();
+    expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(1);
+    expect(await posts()).toHaveLength(2);
+  });
 
   it('closes the first own debt after the partner publication starts', async () => {
     const { service, telegram } = setup();
