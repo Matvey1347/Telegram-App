@@ -288,8 +288,8 @@ function WorkspaceJobFollower({
     if (!visible || settling.current === outcome) return;
     settling.current = outcome;
     // Not again in this tab, and not what another tab has acknowledged.
-    const unseen =
-      !shown.has(outcome) && (quiet ? !shown.has(told) : !job.acknowledgedAt);
+    const fresh = !shown.has(outcome);
+    const unseen = fresh && (quiet ? !shown.has(told) : !job.acknowledgedAt);
     shown.add(outcome);
     // Met before, and maybe retried since: the read on mount will tell, and
     // the watch ends with its card.
@@ -319,7 +319,7 @@ function WorkspaceJobFollower({
       if (!quiet && !job.acknowledgedAt) {
         await workspaceJobsApi.acknowledge(id).catch(() => undefined);
       }
-      if (unseen) {
+      if (fresh) {
         // Read past any answer cached before the job's last write.
         await withFreshApiReads(() =>
           Promise.all(

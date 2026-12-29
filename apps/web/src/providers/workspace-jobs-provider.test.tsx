@@ -311,6 +311,29 @@ describe("WorkspaceJobsProvider", () => {
     expect(server.get).toHaveBeenCalledTimes(1);
   });
 
+  it("refreshes the section when another tab acknowledged a followed job", async () => {
+    const running = job({ kind: "cross_promotion.schedule" });
+    server.active.mockResolvedValue([running]);
+    server.get.mockResolvedValue(
+      later(ended(running, "SUCCEEDED"), { acknowledgedAt: "seen" }),
+    );
+    const plans = vi.fn().mockResolvedValue("plans");
+    workspaceJobKinds["cross_promotion.schedule"] = {
+      title: "workspaceJobs.title",
+      refresh: () => [["plans"]],
+    };
+    function Plans() {
+      useQuery({ queryKey: ["plans"], queryFn: plans });
+      return null;
+    }
+    await open(<Plans />);
+    await wait(2_000);
+
+    expect(plans).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("workspaceJobs.result.SUCCEEDED")).toBeNull();
+    expect(server.acknowledge).not.toHaveBeenCalled();
+  });
+
   it("keeps following a job retried while its outcome was being acknowledged", async () => {
     const failed = job({ status: "FAILED", canRetry: true });
     const retried = later(failed, {
