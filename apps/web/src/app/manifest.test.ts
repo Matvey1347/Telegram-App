@@ -11,11 +11,11 @@ describe("Nexeloq PWA manifest", () => {
     expect(value.icons).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          src: "/brand/v2/app-icon-192.png",
+          src: "/brand/v2/app-icon-white-192.png",
           sizes: "192x192",
         }),
         expect.objectContaining({
-          src: "/brand/v2/app-icon-512.png",
+          src: "/brand/v2/app-icon-white-512.png",
           sizes: "512x512",
         }),
       ]),

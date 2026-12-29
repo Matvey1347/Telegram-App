@@ -13,7 +13,7 @@ import "./nexeloq-v2/crm.css";
 const GREEN_ICONS: Metadata["icons"] = {
   icon: [{ url: "/brand/v2/app-icon-192.png", sizes: "192x192", type: "image/png" }],
   shortcut: "/brand/v2/app-icon-192.png",
-  apple: [{ url: "/brand/v2/app-icon-180.png", sizes: "180x180", type: "image/png" }],
+  apple: [{ url: "/brand/v2/app-icon-white-180.png", sizes: "180x180", type: "image/png" }],
 };
 
 /** The new design has the green icon, classic the blue one. An app installed from a `/new` address starts there. */
