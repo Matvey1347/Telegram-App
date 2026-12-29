@@ -1,4 +1,57 @@
 import { readMissingFutureEvidence } from './telegram-missing-future-evidence';
+import { BadRequestException, Logger } from '@nestjs/common';
+
+it('logs only a safe failure class when Telegram cannot be read', async () => {
+  const warn = jest.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+  try {
+    await expect(
+      readMissingFutureEvidence(
+        {
+          getScheduledHistory: () => Promise.reject(new Error('private data')),
+        } as never,
+        {} as never,
+        {
+          senderTelegramUserId: '42',
+          scheduledIds: ['123'],
+          createdAt: new Date('2026-01-01'),
+          scheduledAt: new Date(Date.now() + 60000),
+        },
+      ),
+    ).rejects.toThrow();
+    expect(warn).toHaveBeenCalledWith(
+      'Missing schedule evidence read failed: UNCLASSIFIED_Error',
+      'TelegramMissingFutureRecovery',
+    );
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+it('returns the localizable evidence error for an inaccessible Telegram sender', async () => {
+  const warn = jest.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+  try {
+    await expect(
+      readMissingFutureEvidence(
+        {
+          getScheduledHistory: () =>
+            Promise.reject(new BadRequestException('private data')),
+        } as never,
+        {} as never,
+        {
+          senderTelegramUserId: '42',
+          scheduledIds: ['123'],
+          createdAt: new Date('2026-01-01'),
+          scheduledAt: new Date(Date.now() + 60000),
+        },
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'TELEGRAM_POST_MISSING_UNPROVEN' },
+    });
+  } finally {
+    warn.mockRestore();
+  }
+});
 
 it('reads the original queue before exact lookup and complete history', async () => {
   const calls: string[] = [];
@@ -29,7 +82,7 @@ it('reads the original queue before exact lookup and complete history', async ()
       createdAt: new Date('2026-01-01'),
       scheduledAt: new Date(Date.now() + 60000),
     }),
-  ).resolves.toBeUndefined();
+  ).resolves.toMatchObject({ queuedIds: [], publishedIds: [] });
   expect(calls).toEqual(['queue', 'exact', 'history']);
   expect(mtproto.getScheduledMessagesByIds).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -45,7 +98,7 @@ it('reads the original queue before exact lookup and complete history', async ()
   );
 });
 
-it('refuses unattributed history even if its content differs from the original', async () => {
+it('returns other published IDs for transactional attribution', async () => {
   const mtproto = {
     getScheduledHistory: jest.fn().mockResolvedValue([]),
     getScheduledMessagesByIds: jest.fn().mockResolvedValue([]),
@@ -54,7 +107,9 @@ it('refuses unattributed history even if its content differs from the original',
       recentPublishedComplete: true,
       scheduledQueue: [],
       scheduled: [],
-      recentPublished: [{ id: '10', text: '', hasMedia: true }],
+      recentPublished: [
+        { id: '10', text: '', hasMedia: true, date: new Date().toISOString() },
+      ],
     }),
   };
   await expect(
@@ -64,10 +119,34 @@ it('refuses unattributed history even if its content differs from the original',
       createdAt: new Date('2026-01-01'),
       scheduledAt: new Date(Date.now() + 60000),
     }),
-  ).rejects.toThrow('Telegram absence could not be established.');
+  ).resolves.toMatchObject({ queuedIds: [], publishedIds: ['10'] });
 });
 
-it('refuses unrelated-looking queued content that could be a moved edited post', async () => {
+it('does not treat a Telegram service event as an ordinary publication', async () => {
+  const mtproto = {
+    getScheduledHistory: jest.fn().mockResolvedValue([]),
+    getScheduledMessagesByIds: jest.fn().mockResolvedValue([]),
+    getManagedPostMessages: jest.fn().mockResolvedValue({
+      scheduledLookupComplete: true,
+      recentPublishedComplete: true,
+      scheduledQueue: [],
+      scheduled: [],
+      recentPublished: [
+        { id: '10', date: new Date().toISOString(), isService: true },
+      ],
+    }),
+  };
+  await expect(
+    readMissingFutureEvidence(mtproto as never, {} as never, {
+      senderTelegramUserId: '42',
+      scheduledIds: ['123'],
+      createdAt: new Date('2026-01-01'),
+      scheduledAt: new Date(Date.now() + 60000),
+    }),
+  ).resolves.toMatchObject({ queuedIds: [], publishedIds: [] });
+});
+
+it('returns other queue IDs for transactional attribution', async () => {
   const mtproto = {
     getScheduledHistory: jest.fn().mockResolvedValue([
       {
@@ -93,7 +172,7 @@ it('refuses unrelated-looking queued content that could be a moved edited post',
       createdAt: new Date('2026-01-01'),
       scheduledAt: new Date(Date.now() + 60000),
     }),
-  ).rejects.toThrow('Telegram absence could not be established.');
+  ).resolves.toMatchObject({ queuedIds: ['99'], publishedIds: [] });
 });
 
 it('refuses a sender queue containing a message with an unknown date', async () => {

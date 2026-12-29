@@ -737,16 +737,23 @@ export class TelegramMtprotoPublicationTransport {
           new Api.messages.GetScheduledMessages({ peer, id: messageIds }),
         );
         if (params.requireCompleteResponse) {
-          return completeTelegramScheduledMessages(result).flatMap((message) => {
-            if (
-              !(message instanceof Api.Message || message instanceof Api.MessageEmpty) ||
-              !messageIds.includes(message.id)
-            ) {
-              throw new Error('Telegram returned an unexpected scheduled message');
-            }
-            if (message instanceof Api.MessageEmpty) return [];
-            return [this.serializeManagedPostMessage(message, true)];
-          });
+          return completeTelegramScheduledMessages(result).flatMap(
+            (message) => {
+              if (
+                !(
+                  message instanceof Api.Message ||
+                  message instanceof Api.MessageEmpty
+                ) ||
+                !messageIds.includes(message.id)
+              ) {
+                throw new Error(
+                  'Telegram returned an unexpected scheduled message',
+                );
+              }
+              if (message instanceof Api.MessageEmpty) return [];
+              return [this.serializeManagedPostMessage(message, true)];
+            },
+          );
         }
         const messages = Array.isArray((result as any)?.messages)
           ? (result as any).messages
@@ -768,6 +775,7 @@ export class TelegramMtprotoPublicationTransport {
   ): TelegramScheduledMessage & { isScheduled: boolean } {
     return {
       id: String(message.id),
+      ...(message instanceof Api.MessageService ? { isService: true } : {}),
       text: String(message.message || ''),
       html: HTMLParser.unparse(
         String(message.message || ''),

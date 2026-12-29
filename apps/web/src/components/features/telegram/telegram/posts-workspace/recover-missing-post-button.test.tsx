@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
-import { RecoverMissingPostButton } from "./recover-missing-post-button";
+import { canOfferMissingRecovery, RecoverMissingPostButton } from "./recover-missing-post-button";
 
 const recover = vi.hoisted(() => vi.fn().mockResolvedValue({ ok: true }));
 const toast = vi.hoisted(() => vi.fn());
@@ -18,6 +18,13 @@ vi.mock("@/providers/toast-provider", () => ({
 vi.mock("@/i18n/error-localization", () => ({
   safeApiErrorMessage: () => "Specific bot error",
 }));
+
+it("does not offer recovery for protected groups", () => {
+  const post = { origin: "SYSTEM", status: "SCHEDULED", scheduleMode: "TELEGRAM_NATIVE", telegramScheduledMessageIds: ["1"], scheduledAt: "2030-01-01T00:00:00Z" } as const;
+  expect(canOfferMissingRecovery({ ...post, group: { systemKey: "ADVERTISE" } } as never)).toBe(false);
+  expect(canOfferMissingRecovery({ ...post, group: { systemKey: "MUTUAL_PROMOTION" } } as never)).toBe(false);
+  expect(canOfferMissingRecovery(post as never)).toBe(true);
+});
 
 it("recovers the selected post and refreshes its lists", async () => {
   const client = new QueryClient();

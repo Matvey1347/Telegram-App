@@ -1,4 +1,6 @@
 import { ConflictException } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
+import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import type { Prisma, TelegramManagedPost } from '@prisma/client';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -132,7 +134,7 @@ export async function missingNativeDraftGuard(
         },
       ],
     },
-    select: { text: true },
+    select: { text: true, imageUrls: true, mediaItems: true },
     take: maxReplacementCandidates + 1,
   });
   if (candidates.length > maxReplacementCandidates)
@@ -140,9 +142,23 @@ export async function missingNativeDraftGuard(
       'Too many candidate drafts and replacements to verify safely.',
     );
   const text = normalizeManagedPostMarkup(post.text ?? '');
+  const media = normalizeTelegramPostMediaItems(
+    post.mediaItems,
+    post.imageUrls,
+  );
   if (
     candidates.some(
-      (candidate) => normalizeManagedPostMarkup(candidate.text ?? '') === text,
+      (candidate) =>
+        normalizeManagedPostMarkup(candidate.text ?? '') === text &&
+        (Boolean(text) ||
+          !allowFutureScheduled ||
+          isDeepStrictEqual(
+            media,
+            normalizeTelegramPostMediaItems(
+              candidate.mediaItems,
+              candidate.imageUrls,
+            ),
+          )),
     )
   )
     throw new ConflictException(

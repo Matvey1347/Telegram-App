@@ -34,6 +34,28 @@ function transport() {
 }
 
 describe('Telegram history completeness transport', () => {
+  it('marks a Telegram service event so it is not mistaken for a post', async () => {
+    const { client, remote } = transport();
+    remote.getMessages.mockResolvedValue([
+      new Api.MessageService({
+        id: 9,
+        date: Math.floor(from.getTime() / 1000) + 10,
+        peerId: new Api.PeerChannel({ channelId: returnBigInt(123) }),
+        action: new Api.MessageActionPinMessage(),
+      }),
+      old,
+    ]);
+    const result = await client.getManagedPostMessages({
+      ...credentials,
+      publishedMessageIds: [],
+      scheduledMessageIds: [],
+      recentPublishedFrom: from,
+    });
+    expect(result.recentPublished[0]).toMatchObject({
+      id: '9',
+      isService: true,
+    });
+  });
   it('does not claim complete history when a returned message has no date', async () => {
     const { client, remote } = transport();
     remote.getMessages.mockResolvedValue([{ id: 4 }]);

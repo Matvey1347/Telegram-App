@@ -2,6 +2,7 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
+import { isPrismaWriteConflict } from '../../../common/prisma-write-conflict';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   botApiConversionWhere,
@@ -14,6 +15,8 @@ import { TelegramManagedPostPresentationService } from './telegram-managed-post-
 import { keptByBotData } from './telegram-managed-post-replacement-recovery';
 import { ordinaryScheduledPostWhere } from './telegram-managed-post-rescheduler-repair';
 import { readMissingFutureEvidence } from './telegram-missing-future-evidence';
+import { assertOtherMessagesOwned } from './telegram-missing-future-attribution';
+import { telegramPostsConflict } from './telegram-posts.errors';
 
 type Dependencies = {
   prisma: PrismaService;
@@ -56,7 +59,10 @@ export async function recoverMissingFuturePost(
   postId: string,
 ) {
   const refuse = () =>
-    new ConflictException('The missing schedule cannot be recovered safely.');
+    telegramPostsConflict(
+      'TELEGRAM_POST_RECOVERY_CHANGED',
+      'The missing schedule cannot be recovered safely.',
+    );
   const ordinaryGroups = botApiConversionWhere(workspaceId, channelId).AND;
   const post = await prisma.telegramManagedPost.findFirst({
     where: {
@@ -96,7 +102,7 @@ export async function recoverMissingFuturePost(
     {},
   );
   if (conversion.richPhoto) throw refuse();
-  await readMissingFutureEvidence(
+  const evidence = await readMissingFutureEvidence(
     mtproto,
     {
       ...access.accountCredentials(account),
@@ -112,6 +118,7 @@ export async function recoverMissingFuturePost(
   await prisma
     .$transaction(
       async (tx) => {
+        await assertOtherMessagesOwned(tx, post, evidence);
         const guard = await missingNativeDraftGuard(tx, post, undefined, true);
         const overlap = await tx.telegramManagedPost.findFirst({
           where: {
@@ -153,11 +160,8 @@ export async function recoverMissingFuturePost(
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     )
     .catch((error: unknown) => {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      )
-        throw refuse();
+      if (error instanceof ConflictException) throw refuse();
+      if (isPrismaWriteConflict(error)) throw refuse();
       throw error;
     });
   notifyScheduledTaskDueWorkChanged('telegram.managed_posts.publish_due');
