@@ -35,10 +35,15 @@ const PLANNER = [
 ] as const;
 const IMPORT = [
   [
-    'applyStream',
-    ['c1', 'hash', { version: 1, posts: [{ ref: 'a', action: 'CREATE' }] }, {}],
-    'posts.create',
     'apply',
+    [
+      'c1',
+      'hash',
+      'key-1',
+      { version: 1, posts: [{ ref: 'a', action: 'CREATE' }] },
+    ],
+    'posts.create',
+    'admit',
   ],
 ] as const;
 type ControllerType = new (
@@ -74,7 +79,11 @@ function call(
     stream: (_res: unknown, o: { action: (p: unknown) => unknown }) =>
       Promise.resolve(o.action(jest.fn())),
   };
-  const controller = new type({ [target]: write }, stream, authorization);
+  const service = { [target]: write };
+  const controller =
+    (type as unknown) === TelegramUnifiedImportController
+      ? new type({}, authorization, service)
+      : new type(service, stream, authorization);
   return { write, result: controller[method]({ sub: 'u1' }, ...args) };
 }
 const preset = (name: string) =>
