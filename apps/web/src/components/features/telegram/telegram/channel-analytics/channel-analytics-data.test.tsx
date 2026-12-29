@@ -2,7 +2,6 @@ import type { PropsWithChildren } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { telegramChannelKeys } from "@/lib/query-keys";
 import { useChannelAnalyticsMutations } from "./use-channel-analytics-mutations";
 import { useChannelAnalyticsQueries } from "./use-channel-analytics-queries";
 import { useChannelAnalyticsReport } from "./use-channel-analytics-report";
@@ -17,9 +16,6 @@ const api = vi.hoisted(() => ({
   posts: vi.fn(),
   inviteLinks: vi.fn(),
   campaigns: vi.fn(),
-  sync: vi.fn(),
-  setProgress: vi.fn(),
-  clearProgress: vi.fn(),
   pushToast: vi.fn(),
 }));
 
@@ -31,7 +27,6 @@ vi.mock("@/lib/api", () => ({
   getTelegramChannelAnalytics: api.analytics,
   getTelegramChannelPosts: api.posts,
   getTelegramChannelInviteLinks: api.inviteLinks,
-  syncTelegramChannelNowWithProgress: api.sync,
   telegramChannelsApi: {
     get: api.detail,
     audience: api.audience,
@@ -40,10 +35,12 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJobs: () => ({ track: vi.fn() }),
+}));
+
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({
-    setProgress: api.setProgress,
-    clearProgress: api.clearProgress,
     pushToast: api.pushToast,
   }),
 }));
@@ -118,29 +115,6 @@ describe("channel analytics data", () => {
         search: undefined,
       }),
     );
-  });
-
-  it("invalidates publishing capabilities when sync returns an error", async () => {
-    const view = configureChannel();
-    const queryKey = telegramChannelKeys.publishingCapabilities();
-    view.client.setQueryData(queryKey, { existing: true });
-    api.sync.mockRejectedValueOnce(new Error("Transport disconnected"));
-
-    await waitFor(() =>
-      expect(view.result.current.queries.channel?.id).toBe(view.id),
-    );
-    await act(async () => {
-      await expect(
-        view.result.current.mutations.syncMutation.mutateAsync({}),
-      ).rejects.toThrow("Transport disconnected");
-    });
-
-    expect(view.client.getQueryState(queryKey)?.isInvalidated).toBe(true);
-    expect(api.detail).toHaveBeenCalledTimes(2);
-    expect(api.clearProgress).toHaveBeenCalledWith(
-      "telegram-channel-sync:" + view.id,
-    );
-    expect(api.pushToast).toHaveBeenCalledWith("Sync failed.", "error");
   });
 });
 

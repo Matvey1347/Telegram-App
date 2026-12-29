@@ -435,7 +435,7 @@ function TelegramChannelsContent() {
         onSyncAll={() =>
           syncTargetChannel
             ? syncNowMutation.mutate({
-                channel: syncTargetChannel,
+                channelId: syncTargetChannel.id,
                 payload: {
                   ...DEFAULT_CHANNEL_SYNC_SELECTION,
                   postLimit: syncPostLimit,
@@ -446,7 +446,7 @@ function TelegramChannelsContent() {
         onSubmit={(payload) =>
           syncTargetChannel
             ? syncNowMutation.mutate({
-                channel: syncTargetChannel,
+                channelId: syncTargetChannel.id,
                 payload,
               })
             : undefined

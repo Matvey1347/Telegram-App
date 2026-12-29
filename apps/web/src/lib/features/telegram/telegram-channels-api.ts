@@ -1,5 +1,6 @@
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import { createTelegramManagedPostsApi } from "./telegram-managed-posts-api";
+import { createTelegramChannelSyncApi } from "./telegram-channel-sync-api";
 import { createTelegramInviteLinkMaintenanceApi } from "./telegram-invite-link-maintenance-api";
 import type {
   BulkActionResult,
@@ -23,7 +24,6 @@ import type {
   TelegramPublishingCapabilities,
   TelegramPostButtonRows,
   TelegramWorkspaceCustomEmojiPacksResponse,
-  TelegramWorkspaceManualSyncRequest,
   ImportTelegramCustomEmojiPackInput,
   SyncOperationResult,
   TelegramUnifiedImportManifest,
@@ -57,8 +57,6 @@ import type {
   TelegramPostAnalyticsItem,
   Promo,
   TelegramChannelAnalyticsResponse,
-  TelegramChannelSyncNowPayload,
-  TelegramChannelSyncSelection,
 } from "../../api-types";
 import type {
   BulkProgressHandler,
@@ -119,6 +117,7 @@ export function createTelegramChannelsApi({
   quietMutationConfig: AxiosRequestConfig;
 }) {
   const telegramChannelsApi = { ...createTelegramInviteLinkMaintenanceApi(api, quietMutationConfig),
+    ...createTelegramChannelSyncApi(api, silentFeedbackConfig),
     previewUnifiedImport: async (
       channelId: string,
       manifest: TelegramUnifiedImportManifest,
@@ -198,21 +197,6 @@ export function createTelegramChannelsApi({
       getAllPaginatedItems<TelegramChannel>("/telegram-channels", {
         owned: true,
       }),
-    /** Synchronizes every channel as a server job: it goes on when the page is closed. */
-    syncWorkspaceChannelsJob: async (
-      selection: TelegramChannelSyncSelection,
-      idempotencyKey: string,
-    ) =>
-      (
-        await api.post<WorkspaceJobAdmission>(
-          "/telegram-sync/workspace-channels/jobs",
-          { selection } satisfies TelegramWorkspaceManualSyncRequest,
-          {
-            ...silentFeedbackConfig,
-            headers: { "Idempotency-Key": idempotencyKey },
-          },
-        )
-      ).data,
     checkSystemBotAccess: async (channelId: string) =>
       (
         await api.post<TelegramChannelSystemBotConnection>(
