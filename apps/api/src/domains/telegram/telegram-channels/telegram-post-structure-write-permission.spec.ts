@@ -81,11 +81,16 @@ const preset = (name: string) =>
   WORKSPACE_ROLE_PRESETS.find(({ id }) => id === name)!.permissionKeys;
 
 describe('post structure write permissions', () => {
-  it.each(ROUTES)('%s refuses an investor', async (_name, route, type) => {
-    const { write, result } = call(route, type, preset('investor'));
-    await expect(result).rejects.toBeInstanceOf(ForbiddenException);
-    expect(write).not.toHaveBeenCalled();
-  });
+  it.each(ROUTES)(
+    '%s refuses an investor and a seller',
+    async (_name, route, type) => {
+      for (const role of ['investor', 'seller']) {
+        const { write, result } = call(route, type, preset(role));
+        await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+        expect(write).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it.each(ROUTES)('%s needs exactly its key', async (_name, route, type) => {
     const { write, result } = call(route, type, [route[2]]);

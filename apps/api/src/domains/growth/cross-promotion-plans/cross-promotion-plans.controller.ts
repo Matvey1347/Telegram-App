@@ -14,6 +14,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { PROMOTION_SCHEDULE_KEYS } from '@telegram-system/shared';
 import type { Response } from 'express';
 import {
   CurrentUser,
@@ -87,7 +88,7 @@ export class CrossPromotionPlansController {
 
   /** Saves the plan and starts the job that creates its posts. */
   @Post('schedule-jobs')
-  @VpPermission('posts.schedule', 'advertising.create')
+  @VpPermission('advertising.schedule', 'advertising.create')
   @HttpCode(202)
   admitSchedule(
     @CurrentUser() user: JwtUser,
@@ -99,7 +100,7 @@ export class CrossPromotionPlansController {
 
   /** Starts the job for a saved draft; a plan in other hands is refused. */
   @Post(':id/resume-jobs')
-  @VpPermission('posts.schedule', 'advertising.editAny')
+  @VpPermission('advertising.schedule', 'advertising.editAny')
   @HttpCode(202)
   admitResume(
     @CurrentUser() user: JwtUser,
@@ -111,7 +112,7 @@ export class CrossPromotionPlansController {
 
   /** Takes a saved plan for rescheduling and starts the job that rebuilds it. */
   @Post(':id/reschedule-jobs')
-  @VpPermission('posts.schedule', 'advertising.editAny')
+  @VpPermission('advertising.schedule', 'advertising.editAny')
   @HttpCode(202)
   admitReschedule(
     @CurrentUser() user: JwtUser,
@@ -225,13 +226,13 @@ export class CrossPromotionPlansController {
     // New future posts are scheduled in Telegram here too, so a caller never
     // has to pick between this route and `:id/added-placements`.
     return this.scheduling.addPlacements(user.sub, id, dto, () =>
-      this.authorization.require(user.sub, 'posts.schedule'),
+      this.authorization.requireAny(user.sub, PROMOTION_SCHEDULE_KEYS),
     );
   }
 
   /** A started plan gets new future partner posts, scheduled in Telegram. */
   @Post(':id/added-placements')
-  @VpPermission('posts.schedule', 'advertising.editAny')
+  @VpPermission('advertising.schedule', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   addPlacements(
     @CurrentUser() user: JwtUser,
@@ -276,7 +277,7 @@ export class CrossPromotionPlansController {
    * Telegram refused a channel. See CrossPromotionPublicationTimesMoveResponse.
    */
   @Patch(':id/publications/:publicationId/times')
-  @VpPermission('posts.schedule', 'advertising.editAny')
+  @VpPermission('advertising.schedule', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   movePublicationTimes(
     @CurrentUser() user: JwtUser,
@@ -291,7 +292,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/publications/:publicationId/channels/:channelId/schedule')
-  @VpPermission('posts.schedule', 'advertising.editAny')
+  @VpPermission('advertising.schedule', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   updatePublicationChannelSchedule(
     @CurrentUser() user: JwtUser,
@@ -310,7 +311,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/publications/:publicationId/channels/:channelId/replace-schedule')
-  @VpPermission('posts.schedule', 'advertising.editAny')
+  @VpPermission('advertising.schedule', 'advertising.editAny')
   @UseInterceptors(CrossPromotionPlanHold)
   replacePublicationChannelSchedule(
     @CurrentUser() user: JwtUser,

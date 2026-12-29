@@ -170,7 +170,7 @@ export class MutualPromotionFoldersController {
   }
 
   @Post(':id/activate')
-  @VpFolderPermission('posts.schedule', 'advertising.editAny')
+  @VpFolderPermission('advertising.schedule', 'advertising.editAny')
   activate(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -183,7 +183,7 @@ export class MutualPromotionFoldersController {
   }
 
   @Post(':id/cancel')
-  @VpFolderPermission('posts.schedule', 'advertising.editAny')
+  @VpFolderPermission('advertising.schedule', 'advertising.editAny')
   cancel(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.commands.cancel(user.sub, id);
   }

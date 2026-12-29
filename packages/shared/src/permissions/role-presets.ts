@@ -50,7 +50,7 @@ export const WORKSPACE_ROLE_PRESETS: readonly WorkspaceRolePreset[] = [
     mode: "ALLOWLIST",
     permissionKeys: [
       ...keys(SELLER_FEATURES, (c) =>
-        ["view", "viewOwn", "create", "editOwn", "deleteOwn"].includes(c),
+        ["view", "viewOwn", "create", "editOwn", "deleteOwn", "schedule"].includes(c),
       ),
       "dashboard.view",
       "channels.view",
