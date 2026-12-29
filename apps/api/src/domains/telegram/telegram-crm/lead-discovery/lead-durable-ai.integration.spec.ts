@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import type { PrismaService } from '../../../../prisma/prisma.service';
@@ -36,7 +37,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
     let executor: TelegramLeadAnalysisExecutor;
     let second: TelegramLeadAnalysisExecutor | undefined;
     beforeAll(() => {
-      prisma = new PrismaClient({
+      prisma = testPrismaClient({
         adapter: new PrismaPg({ connectionString: url! }),
       });
     });
@@ -684,7 +685,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
       expect(provider.execute).toHaveBeenCalledTimes(callsAfterMismatch);
 
       // Two independent clients share the source-row admission/pause lock.
-      const peer = new PrismaClient({
+      const peer = testPrismaClient({
         adapter: new PrismaPg({ connectionString: url! }),
       });
       try {

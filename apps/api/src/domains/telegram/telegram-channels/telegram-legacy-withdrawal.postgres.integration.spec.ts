@@ -3,6 +3,7 @@ import { TelegramManagedPostRemoteSyncService } from './telegram-managed-post-re
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, WorkspaceRole } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { Api, type TelegramClient } from 'telegram';
 import { BinaryReader } from 'telegram/extensions';
 import { ChatAdminRequiredError } from 'telegram/errors';
@@ -29,10 +30,10 @@ integration('Operator legacy native withdrawal with PostgreSQL', () => {
       !['postgresql:', 'postgres:'].includes(target.protocol)
     )
       throw new Error('Legacy withdrawal tests require local PostgreSQL.');
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
-    secondDb = new PrismaClient({
+    secondDb = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
     await Promise.all([db.$connect(), secondDb.$connect()]);

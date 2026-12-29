@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { ADVERTISE_SYSTEM_GROUP_KEY } from './telegram-channels.internal';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
@@ -34,7 +35,7 @@ integration(
         )
       )
         throw new Error('Publication PostgreSQL tests require localhost');
-      return new PrismaClient({
+      return testPrismaClient({
         adapter: new PrismaPg({ connectionString: connectionString! }),
       });
     };

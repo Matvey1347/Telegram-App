@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient, type Prisma } from '@prisma/client';
+import { type Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../../prisma/prisma.service';
 import type { TelegramLeadPolicy } from './lead-policy.service';
 import { TelegramLeadCandidateService } from './lead-candidate.service';
@@ -25,7 +26,7 @@ type SavedPost = {
   () => {
     it('drains saved posts without AI, retaining source evidence', async () => {
       const rows = JSON.parse(readFileSync(path!, 'utf8')) as SavedPost[];
-      const prisma = new PrismaClient({
+      const prisma = testPrismaClient({
         adapter: new PrismaPg({ connectionString: url! }),
       });
       const db = prisma as PrismaService;

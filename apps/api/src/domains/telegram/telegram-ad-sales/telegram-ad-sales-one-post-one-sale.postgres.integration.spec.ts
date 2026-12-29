@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramAdPlacementLifecycleService } from './telegram-ad-placement-lifecycle.service';
 import { TelegramAdSalesBotCommandExecutorService } from './telegram-ad-sales-bot-command-executor.service';
@@ -51,7 +52,7 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
       )
     )
       throw new Error('Requires an explicitly configured localhost database');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
     prisma = db as PrismaService;
     userId = (
       await db.user.create({

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { MemberFinanceService } from './member-finance.service';
@@ -10,7 +10,7 @@ const url = process.env.MEMBER_FINANCE_TEST_DATABASE_URL;
   it('serializes commission operations in the same workspace', async () => {
     if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url!).hostname))
       throw new Error('Local test DB required');
-    const db = new PrismaClient({
+    const db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
     const workspaceId = `test-${randomUUID()}`;
@@ -126,7 +126,7 @@ const url = process.env.MEMBER_FINANCE_TEST_DATABASE_URL;
   });
 
   it('acquires the shared transaction lock helper on real PostgreSQL', async () => {
-    const db = new PrismaClient({
+    const db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
     try {

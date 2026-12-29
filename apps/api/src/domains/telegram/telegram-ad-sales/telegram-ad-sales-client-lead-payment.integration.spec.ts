@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { splitLeadsPayment } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { payLeads } from './telegram-ad-sales-lead-payments';
@@ -22,7 +23,7 @@ integration('Leads payment of one client in PostgreSQL', () => {
       !/^\/ad_sales_qa_[a-zA-Z0-9_]+$/.test(url.pathname)
     )
       throw new Error('Requires a localhost ad_sales_qa_* scratch database');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
   afterAll(() => db?.$disconnect());
   beforeEach(async () => {

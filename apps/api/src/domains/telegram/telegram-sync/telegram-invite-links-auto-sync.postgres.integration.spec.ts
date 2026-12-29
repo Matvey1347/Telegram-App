@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { TelegramInviteLinksAutoSyncService } from './telegram-invite-links-auto-sync.service';
 import { TelegramInviteMembershipService } from '../telegram-channels/telegram-invite-membership.service';
@@ -96,10 +97,10 @@ integration('Invite-link discovery with real PostgreSQL', () => {
         'Invite-link PostgreSQL tests require an explicitly configured localhost database',
       );
     }
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
-    concurrent = new PrismaClient({
+    concurrent = testPrismaClient({
       adapter: new PrismaPg({ connectionString: connectionString! }),
     });
     await Promise.all([db.$connect(), concurrent.$connect()]);

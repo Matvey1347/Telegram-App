@@ -1,5 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { AgentPlanDecision } from '@telegram-system/shared';
 import { ForbiddenException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -29,7 +29,7 @@ const command = {
 };
 
 (url ? describe : describe.skip)('lead agent plan on PostgreSQL', () => {
-  const prisma = new PrismaClient({
+  const prisma = testPrismaClient({
     adapter: new PrismaPg({ connectionString: url ?? 'postgresql://unused' }),
   });
   const workspaceId = `plan-${randomUUID()}`;

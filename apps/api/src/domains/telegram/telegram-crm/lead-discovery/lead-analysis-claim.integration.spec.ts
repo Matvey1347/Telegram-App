@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../../prisma/prisma.service';
 import {
   claimLeadAnalysis,
@@ -16,10 +17,10 @@ isolated('lead analysis claims (isolated PostgreSQL)', () => {
   let first: PrismaClient;
   let second: PrismaClient;
   beforeAll(async () => {
-    first = new PrismaClient({
+    first = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
-    second = new PrismaClient({
+    second = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
     await first.$executeRawUnsafe(
