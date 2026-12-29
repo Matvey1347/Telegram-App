@@ -106,11 +106,11 @@ export function createTelegramAdCrmApi(
           `/telegram-ad-sales/advertisers/${id}/restore`,
         )
       ).data,
-    listAdvertiserLinks: async (id: string, archived = false) =>
+    listAdvertiserLinks: async (id: string, archived = false, forSale = false) =>
       (
         await api.get<TelegramAdvertiserLink[]>(
           `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links`,
-          { params: archived ? { archived } : undefined },
+          { params: archived ? { archived } : forSale ? { forSale } : undefined },
         )
       ).data,
     createAdvertiserLink: async (id: string, payload: TelegramAdvertiserLinkInput) =>

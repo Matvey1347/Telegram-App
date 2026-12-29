@@ -64,12 +64,10 @@ it("puts the client's link instead of the only link of the creative, and remembe
   await waitFor(() => expect(post()).toBe("food|Join https://t.me/+client"));
 });
 
-it("asks which link to replace when there are several, and changes nothing by itself", async () => {
+it("replaces only the sole invite among other creative links", async () => {
   renderWithI18n(<Picker />);
   await choose("Sport");
-  expect(post()).toBe("sport|Run https://t.me/+one or https://t.me/two");
-  fireEvent.click(await screen.findByRole("button", { name: "https://t.me/two" }));
-  expect(post()).toBe("sport|Run https://t.me/+one or https://t.me/+client");
+  expect(post()).toBe("sport|Run https://t.me/+client or https://t.me/two");
 });
 
 it("copies no creative into a post shared by placements with different links", async () => {
@@ -116,13 +114,12 @@ it("reads every page, so a creative pinned to the client is never left out", asy
   expect(options()).toContain("Dima late");
 });
 
-it.each([["text", { text: "Go https://example.com/offer" }, "site|Go https://t.me/+client"],
+it.each([["text", { text: "Go https://example.com/offer" }, "site|Go https://example.com/offer"],
   ["button", { text: "Go", buttonRows: [[{ text: "Open", url: "https://example.com/offer" }]] }, "site|Go"]])(
-  "offers to put the client's link instead of another site in the %s", async (_, more, after) => {
+  "leaves another site alone in the %s", async (_, more, after) => {
     api.list.mockResolvedValue({ items: [promo("site", "Site", "", more)] });
     renderWithI18n(<Picker />);
     await choose("Site");
-    fireEvent.click(await screen.findByRole("button", { name: "https://example.com/offer" }));
     expect(post()).toBe(after);
     expect(screen.queryByRole("button", { name: "https://example.com/offer" })).toBeNull();
   });

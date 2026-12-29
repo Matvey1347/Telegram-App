@@ -1,3 +1,4 @@
+import { normalizeClientLink } from "@telegram-system/shared";
 import { PROMO_INVITE_LINK_TOKEN } from "../../../ad-campaigns/promo-invite-template";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 
@@ -59,6 +60,19 @@ export function postLinks(post: PlacementManagedPostDraft) {
   return links.filter((link, index) => links.findIndex(other => sameLink(other, link)) === index);
 }
 
+export const linkAddress = (url: string) => url.startsWith("@") ? `https://t.me/${url.slice(1)}` : /^https?:\/\//i.test(url) ? url : `https://${url}`;
+
+/** Saved destinations take precedence. An unrelated button is never a fallback. */
+export function clientTarget(post: PlacementManagedPostDraft, saved: { url: string }[]) {
+  const links = postLinks(post);
+  if (links[0] === PROMO_INVITE_LINK_TOKEN) return links[0];
+  const known = new Set(saved.map(link => normalizeClientLink(link.url)).filter(Boolean));
+  const matches = postAddresses(post).filter(url => known.has(normalizeClientLink(url)));
+  if (matches.length) return matches.length === 1 ? matches[0] : undefined;
+  const invites = links.filter(link => /^https?:\/\/t\.me\/\+[\w-]+$/i.test(link));
+  return invites.length === 1 ? invites[0] : undefined;
+}
+
 /** Every different web address of the post, not only the Telegram ones. */
 export function postAddresses(post: PlacementManagedPostDraft) {
   const found: string[] = [];
@@ -100,7 +114,7 @@ export function postLeadsTo(post: PlacementManagedPostDraft, url: string) {
 export function openPostLink({ openLink, ...post }: PlacementManagedPostDraft) {
   const links = postLinks(post);
   return openLink && (links.some(link => sameLink(link, openLink.link)) ||
-    (!openLink.link && openLink.typed !== undefined && links.length > 0)) ? openLink : undefined;
+    (!openLink.link && openLink.typed !== undefined)) ? openLink : undefined;
 }
 
 /** The same post with `link` replaced by `next`; every other address in it stays as it was. */

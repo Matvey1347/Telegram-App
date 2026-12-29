@@ -14,10 +14,8 @@ import { useI18n } from "@/providers/i18n-provider";
 import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-template";
 import { creativeClient } from "../../ad-sale-client-link";
 import type { SalePlacementDraft } from "../../ad-sale-types";
-import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 import { CreativePost } from "./creative-post";
 import { updatePlacement } from "./placement-settings";
-import { postLinks } from "./post-link";
 import { PostLinkField } from "./post-link-field";
 import { ALL_PLACEMENTS, postValue, sharedPost, withoutPublished, withPostValue } from "./sale-post";
 import { dayLabel, type NewSale } from "./shared";
@@ -37,20 +35,29 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
     `${channelLocalDateKey(new Date(), item.timezone)} ${channelLocalTime(new Date(), item.timezone)}`) &&
     !attached && !placements.some(item => hasPost(item.managedPostDraft));
   const channelOf = (placement?: SalePlacementDraft) => channels.find(channel => channel.id === placement?.channelId);
-  const linkName = [sale.advertiserContact.trim(), placements[0]?.date].filter(Boolean).join(" ") || t("newSale.leadLinkName");
-  const linkChannels = channels.filter(channel => !sale.effectiveChannelIds.includes(channel.id));
-
   const choice = (owner: string, items: SalePlacementDraft[], value: PostValue, channel: TelegramChannel | undefined, change: (update: (current: PostValue) => PostValue) => void) => {
     const { draft } = value;
+    const client = creativeClient(sale.clientLink, sale.selectedAdvertiserId ?? null, items.map(item => item.key), placements.length);
     return <PostChoice key={owner} owner={owner} bot={bot} sources={leads ? LEAD_SOURCES : SOURCES} value={value} channel={channel ?? {}} workspaceId={workspaceId}
       onChange={update => { onEdit(); change(update); }}
       hints={leads ? { creative: t("newSale.postCreativeHint") } : undefined}
       creatives={leads ? <CreativePost workspaceId={workspaceId} draft={draft}
-        client={creativeClient(sale.clientLink, sale.selectedAdvertiserId ?? null, items.map(item => item.key), placements.length)}
+        client={client}
         onChoose={next => { onEdit(); bot.cancel(owner); change(current => ({ ...current, creativeId: next.promoId, draft: titledPost(next) })); }} /> : undefined}
-      // Without a Telegram link there is nothing to replace here: the creative itself says what is missing.
-      below={draft && !(leads && (draft as PlacementManagedPostDraft).creativeLink && !postLinks(draft).length) && (leads || promoContainsInviteToken(draft)) && <PostLinkField draft={draft} channels={leads ? linkChannels : []} linkName={linkName}
-        onEdit={() => bot.cancel(owner)} onChange={next => { onEdit(); change(current => ({ ...current, draft: titledPost(next) })); }} />} />;
+      below={draft && (leads || promoContainsInviteToken(draft)) && <PostLinkField key={client.advertiserId} draft={draft}
+        client={leads ? client : { advertiserId: null }} onChange={(next, link) => {
+          onEdit(); bot.cancel(owner);
+          if (link && client.advertiserId) {
+            const advertiserId = client.advertiserId;
+            sale.setClientLink(previous => {
+              const common = { advertiserId, fromPost: true, linkId: link.id, label: link.channelName, own: {} };
+              if (!separate || placements.length === 1) return common;
+              const old = previous?.advertiserId === advertiserId ? previous : { ...common, linkId: "", label: "" };
+              return { ...old, fromPost: true, own: { ...old.own, [owner]: link.id } };
+            });
+          }
+          change(current => ({ ...current, draft: titledPost(next) }));
+        }} />} />;
   };
   // The sale is written down afterwards: all that is left to say of a placement is whether another service has published its post.
   const pastRow = (item: SalePlacementDraft) => {
