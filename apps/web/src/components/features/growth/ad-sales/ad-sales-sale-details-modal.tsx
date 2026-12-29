@@ -25,7 +25,7 @@ import { PlacementEditor, type PaymentDraft, type PlacementDraft, type Placement
 import { resolvePaymentTime } from "./payment-time";
 import { ReceiptNotSent } from "./pending-receipt";
 import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
-import { allocationsExceedAmount, equalPaymentAllocations, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, normalizedPaymentAllocations, priceBelowAllocations } from "./payment-reallocation";
+import { allocationsExceedAmount, equalPaymentAllocations as equalLeadPaymentAllocations, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, normalizedPaymentAllocations as normalizedLeadPaymentAllocations, priceBelowAllocations } from "./payment-reallocation";
 import { DealDetailsSkeleton, DealOverview, type DealOverviewProps } from "./ad-sales-deal-overview";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { channelName } from "@/lib/channel-name";
@@ -392,7 +392,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       return !original || payment.accountId !== original.accountId ||
         toNumber(payment.amount) !== toNumber(original.amount) ||
         payment.currency !== original.currency ||
-        !equalPaymentAllocations(payment, original) ||
+        !equalLeadPaymentAllocations(payment, original) ||
         payment.paidDate !== channelLocalDateKey(original.paidAt, paymentTimezone) ||
         payment.paidTime !== channelLocalTime(original.paidAt, paymentTimezone) ||
         payment.notes !== (original.notes ?? "");
@@ -444,28 +444,28 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         throw new Error(t("dealCard.error.amount"));
       }
       // The server stores money to 30 decimal places and rejects finer values.
-      if (paymentsToSave.some((item) => finerThanMoneyColumn(sale.payments?.find((stored) => stored.id === item.id), toNumber(item.amount), normalizedPaymentAllocations(item))) ||
+      if (paymentsToSave.some((item) => finerThanMoneyColumn(sale.payments?.find((stored) => stored.id === item.id), toNumber(item.amount), normalizedLeadPaymentAllocations(item))) ||
           placementsToSave.some((item) => !fitsMoneyColumn(sent(item.agreedPrice)))) {
         throw new Error(t("dealCard.error.digits"));
       }
       // Stored shares that this edit keeps as they are (a time or text change) are the server's to judge.
       const financiallyChanged = (item: PaymentDraft) => {
         const original = sale.payments?.find((stored) => stored.id === item.id);
-        return !original || toNumber(item.amount) !== toNumber(original.amount) || !equalPaymentAllocations(item, original);
+        return !original || toNumber(item.amount) !== toNumber(original.amount) || !equalLeadPaymentAllocations(item, original);
       };
-      if (paymentsToSave.some((item) => (financiallyChanged(item) && allocationsExceedAmount(sale.payments?.find((stored) => stored.id === item.id), toNumber(item.amount), normalizedPaymentAllocations(item))) || (item.allocations ?? []).some((allocation) => Number(allocation.amount) < 0 || !Number.isFinite(Number(allocation.amount))))) {
+      if (paymentsToSave.some((item) => (financiallyChanged(item) && allocationsExceedAmount(sale.payments?.find((stored) => stored.id === item.id), toNumber(item.amount), normalizedLeadPaymentAllocations(item))) || (item.allocations ?? []).some((allocation) => Number(allocation.amount) < 0 || !Number.isFinite(Number(allocation.amount))))) {
         throw new Error(t("dealCard.error.allocations"));
       }
       if (paymentsToSave.some((item) => item.currency !== sale.settlementCurrency)) {
         throw new Error(t("dealCard.error.currency", { currency: currencyLabel(sale.settlementCurrency) }));
       }
-      if (paymentsToSave.some((item) => normalizedPaymentAllocations(item).some((allocation) =>
+      if (paymentsToSave.some((item) => normalizedLeadPaymentAllocations(item).some((allocation) =>
         sale.placements.find((placement) => placement.id === allocation.placementId)?.currency !== sale.settlementCurrency))) {
         throw new Error(t("dealCard.error.allocationCurrency"));
       }
       const overbooked = firstOverbookedPlacement(
         sale,
-        paymentsToSave.map((item) => ({ id: item.id, allocations: normalizedPaymentAllocations(item) })),
+        paymentsToSave.map((item) => ({ id: item.id, allocations: normalizedLeadPaymentAllocations(item) })),
         new Map(savedPlacements.map((p) => [p.id, p.agreedPrice])),
       );
       if (overbooked) {
@@ -525,7 +525,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
             currency: props.accounts.find((a) => a.id === p.accountId)?.currency ?? p.currency,
             paidAt: sameTime ? original.paidAt : resolvePaymentTime(p.paidDate, p.paidTime, paymentTimezone)!.toISOString(),
             notes: p.notes.trim() || null,
-            allocations: normalizedPaymentAllocations(p),
+            allocations: normalizedLeadPaymentAllocations(p),
           };
         }),
       }), { successMessage: t("dealCard.saved") });
