@@ -99,6 +99,7 @@ const channelPosts = (title: TranslationKey): WorkspaceJobKindPresentation => ({
     ...(subject
       ? [
           telegramPostKeys.managedLists(subject.id),
+          ["telegram-managed-posts", subject.id, "group-picker"],
           telegramPostKeys.managedCalendar(subject.id),
           telegramPostKeys.postGroups(subject.id),
           telegramPostKeys.linkTargets(subject.id),

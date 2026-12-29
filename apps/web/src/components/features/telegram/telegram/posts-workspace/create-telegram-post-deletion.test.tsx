@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
@@ -32,11 +32,14 @@ function deferred<T>() {
 const setProgress = vi.fn();
 const pushToast = vi.fn();
 const reset = vi.fn();
-const setSelectedPostIds = vi.fn();
 const invalidate = vi.fn().mockResolvedValue(undefined);
 
 function Harness({ targets = [posts[0]] }: { targets?: never[] }) {
   const [open, setOpen] = useState(true);
+  // The editor and the selection as the workspace holds them.
+  const [editing, setEditing] = useState<{ id: string } | null>({ id: "p1" });
+  const [text, setText] = useState("");
+  const [selectedPostIds, setSelectedPostIds] = useState(["p1", "p2"]);
   const { deletePosts } = createTelegramPostDeletion({
     pushToast,
     t: (key: string, vars?: Record<string, unknown>) =>
@@ -49,10 +52,31 @@ function Harness({ targets = [posts[0]] }: { targets?: never[] }) {
     channelId: "c1",
     channelPhotoUrl: null,
     onPostSelect: vi.fn(),
-    editing: { id: "p1" },
+    editing,
+    selectedPostIds,
     setSelectedPostIds,
-    reset,
+    reset: () => {
+      reset();
+      setEditing(null);
+      setText("");
+      setSelectedPostIds([]);
+    },
   } as never);
+  const state = (
+    <>
+      <p data-testid="editor">{`${editing?.id ?? "none"}|${text}`}</p>
+      <p data-testid="selected">{selectedPostIds.join()}</p>
+      <button
+        onClick={() => {
+          setEditing({ id: "p3" });
+          setText("typed in p3");
+          setSelectedPostIds(["p2", "p4"]);
+        }}
+      >
+        open p3
+      </button>
+    </>
+  );
   return open ? (
     <ConfirmDeleteModal
       open
@@ -62,7 +86,10 @@ function Harness({ targets = [posts[0]] }: { targets?: never[] }) {
       onConfirm={() => deletePosts(targets)}
     />
   ) : (
-    <p>closed</p>
+    <>
+      <p>closed</p>
+      {state}
+    </>
   );
 }
 
@@ -72,7 +99,6 @@ describe("post deletion (one-click, R268)", () => {
     api.byJob.mockReset();
     pushToast.mockReset();
     reset.mockReset();
-    setSelectedPostIds.mockReset();
     setProgress.mockReset();
     invalidate.mockClear();
   });
@@ -132,9 +158,28 @@ describe("post deletion (one-click, R268)", () => {
     expect(screen.queryByText("common.deleted")).not.toBeInTheDocument();
     expect(reset).not.toHaveBeenCalled();
 
-    api.byJob.mock.calls[0][1](new Set(["p1"]));
-    expect(reset).toHaveBeenCalledTimes(1);
-    expect(setSelectedPostIds.mock.calls[0][0](["p1", "p2"])).toEqual(["p2"]);
+    act(() => api.byJob.mock.calls[0][1](new Set(["p1"])));
+    expect(screen.getByTestId("editor")).toHaveTextContent("none|");
+    // The one that was not deleted stays selected.
+    expect(screen.getByTestId("selected")).toHaveTextContent(/^p2$/);
+  });
+
+  it("leaves the post that was opened while the job ran", async () => {
+    api.byJob.mockResolvedValue(undefined);
+    renderWithProviders(<Harness targets={posts} />);
+    fireEvent.click(await screen.findByRole("button", { name: "open p3" }));
+    act(() => api.byJob.mock.calls[0][1](new Set(["p1", "p2"])));
+    expect(reset).not.toHaveBeenCalled();
+    expect(screen.getByTestId("editor")).toHaveTextContent("p3|typed in p3");
+    expect(screen.getByTestId("selected")).toHaveTextContent(/^p4$/);
+  });
+
+  it("closes a deleted post that was opened after the press", async () => {
+    api.byJob.mockResolvedValue(undefined);
+    renderWithProviders(<Harness targets={posts} />);
+    fireEvent.click(await screen.findByRole("button", { name: "open p3" }));
+    act(() => api.byJob.mock.calls[0][1](new Set(["p3"])));
+    expect(screen.getByTestId("editor")).toHaveTextContent("none|");
   });
 
   it("says why the server did not take the job", async () => {
