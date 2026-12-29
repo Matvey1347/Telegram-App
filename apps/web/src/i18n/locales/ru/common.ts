@@ -649,6 +649,8 @@ const common = {
     "Такой же пост уже запланирован в этот канал на это время. Измените время или текст поста.",
   "telegramPosts.errors.sendUnconfirmed":
     "Telegram ещё не подтвердил, вышел ли текущий пост. Он сохранён. Дождитесь автоматической сверки и замените его после неё.",
+  "telegramPosts.errors.missingUnproven": "Не удалось подтвердить отсутствие поста. Проверьте Telegram и повторите попытку.",
+  "telegramPosts.errors.recoveryChanged": "Пост занят или изменился. Обновите его и попробуйте снова.",
   "telegramPosts.errors.scheduleInProgress":
     "Этот пост уже планируется, подождите минуту и проверьте результат.",
   "telegramPosts.errors.changedDuringScheduling":
