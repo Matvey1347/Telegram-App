@@ -2,7 +2,7 @@
 .week [data-kind=AD],.grid [data-kind=AD],.places [data-kind=AD] { --tone:var(--color-emerald-500); }
 .week [data-kind=VP],.grid [data-kind=VP],.places [data-kind=VP] { --tone:var(--color-violet-500); }
 .week [data-kind=CONTENT],.grid [data-kind=CONTENT],.places [data-kind=CONTENT] { --tone:var(--color-sky-500); }
-.scroller { overflow-x:auto; margin-bottom:16px; border:1px solid var(--nx-line); border-radius:14px; }
+.scroller { position:relative; overflow-x:auto; margin-bottom:16px; border:1px solid var(--nx-line); border-radius:14px; }
 .week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); min-width:980px; gap:0 8px; padding:0 4px 8px;
   background:repeating-linear-gradient(to right,transparent 0 calc(100% / 7 - 1px),var(--nx-line) calc(100% / 7 - 1px) calc(100% / 7)); }
 .week+.week { border-top:1px solid var(--nx-line); }
