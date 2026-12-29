@@ -1,4 +1,5 @@
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
+import type { PublicationNowPayload } from './cross-promotion-publication-now-job';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
 const AT = '2100-01-02T10:00:00.000Z';
@@ -44,6 +45,7 @@ function setup() {
     managedPostsForPublicationUpdate: jest
       .fn()
       .mockResolvedValue([{ id: 'post-1', telegramChannelId: 'channel-1' }]),
+    assertReplaceable: jest.fn().mockResolvedValue(undefined),
   };
   const workspace = {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('w1'),
@@ -123,6 +125,75 @@ describe('CrossPromotionScheduleAdmissionService.updatePublication', () => {
       ),
     ).rejects.toThrow('cannot be changed in place');
 
+    expect(jobs.admit).not.toHaveBeenCalled();
+  });
+});
+
+describe('CrossPromotionScheduleAdmissionService.publishPublicationNow', () => {
+  it('starts a job that knows the posts to remove and publishes at once', async () => {
+    const { service, jobs, plans, admitted } = setup();
+    const before = Date.now();
+
+    await expect(
+      service.publishPublicationNow(
+        'u1',
+        'plan-1',
+        'publication-1',
+        dto(),
+        'key-00000001',
+      ),
+    ).resolves.toBe(admitted);
+
+    const [[request]] = jobs.admit.mock.calls as [
+      [{ kind: string; total: number; payload: PublicationNowPayload }],
+    ];
+    expect(request).toMatchObject({
+      kind: 'cross_promotion.publish_publication_now',
+      total: 1,
+      payload: {
+        publicationId: 'publication-1',
+        base: { 'publication-1': '{"id":"publication-1","post":"old"}' },
+        previousPostIds: ['post-1'],
+      },
+    });
+    const [sent] =
+      request.payload.dto.publicationPost.publisherPublications ?? [];
+    const at = Date.parse(sent.placements[0].scheduledAt);
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(at).toBeLessThanOrEqual(Date.now());
+    expect(plans.assertReplaceable).toHaveBeenCalledWith(
+      'u1',
+      ['post-1'],
+      [expect.objectContaining({ telegramChannelId: 'channel-1' })],
+    );
+  });
+
+  it.each([
+    ['is not in the form', 'publication-2', undefined],
+    ['has no Telegram posts', 'publication-1', []],
+  ])('refuses a partner post that %s', async (_name, id, placements) => {
+    const { service, jobs, plans } = setup();
+    if (placements) plans.placementsForReschedule.mockResolvedValue(placements);
+
+    await expect(
+      service.publishPublicationNow('u1', 'plan-1', id, dto(), 'key-00000001'),
+    ).rejects.toThrow('Partner post not found');
+    expect(jobs.admit).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing when the new post cannot replace the old one', async () => {
+    const { service, jobs, plans } = setup();
+    plans.assertReplaceable.mockRejectedValue(new Error('too long'));
+
+    await expect(
+      service.publishPublicationNow(
+        'u1',
+        'plan-1',
+        'publication-1',
+        dto(),
+        'key-00000001',
+      ),
+    ).rejects.toThrow('too long');
     expect(jobs.admit).not.toHaveBeenCalled();
   });
 });
