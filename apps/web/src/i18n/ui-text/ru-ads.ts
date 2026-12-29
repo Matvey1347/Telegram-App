@@ -161,6 +161,7 @@ const ru: Record<string, string> = {
   "The pending publication will be removed without creating a post.": "Выход без поста будет снят без создания публикации.",
   "Posts with this campaign link in partner channels. Other placements may exist.": "Посты со ссылкой этой кампании в каналах партнёров. Могут быть и другие размещения.",
   "Partner posts with the invite link of this promotion. Other placements may exist.": "Посты партнёров со ссылкой этого продвижения. Могут быть и другие размещения.",
+  "New placements are also searched for automatically once a day during the first 3 days.": "Первые 3 дня новые размещения ищутся и автоматически, раз в день.",
   "This campaign has no invite link to search for.": "У кампании нет пригласительной ссылки для поиска.",
   "This promotion has no invite link to search for.": "У продвижения нет пригласительной ссылки для поиска.",
   "Add a partner channel to the campaign or type its @username here.": "Добавьте канал партнёра в кампанию или впишите его @username здесь.",

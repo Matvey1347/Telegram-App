@@ -173,6 +173,27 @@ describe('AdPlacementCollectionService', () => {
     expect(mtproto.findPlacementPosts).not.toHaveBeenCalled();
   });
 
+  it('prefers a non-publishing account on an automatic run and reports a flood wait', async () => {
+    const { service, prisma, mtproto } = setup();
+    mtproto.findPlacementPosts.mockResolvedValue([
+      { status: 'UNAVAILABLE', channelTgId: null, matches: [], flooded: true },
+    ] as never);
+    const onFlood = jest.fn();
+    await service.check('w', 'c', [], { preferNonPublishing: true, onFlood });
+    expect(
+      prisma.telegramUserAccountIntegration.findFirst,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [
+          { mtprotoPublishingEnabled: 'asc' },
+          { isPreferredInviteLinkAccount: 'desc' },
+          { createdAt: 'asc' },
+        ],
+      }),
+    );
+    expect(onFlood).toHaveBeenCalledTimes(1);
+  });
+
   it('does not reveal or check a campaign of another workspace', async () => {
     const { service, mtproto } = setup(null);
     await expect(service.check('w', 'c')).rejects.toBeInstanceOf(

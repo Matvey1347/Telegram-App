@@ -351,11 +351,13 @@ export class TelegramMtprotoClient {
     client: TelegramClient,
     channel: StoredTelegramChannelReference,
     accessOnly = false,
+    throwFloodWait = false,
   ): Promise<ResolvedStoredTelegramChannel> {
     return this.channelResolution.resolveStoredChannel(
       client,
       channel,
       accessOnly,
+      throwFloodWait,
     );
   }
 

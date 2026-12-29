@@ -9,6 +9,7 @@ import {
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { managedPostScheduleIntentWhere } from '../../operations/scheduled-tasks/due-work-predicates';
 import { deferAccountMovesSql } from './managed-post-schedule-deferral';
+import { managedPostPublicationsDue } from './managed-post-publication-priority';
 
 /** Closer than this to any time the post may go out, no edit is sent. */
 export const MANAGED_POST_MOVE_CUTOFF_MS = 2 * 60_000;
@@ -19,8 +20,6 @@ export const MANAGED_POST_MOVE_RECHECK_MS = 60_000;
  * account) it is read again this late, or after the flood wait if longer.
  */
 export const MANAGED_POST_MOVE_REFUSED_RECHECK_MS = 15 * 60_000;
-/** A publication of the same account within this window goes first. */
-export const MANAGED_POST_MOVE_PUBLICATION_PRIORITY_MS = 5 * 60_000;
 /** Due moves listed at a time by a reconcile_due wake, run one by one. */
 export const MANAGED_POST_MOVES_PER_WAKE = 5;
 /** No further move or batch of a wake starts after this. */
@@ -296,36 +295,13 @@ export class TelegramManagedPostScheduleIntentService {
     } satisfies ManagedPostMoveOutcome;
   }
 
-  /**
-   * The same MTProto account sends a publication of its own soon: one being
-   * sent under a live claim, a LOCAL post due within the window, or a LOCAL
-   * retry due within it. Long-overdue or abandoned posts do not count, so a
-   * move never yields to them forever. Native schedules are sent by Telegram.
-   */
+  /** The same MTProto account sends a publication of its own soon. */
   private async accountBusy(post: Post) {
-    const now = Date.now();
-    const window = {
-      gte: new Date(now - MANAGED_POST_MOVE_PUBLICATION_PRIORITY_MS),
-      lte: new Date(now + MANAGED_POST_MOVE_PUBLICATION_PRIORITY_MS),
-    };
     const sending = await this.prisma.telegramManagedPost.findFirst({
       where: {
+        ...managedPostPublicationsDue(Date.now()),
         id: { not: post.id },
-        sourceType: 'MTPROTO',
         sourceId: post.sourceId,
-        OR: [
-          {
-            status: 'PUBLISHING',
-            deliveryClaimExpiresAt: { gt: new Date(now) },
-          },
-          { status: 'SCHEDULED', scheduleMode: 'LOCAL', scheduledAt: window },
-          {
-            status: 'FAILED',
-            scheduleMode: 'LOCAL',
-            deliveryAttemptCount: { gt: 0 },
-            deliveryNextAttemptAt: window,
-          },
-        ],
       },
       select: { id: true },
     });
