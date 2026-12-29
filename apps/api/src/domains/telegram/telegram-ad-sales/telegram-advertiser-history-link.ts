@@ -17,12 +17,20 @@ type Candidate = Omit<Placement, 'sale'> & {
   buttonRows: Prisma.JsonValue;
 };
 
+function inviteKey(value: string) {
+  const url = value.trim();
+  if (/^tg:/i.test(url) && !/^tg:\/\/join\?invite=[\w-]+$/i.test(url))
+    return null;
+  const key = normalizeClientLink(url);
+  return key && /^t\.me\/\+[\w-]+$/.test(key) ? key : null;
+}
+
 // Invite hashes are case sensitive. Keep trailing underscores and reject URL prefixes.
 export function historyInvite(text: string | null, buttons: Prisma.JsonValue) {
   const keys = new Set<string>();
   const add = (url: string) => {
-    const key = normalizeClientLink(url);
-    if (key?.startsWith('t.me/+')) keys.add(key);
+    const key = inviteKey(url);
+    if (key) keys.add(key);
   };
   const pattern =
     /(?:^|[\s("'<>[\]])((?:https?:\/\/)?(?:t\.me|telegram\.me|telegram\.dog)\/(?:\+|joinchat\/)[\w-]+\/?|tg:\/\/join\?invite=[\w-]+)(?=[.,!;:]?(?:$|[\s)"'<>\]]))/gi;
@@ -53,8 +61,8 @@ export async function addInviteHistory(
 ) {
   const targets = new Map<string, Placement[]>();
   for (const link of links) {
-    const key = normalizeClientLink(link.url);
-    if (key?.startsWith('t.me/+')) targets.set(key, link.placements);
+    const key = inviteKey(link.url);
+    if (key) targets.set(key, link.placements);
   }
   if (!targets.size) return;
   const ambiguous = await db.telegramAdvertiserLink.groupBy({

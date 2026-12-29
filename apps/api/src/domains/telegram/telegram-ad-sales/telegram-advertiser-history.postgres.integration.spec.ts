@@ -24,7 +24,9 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     const now = new Date('2026-12-28T00:00:00Z');
     const channels = new TelegramAdvertiserChannelsService(
       db as never,
-      { resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId) } as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+      } as never,
       { read: () => Promise.resolve(null) } as never,
     );
     try {

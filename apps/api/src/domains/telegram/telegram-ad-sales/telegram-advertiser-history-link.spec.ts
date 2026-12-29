@@ -13,6 +13,12 @@ describe('historic placement links', () => {
         [{ text: key, url: 'https://example.com' }],
       ]),
     ).toBeNull();
+    expect(
+      historyInvite(null, [[{ url: 'tg://join?invite=AbC_123/extra' }]]),
+    ).toBeNull();
+    expect(
+      historyInvite(null, [[{ url: 'https://t.me/+AbC_123/extra' }]]),
+    ).toBeNull();
     expect(historyInvite(key, [[{ url: 't.me/+Other' }]])).toBeNull();
   });
 });
