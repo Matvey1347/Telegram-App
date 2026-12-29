@@ -49,6 +49,16 @@ export class TelegramChannelPostGroupsController {
     return this.streamResponse.stream(res, { eventPrefix, action });
   }
 
+  /** Posts named in a new group leave their old one, which is an edit of both. */
+  private async requireGroupCreate(
+    userId: string,
+    groups: readonly CreatePostGroupDto[] = [],
+  ) {
+    await this.authorization.require(userId, 'posts.create');
+    if (groups.some((group) => group.postIds?.length))
+      await this.authorization.require(userId, 'posts.editAny');
+  }
+
   @Get('post-groups')
   postGroups(@CurrentUser() user: JwtUser, @Query() query: PostGroupsQueryDto) {
     return this.service.postGroups(user.sub, query);
@@ -59,7 +69,7 @@ export class TelegramChannelPostGroupsController {
     @CurrentUser() user: JwtUser,
     @Body() dto: CreatePostGroupDto,
   ) {
-    await this.authorization.require(user.sub, 'posts.create');
+    await this.requireGroupCreate(user.sub, [dto]);
     return this.service.createPostGroup(user.sub, dto);
   }
 
@@ -69,7 +79,7 @@ export class TelegramChannelPostGroupsController {
     @Body() dto: ImportPostGroupsDto,
     @Res() res: Response,
   ) {
-    await this.authorization.require(user.sub, 'posts.create');
+    await this.requireGroupCreate(user.sub, dto.groups);
     return this.streamBulkAction(
       res,
       (onProgress) => this.service.importPostGroups(user.sub, dto, onProgress),

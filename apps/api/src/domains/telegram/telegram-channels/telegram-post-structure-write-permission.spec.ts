@@ -100,6 +100,31 @@ describe('post structure write permissions', () => {
   });
 });
 
+describe('posts named in a new group', () => {
+  const group = { postIds: ['p1'] };
+  it.each([
+    ['createPostGroup', [group], undefined],
+    [
+      'importPostGroupsStream',
+      [{ groups: [{}, group] }, {}],
+      'importPostGroups',
+    ],
+  ] as const)(
+    '%s also needs the right to edit posts',
+    async (name, args, target) => {
+      const route: Route = [name, args, 'posts.create', target];
+      const type =
+        TelegramChannelPostGroupsController as unknown as ControllerType;
+      const refused = call(route, type, ['posts.create']);
+      await expect(refused.result).rejects.toThrow('posts.editAny');
+      expect(refused.write).not.toHaveBeenCalled();
+      const allowed = call(route, type, ['posts.create', 'posts.editAny']);
+      await allowed.result;
+      expect(allowed.write).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
 describe('unifiedImportPermissions', () => {
   it('asks for the right of every kind of row in the manifest', () => {
     const row = { ref: 'a' };
@@ -109,7 +134,7 @@ describe('unifiedImportPermissions', () => {
         groups: [{ ...row, action: 'CREATE' }],
         hypotheses: [{ ...row, action: 'ARCHIVE' }],
         posts: [{ ...row, action: 'DELETE' }],
-        schedule: [{ action: 'UNSCHEDULE', postId: 'p1' }],
+        schedule: [{ action: 'SCHEDULE', postId: 'p1' }],
       }).sort(),
     ).toEqual([
       'posts.create',
@@ -123,6 +148,12 @@ describe('unifiedImportPermissions', () => {
         delete: { posts: [{ id: 'p' }] },
       }),
     ).toEqual(['posts.deleteAny']);
+    expect(
+      unifiedImportPermissions({
+        version: 1,
+        schedule: [{ action: 'UNSCHEDULE', postId: 'p1' }],
+      }),
+    ).toEqual(['posts.editAny']);
     expect(unifiedImportPermissions({ version: 1 })).toEqual(['posts.editAny']);
   });
 });

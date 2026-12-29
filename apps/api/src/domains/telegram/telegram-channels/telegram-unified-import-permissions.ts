@@ -21,7 +21,9 @@ export function unifiedImportPermissions(
   );
   if (Object.values(manifest.delete ?? {}).some((targets) => targets?.length))
     required.add('posts.deleteAny');
-  if (manifest.schedule?.length) required.add('posts.schedule');
+  for (const { action } of manifest.schedule ?? [])
+    // Taking a post off the schedule returns it to a draft, as `return-to-draft` does.
+    required.add(action === 'UNSCHEDULE' ? 'posts.editAny' : 'posts.schedule');
   // Nothing to apply is still not an action for a member who only reads.
   if (!required.size) required.add('posts.editAny');
   return [...required];
