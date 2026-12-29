@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { TelegramInviteExpiredError } from '@api/telegram/shared/invites/telegram-invite-preview.service';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { savePlacementChannels } from '@api/telegram/shared/imports/telegram-placement-channels';
 import { ApplicationLogsExceptionFilter } from '../../operations/application-logs/application-logs-exception.filter';
@@ -48,7 +49,7 @@ function browserAnswer(error: unknown): unknown {
       !/^\/(e2e_[a-z0-9_]+|telegram_system_qa_ci)$/.test(target.pathname)
     )
       throw new Error('A disposable localhost test database is required');
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
     workspaceId = (

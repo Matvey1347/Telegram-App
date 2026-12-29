@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import type { PrismaService } from '../../../../prisma/prisma.service';
@@ -25,7 +26,7 @@ isolated(
     let prisma: PrismaClient;
     let executor: TelegramLeadAnalysisExecutor;
     beforeAll(async () => {
-      prisma = new PrismaClient({
+      prisma = testPrismaClient({
         adapter: new PrismaPg({ connectionString: url! }),
       });
     });

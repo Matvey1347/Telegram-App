@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { TelegramCrmPeerService } from './telegram-crm-peer.service';
 
@@ -15,7 +16,7 @@ integration('manual CRM peer attachment on PostgreSQL', () => {
 
   beforeAll(async () => {
     if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(connectionString!).hostname)) throw new Error('Requires disposable localhost PostgreSQL');
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: connectionString! }) });
+    prisma = testPrismaClient({ adapter: new PrismaPg({ connectionString: connectionString! }) });
     const workspace = await prisma.workspace.create({ data: { name: marker } });
     const user = await prisma.user.create({ data: { email: `${marker}@example.invalid`, name: marker, passwordHash: marker } });
     const contact = await prisma.telegramAdvertiser.create({ data: { workspaceId: workspace.id, displayName: marker } });

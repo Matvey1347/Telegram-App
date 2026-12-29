@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -20,7 +20,7 @@ const url = process.env.SOURCE_STATE_TEST_DATABASE_URL;
       !/^\/(e2e_[a-z0-9_]+|telegram_system_qa_ci)$/.test(target.pathname)
     )
       throw new Error('A disposable localhost test database is required');
-    const db = new PrismaClient({
+    const db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
     const now = new Date('2026-12-23T01:00:07.514Z');

@@ -28,6 +28,7 @@ export type TrafficAttributionInviteLinkRow = {
   url: string;
   joinedCount: number;
   requestedCount: number;
+  memberLimit: number | null;
   peakAttributedCount: number;
   createdAt: Date;
   telegramCreatedAt?: Date | null;
@@ -188,6 +189,7 @@ export class TelegramChannelTrafficAttributionReadService {
             url: true,
             joinedCount: true,
             requestedCount: true,
+            memberLimit: true,
             peakAttributedCount: true,
             ...(periodReport ? { botRequestTrackingCampaigns: {
               where: { kind: 'BOT', adCampaign: { workspaceId, excludeFromAnalytics: false } },

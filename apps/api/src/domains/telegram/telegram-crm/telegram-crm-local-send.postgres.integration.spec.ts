@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { TelegramCrmManualSendIntentService } from './telegram-crm-manual-send-intent.service';
 import { TelegramCrmManualSendService } from './telegram-crm-manual-send.service';
@@ -23,7 +23,7 @@ integration('local CRM send intent survives a restart', () => {
       TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '7700000001',
       TELEGRAM_LOCAL_CRM_MANUAL_SEND: 'true',
     };
-    const prisma = new PrismaClient({
+    const prisma = testPrismaClient({
       adapter: new PrismaPg({ connectionString: database! }),
     });
     const marker = `ZZ-20133-${randomUUID()}`;
@@ -151,7 +151,7 @@ integration('local CRM send intent survives a restart', () => {
       text: 'test message',
     };
     const connect = () =>
-      new PrismaClient({
+      testPrismaClient({
         adapter: new PrismaPg({ connectionString: database! }),
       });
     const first = connect();

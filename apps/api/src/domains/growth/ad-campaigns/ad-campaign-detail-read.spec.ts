@@ -48,3 +48,26 @@ it.each([false, true])('values detail amounts on the placement date (invite wind
   expect(prepareHistoricalRateSources).toHaveBeenCalledWith('workspace', [placementDate]);
   expect(queryRaw).toHaveBeenCalledTimes(1);
 });
+
+it('measures activation against the joins the card shows, within the member limit', async () => {
+  const row = {
+    id: 'campaign', workspaceId: 'workspace', title: 'Limited', currency: 'USD', price: 18, joinedCount: 627,
+    placementDate: new Date('2026-07-26T08:00:00Z'), createdAt: new Date('2026-07-24T08:00:00Z'),
+    telegramChannel: null, inviteLinks: [{ id: 'invite', joinedCount: 627, memberLimit: 50, requestedCount: 0 }],
+    advertisingChannels: [], advertisingTelegramChannels: [],
+  };
+  const preloadAdmissionViewAnalytics = jest.fn().mockResolvedValue(new Map());
+  const service = new AdCampaignDetailRead(
+    {
+      adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findFirst: async () => row },
+      adCampaignInviteLinkWindow: { findMany: async () => [] },
+      telegramInviteLinkMember: { findMany: async () => [] },
+      $queryRaw: async () => [],
+    } as never,
+    { hasCampaignPromoStorage: async () => true } as never,
+    { preloadAdmissionViewAnalytics } as never,
+    {} as never,
+  );
+  await service.findOne('workspace', 'campaign');
+  expect(preloadAdmissionViewAnalytics.mock.calls[0][3]).toEqual(new Map([['campaign', 50]]));
+});

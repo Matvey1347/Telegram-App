@@ -1,7 +1,7 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { campaignBotRequestShares, withoutBotLinks } from '../../growth/ad-campaigns/bot-request-share';
 import { campaignInviteWindowMetrics } from '../../growth/ad-campaigns/ad-campaign-invite-window-metrics';
-import { loadEffectiveWindowIds } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
+import { COUNTED_LINK_SELECT, loadEffectiveWindowIds } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
 import {
   MIN_BENCHMARK_PEERS,
   evaluateCreativeFromCampaigns,
@@ -41,18 +41,7 @@ export async function creativeVerdicts(
       retention7d: true,
       startedAt: true,
       placementDate: true,
-      inviteLinks: {
-        select: {
-          id: true,
-          joinedCount: true,
-          requestedCount: true,
-          joinedObserved: true,
-          requestedObserved: true,
-          joinedObservedAt: true,
-          requestedObservedAt: true,
-          lastSyncedAt: true,
-        },
-      },
+      inviteLinks: { select: COUNTED_LINK_SELECT },
       inviteLinkWindows: {
         select: {
           id: true,

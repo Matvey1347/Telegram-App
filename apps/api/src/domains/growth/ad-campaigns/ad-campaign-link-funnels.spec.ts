@@ -14,6 +14,7 @@ const link = (id: string, joinedCount: number, requestedCount: number) => ({
   name: `link ${id}`,
   joinedCount,
   requestedCount,
+  memberLimit: null,
   lastSyncedAt: NOW,
 });
 const campaign = {

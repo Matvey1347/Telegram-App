@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { loadCampaignUnsubscribes } from './ad-campaign-unsubscribes';
 
 const connectionString = process.env.INVITE_LINKS_TEST_DATABASE_URL;
@@ -16,7 +17,7 @@ integration('campaign unsubscribes in PostgreSQL', () => {
     const target = new URL(connectionString!);
     if (!['localhost', '127.0.0.1', '[::1]'].includes(target.hostname))
       throw new Error('Local invite links database only');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
   beforeEach(async () => {
     workspaceId = (await db.workspace.create({ data: { name: 'Unsubscribes QA', primaryCurrency: 'UAH', secondaryCurrency: 'UAH' } })).id;

@@ -62,4 +62,25 @@ describe('creativeVerdicts', () => {
     // 100 joined of 100 own applications; the 900 of the bot link are not the ad's own.
     expect(result.get('creative')?.verdict).toBe('good');
   });
+
+  it('caps the joins of a link at its member limit, as the campaign card does', async () => {
+    const link = { id: 'link', joinedCount: 100, requestedCount: 100, lastSyncedAt: new Date(), memberLimit: 10 };
+    const campaign = {
+      id: 'ad1', workspaceCreativeId: 'creative', telegramChannelId: 'channel', telegramChannel: { title: 'Channel' },
+      price: 10, currency: 'USD', sourcePostViews: 2000, joinedCount: 100, retention7d: null, inviteLinkWindows: [],
+    };
+    // Like Prisma: only the selected link fields come back.
+    const findMany = async ({ select }: { select: { inviteLinks: { select: Record<string, boolean> } } }) => [{
+      ...campaign,
+      inviteLinks: [Object.fromEntries(Object.entries(link).filter(([key]) => select.inviteLinks.select[key]))],
+    }];
+    const prisma = {
+      adCampaign: { findMany, groupBy: async () => [] },
+      adCampaignBotInviteLink: { findMany: async () => [] },
+    };
+    jest.spyOn(botShare, 'campaignBotRequestShares').mockResolvedValue({ shares: new Map(), botLinkIds: new Set() });
+    const result = await creativeVerdicts(prisma as never, 'workspace', ['creative']);
+    // 10 of 110 applications joined, not 100 of 200.
+    expect(result.get('creative')?.verdict).toBe('bad');
+  });
 });

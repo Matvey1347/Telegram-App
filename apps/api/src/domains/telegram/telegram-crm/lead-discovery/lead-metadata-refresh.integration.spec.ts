@@ -1,5 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../../prisma/prisma.service';
 import { TelegramLeadPolicy } from './lead-policy.service';
 import { TelegramLeadIngestService } from './lead-ingest.service';
@@ -8,7 +8,7 @@ import { prefilterLeadPost } from './lead-prefilter';
 const url = process.env.LEAD_METADATA_TEST_DATABASE_URL;
 (url ? describe : describe.skip)('metadata refresh with PostgreSQL', () => {
   it('reopens existing incomplete evidence without invoking AI or losing the old queue record', async () => {
-    const prisma = new PrismaClient({
+    const prisma = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
     try {

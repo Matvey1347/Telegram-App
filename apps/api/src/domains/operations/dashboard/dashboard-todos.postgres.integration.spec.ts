@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { type Prisma, PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { DashboardTodo } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
@@ -32,7 +33,7 @@ integration('dashboard to-do list in PostgreSQL', () => {
       )
     )
       throw new Error('Local dashboard database only');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
     const stamp = `todos-${Date.now()}`;
     ({ id: userId } = await db.user.create({
       data: { email: `${stamp}@example.test`, passwordHash: 'x', name: 'QA' },
