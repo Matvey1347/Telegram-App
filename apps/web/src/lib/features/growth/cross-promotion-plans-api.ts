@@ -23,6 +23,8 @@ export const crossPromotionPlanKeys = {
 };
 
 export const crossPromotionPlansApi = {
+  dismissPending: async (planId: string, pendingId: string, successMessage: string) =>
+    (await api.post<CrossPromotionPlan>(`${basePath}/${encodeURIComponent(planId)}/pending-placements/${encodeURIComponent(pendingId)}/dismiss`, undefined, withFeedback({ feedback: { successMessage } }))).data,
   listAll: async () => (await api.get<CrossPromotionPlan[]>(basePath)).data,
   get: async (id: string) => (await api.get<CrossPromotionPlan>(`${basePath}/${encodeURIComponent(id)}`)).data,
   list: async (kind: CrossPromotionPlanKind) =>
