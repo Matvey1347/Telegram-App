@@ -13,8 +13,10 @@ export type DealAccess = { edit: boolean; pay: boolean; remove: boolean };
  */
 export function dealAccess(access: Pick<EffectiveWorkspaceAccess, "isOwner" | "permissionKeys"> | null | undefined, own: boolean): DealAccess {
   const edit = workspaceCan(access, "adSales.sales.editOwn", "adSales.sales.editAny");
-  return { edit, pay: edit && workspaceCan(access, "adSales.sales.registerPayment"),
-    remove: workspaceCan(access, "adSales.sales.deleteAny") || own && workspaceCan(access, "adSales.sales.deleteOwn") };
+  // Deleting a deal takes its payments along, so the server asks for the money right here too.
+  const money = workspaceCan(access, "adSales.sales.registerPayment");
+  return { edit, pay: edit && money,
+    remove: money && (workspaceCan(access, "adSales.sales.deleteAny") || own && workspaceCan(access, "adSales.sales.deleteOwn")) };
 }
 
 /** What this member may do on the deals page: start a sale, record paid leads, and act on each listed deal. */

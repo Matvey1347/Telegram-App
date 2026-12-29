@@ -28,12 +28,18 @@ describe("useDealListAccess", () => {
     expect(select).not.toHaveBeenCalled();
   });
 
-  it("lets the seller sell and delete only their own deals", async () => {
-    auth.access = preset("seller");
-    const result = read();
-    expect(result.current.create).toBe(true);
-    await waitFor(() => expect(result.current.forSale({ assignedMemberId: "me" }).remove).toBe(true));
-    expect(result.current.forSale({ assignedMemberId: "other" }).remove).toBe(false);
+  it("lets the seller sell; a deal with its money is deleted only with the payment right, and only an own one", async () => {
+    const seller = preset("seller");
+    auth.access = seller;
+    const plain = read();
+    expect(plain.current.create).toBe(true);
+    await waitFor(() => expect(select).toHaveBeenCalled());
+    expect(plain.current.forSale({ assignedMemberId: "me" })).toEqual({ edit: true, pay: false, remove: false });
+
+    auth.access = { ...seller, permissionKeys: [...seller.permissionKeys, "adSales.sales.registerPayment"] };
+    const paid = read();
+    await waitFor(() => expect(paid.current.forSale({ assignedMemberId: "me" }).remove).toBe(true));
+    expect(paid.current.forSale({ assignedMemberId: "other" }).remove).toBe(false);
   });
 
   it("gives the owner everything", () => {
