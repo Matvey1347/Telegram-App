@@ -234,7 +234,7 @@ export function PublicationSchedulesModal({
         ) : undefined}
         headerAction={v2 && !editorOpen ? (
           <Button type="button" onClick={startNew} aria-label={say("publicationSchedules.new")}>
-            <Plus size={16} /> <span className="hidden sm:inline">{say("publicationSchedules.new")}</span>
+            <Plus size={16} /> <span>{say("publicationSchedules.new")}</span>
           </Button>
         ) : undefined}
       >
