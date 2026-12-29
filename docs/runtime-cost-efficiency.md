@@ -1,5 +1,14 @@
 # Runtime cost efficiency
 
+### Missing future native schedule recovery (R20179)
+
+Only an explicit per-post request reads Telegram: one original-sender queue,
+one exact scheduled-ID lookup, and one bounded history read with a second queue
+read (up to 500 history messages). Bot permission checks use the existing
+conversion preflight. The serializable update adds set-based ownership reads for
+the IDs returned and one post update; unclear or incomplete evidence writes
+nothing. There is no timer, idle polling or work in the publication lane.
+
 ### Workspace job recovery during deployment (task 10044)
 
 Each API process with registered job kinds checks the queue once a minute for

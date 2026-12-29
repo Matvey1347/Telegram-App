@@ -29,6 +29,7 @@ export function ManagedPostsImportSource({
   content,
   fileName,
   disabled,
+  locked = false,
   onContent,
   onFile,
   onClear,
@@ -39,6 +40,8 @@ export function ManagedPostsImportSource({
   content: string;
   fileName: string | null;
   disabled: boolean;
+  /** The text cannot be edited, but another file may take its place. */
+  locked?: boolean;
   onContent: (content: string) => void;
   onFile: (file: File) => void;
   onClear: () => void;
@@ -134,6 +137,7 @@ export function ManagedPostsImportSource({
               onPaste={paste}
               rows={7}
               disabled={disabled}
+              readOnly={locked}
               aria-label={t("telegram.posts.import.data")}
               placeholder={showEmptyEditor ? t("telegram.posts.import.pasteJson") : undefined}
               spellCheck={showEmptyEditor ? false : undefined}
