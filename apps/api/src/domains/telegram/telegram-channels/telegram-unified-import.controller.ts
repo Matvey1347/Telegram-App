@@ -14,7 +14,9 @@ import {
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramUnifiedImportDto } from './telegram-unified-import.dto';
+import { unifiedImportPermissions } from './telegram-unified-import-permissions';
 import { TelegramUnifiedImportService } from './telegram-unified-import.service';
 
 @UseGuards(JwtAuthGuard)
@@ -23,6 +25,7 @@ export class TelegramUnifiedImportController {
   constructor(
     private readonly service: TelegramUnifiedImportService,
     private readonly streams: StreamResponseService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   @Post('preview')
@@ -35,13 +38,15 @@ export class TelegramUnifiedImportController {
   }
 
   @Post('apply-stream')
-  applyStream(
+  async applyStream(
     @CurrentUser() user: JwtUser,
     @Param('channelId') channelId: string,
     @Headers('x-manifest-hash') manifestHash: string,
     @Body() dto: TelegramUnifiedImportDto,
     @Res() response: Response,
   ) {
+    for (const permission of unifiedImportPermissions(dto))
+      await this.authorization.require(user.sub, permission);
     return this.streams.stream(response, {
       eventPrefix: 'telegram_channel.unified_import.apply',
       action: (onProgress, signal) =>

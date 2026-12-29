@@ -79,14 +79,14 @@ export function Money({ model, saleWindow }: { model: FinanceOverview } & Intern
   };
   return <div className={styles.page}>
     <PageHeader title={title} action={ledger && <>
-      <AddButton label={t("common.add")} onClick={() => setOpened("cash")} />
+      {model.can.canCreate && <AddButton label={t("common.add")} onClick={() => setOpened("cash")} />}
       <button type="button" className="nx-more grid place-items-center" aria-haspopup="dialog"
         aria-label={t("common.filters")} title={t("common.filters")} onClick={() => setOpened("more")}>
         <SlidersHorizontal size={20} aria-hidden />
       </button>
     </>} />
     <SectionTabs label={title}
-      action={tab === "accounts" && model.accountScope !== "archived" &&
+      action={tab === "accounts" && model.accountScope !== "archived" && model.can.canCreate &&
         <AddButton label={t("money.createAccount")} onClick={() => setEditor({ kind: "account" })} />}
       tabs={TABS.map((id, i) => ({ id, label: names[i], active: id === tab, onSelect: () => switchTo(id) }))} />
     {tab === "accounts" && <BalanceHero scope={model.accountScope} />}
