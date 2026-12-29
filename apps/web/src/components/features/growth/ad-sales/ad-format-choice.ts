@@ -11,7 +11,7 @@ const feedName = (feed: number | null) => feed === null ? PERMANENT_AD_FORMAT_NA
 /** The formats to choose from: the channel's own first, then the feeds it has no format for. `channelIds` are shown even without a price list. */
 export function withEveryFeed(productsByChannelId: Record<string, TelegramAdProduct[]>, currencyOf: (channelId: string) => string, channelIds: string[] = []) {
   return Object.fromEntries([...new Set([...Object.keys(productsByChannelId), ...channelIds])].map((channelId) => {
-    const products = productsByChannelId[channelId] ?? [];
+    const products = (productsByChannelId[channelId] ?? []).filter((product) => product.isActive !== false);
     const missing = [...AD_FEED_HOURS, null].filter((feed) => !products.some((product) => product.name.trim() === feedName(feed)));
     return [channelId, [...products, ...missing.map((feed, index): TelegramAdProduct => ({
       id: feedId(feed), workspaceId: products[0]?.workspaceId ?? "", telegramChannelId: channelId, name: feedName(feed), description: null,

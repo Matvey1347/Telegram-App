@@ -43,6 +43,16 @@ it("keeps one hour on top until another time is chosen, and leaves time and pric
     scheduledAt: "2030-03-01T10:00:00.000Z", agreedPrice: 10 })]));
 });
 
+it("keeps a sold inactive format selected while allowing its top time to change", async () => {
+  // The format no longer appears in the channel's active price list.
+  const { saved } = open({ telegramAdProductId: "retired", feedDurationHoursSnapshot: 72 });
+  expect(chosen()).toEqual(["1/72"]);
+  fireEvent.click(button("Edit"));
+  fireEvent.click(button("2 h"));
+  fireEvent.click(button("Save changes"));
+  await waitFor(() => expect(saved()).toEqual([expect.objectContaining({ telegramAdProductId: "retired", topDurationMinutes: 120 })]));
+});
+
 it("shows a deal sold as 2/48 and takes it back to one hour", async () => {
   const { saved } = open({ topDurationMinutesSnapshot: 120 });
   expect(chosen()).toEqual(["2/48"]);
