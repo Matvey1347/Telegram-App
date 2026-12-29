@@ -23,13 +23,17 @@ export function EntityIcon(props: Pick<ComponentProps<typeof IconAvatar>, "icon"
   return <span aria-hidden className="flex shrink-0"><IconAvatar {...props} decorative bordered={false} className="!bg-transparent !text-[22px] !leading-none" /></span>;
 }
 
-/** One line of a window: opens something further. */
+/** One line of a window: opens something further, or only shows without `onClick`. */
 export function WindowRow({ icon, title, caption, value, disabled, onClick }: {
-  icon?: ReactNode; title: ReactNode; caption?: ReactNode; value?: ReactNode; disabled?: boolean; onClick: () => void;
+  icon?: ReactNode; title: ReactNode; caption?: ReactNode; value?: ReactNode; disabled?: boolean; onClick?: () => void;
 }) {
-  return <button type="button" className={styles.row} disabled={disabled} onClick={onClick}>
+  const body = <>
     {icon}
     <span className="min-w-0 flex-1">{title}{caption && <span className={styles.caption}>{caption}</span>}</span>
+  </>;
+  if (!onClick) return <div className={styles.row}>{body}{value}</div>;
+  return <button type="button" className={styles.row} disabled={disabled} onClick={onClick}>
+    {body}
     {value ?? <ChevronRight size={16} aria-hidden className="shrink-0 text-neutral-500" />}
   </button>;
 }

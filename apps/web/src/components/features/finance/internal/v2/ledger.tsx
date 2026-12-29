@@ -25,8 +25,8 @@ function Operation({ item, model: m, onClose }: { item: Transaction; model: Fina
   const edit = (caption: string) => ({ caption, onClick: () => m.setEditor({ kind: "transaction" as const, item }) });
   return <Detail onClose={onClose} title={t("money.operation")}
     // A payment is changed and deleted in its deal; here only its note.
-    remove={payment ? undefined : { label: t("money.deleteOperation"), onClick: () => m.setDeleting({ kind: "transaction", item }) }}
-    edit={!payment ? edit(t("money.operationParts")) : linkedAdSaleEditable(payment) ? edit(t("money.paymentNote")) : undefined}>
+    remove={payment || !m.can.canDelete ? undefined : { label: t("money.deleteOperation"), onClick: () => m.setDeleting({ kind: "transaction", item }) }}
+    edit={!m.can.canEdit ? undefined : !payment ? edit(t("money.operationParts")) : linkedAdSaleEditable(payment) ? edit(t("money.paymentNote")) : undefined}>
     <div className="pt-1 pb-4 text-center">
       <strong className={"flex items-center justify-center gap-1 text-4xl font-bold tracking-[-.04em]" + (item.type === "income" ? " text-emerald-300" : "")}>
         <Direction kind={item.type} label={t(`money.${item.type}`)} />

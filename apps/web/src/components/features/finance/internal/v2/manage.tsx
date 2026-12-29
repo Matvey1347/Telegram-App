@@ -43,9 +43,9 @@ export function Accounts({ model: m, onOperations }: { model: FinanceOverview; o
     <AccountList key={scope} items={items} complete={(accounts.data?.pagination.totalPages ?? 1) <= 1} onOpen={choose} />
     {accounts.data && <FinancePagination data={accounts.data.pagination} loading={accounts.isFetching} state={m.accountPage} setState={m.setAccountPage} />}
     {chosen && <Detail title={accountDisplayName(chosen)} onClose={() => choose(undefined)}
-      remove={!chosen.isActive ? { label: t("money.restore"), onClick: () => m.restoreAccount.mutate(chosen.id) }
+      remove={!m.can.canEdit ? undefined : !chosen.isActive ? { label: t("money.restore"), onClick: () => m.restoreAccount.mutate(chosen.id) }
         : { label: t("money.archive"), onClick: () => m.archiveAccount.mutate(chosen.id) }}
-      edit={{ caption: t("money.accountParts"), onClick: () => m.setEditor({ kind: "account", item: chosen }) }}>
+      edit={m.can.canEdit ? { caption: t("money.accountParts"), onClick: () => m.setEditor({ kind: "account", item: chosen }) } : undefined}>
       <Figures rows={[[t("money.balance"), balance ? <span className={Number(balance.amount) < 0 ? "text-rose-300" : ""}><Amount money={balance} /></span> : "—"]]} />
       <WindowRow title={t("money.accountOperations")} value={chosen.transactionStats?.count} onClick={() => onOperations(chosen)} />
     </Detail>}
@@ -72,10 +72,10 @@ export function TransfersWindow({ model: m, onClose }: Props) {
       caption={facts(item)} disabled={transfers.isPlaceholderData} onClick={() => choose(item)} />)}
     {transfers.data && <FinancePagination data={transfers.data.pagination} loading={transfers.isFetching}
       state={m.transferPage} setState={m.setTransferPage} />}
-    <div className="mt-3"><WindowRow icon={plus} title={t("money.newTransfer")} onClick={() => m.setEditor({ kind: "transfer" })} /></div>
+    {m.can.canCreate && <div className="mt-3"><WindowRow icon={plus} title={t("money.newTransfer")} onClick={() => m.setEditor({ kind: "transfer" })} /></div>}
     {chosen && <Detail title={t("money.transfer")} onClose={() => choose(undefined)}
-      remove={{ label: t("money.deleteTransfer"), onClick: () => m.setDeleting({ kind: "transfer", item: chosen }) }}
-      edit={{ caption: t("money.transferParts"), onClick: () => m.setEditor({ kind: "transfer", item: chosen }) }}>
+      remove={m.can.canDelete ? { label: t("money.deleteTransfer"), onClick: () => m.setDeleting({ kind: "transfer", item: chosen }) } : undefined}
+      edit={m.can.canEdit ? { caption: t("money.transferParts"), onClick: () => m.setEditor({ kind: "transfer", item: chosen }) } : undefined}>
       <p className="py-2 text-center font-[640] wrap-anywhere">{names(chosen)}<span className={styles.caption + " justify-center"}>{facts(chosen)}</span></p>
     </Detail>}
   </Window>;
@@ -87,16 +87,17 @@ export function Categories({ model: m }: { model: FinanceOverview }) {
   const { categoryType: type, setCategoryType: select } = m;
   const groups = [["expense", t("money.expenses")], ["income", t("money.incomes")]] as const;
   const items = (m.categories ?? []).filter(item => item.type === type);
+  const manages = m.can.canManageCategories;
   const edit = (item: TransactionCategory) => m.setEditor({ kind: "category", item });
   return <>
     <section aria-label={type === "expense" ? t("money.expenses") : t("money.incomes")}>
       <SectionTabs label={t("money.categories")} tabs={groups.map(([id, label]) => ({
         id, label, active: id === type, onSelect: () => select(id),
-      }))} action={<AddButton label={t("common.add")} onClick={() => {
+      }))} action={manages && <AddButton label={t("common.add")} onClick={() => {
         m.setEditor({ kind: "category" });
       }} />} />
       <State query={m.currentCategories} empty={!items.length} />
-      {items.map(item => <WindowRow key={item.id} title={categoryName(item, t)} onClick={() => item.isSystem ? edit(item) : choose(item)}
+      {items.map(item => <WindowRow key={item.id} title={categoryName(item, t)} onClick={manages ? () => item.isSystem ? edit(item) : choose(item) : undefined}
         icon={<EntityIcon label={categoryName(item, t)} icon={item.iconPresentation} />}
         value={item.isSystem ? <span className="rounded-full border border-neutral-600 px-2 py-0.5 text-xs font-medium">{t("money.system")}</span> : undefined} />)}
     </section>

@@ -2,7 +2,7 @@ import "@/components/ui/v2/dialog-test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render as renderPlain, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as renderPlain, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { useCreateRequest } from "@/hooks/use-create-request";
@@ -12,8 +12,9 @@ import ruCommon from "@/i18n/locales/ru/common";
 import { I18nProvider } from "@/providers/i18n-provider";
 import styles from "./money.module.css";
 
-vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
-vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { primaryCurrency: "USD" } }) }));
+const session = vi.hoisted(() => ({ design: "v2", access: { isOwner: true, permissionKeys: [] as string[] } }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: session.design } }) }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { primaryCurrency: "USD", access: session.access } }) }));
 vi.mock("@/hooks/use-create-request", () => ({ useCreateRequest: vi.fn() }));
 const { pushToast } = vi.hoisted(() => ({ pushToast: vi.fn() }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast }) }));
@@ -24,7 +25,7 @@ vi.mock("@/lib/api", () => {
   const transfer = { id: "transfer", fromAccount: archived, toAccount: account, fromAccountId: "old",
     toAccountId: "bank", fromCurrency: "USD", toCurrency: "USD", fromAmount: 100, toAmount: 100,
     date: "2026-01-03", description: "Move funds" };
-  const payment = { saleId: "a b", saleTitle: "Sale invoice", kind: "payment", status: "ACTIVE", paidAt: "2026-01-03" };
+  const payment = { saleId: "a b", saleTitle: "Sale invoice", kind: "payment", status: "ACTIVE", paidAt: "2026-01-03", allocations: [] };
   const receipts = [payment, { ...payment, saleTitle: "Void invoice", status: "VOIDED" },
     { ...payment, saleTitle: "Refund", kind: "reversal", status: "VOIDED", paidAt: "2026-01-01" },
     { ...payment, saleTitle: "Mismatch", paidAt: "2026-01-02" }];
@@ -51,6 +52,8 @@ vi.mock("@/lib/api", () => {
 
 afterEach(() => {
   dealGone = false;
+  session.design = "v2";
+  session.access = { isOwner: true, permissionKeys: [] };
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
@@ -485,4 +488,51 @@ it.each([["Income", "Income"], ["Expenses", "Expense"]])("shows the type of the 
   fireEvent.click(within(screen.getByRole("region", { name: tab })).getByRole("button", { name: "Add" }));
   const dialog = await screen.findByRole("dialog", { name: "Create category" });
   expect(within(dialog).getByRole("button", { name: "Type" })).toHaveTextContent(type);
+});
+
+/** What an investor holds: numbers only. */
+const investor = () => { session.access = { isOwner: false, permissionKeys: ["finance.view"] }; };
+const WRITES = /^(Add$|Create account|Edit|Archive$|Restore$|New transfer|Delete|Actions for)/;
+const noWrites = () => expect(screen.queryAllByRole("button", { name: WRITES }).map(button => button.textContent)).toEqual([]);
+
+it("shows an investor accounts, operations, categories and transfers without a single money action", async () => {
+  investor();
+  openMoney();
+  fireEvent.click(await screen.findByText("Bank"));
+  expect(screen.getByRole("button", { name: /^Account operations/ })).toBeInTheDocument();
+  noWrites();
+  fireEvent.click(screen.getByRole("button", { name: /^Account operations/ }));
+  fireEvent.click(await screen.findByText("Manual income"));
+  expect(screen.getByRole("dialog", { name: "Operation" })).toBeInTheDocument();
+  noWrites();
+});
+
+it.each([["categories", "expense"], ["transfers", "Archived → Bank"]])("shows an investor no actions in %s", async (hash, row) => {
+  investor();
+  openMoney(hash);
+  const line = (await screen.findAllByText(row))[0];
+  noWrites();
+  fireEvent.click(line);
+  noWrites();
+});
+
+it("opens no recording window for an investor who follows a create link", () => {
+  investor();
+  openMoney();
+  act(() => vi.mocked(useCreateRequest).mock.lastCall![1]("finance", null));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("shows an investor no actions on the classic page and keeps them for the owner", async () => {
+  session.design = "classic";
+  investor();
+  openMoney();
+  await screen.findByText("Manual income");
+  expect(screen.queryByRole("button", { name: /Actions for|^Create|Edit transaction|View transaction details/ })).not.toBeInTheDocument();
+  cleanup();
+  session.access = { isOwner: true, permissionKeys: [] };
+  openMoney();
+  await screen.findByText("Manual income");
+  expect(screen.getAllByRole("button", { name: /Actions for/ }).length).toBeGreaterThan(0);
+  expect(screen.getAllByRole("button", { name: /^Create/ })).toHaveLength(4);
 });

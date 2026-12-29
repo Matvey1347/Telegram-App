@@ -16,16 +16,18 @@ export function FinanceActionMenu({
   destructive = true,
 }: {
   label: string;
-  onEdit: () => void;
+  /** Left out handlers hide the action (the member lacks the right). */
+  onEdit?: () => void;
   onDelete?: () => void;
   destructiveActionLabel?: string;
   destructiveActionIcon?: LucideIcon;
   destructive?: boolean;
 }) {
   const tx = useUiText();
+  if (!onEdit && !onDelete) return null;
   return (
     <TelegramCardActionsMenu label={tx("Actions for {label}", { label })}>
-      <TelegramCardMenuAction label={tx("Edit")} icon={<Pencil size={16} />} onClick={onEdit} />
+      {onEdit ? <TelegramCardMenuAction label={tx("Edit")} icon={<Pencil size={16} />} onClick={onEdit} /> : null}
       {onDelete ? (
         <TelegramCardMenuAction
           danger={destructive}
