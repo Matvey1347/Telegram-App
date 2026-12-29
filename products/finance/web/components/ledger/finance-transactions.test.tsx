@@ -53,6 +53,19 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe("FinanceTransactions receipt detail", () => {
+  it("explains why deletion is temporarily unavailable during an import", async () => {
+    vi.mocked(consumerFinanceApi.transactions).mockResolvedValue({ items: [{
+      id: "tx-1", accountId: "account-1", type: "EXPENSE", purpose: "ORDINARY",
+      amount: "5", currency: "USD", occurredAt: "2026-09-01T00:00:00.000Z", description: "Coffee",
+    }], nextCursor: null });
+    vi.mocked(consumerFinanceApi.deleteTransaction).mockRejectedValue({
+      isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } },
+    });
+    renderTransactions("browser");
+    fireEvent.click(await screen.findByRole("button", { name: "Delete transaction" }));
+    expect(await screen.findByText("Import is in progress. Please try again in a minute.")).toBeInTheDocument();
+  });
+
   it("keeps undo available and explains an ongoing import", async () => {
     vi.mocked(consumerFinanceApi.transactions).mockResolvedValue({ items: [{
       id: "tx-1", accountId: "account-1", type: "EXPENSE", purpose: "ORDINARY",

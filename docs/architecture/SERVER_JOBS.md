@@ -1053,6 +1053,20 @@ guard: после проверки входа, до проверки тела з
     - 12г (сделано): `POST :id/publish-now-stream` отвечает 410 с указанием
       на `publish-now-jobs`; `replaceAndPublishNow` сервиса и его тесты
       удалены.
+    - 12д (сделано): `POST
+      /cross-promotion-plans/:id/publications/:publicationId/publish-now-jobs`
+      (202, те же права) — один пост партнёра. Вид
+      `cross_promotion.publish_publication_now` хранит в `payload` форму,
+      урезанную до этого поста (времена — момент допуска), прежнее содержимое и
+      ID удаляемых постов. Он удаляет только их (`removeLinkedPosts`, общий с
+      перепланированием) и отдаёт работу обработчику `CrossPromotionScheduleJob` в
+      режиме `PUBLISH_NOW` с записями `publicationStore`: идущая ВП играет
+      роль черновика, соседние посты партнёров не читаются и не меняются. План не
+      переходит в `RESCHEDULING`; когда хотя бы один канал получил пост, он `ACTIVE`.
+      Если пост партнёра с тех пор изменил кто-то другой, задание ничего не
+      удаляет: `CROSS_PROMOTION_PUBLICATION_UPDATE_SUPERSEDED`.
+    - 12е: web («Опубликовать сейчас» у одного поста партнёра) и отказ 410
+      старого `…/publications/:publicationId/publish-now-stream`.
 13. **ВП: обновление поста партнёра.** Идёт срезами:
     - 13а (сделано): `POST
       /cross-promotion-plans/:id/publication-update-jobs?publicationId=…`
