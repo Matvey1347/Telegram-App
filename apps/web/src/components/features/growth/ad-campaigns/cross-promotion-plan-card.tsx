@@ -25,6 +25,7 @@ export function CrossPromotionPlanCard({
   sendingToBot,
   onOpenPromo,
   onDismissPending,
+  onCompletePending,
   v2 = false,
 }: {
   plan: CrossPromotionPlan;
@@ -35,6 +36,7 @@ export function CrossPromotionPlanCard({
   sendingToBot?: boolean;
   onOpenPromo?: (promoId: string) => void;
   onDismissPending?: (pending: CrossPromotionPendingPlacement) => void;
+  onCompletePending?: (pending: CrossPromotionPendingPlacement) => void;
   v2?: boolean;
 }) {
   const tx = useUiText();
@@ -167,7 +169,10 @@ export function CrossPromotionPlanCard({
             const label = pendingPlacementLabel(plan, item, tx, workspaceTimezone);
             return <div key={item.id} className="mt-1 flex flex-wrap items-center justify-between gap-2 text-neutral-300">
               <span>{label}</span>
-              <button type="button" disabled={Boolean(plan.activeJob)} className="pointer-events-auto rounded text-amber-200 underline focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50" aria-label={`${tx("No longer needed")}: ${label}`} onClick={() => onDismissPending(item)}>{tx("No longer needed")}</button>
+              <span className="pointer-events-auto flex flex-wrap gap-3">
+                {item.side === "MINE" && onCompletePending && <button type="button" disabled={Boolean(plan.activeJob || (plan.additionInterrupted && plan.recoveryPendingId !== item.id))} className="rounded text-sky-200 underline focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50" aria-label={`${tx("Add post")}: ${label}`} onClick={() => onCompletePending(item)}>{tx("Add post")}</button>}
+                <button type="button" disabled={Boolean(plan.activeJob)} className="rounded text-amber-200 underline focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50" aria-label={`${tx("No longer needed")}: ${label}`} onClick={() => onDismissPending(item)}>{tx("No longer needed")}</button>
+              </span>
             </div>;
           }) : null}
         </div>
@@ -175,7 +180,9 @@ export function CrossPromotionPlanCard({
 
       {plan.additionInterrupted ? (
         <p role="alert" className="pointer-events-none relative mx-4 mt-3 rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-xs text-amber-200">
-          {i18n?.t("ads.vp_addition_interrupted") ?? tx("Adding the partner post was interrupted. The post may have been sent to Telegram. Check Telegram before retrying; retry is unavailable until reconciliation.")}
+          {plan.recoveryPendingId && pending.some((item) => item.id === plan.recoveryPendingId)
+            ? tx("The addition was interrupted. Check the post and time before retrying this publication.")
+            : i18n?.t("ads.vp_addition_interrupted") ?? tx("Adding the partner post was interrupted. The post may have been sent to Telegram. Check Telegram before retrying; retry is unavailable until reconciliation.")}
         </p>
       ) : plan.activeJob ? (
         <WorkspaceJobProgress summary={plan.activeJob} className="pointer-events-none relative mx-4 mt-3" />

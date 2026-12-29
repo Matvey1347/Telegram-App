@@ -46,7 +46,13 @@ async function readAdvertisedLinks(
   if (!advertisers.length) return new Map();
   // Archived links too: an older deal still leads to the channel the link belonged to.
   const links = await db.telegramAdvertiserLink.findMany({
-    where: { workspaceId, advertiserId: { in: advertisers } },
+    where: {
+      workspaceId,
+      OR: [
+        { advertiserId: { in: advertisers } },
+        { id: { in: placements.flatMap((row) => row.advertiserLinkId ?? []) } },
+      ],
+    },
     select: {
       id: true,
       advertiserId: true,
@@ -60,7 +66,10 @@ async function readAdvertisedLinks(
     const own = links.filter(
       (link) => link.advertiserId === placement.sale.advertiserId,
     );
-    let matched = own.filter((link) => link.id === placement.advertiserLinkId);
+    // Checkout has already checked this choice, including the buyer's other CRM cards.
+    let matched = links.filter(
+      (link) => link.id === placement.advertiserLinkId,
+    );
     const post = (row: { workspaceId: string } | null) =>
       row?.workspaceId === workspaceId
         ? { ...row, workspaceId: undefined }

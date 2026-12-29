@@ -70,6 +70,19 @@ describe('the channel a deal per request advertises (#228)', () => {
     expect(await read(placement(over))).toBe('Mirror');
   });
 
+  it('keeps the explicit link from a related card ahead of text matches', async () => {
+    const row = placement({
+      advertiserLinkId: '2',
+      managedPost: post('t.me/one'),
+    });
+    expect(
+      await read(row, [
+        link('1', 't.me/one', 'Other'),
+        link('2', 't.me/two', 'Selected', 'peer'),
+      ]),
+    ).toBe('Selected');
+  });
+
   it('is not named for an unsaved link, another client’s one or a foreign post', async () => {
     const managedPost = post('https://t.me/+AbC_1-x');
     // The post was edited to lead elsewhere: the deal's old copy says nothing.

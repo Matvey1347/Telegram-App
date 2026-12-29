@@ -1,5 +1,5 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { campaignBotRequestShares } from '../../growth/ad-campaigns/bot-request-share';
+import { campaignBotRequestShares, withoutBotLinks } from '../../growth/ad-campaigns/bot-request-share';
 import { campaignInviteWindowMetrics } from '../../growth/ad-campaigns/ad-campaign-invite-window-metrics';
 import { COUNTED_LINK_SELECT, loadEffectiveWindowIds } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
 import {
@@ -55,7 +55,7 @@ export async function creativeVerdicts(
       },
     },
   });
-  const botShares = await campaignBotRequestShares(prisma, workspaceId, campaigns.map((c) => c.id));
+  const bot = await campaignBotRequestShares(prisma, workspaceId, campaigns.map((c) => c.id));
   type Funnel = Parameters<typeof evaluateCreativeFromCampaigns>[0][number];
   const byCreative = new Map<string, Array<Funnel & { retention7d: number | null; channelId: string; channelTitle: string }>>();
   const effective = await loadEffectiveWindowIds(
@@ -65,7 +65,7 @@ export async function creativeVerdicts(
   for (const row of campaigns) {
     if (!row.workspaceCreativeId) continue;
     const counts = campaignInviteWindowMetrics(
-      row.inviteLinks,
+      withoutBotLinks(row.inviteLinks, bot.botLinkIds),
       row.inviteLinkWindows.filter((window) => effective.has(window.id)),
       row.startedAt ?? row.placementDate,
     );
@@ -79,7 +79,7 @@ export async function creativeVerdicts(
       currency: row.currency,
       views: row.sourcePostViews ?? null,
       retention7d: retentionShare(row.retention7d),
-      requests: totalApplications(counts.pending == null ? null : counts.pending + (botShares.get(row.id) ?? 0), subscribers),
+      requests: totalApplications(counts.pending == null ? null : counts.pending + (bot.shares.get(row.id) ?? 0), subscribers),
       subscribers,
     });
     byCreative.set(row.workspaceCreativeId, list);

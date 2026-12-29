@@ -5,8 +5,69 @@ import { liveLink } from './telegram-advertiser-link-values';
 
 type Links = Pick<
   PrismaClient | Prisma.TransactionClient,
-  'telegramAdvertiserLink'
+  'telegramAdvertiserLink' | 'telegramAdvertiser'
 >;
+
+// Old sales cards can have only the active username, imported cards only a peer.
+// Never join by display name, or let a reused username override a Telegram ID.
+export async function saleCardIds(
+  db: Pick<Prisma.TransactionClient, 'telegramAdvertiser'>,
+  workspaceId: string,
+  advertiserId: string,
+  ownerMemberId?: string,
+) {
+  const scope = { workspaceId, ownerMemberId, archivedAt: null };
+  const contact = {
+    identityState: 'ACTIVE',
+    type: 'TELEGRAM_USERNAME' as const,
+  };
+  const card = await db.telegramAdvertiser.findFirst({
+    where: { ...scope, id: advertiserId },
+    select: {
+      telegramUsername: true,
+      contacts: {
+        where: { type: contact.type },
+        select: { normalizedValue: true, identityState: true },
+      },
+      crmPeers: { select: { username: true, telegramUserId: true } },
+    },
+  });
+  if (!card) return [];
+  const names = card.crmPeers.length
+    ? card.crmPeers.map((peer) => peer.username)
+    : card.contacts.length
+      ? card.contacts
+          .filter((item) => item.identityState === 'ACTIVE')
+          .map((item) => item.normalizedValue)
+      : [card.telegramUsername];
+  const handles = names.flatMap((name) =>
+    name?.trim() ? [name.trim().replace(/^@/, '').toLowerCase()] : [],
+  );
+  if (!handles.length) return [advertiserId];
+  const username = { in: handles, mode: 'insensitive' as const };
+  const matches = await db.telegramAdvertiser.findMany({
+    where: {
+      ...scope,
+      OR: [
+        { crmPeers: { some: { username } } },
+        {
+          crmPeers: { none: {} },
+          contacts: { some: { ...contact, normalizedValue: username } },
+        },
+        {
+          crmPeers: { none: {} },
+          contacts: { none: { type: contact.type } },
+          telegramUsername: username,
+        },
+      ],
+    },
+    select: { id: true, crmPeers: { select: { telegramUserId: true } } },
+  });
+  const peers = new Set(
+    matches.flatMap((row) => row.crmPeers.map((peer) => peer.telegramUserId)),
+  );
+  return peers.size > 1 ? [advertiserId] : matches.map((row) => row.id);
+}
 
 /** A placement may only advertise a live link of the client who is buying. */
 export async function assertClientLinks(
@@ -14,6 +75,7 @@ export async function assertClientLinks(
   workspaceId: string,
   advertiserId: string | null,
   placements: Array<{ advertiserLinkId?: string | null }>,
+  ownerScope?: () => Promise<string | undefined>,
 ) {
   const ids = [
     ...new Set(
@@ -31,8 +93,28 @@ export async function assertClientLinks(
         },
       })
     : 0;
-  if (found !== ids.length)
-    throw new BadRequestException('The link does not belong to this client');
+  if (found === ids.length) return;
+  if (advertiserId) {
+    const cards = await saleCardIds(
+      db,
+      workspaceId,
+      advertiserId,
+      await ownerScope?.(),
+    );
+    if (
+      cards.length > 1 &&
+      (await db.telegramAdvertiserLink.count({
+        where: {
+          id: { in: ids },
+          workspaceId,
+          advertiserId: { in: cards },
+          ...liveLink,
+        },
+      })) === ids.length
+    )
+      return;
+  }
+  throw new BadRequestException('The link does not belong to this client');
 }
 
 type MergedLink = {

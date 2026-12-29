@@ -33,9 +33,20 @@ export class TelegramAdvertiserLinksController {
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Query('archived') archived?: string,
+    @Query('forSale') forSale?: string,
   ) {
     await this.authorization.requireReadContact(user.sub, id);
-    return this.links.list(user.sub, id, new Date(), archived === 'true');
+    const scope =
+      forSale === 'true' && archived !== 'true'
+        ? await this.authorization.readScope(user.sub)
+        : undefined;
+    return this.links.list(
+      user.sub,
+      id,
+      new Date(),
+      archived === 'true',
+      scope,
+    );
   }
 
   @Post()

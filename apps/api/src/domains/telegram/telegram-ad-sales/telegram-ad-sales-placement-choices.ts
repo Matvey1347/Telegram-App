@@ -4,7 +4,7 @@ import { assertClientLinks } from './telegram-advertiser-link-rules';
 
 type Db = Pick<
   PrismaClient | Prisma.TransactionClient,
-  'telegramAdvertiserLink' | 'promo'
+  'telegramAdvertiserLink' | 'telegramAdvertiser' | 'promo'
 >;
 
 /** What each placement says it advertises must be the buying client's to use. */
@@ -16,8 +16,15 @@ export async function assertPlacementChoices(
     advertiserLinkId?: string | null;
     promoId?: string | null;
   }>,
+  ownerScope?: () => Promise<string | undefined>,
 ) {
-  await assertClientLinks(db, workspaceId, advertiserId, placements);
+  await assertClientLinks(
+    db,
+    workspaceId,
+    advertiserId,
+    placements,
+    ownerScope,
+  );
   const ids = [
     ...new Set(placements.flatMap((placement) => placement.promoId || [])),
   ];

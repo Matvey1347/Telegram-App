@@ -1,7 +1,7 @@
 "use client";
 
 import { Clock, Gift } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { AccountField as AccountSelect } from "@/components/ui/v2/account-field";
@@ -131,7 +131,7 @@ function priceFor(channels: ClientChannelPrice[], client: LeadPriceValue | null,
   return found.every(price => price === found[0]) ? found[0] : "";
 }
 
-export function LeadStep({ sale, load, channelPrices, children }: { sale: NewSale; load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>; channelPrices?: ClientChannelPrice[]; children?: ReactNode }) {
+export function LeadStep({ sale, load, channelPrices }: { sale: NewSale; load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>; channelPrices?: ClientChannelPrice[] }) {
   const { t, locale } = useI18n(), currency = sale.paymentCurrency;
   const { draft, change, total } = useAdSaleLeadFields({ leads: true, pricing: sale.leadPricing, setPricing: sale.setLeadPricing,
     advertiserId: sale.selectedAdvertiserId, currency, load: channelPrices ? undefined : load });
@@ -145,6 +145,5 @@ export function LeadStep({ sale, load, channelPrices, children }: { sale: NewSal
     </div>
     {total && <output className="block text-right text-[17px] font-[640] tabular-nums">{moneyLabel(total, currency, locale)}</output>}
     <StepHint>{t("newSale.leadHint")}</StepHint>
-    {children}
   </>;
 }

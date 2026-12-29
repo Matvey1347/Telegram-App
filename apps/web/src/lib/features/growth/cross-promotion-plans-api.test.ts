@@ -117,3 +117,13 @@ it("dismisses the selected debt and names the result without saying a post was c
   await expect(crossPromotionPlansApi.dismissPending("plan-1", "pending-1", "Publication removed")).resolves.toBe(updated);
   expect(post).toHaveBeenLastCalledWith("/cross-promotion-plans/plan-1/pending-placements/pending-1/dismiss", undefined, expect.objectContaining({ feedback: { successMessage: "Publication removed" } }));
 });
+
+it("sends one complete publication for the selected debt to its workspace", async () => {
+  const updated = { id: "plan-1", pendingPlacements: [] };
+  const payload = { post: { text: "Ready" }, placements: [{ telegramChannelId: "a" }, { telegramChannelId: "b" }] };
+  post.mockResolvedValue({ data: updated });
+  const { crossPromotionPlansApi } = await import("./cross-promotion-plans-api");
+  await expect(crossPromotionPlansApi.completePending("plan-1", "debt-1", payload as never, "workspace-1")).resolves.toBe(updated);
+  expect(post).toHaveBeenLastCalledWith("/cross-promotion-plans/plan-1/pending-placements/debt-1/publication", payload,
+    expect.objectContaining({ headers: { "X-Workspace-Id": "workspace-1" }, feedback: { mode: "managed" } }));
+});

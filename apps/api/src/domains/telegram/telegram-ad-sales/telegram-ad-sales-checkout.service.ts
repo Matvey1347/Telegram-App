@@ -60,6 +60,7 @@ import { claimPostsForAds, serializableWithRetry } from './telegram-ad-sales-sol
 import { moveSoldRemovalToPost } from './telegram-ad-sales-sold-removal';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
+import { TelegramCrmLegacyAuthorizationService } from '../telegram-crm/telegram-crm-legacy-authorization.service';
 import { assertPlacementChoices } from './telegram-ad-sales-placement-choices';
 
 type CheckoutProduct = Prisma.TelegramAdProductGetPayload<
@@ -87,6 +88,7 @@ export class TelegramAdSalesCheckoutService {
     private readonly responseCache: ResponseCacheService,
     private readonly salesService: TelegramAdSalesService,
     private readonly advertiserResolver: TelegramAdvertiserCheckoutResolverService = new TelegramAdvertiserCheckoutResolverService(),
+    private readonly crm?: TelegramCrmLegacyAuthorizationService,
   ) {}
 
   findAttempt(workspaceId: string, key: string) {
@@ -608,7 +610,11 @@ export class TelegramAdSalesCheckoutService {
           }
 
           await claimPostsForAds(tx, workspaceId, managedPostId ? [{ managedPostId }] : dto.placements);
-          await assertPlacementChoices(tx, workspaceId, advertiserId, dto.placements);
+          await assertPlacementChoices(tx, workspaceId, advertiserId, dto.placements, async () => {
+            const scope = await this.crm?.readScope(userId);
+            if (scope?.workspaceId !== workspaceId) throw new BadRequestException('Client unavailable');
+            return scope.ownerMemberId;
+          });
           const createdPlacements: CreatedPlacement[] = [];
           for (const [inputIndex, input] of dto.placements.entries()) {
             const product = soldProducts[inputIndex];

@@ -80,28 +80,10 @@ async function loadEffectiveWindows(prisma: PrismaService, filter: Prisma.Sql): 
   `;
 }
 
-/**
- * The dashboard's two campaign inputs in one read, including bots without windows.
- * The period uses the same placement/start/creation precedence as the dashboard's campaigns.
- */
-export async function loadDashboardCampaignInputs(prisma: PrismaService, workspaceId: string, from: Date, to: Date) {
-  const period = Prisma.sql`c."workspaceId" = ${workspaceId}
-    AND COALESCE(c."placementDate", c."startedAt", c."createdAt") BETWEEN ${from} AND ${to}`;
-  type InputRow = (EffectiveWindow & { botLinkId: null }) | { botLinkId: string };
-  const rows = await prisma.$queryRaw<InputRow[]>`
-    SELECT w."adCampaignId", w."inviteLinkId", w."fromDate", w."currentRequests", w.timezone,
-      w."joinedCount", w."pendingCount", NULL::text AS "botLinkId"
-    FROM "AdCampaignInviteLinkWindow" w JOIN "AdCampaign" c ON c.id = w."adCampaignId"
-    WHERE ${period} AND ${effectiveWindowSql}
-    UNION ALL
-    SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, b."inviteLinkId"
-    FROM "AdCampaignBotInviteLink" b JOIN "AdCampaign" c ON c.id = b."adCampaignId"
-    WHERE ${period}
-  `;
-  return {
-    windows: rows.filter((row): row is EffectiveWindow & { botLinkId: null } => row.botLinkId == null),
-    botLinkIds: [...new Set(rows.flatMap((row) => row.botLinkId == null ? [] : [row.botLinkId]))],
-  };
+/** Effective windows of the dashboard's campaigns: the same placement/start/creation precedence as its campaign read. */
+export function loadDashboardCampaignWindows(prisma: PrismaService, workspaceId: string, from: Date, to: Date) {
+  return loadEffectiveWindows(prisma, Prisma.sql`c."workspaceId" = ${workspaceId}
+    AND COALESCE(c."placementDate", c."startedAt", c."createdAt") BETWEEN ${from} AND ${to}`);
 }
 
 /**
@@ -116,22 +98,21 @@ export async function countCampaignLinks<C extends CampaignWithLinks>(
   workspaceId: string,
   campaigns: C[],
   preloadedWindows?: EffectiveWindow[],
-  preloadedBotLinkIds?: string[],
 ): Promise<Array<C & CountedCampaign>> {
   const linked = campaigns.filter((campaign) => campaign.inviteLinks?.length);
   const ids = [...new Set(linked.map(({ id }) => id))];
-  const [windows, botShares] = await Promise.all([
+  const [windows, bot] = await Promise.all([
     preloadedWindows ? Promise.resolve(preloadedWindows) : ids.length
       ? loadEffectiveWindows(prisma, Prisma.sql`c.id IN (${Prisma.join(ids)})`)
       : Promise.resolve([]),
-    campaignBotRequestShares(prisma, workspaceId, [...new Set(campaigns.map(({ id }) => id))], { linkIds: preloadedBotLinkIds }),
+    campaignBotRequestShares(prisma, workspaceId, [...new Set(campaigns.map(({ id }) => id))]),
   ]);
   const byLink = new Map(windows.map((window) => [`${window.adCampaignId}:${window.inviteLinkId}`, window]));
   const dateKeys = new Map<string, string>();
   return campaigns.map((campaign) => {
-    const botRequests = botShares.get(campaign.id) ?? 0;
+    const botRequests = bot.shares.get(campaign.id) ?? 0;
     if (!campaign.inviteLinks?.length) return { ...campaign, botRequests };
-    const counted = campaign.inviteLinks.map((link) => {
+    const counted = campaign.inviteLinks.filter((link) => !bot.botLinkIds.has(link.id)).map((link) => {
       const window = byLink.get(`${campaign.id}:${link.id}`);
       const start = campaign.startedAt ?? campaign.placementDate;
       let dateKey: string | undefined;
