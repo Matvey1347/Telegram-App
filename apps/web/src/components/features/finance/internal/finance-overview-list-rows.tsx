@@ -15,8 +15,8 @@ import { useUiText } from "@/i18n/ui-text";
 
 export function FinanceTransactionRow({
   transaction,
-  onEdit = () => undefined,
-  onDelete = () => undefined,
+  onEdit,
+  onDelete,
   readOnly = false,
   timezone,
 }: {
@@ -103,7 +103,7 @@ export function FinanceTransactionRow({
           data-finance-row-actions="true"
           className="absolute right-3 top-3 sm:static"
         >
-          {linkedPayment ? (
+          {linkedPayment ? onEdit && (
             <Button type="button" variant="secondary" className="!h-10 !w-10 !p-0"
               aria-label={canEditLinked ? tx("Edit transaction") : tx("View transaction details")} onClick={onEdit}>
               {canEditLinked ? <Pencil aria-hidden /> : <Eye aria-hidden />}
@@ -121,8 +121,8 @@ export function FinanceTransferRow({
   onDelete,
 }: {
   transfer: Transfer;
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
 }) {
   const tx = useUiText();
   return (
