@@ -97,7 +97,10 @@ describe('VP scheduling HTTP permissions', () => {
         { provide: RequestContextService, useValue: { set: jest.fn() } },
         { provide: CrossPromotionPlansService, useValue: {} },
         { provide: CrossPromotionPlanSchedulingService, useValue: {} },
-        { provide: CrossPromotionRemovalAdmissionService, useValue: { remove } },
+        {
+          provide: CrossPromotionRemovalAdmissionService,
+          useValue: { remove },
+        },
         { provide: StreamResponseService, useValue: {} },
         { provide: CrossPromotionPlanBotNotificationService, useValue: {} },
         { provide: CrossPromotionPlanDraftService, useValue: {} },

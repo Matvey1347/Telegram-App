@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { ResponseCacheService } from '../../../common/response-cache.service';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobRegistry } from '../../operations/workspace-jobs/workspace-job-registry.service';
@@ -34,7 +35,7 @@ integration('removal of promotions with scheduled posts in PostgreSQL', () => {
   beforeAll(async () => {
     if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url!).hostname))
       throw new Error('Integration database must be local');
-    db = new PrismaClient({
+    db = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url! }),
     });
     userId = (
