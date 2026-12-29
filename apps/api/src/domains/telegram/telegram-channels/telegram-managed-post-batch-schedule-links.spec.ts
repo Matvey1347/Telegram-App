@@ -22,6 +22,7 @@ it('rejects a group schedule when its target remains a draft', async () => {
     { workspace: () => Promise.resolve('workspace') } as never,
     {} as never,
     h.publication,
+    {} as never,
   );
   const plan = await service.planPostGroupSequence('user', 'group', {
     startDate: '2100-01-01',
@@ -58,6 +59,7 @@ it('schedules a group target before its dependent through the real publisher', a
     { workspace: () => Promise.resolve('workspace') } as never,
     {} as never,
     h.publication,
+    {} as never,
   );
   const plan = await service.planPostGroupSequence('user', 'group', {
     startDate: '2100-01-01',
