@@ -117,6 +117,27 @@ describe('TelegramChannelSyncJob', () => {
     expect(h.completed).toEqual([2, 3]);
   });
 
+  it('answers again after a crash that came once everything was read', async () => {
+    const h = setup();
+    await h.run();
+    const { outcome } = h.row.payload;
+    await expect(h.run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(h.syncNow).toHaveBeenCalledTimes(1);
+    expect(h.row.payload.outcome).toEqual(outcome);
+    expect(h.completed.at(-1)).toBe(3);
+  });
+
+  it('never takes a place from the publications', () => {
+    const register = jest.fn();
+    new TelegramChannelSyncJob(
+      { register } as never,
+      {} as never,
+    ).onModuleInit();
+    expect(register).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'channels.sync', background: true }),
+    );
+  });
+
   it('stops before the next section and reads the channel again later', async () => {
     const h = setup();
     let steps = 1;
