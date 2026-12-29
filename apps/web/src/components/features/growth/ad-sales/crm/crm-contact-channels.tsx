@@ -236,7 +236,7 @@ export function CrmContactChannels({
           /></ContactField>
           <Button
             type="button"
-            className={v2 ? "sm:mt-2 sm:h-[46px]" : undefined}
+            className={v2 ? "h-[46px] sm:mt-2" : undefined}
             disabled={!value.trim() || add.isPending}
             onClick={() =>
               add.mutate({
