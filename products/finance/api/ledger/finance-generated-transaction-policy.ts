@@ -1,5 +1,5 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import type { PrismaService } from '@api/prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
 
 type GeneratedTransactionLinks = {
   debtSettlement: { id: string } | null;
@@ -30,7 +30,7 @@ export function assertFinanceTransactionMutable(
 }
 
 export async function assertFinanceTransactionRemoved(
-  prisma: PrismaService,
+  prisma: Pick<Prisma.TransactionClient, 'financeTransaction'>,
   profileId: string,
   id: string,
   removedCount: number,
