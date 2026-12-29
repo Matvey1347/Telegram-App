@@ -255,6 +255,7 @@ describe("telegram-ad-sales derived invalidation", () => {
     expect(invalidateQueries.mock.calls.map(([request]) => request.queryKey)).toEqual([
       ["telegram-ad-availability"],
       ["telegram-ad-analytics"],
+      ["telegram-publication-schedules", "calendar"],
     ]);
   });
 

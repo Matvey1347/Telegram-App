@@ -1,8 +1,7 @@
 "use client";
 
-import { Users } from "lucide-react";
-import Link from "@/components/navigation/link";
 import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
@@ -13,8 +12,10 @@ import { channelName } from "@/lib/channel-name";
 import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
-import { useUiText } from "@/i18n/ui-text";
-import { adSaleClientLabel } from "../ad-sales-sales-tab";
+import { telegramChannelNetworksApi } from "@/lib/api";
+import { networkKeys } from "@/lib/query-keys";
+import { ALL_CHANNELS, exactNetwork } from "@/lib/features/telegram/exact-network";
+import { IconAvatar } from "@/components/icons/icon-avatar";
 import { agreedLine, MAX_PAID_DEALS, paidBefore } from "../pay-client-leads-model";
 import { usePayClientLeads } from "../use-pay-client-leads";
 import { AccountField, PaidAtFields } from "./new-sale/price-step";
@@ -25,8 +26,8 @@ type PayChannel = { id: string; title: string; photoUrl?: string | null };
 /** «Оплатили заявки»: a client, their unpaid leads deals, price × count of each or one amount, the account. */
 export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; onClose: () => void }) {
   const i18n = useI18n(), { t } = i18n;
-  const tx = useUiText();
   const pay = usePayClientLeads(onClose);
+  const networks = useQuery({ queryKey: networkKeys.options(), queryFn: telegramChannelNetworksApi.listOptions, staleTime: 300_000 });
   const [exiting, setExiting] = useState(false), paidAtErrorId = useId();
   const { form, patch, setLine, currency, client, deals, unpaid, summary, shown, drafts } = pay;
   const choosingDraft = drafts.pendingDrafts.length > 0, unit = currencyLabel(currency);
@@ -34,32 +35,23 @@ export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; 
 
   const about = (sale: TelegramAdSaleListItem) => {
     const ids = new Set(sale.placements?.map(item => item.telegramChannelId)), own = channels.filter(channel => ids.has(channel.id));
-    const first = sale.placements?.[0], name = own.map(channel => channelName(channel.title)).join(", ") || sale.title || adSaleClientLabel(sale, tx);
+    const options = (networks.data ?? []).filter(item => item.id !== ALL_CHANNELS);
+    const savedNetworks = new Set(sale.placements.map(item => item.telegramChannelNetworkId).filter(Boolean));
+    const savedNetwork = savedNetworks.size === 1 && sale.placements.every(item => item.telegramChannelNetworkId === [...savedNetworks][0])
+      ? options.find(item => item.id === [...savedNetworks][0]) : undefined;
+    const network = savedNetwork ?? exactNetwork([...ids], channels.map(channel => channel.id), options);
+    const first = sale.placements?.[0], name = network?.name ?? (own.length === 1 ? channelName(own[0].title) : `${i18n.locale === "ru" ? "Сделка" : "Deal"} ${sale.id.slice(-6)}`);
     const day = first?.scheduledAt ? dayLabel(i18n, channelLocalDateKey(first.scheduledAt, first.timezone), channelLocalDateKey(new Date(), first.timezone)) : "";
-    return { name, day, label: [name, day].filter(Boolean).join(", "), avatar: <StepAvatar channel name={name} url={own[0]?.photoUrl} /> };
+    return { name, day, label: [name, day, `#${sale.id.slice(-6)}`].filter(Boolean).join(", "), avatar: network?.iconPresentation ? <IconAvatar icon={network.iconPresentation} label={name} size="sm" bordered={false} decorative /> : <StepAvatar channel name={name} url={own.length === 1 ? own[0]?.photoUrl : null} /> };
   };
   const row = (sale: TelegramAdSaleListItem) => {
-    const { name, day, label, avatar } = about(sale), price = Number(sale.leadUnitPrice || 0), on = Boolean(form.lines[sale.id]);
-    const caption = [day, sale.leadCount && `${t("adSale.leads")}: ${sale.leadCount}`,
-      paidBefore(sale) && t("newSale.pay.received", { total: money(sale.totalPaidAmount ?? 0) })].filter(Boolean).join(" · ");
+    const { name, day, label, avatar } = about(sale), on = Boolean(form.lines[sale.id]);
+    const advertised = sale.advertisedChannels ?? [];
+    const caption = <span className="grid gap-1"><span>{advertised.length ? advertised.map(channel => channel.title).join(", ") : i18n.locale === "ru" ? "канал не определён" : "Channel not identified"}</span><span>{[day, `#${sale.id.slice(-6)}`].filter(Boolean).join(" · ")}</span>
+      {paidBefore(sale) && <span>{t("newSale.pay.received", { total: money(sale.totalPaidAmount ?? 0) })}</span>}</span>;
     return <StepRow key={sale.id} mark="checkbox" checked={on} aria-label={label} avatar={avatar} caption={caption}
-      // The price stands in the first line: an expensive channel is seen without opening the deal.
-      title={<span className="flex flex-wrap justify-between gap-x-3"><span className="min-w-0">{name}</span>
-        {price > 0 && <span className="tabular-nums">{t("newSale.pay.perLead", { price: money(price) })}</span>}</span>}
+      title={name}
       onClick={() => setLine(sale.id, on ? null : agreedLine(sale))} />;
-  };
-  const amountOf = (sale: TelegramAdSaleListItem) => {
-    const { name, day, label } = about(sale), line = form.lines[sale.id], amount = summary.amounts[sale.id];
-    return <div key={sale.id} className="border-b border-neutral-800 py-2.5 last:border-0">
-      <p className="flex justify-between gap-3 text-[15px]"><span className="min-w-0 wrap-anywhere">{name}{day && <small className="text-neutral-500"> {day}</small>}</span>
-        <span className="shrink-0 font-[600] tabular-nums">{amount === undefined ? "—" : money(amount)}</span></p>
-      {form.mode === "count" && <div className="grid grid-cols-2 gap-x-2">
-        <StepField label={t("adSale.pricePerLead")}><CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={`${t("adSale.pricePerLead")}: ${label}`}
-          value={line.price} onChange={event => setLine(sale.id, { ...line, price: event.target.value })} /></StepField>
-        <StepField label={t("adSale.leadCount")}><input inputMode="numeric" aria-label={`${t("adSale.leadCount")}: ${label}`}
-          value={line.count} onChange={event => setLine(sale.id, { ...line, count: event.target.value })} /></StepField>
-      </div>}
-    </div>;
   };
   const paid = deals.filter(paidBefore), chosen = summary.chosen;
   const state = pay.failed ? t("adSale.paymentError") : pay.loading ? t("common.loading") : !pay.clients.length ? t("newSale.pay.noDeals") : "";
@@ -80,9 +72,13 @@ export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; 
             </Select>
           </StepField>}
         {client && <>
+          {form.legacy && <div role="alert" className="my-3 text-sm text-rose-300">
+            <p>{i18n.locale === "ru" ? "Старый черновик содержал отдельные суммы. Проверьте прежнюю оплату, затем удалите черновик и создайте новый." : "This old draft used separate deal amounts. Check the previous payment, then delete the draft and start a new one."}</p>
+            <p>{Object.entries(form.lines).map(([id, line]) => `${id}: ${line.price} × ${line.count}`).join("; ")}</p>
+          </div>}
           {pay.currencies.length > 1 && <div className="mb-3"><SegmentedControl ariaLabel={t("newSale.pay.currency")} value={currency}
             options={pay.currencies.map(value => ({ value, label: currencyLabel(value) }))}
-            onChange={value => patch({ currency: value, lines: {}, total: "" })} /></div>}
+              onChange={value => patch({ currency: value, lines: {}, total: "", price: null, count: "" })} /></div>}
           {unpaid.length > 0 && <StepGroup title={t("newSale.pay.unpaidDeals")}>
             {unpaid.length > 1 && <Button variant="secondary" className="mb-1 w-full" onClick={pay.toggleAll}>{t(pay.allChosen ? "newSale.pay.clearAll" : "newSale.pay.selectAll")}</Button>}
             {unpaid.map(row)}</StepGroup>}
@@ -95,7 +91,14 @@ export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; 
             {form.mode === "total" && <StepField label={t("newSale.pay.totalAmount")} big hint={chosen.length > 1 ? t("newSale.pay.split") : undefined}>
               <CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={t("newSale.pay.totalAmount")} value={form.total}
                 onChange={event => patch({ total: event.target.value })} /></StepField>}
-            {(form.mode === "count" || chosen.length > 1) && chosen.map(amountOf)}
+            {form.mode === "count" && <div className="grid grid-cols-2 gap-x-2">
+              <StepField label={t("adSale.pricePerLead")}><CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={t("adSale.pricePerLead")}
+                value={pay.price} onChange={event => patch({ price: event.target.value })} /></StepField>
+              <StepField label={t("adSale.leadCount")}><input inputMode="numeric" aria-label={t("adSale.leadCount")}
+                value={form.count} onChange={event => patch({ count: event.target.value })} /></StepField>
+            </div>}
+            {form.mode === "count" && Number.isInteger(Number(form.count)) && Number(form.count) > 0 && Number(form.count) < chosen.length &&
+              <p role="alert" className="my-2 text-sm text-rose-300">{i18n.locale === "ru" ? "Нужна хотя бы одна заявка на каждую выбранную сделку" : "At least one lead per selected deal is required"}</p>}
           </StepGroup>}
           {chosen.length > 0 && <StepGroup title={t("newSale.pay.where")}>
             {pay.accounts.length ? <AccountField accounts={pay.accounts} value={pay.accountId} onChange={accountId => patch({ accountId })} />
@@ -107,7 +110,6 @@ export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; 
           <p className="flex justify-between gap-3 text-[17px] font-[640]" data-testid="pay-leads-total">
             <span>{t("newSale.pay.total")}</span><span className="text-right tabular-nums">{money(summary.totalCents / 100)}</span></p>
         </>}
-        <Link href="/ad-sales" onClick={onClose} className="nx-btn mt-4 w-full" data-variant="secondary"><Users size={18} aria-hidden />{t("newSale.pay.crm")}</Link>
       </>}
     </Modal>
     <ExitDialog open={exiting} onSave={onClose} onStay={() => setExiting(false)}

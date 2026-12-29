@@ -6,8 +6,9 @@ import { useDesignIcons } from "./use-design-icons";
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
+const [BLUE, GREEN] = ["/brand/nexeloq-icon-v2-192.png", "/brand/v2/app-icon-192.png"];
 const head = (href: string) => {
-  document.head.innerHTML = `<link rel="manifest" href="${href}">`;
+  document.head.innerHTML = `<link rel="icon" href="${href}">`;
 };
 
 describe("icons after a design switch without a reload", () => {
@@ -17,13 +18,13 @@ describe("icons after a design switch without a reload", () => {
   });
 
   it("asks for the head again in both directions, once per switch", () => {
-    head("/manifest.webmanifest");
+    head(BLUE);
     const { rerender } = renderHook(({ design }: { design: AppDesign }) => useDesignIcons(design), { initialProps: { design: "classic" } });
     expect(router.refresh).not.toHaveBeenCalled();
 
     rerender({ design: "v2" });
     expect(router.refresh).toHaveBeenCalledTimes(1);
-    head("/new.webmanifest");
+    head(GREEN);
     rerender({ design: "v2" });
     expect(router.refresh).toHaveBeenCalledTimes(1);
 
@@ -32,7 +33,7 @@ describe("icons after a design switch without a reload", () => {
   });
 
   it("also corrects a page rendered from a stale cookie", () => {
-    head("/manifest.webmanifest");
+    head(BLUE);
     renderHook(() => useDesignIcons("v2"));
     expect(router.refresh).toHaveBeenCalledTimes(1);
   });

@@ -4,10 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { telegramChannelsApi, type TelegramChannel } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 
-export function useAdSalesChannels(enabled: boolean) {
+export function useAdSalesChannels(enabled: boolean, scope?: { workspaceId: string; userId: string }) {
+  const key = telegramChannelKeys.select({ owned: true });
   const query = useQuery({
-    queryKey: telegramChannelKeys.select({ owned: true }),
-    queryFn: () => telegramChannelsApi.select({ owned: true }),
+    queryKey: scope ? [...key, scope.workspaceId, scope.userId] : key,
+    queryFn: () => scope
+      ? telegramChannelsApi.select({ owned: true }, scope.workspaceId)
+      : telegramChannelsApi.select({ owned: true }),
+    ...(scope ? { placeholderData: () => undefined, refetchOnMount: "always" as const } : {}),
     enabled,
   });
   const channels = (query.data ?? []) as unknown as TelegramChannel[];

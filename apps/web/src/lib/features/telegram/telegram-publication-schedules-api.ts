@@ -73,11 +73,12 @@ export function createTelegramPublicationSchedulesApi(
     occurrences: async (
       channelId: string,
       params: { from: string; to: string },
+      workspaceId?: string,
     ) =>
       (
         await api.get<TelegramPublicationSlotOccurrence[]>(
           `/telegram-channels/${channelId}/publication-schedule/occurrences`,
-          { params },
+          { params, ...(workspaceId ? { headers: { "X-Bypass-Response-Cache": "1", "X-Workspace-Id": workspaceId } } : {}) },
         )
       ).data,
     occurrencesByChannels: async (
@@ -105,11 +106,11 @@ export function createTelegramPublicationSchedulesApi(
           silentFeedbackConfig,
         )
       ).data,
-    dashboardCalendar: async (channelIds: string[], range: { from: string; to: string }) =>
+    dashboardCalendar: async (channelIds: string[], range: { from: string; to: string }, workspaceId?: string) =>
       (
         await api.get<TelegramDashboardCalendar>(
           "/telegram-publication-schedules/dashboard-calendar",
-          { params: { ...range, channelIds: channelIds.join(",") } },
+          { params: { ...range, channelIds: channelIds.join(",") }, ...(workspaceId ? { headers: { "X-Bypass-Response-Cache": "1", "X-Workspace-Id": workspaceId } } : {}) },
         )
       ).data,
     calendar: async (

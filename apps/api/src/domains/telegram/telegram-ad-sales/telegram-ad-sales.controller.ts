@@ -148,6 +148,7 @@ export class TelegramAdSalesController {
       workspaceId,
       id,
       query.displayCurrency,
+      await this.access.advertisedScope(user.sub),
     ) as unknown;
   }
 

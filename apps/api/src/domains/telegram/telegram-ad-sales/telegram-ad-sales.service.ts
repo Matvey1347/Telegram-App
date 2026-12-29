@@ -464,13 +464,14 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
   getSale(userId: string, id: string) {
     return saleRecords.getSale(this.operations, userId, id);
   }
-  getSaleForDisplay(workspaceId: string, id: string, currency?: string) {
+  getSaleForDisplay(workspaceId: string, id: string, currency?: string, scope?: { ownerMemberId?: string }) {
     return saleRecords.getSaleForDisplay(
       this.operations,
       this.currencyConversionService,
       workspaceId,
       id,
       currency,
+      scope,
     );
   }
   createSale(userId: string, dto: CreateTelegramAdSaleDto) {

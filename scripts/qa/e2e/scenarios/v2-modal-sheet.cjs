@@ -110,7 +110,7 @@ module.exports = {
   slug: 'v2-modal-sheet',
   name: 'New design: "New sale", an expense and a confirmation come from the bottom on a phone and stand in the centre on desktop',
   async run({ page, db, workspaceId, marker }) {
-    await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
+    await page.context().addCookies([{ name: 'nexeloq-design-choice', value: 'v2.light', url: ORIGIN }]);
     await check(page, () => page.goto(ORIGIN + '/ad-sales/sales?create-new=sale'), 'New sale', { sheet: true });
     await check(page, () => page.goto(ORIGIN + '/finance?create-new=expense'), 'New expense', { calendar: true, close: 'Cancel' });
 

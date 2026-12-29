@@ -128,8 +128,8 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
   // Only verified E2E origins are reachable, `/api` only on the API origin; anything
   // else is aborted and fails the scenario at cleanup.
   await guardBrowserContext(context, { origins: allowedOrigins, apiOrigin: new URL(API).origin, blocked: blockedRequests });
-  // E2E_DESIGN=v2 runs a scenario in the new design (the same one-session override as /new/<page>).
-  if (process.env.E2E_DESIGN) await context.addCookies([{ name: 'nexeloq-design-override', value: process.env.E2E_DESIGN, url: ORIGIN }]);
+  // Scenarios without `v2` in the name check the spare old design; E2E_DESIGN=v2 runs one in the new, default design.
+  await context.addCookies([{ name: 'nexeloq-design-choice', value: (process.env.E2E_DESIGN || 'classic') + '.light', url: ORIGIN }]);
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
 

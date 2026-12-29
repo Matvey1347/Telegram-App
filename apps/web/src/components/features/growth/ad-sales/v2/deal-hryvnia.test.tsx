@@ -86,11 +86,11 @@ it("writes the sums of the Russian deals list the same way as the window it open
   expect(container).not.toHaveTextContent("UAH");
 });
 
-it("does not repeat the placement's state, and a missing post is only «Пост» with «Добавить»", () => {
+it("does not repeat the placement's state and reports an undetermined advertised channel", () => {
   open();
   expect(review("Где")).toHaveTextContent("Город");
   expect(review("Где")).not.toHaveTextContent(/Состояние|забронировано/);
-  expect(review("Пост").textContent).toBe("ПостДобавить");
+  expect(review("Пост").textContent).toBe("ПостДобавитьРекламируемканал не определён");
   expect(read()).not.toMatch(/без поста|нет поста|поста пока нет/i);
 });
 

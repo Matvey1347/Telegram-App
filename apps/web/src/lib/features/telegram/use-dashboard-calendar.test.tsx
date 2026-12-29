@@ -59,3 +59,17 @@ it("fails as a whole when one part fails, instead of showing those channels as f
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect(result.current.data).toBeUndefined();
 });
+
+it("shows the signed-in user's saved calendar while checking it again", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const saved = { adSlotsByChannel: { c0: [] }, publications: [], placements: [], carriedTops: [] };
+  client.setQueryData(["telegram-publication-schedules", "calendar", "dashboard", "w1", ["c0"], range, "user-1"], saved);
+  read.mockImplementation(() => new Promise(() => {}));
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const first = renderHook(() => useDashboardCalendar("w1", ["c0"], range, "user-1"), { wrapper });
+  expect(first.result.current.data).toEqual(saved);
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  const other = renderHook(() => useDashboardCalendar("w1", ["c0"], range, "user-2"), { wrapper });
+  expect(other.result.current.data).toBeUndefined();
+  first.unmount(); other.unmount(); client.clear();
+});

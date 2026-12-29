@@ -3,6 +3,7 @@
 import { LoaderCircle, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { FieldLabelScope } from "./field-frame";
+import { SheetHandle } from "./sheet-handle";
 import { OverlayPortalContext } from "./overlay-portal-context";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
@@ -202,6 +203,7 @@ export function Modal({
           </button>
         </div>
         {readOnlyReason ? <p role="alert" className="mx-3 mb-2 rounded border border-amber-700 bg-amber-950/30 p-2 text-sm text-amber-200 sm:mx-5">{readOnlyReason}</p> : null}
+        {!centered && <SheetHandle disabled={() => loading && !allowCloseWhileLoading} onDismiss={() => onCloseRef.current()} />}
         {/* The loader belongs to this non-scrolling wrapper, not to the scrolled
             content: it stays centered on the visible body and never covers the
             header or footer. */}

@@ -8,7 +8,7 @@ module.exports = {
   fixtures: { channels: ['Alpha'], adProducts: false, locale: 'ru' },
   async run({ page, db, channels: [channel] }) {
     await db.telegramChannel.update({ where: { id: channel.id }, data: { title: 'Test 2' } });
-    await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
+    await page.context().addCookies([{ name: 'nexeloq-design-choice', value: 'v2.light', url: ORIGIN }]);
     await page.setViewportSize(PHONE);
     await page.goto(`${ORIGIN}/telegram-posts/${channel.id}/editor`);
     const header = page.locator('[data-app-page-header]');

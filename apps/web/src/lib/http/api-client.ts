@@ -3,6 +3,7 @@ import type { StructuredApiError } from "@telegram-system/shared";
 import { publicWebEnvironment } from "@/config/public-env";
 import {
   markSession,
+  sessionHint,
   isAuthPath,
   leaveForLogin,
   getAuthRedirectPath,
@@ -269,7 +270,9 @@ api.interceptors.request.use(async (config) => {
 
 api.interceptors.response.use(
   (response) => {
-    if (["/auth/login", "/auth/register", "/auth/me"].includes(response.config.url ?? "")) {
+    const path = response.config.url;
+    // A session check started before logout must not re-enable persisted writes.
+    if (path === "/auth/login" || path === "/auth/register" || (path === "/auth/me" && sessionHint() !== "signed-out")) {
       // Before markSession: its listeners may render a window that reads drafts.
       setDraftUser(response.data?.user?.id);
       markSession("active");

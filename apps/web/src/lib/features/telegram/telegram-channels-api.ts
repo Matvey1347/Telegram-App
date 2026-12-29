@@ -158,11 +158,11 @@ export function createTelegramChannelsApi({
     select: async (params?: {
       canPostMessagesOnly?: boolean;
       owned?: boolean;
-    }) =>
+    }, workspaceId?: string) =>
       (
         await api.get<TelegramChannelSelectOption[]>(
           "/telegram-channels/select",
-          { params },
+          { params, ...(workspaceId ? { headers: { "X-Workspace-Id": workspaceId } } : {}) },
         )
       ).data,
     listPage: async (params?: PaginationParams) =>

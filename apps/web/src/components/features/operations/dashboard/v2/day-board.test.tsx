@@ -6,6 +6,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CreateWindowHost } from "@/components/layout/v2/create-window-host";
 import { DayBoard } from "./day-board";
+import { WeekSlots } from "./week-slots";
 import { buildBoard } from "./day-board-model";
 import { calendarItems, shortFormat } from "./day-calendar-model";
 import styles from "./day-board.module.css";
@@ -176,6 +177,22 @@ describe("day board", () => {
     show({ loading: true }, [], [], "as is");
     expect(screen.queryByRole("heading", { name: "No free slots" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Full week" })).toBeDisabled();
+  });
+
+  it("keeps cached entries visible but does not offer unverified free slots", () => {
+    show({ checking: true } as Partial<DayCalendar>, [ad()], [], "as is");
+    expect(screen.getByText(/Anna Kim/)).toBeVisible();
+    expect(screen.getByText("Checking availability…")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /City, 12:00: free/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps cached entries and offers retry after a background failure", () => {
+    const retry = vi.fn();
+    show({ needsRetry: true, retry } as Partial<DayCalendar>, [ad()], [], "as is");
+    expect(screen.getByText(/Anna Kim/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /City, 12:00: free/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry availability check" }));
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it("returns to the current day even if the page stayed open past midnight", () => {
@@ -718,6 +735,35 @@ describe("day board", () => {
 
 const reads = vi.hoisted(() => ({ dashboardCalendar: vi.fn(), occurrences: vi.fn() }));
 vi.mock("@/lib/api", () => ({ telegramPublicationSchedulesApi: reads }));
+
+it("does not offer cached weekly slots while their check is pending", () => {
+  const client = new QueryClient();
+  const range = { from: at("00:00", 21), to: at("00:00", 28) };
+  client.setQueryData(["telegram-publication-schedules", "calendar", "dashboard", "ws", ["city"], range],
+    { placements: [], publications: [], adSlotsByChannel: { city: [slot("18:30")] } });
+  client.setQueryData(["telegram-publication-schedules", "occurrences", "city", range, "ws", ""], []);
+  reads.dashboardCalendar.mockImplementation(() => new Promise(() => {}));
+  reads.occurrences.mockImplementation(() => new Promise(() => {}));
+  const calendar = { now: new Date(at("11:20")), timezone: "UTC", channels: [{ id: "city", title: "City" }] } as unknown as DayCalendar;
+  render(<QueryClientProvider client={client}><WeekSlots calendar={calendar} day="2026-12-22" entry={() => null} canCreate={() => true} onCreate={vi.fn()} onClose={vi.fn()} /></QueryClientProvider>);
+  expect(screen.getByText("Checking availability…")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /18:30.*free/ })).not.toBeInTheDocument();
+});
+
+it("keeps cached weekly events visible after a failed check", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const range = { from: at("00:00", 21), to: at("00:00", 28) };
+  client.setQueryData(["telegram-publication-schedules", "calendar", "dashboard", "ws", ["city"], range],
+    { placements: [ad()], publications: [], adSlotsByChannel: { city: [slot("18:30")] } });
+  client.setQueryData(["telegram-publication-schedules", "occurrences", "city", range, "ws", ""], []);
+  reads.dashboardCalendar.mockRejectedValue(new Error("offline"));
+  reads.occurrences.mockResolvedValue([]);
+  const calendar = { now: new Date(at("11:20")), timezone: "UTC", channels: [{ id: "city", title: "City" }] } as unknown as DayCalendar;
+  render(<QueryClientProvider client={client}><WeekSlots calendar={calendar} day="2026-12-22" entry={() => <span>Cached event</span>} canCreate={() => true} onCreate={vi.fn()} onClose={vi.fn()} /></QueryClientProvider>);
+  expect(await screen.findByText("Load failed. Retry")).toBeVisible();
+  expect(screen.getByText("Cached event")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /18:30.*free/ })).not.toBeInTheDocument();
+});
 
 it("opens the selected week, marks a history post covering an ad and creates from the exact free slot", async () => {
   reads.dashboardCalendar.mockResolvedValue({

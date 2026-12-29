@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "@/components/navigation/link";
-import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { CalendarDays, History, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, X } from "lucide-react";
+import { CalendarDays, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, X } from "lucide-react";
 import { NotificationCenter } from "@/components/features/operations/notifications/notification-center";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { DesignViewLink } from "@/components/layout/design-view-link";
 import { GlobalSearchButton } from "@/components/layout/global-search-box";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { PullToRefresh } from "@/components/layout/pull-to-refresh";
@@ -110,8 +110,8 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
                 <RefreshCw size={20} strokeWidth={1.8} aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
                 {t("navigation.refreshData")}
               </button>
-              <OldDesignLink pathname={pathname} />
             </div>
+            <DesignViewLink design="classic" pathname={pathname} className={styles.footRow} />
             <div className={styles.profile}>
               <Link href="/account" aria-label={t("navigation.myProfile")} aria-current={accountPage}>
                 {avatar}
@@ -174,17 +174,5 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
       </div>
       </CreateWindowHost>
     </FinanceDisplayProvider>
-  );
-}
-
-/** The same page in the old design. `/old` is a route handler, so it needs a real navigation, not `Link`. */
-function OldDesignLink({ pathname }: { pathname: string }) {
-  const { t } = useI18n();
-  const search = useSearchParams().toString();
-  return (
-    <a href={`/old${pathname === "/" ? "" : pathname}${search && `?${search}`}`} className={styles.footRow}>
-      <History size={20} strokeWidth={1.8} aria-hidden="true" />
-      {t("navigation.oldDesign")}
-    </a>
   );
 }

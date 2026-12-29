@@ -26,6 +26,9 @@ import { adSalesAuthorizationTestFallback } from './telegram-ad-sales-authorizat
 import { settleSale } from './domain/sale-settlement';
 import { ownAdSalesOnly } from './own-ad-sales-only';
 import { withOwnPosts } from './telegram-ad-sales-own-posts';
+import { managedPostMetrics, type ManagedPostMetric } from './telegram-ad-sales-list-metrics';
+import { readDealAdvertisedChannels } from './telegram-advertised-channel';
+import { advertisedChannelScope } from './telegram-advertised-channel-scope';
 
 const SALE_LIST_SELECT = {
   id: true,
@@ -256,6 +259,10 @@ export class TelegramAdSalesSaleReadService {
       placements: sale.placements.map(withOwnPosts),
     }));
     const saleIds = sales.map((sale) => sale.id);
+    const advertised = query.payableLeads
+      ? await readDealAdvertisedChannels(this.prisma, workspaceId, sales.flatMap((sale) => sale.placements.map((placement) => placement.id)),
+          { scope: await advertisedChannelScope(this.authorization, userId), includePhotos: false })
+      : null;
     const payments: PaymentRow[] = saleIds.length
       ? await this.prisma.telegramAdSalePayment.findMany({
           where: { workspaceId, telegramAdSaleId: { in: saleIds } },
@@ -272,7 +279,7 @@ export class TelegramAdSalesSaleReadService {
       : [];
     const display = query.displayCurrency;
     const [managedMetrics, activeJobs, valuedPayments] = await Promise.all([
-      this.managedPostMetrics(workspaceId, sales),
+      managedPostMetrics(this.prisma, workspaceId, sales),
       loadActiveJobSummaries(this.prisma, workspaceId, 'TELEGRAM_AD_SALE', saleIds),
       display ? valueDatedMoney(this.conversion, workspaceId, display,
         payments.filter((payment) => payment.status !== TelegramAdSalePaymentStatus.VOIDED)
@@ -291,6 +298,10 @@ export class TelegramAdSalesSaleReadService {
         const row = {
           ...this.mapSale(sale, payments, managedMetrics),
           activeJob: activeJobs.get(sale.id) ?? null,
+          ...(advertised ? { advertisedChannels: advertised.flatMap((channel) => {
+            const ids = channel.placementIds.filter((id) => sale.placements.some((placement) => placement.id === id));
+            return ids.length ? [{ ...channel, placementIds: ids }] : [];
+          }) } : {}),
         };
         if (!display || !valuedPayments) return row;
         const received = sumDisplayMoney(payments.flatMap<DisplayMoney>(({ id }) => {
@@ -307,37 +318,10 @@ export class TelegramAdSalesSaleReadService {
     );
   }
 
-  private async managedPostMetrics(workspaceId: string, sales: SaleListRow[]) {
-    const keys = new Map<
-      string,
-      { telegramChannelId: string; telegramMessageId: string }
-    >();
-    for (const sale of sales) {
-      for (const placement of sale.placements) {
-        for (const telegramMessageId of placement.managedPost
-          ?.telegramMessageIds ?? []) {
-          keys.set(`${placement.telegramChannelId}:${telegramMessageId}`, {
-            telegramChannelId: placement.telegramChannelId,
-            telegramMessageId,
-          });
-        }
-      }
-    }
-    if (!keys.size)
-      return new Map<string, Awaited<ReturnType<typeof load>>[number]>();
-    const posts = await load(this.prisma, workspaceId, [...keys.values()]);
-    return new Map(
-      posts.map((post) => [
-        `${post.telegramChannelId}:${post.telegramMessageId}`,
-        post,
-      ]),
-    );
-  }
-
   private mapSale(
     sale: SaleListRow,
     paymentRows: PaymentRow[],
-    managedMetrics: Map<string, Awaited<ReturnType<typeof load>>[number]>,
+    managedMetrics: Map<string, ManagedPostMetric>,
   ): TelegramAdSaleListItem {
     const placements = sale.placements.map((placement) =>
       this.mapPlacement(placement, managedMetrics),
@@ -477,7 +461,7 @@ export class TelegramAdSalesSaleReadService {
 
   private mapPlacement(
     placement: SaleListPlacement,
-    managedMetrics: Map<string, Awaited<ReturnType<typeof load>>[number]>,
+    managedMetrics: Map<string, ManagedPostMetric>,
   ): TelegramAdSaleListPlacement {
     const hydratedPost =
       placement.telegramPost ??
@@ -592,25 +576,4 @@ export class TelegramAdSalesSaleReadService {
       underpricingPercent: decimalToString(underpricingPercent),
     };
   }
-}
-
-function load(
-  prisma: PrismaService,
-  workspaceId: string,
-  keys: Array<{ telegramChannelId: string; telegramMessageId: string }>,
-) {
-  return prisma.telegramPost.findMany({
-    where: { workspaceId, OR: keys },
-    select: {
-      id: true,
-      workspaceId: true,
-      telegramChannelId: true,
-      telegramMessageId: true,
-      viewsCount: true,
-      forwardsCount: true,
-      reactionsCount: true,
-      commentsCount: true,
-      postDate: true,
-    },
-  });
 }

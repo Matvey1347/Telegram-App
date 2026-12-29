@@ -12,7 +12,7 @@ vi.mock("@/providers/appearance-provider", () => ({
 }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(newDesign.on ? { "x-nexeloq-new-design": "1" } : {}),
-  cookies: async () => ({ get: () => undefined }),
+  cookies: async () => ({ get: (name: string) => (newDesign.on || name !== "nexeloq-design-choice" ? undefined : { value: "classic.light" }) }),
 }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("from=link&tab=agents&tag=a&tag=b"),

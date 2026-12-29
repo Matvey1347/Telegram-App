@@ -2,19 +2,21 @@
 
 import {
   keepPreviousData,
+  QueryCache,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
+import { createQueryStorage, workspaceCacheBuster } from "./query-storage";
 import { PropsWithChildren, useEffect, useState } from "react";
 import {
   queryRetryDelay,
   shouldRetryQuery,
 } from "@/lib/http/development-query-retry";
 import { publicWebEnvironment } from "@/config/public-env";
-import { AUTH_TOKEN_KEY, SESSION_HINT, sessionHint } from "@/lib/features/identity/auth";
-import { accountKeys, workspaceKeys } from "@/lib/query-keys";
+import { AUTH_TOKEN_KEY, QUERY_PERSIST_STORAGE_KEY, SESSION_HINT, sessionHint } from "@/lib/features/identity/auth";
+import { accountKeys, telegramChannelKeys, workspaceKeys } from "@/lib/query-keys";
+import { accessDenied, isDashboardQuery, isCurrentCalendarRange, isPersistedDashboardRead } from "@/lib/features/telegram/persisted-calendar-query";
 
 const PERSISTED_QUERY_KEYS = [
   "account-me",
@@ -128,7 +130,7 @@ const workspaceScopedQueryKeys = new Set<string>([
   "workspace-jobs",
 ]);
 
-export const QUERY_PERSIST_STORAGE_KEY = "telegram-system-react-query-cache";
+export { QUERY_PERSIST_STORAGE_KEY };
 
 /** Storage that refuses writes without a session, so the throttled persister
  * cannot re-save the cache right after a 401 cleared it. */
@@ -154,6 +156,8 @@ export function isPersistedQuery(queryKey: readonly unknown[]) {
   const [root] = queryKey;
   if (root === "telegram-publication-schedules") {
     if (queryKey[1] === "list" || queryKey[1] === "assignment") return true;
+    const dashboardRead = isPersistedDashboardRead(queryKey);
+    if (dashboardRead !== null) return dashboardRead;
     if (
       queryKey[1] !== "calendar" ||
       (queryKey.length !== 4 && queryKey.length !== 5)
@@ -163,19 +167,7 @@ export function isPersistedQuery(queryKey: readonly unknown[]) {
     // Calendar navigation can create many historical range keys. Persist only
     // month-sized windows near today; slot availability reads may span 100
     // channels and 62 days, so they stay in the in-session query cache.
-    const range = queryKey[3] as { from?: unknown; to?: unknown } | undefined;
-    const from = typeof range?.from === "string" ? Date.parse(range.from) : NaN;
-    const to = typeof range?.to === "string" ? Date.parse(range.to) : NaN;
-    const now = Date.now();
-    const windowMs = 45 * 24 * 60 * 60_000;
-    return (
-      Number.isFinite(from) &&
-      Number.isFinite(to) &&
-      to > from &&
-      to - from <= windowMs &&
-      from >= now - windowMs &&
-      to <= now + windowMs
-    );
+    return isCurrentCalendarRange(queryKey[3]);
   }
   if (root === "telegram-managed-posts-calendar") {
     const from =
@@ -264,8 +256,27 @@ export function isPersistedQuery(queryKey: readonly unknown[]) {
   );
 }
 
+function discardDashboardData(cache: QueryCache, error: Error) {
+  const owned = telegramChannelKeys.select({ owned: true });
+  for (const query of cache.getAll()) {
+    // The ad editor can also hold the same list under the shared selector key.
+    if (!isDashboardQuery(query.queryKey) && !owned.every((part, i) => query.queryKey[i] === part)) continue;
+    if (query.state.fetchStatus !== "idle") void query.cancel({ silent: true });
+    // Removing a query alone leaves mounted observers showing their previous result.
+    query.setState({ data: undefined, dataUpdatedAt: 0, status: "error", error, fetchStatus: "idle" });
+  }
+}
+
 export function createAppQueryClient() {
+  const cache = new QueryCache({
+    onError(error, failed) {
+      if (!accessDenied(error) || !(isDashboardQuery(failed.queryKey) || failed.queryKey[0] === "auth")) return;
+      clearPersistedQueryCache();
+      discardDashboardData(cache, error);
+    },
+  });
   const client = new QueryClient({
+    queryCache: cache,
     defaultOptions: {
       queries: {
         staleTime: 4 * 60_000,
@@ -273,7 +284,7 @@ export function createAppQueryClient() {
         placeholderData: keepPreviousData,
         refetchOnWindowFocus: false,
         refetchOnReconnect: true,
-        retry: shouldRetryQuery,
+        retry: (count, error) => !accessDenied(error) && shouldRetryQuery(count, error),
         retryDelay: queryRetryDelay,
       },
     },
@@ -334,22 +345,26 @@ export function QueryProvider({ children }: PropsWithChildren) {
     const reset = (event: StorageEvent) => {
       if (event.key === SESSION_HINT) window.location.reload();
     };
+    const clearSignedOut = () => {
+      if (sessionHint() !== "signed-out") return;
+      discardDashboardData(queryClient.getQueryCache(), new Error("Session ended"));
+      queryClient.clear();
+    };
+    window.addEventListener(SESSION_HINT, clearSignedOut);
     window.addEventListener("storage", reset);
-    return () => window.removeEventListener("storage", reset);
-  }, []);
-  const [persister] = useState(() =>
-    typeof window === "undefined" || publicWebEnvironment.liveMode
-      ? null
-      : createSyncStoragePersister({
-          storage: sessionGatedStorage(window.localStorage),
-          key: QUERY_PERSIST_STORAGE_KEY,
-          throttleTime: 1_000,
-        }),
-  );
+    return () => {
+      window.removeEventListener(SESSION_HINT, clearSignedOut);
+      window.removeEventListener("storage", reset);
+    };
+  }, [queryClient]);
+  const [persister] = useState(() => {
+    if (typeof window === "undefined" || publicWebEnvironment.liveMode) return null;
+    return createQueryStorage(queryClient, sessionGatedStorage(window.localStorage));
+  });
   const [buster] = useState(() => {
     if (typeof window === "undefined") return "server";
     // Never restore an old authenticated identity before the cookie is verified.
-    return `cache-v3:workspace:${window.localStorage.getItem("selected-workspace-id") ?? "none"}`;
+    return workspaceCacheBuster(window.localStorage.getItem("selected-workspace-id"));
   });
 
   if (!persister) {
@@ -371,7 +386,9 @@ export function QueryProvider({ children }: PropsWithChildren) {
         dehydrateOptions: {
           shouldDehydrateMutation: () => false,
           shouldDehydrateQuery: (query) => {
-            if (query.state.status !== "success") return false;
+            if (query.state.status !== "success" && (
+              !isDashboardQuery(query.queryKey) || query.state.data === undefined || accessDenied(query.state.error)
+            )) return false;
             return isPersistedQuery(query.queryKey);
           },
         },

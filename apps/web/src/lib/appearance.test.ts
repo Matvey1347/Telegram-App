@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { appearanceScript, applyAppearance, parseAppearance } from "./appearance";
+import { APPEARANCE_COOKIE, appearanceFromCookies, appearanceScript, applyAppearance, DESIGN_OVERRIDE_COOKIE, LEGACY_APPEARANCE_COOKIE, parseAppearance } from "./appearance";
 
 const root = document.documentElement;
 const css = readFileSync(resolve(__dirname, "../app/(internal)/nexeloq-v2.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -43,11 +43,20 @@ describe("appearance", () => {
     expect(contrast("#ffffff", palette('[data-theme="dark"],')["neutral-600"])).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("keeps the current design for missing, broken or unknown cookies", () => {
-    const classic = { design: "classic", theme: "light" };
-    for (const value of [undefined, null, "", "v3.dark", "<script>"]) expect(parseAppearance(value)).toMatchObject({ design: classic.design });
+  it("shows the new design for missing, broken or unknown cookies", () => {
+    for (const value of [undefined, null, "", "v3.dark", "<script>"]) expect(parseAppearance(value)).toMatchObject({ design: "v2" });
+    expect(parseAppearance("classic.dark")).toEqual({ design: "classic", theme: "dark" });
     expect(parseAppearance("v2.dark")).toEqual({ design: "v2", theme: "dark" });
     expect(parseAppearance("v2.pink")).toEqual({ design: "v2", theme: "light" });
+  });
+
+  it("moves a browser remembered on the old design to the new one with its theme, until it is chosen again", () => {
+    const shown = (cookies: Record<string, string>) => appearanceFromCookies((name) => cookies[name]);
+    expect(shown({})).toEqual({ design: "v2", theme: "light" });
+    expect(shown({ [LEGACY_APPEARANCE_COOKIE]: "classic.dark" })).toEqual({ design: "v2", theme: "dark" });
+    expect(shown({ [LEGACY_APPEARANCE_COOKIE]: "v2.system" })).toEqual({ design: "v2", theme: "system" });
+    expect(shown({ [LEGACY_APPEARANCE_COOKIE]: "v2.dark", [APPEARANCE_COOKIE]: "classic.light" })).toEqual({ design: "classic", theme: "light" });
+    expect(shown({ [APPEARANCE_COOKIE]: "v2.dark", [DESIGN_OVERRIDE_COOKIE]: "classic" })).toEqual({ design: "classic", theme: "dark" });
   });
 
   it("marks <html> only for the new design and cleans up for the current one", () => {

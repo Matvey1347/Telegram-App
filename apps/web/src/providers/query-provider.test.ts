@@ -269,6 +269,25 @@ describe("workspace query isolation", () => {
     expect(isWorkspaceScopedQuery(calendarKey)).toBe(true);
   });
 
+  it("persists a bounded dashboard calendar only when a user and workspace identify it", () => {
+    const now = Date.now();
+    const range = { from: new Date(now).toISOString(), to: new Date(now + 7 * 86_400_000).toISOString() };
+    const key = ["telegram-publication-schedules", "calendar", "dashboard", "workspace-1", ["channel-1"], range, "user-1"];
+    expect(isPersistedQuery(key)).toBe(true);
+    expect(isPersistedQuery(key.slice(0, -1))).toBe(false);
+    expect(isPersistedQuery([...key.slice(0, 3), "", ...key.slice(4)])).toBe(false);
+    expect(isPersistedQuery([...key.slice(0, 5), { from: range.from, to: new Date(now + 90 * 86_400_000).toISOString() }, "user-1"])).toBe(false);
+  });
+
+  it("persists the selected week's schedule only for an identified user and workspace", () => {
+    const now = Date.now();
+    const range = { from: new Date(now).toISOString(), to: new Date(now + 7 * 86_400_000).toISOString() };
+    const key = ["telegram-publication-schedules", "occurrences", "channel-1", range, "workspace-1", "user-1"];
+    expect(isPersistedQuery(key)).toBe(true);
+    expect(isPersistedQuery(key.slice(0, -1))).toBe(false);
+    expect(isPersistedQuery([...key.slice(0, 3), { from: range.from, to: new Date(now + 90 * 86_400_000).toISOString() }, ...key.slice(4)])).toBe(false);
+  });
+
   it("keeps distant, oversized, and multi-channel slot availability out of persistent storage", () => {
     const now = Date.now();
     const key = (from: number, to: number) =>

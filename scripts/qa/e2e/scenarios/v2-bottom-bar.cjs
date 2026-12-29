@@ -25,7 +25,7 @@ module.exports = {
   slug: 'v2-bottom-bar',
   name: 'New design at 390 px: every "＋" action opens its window, the bar covers nothing and hides in an open chat',
   async run({ page }) {
-    await page.context().addCookies([{ name: 'nexeloq-appearance', value: 'v2.light', url: ORIGIN }]);
+    await page.context().addCookies([{ name: 'nexeloq-design-choice', value: 'v2.light', url: ORIGIN }]);
     await page.setViewportSize({ width: 390, height: 844 });
     const bar = page.getByRole('navigation', { name: 'Quick navigation' });
 

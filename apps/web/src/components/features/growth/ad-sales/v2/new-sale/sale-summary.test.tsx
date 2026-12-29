@@ -16,9 +16,9 @@ const base = {
   placements: [{ channelId: "a", date: "2026-06-15", time: "18:10" }, { channelId: "b", date: "2026-06-16", time: "18:10" }],
 } as unknown as NewSale;
 
-function Review({ sale, networks, seller = true }: { sale: NewSale; networks: TelegramChannelNetwork[]; seller?: boolean }) {
+function Review({ sale, networks, seller = true, clientLinks }: { sale: NewSale; networks: TelegramChannelNetwork[]; seller?: boolean; clientLinks?: Parameters<typeof saleSummary>[0]["clientLinks"] }) {
   const summary = saleSummary({ sale, i18n: useI18n(), accounts: [{ id: "acc", name: "Card", currency: "UAH", iconPresentation: image("card") }] as unknown as Account[],
-    channels, networks, timezone: "UTC", member: seller ? { user: { name: "Sam" }, avatarPresentation: image("sam") } : undefined });
+    channels, networks, timezone: "UTC", clientLinks, member: seller ? { user: { name: "Sam" }, avatarPresentation: image("sam") } : undefined });
   return Object.values(summary).flat().map(([caption, value], index) => <section key={index} aria-label={caption}>{value}</section>);
 }
 const row = (name: string) => screen.getAllByRole("region", { name })[0];
@@ -78,4 +78,27 @@ it("names the client's link of a leads deal only for the client it was chosen fo
   unmount();
   renderWithI18n(<Review networks={[]} sale={{ ...leads, clientLink: { ...clientLink, advertiserId: "other" } } as unknown as NewSale} />);
   expect(screen.queryByRole("region", { name: "Client's link" })).toBeNull();
+});
+
+it("shows the matched advertised channel beside the post, and reports unknown without a match", () => {
+  const { unmount } = renderWithI18n(<Review networks={[]} sale={{ ...base, leads: true } as unknown as NewSale} />);
+  expect(row("Advertises")).toHaveTextContent("Channel not identified");
+  unmount();
+  const links = [{ id: "l", advertiserId: "client", channelId: "c", channelName: "Client channel", channelPhotoUrl: "https://img.test/channel.png", url: "https://t.me/target" }] as NonNullable<Parameters<typeof saleSummary>[0]["clientLinks"]>;
+  const sale = { ...base, leads: true, placements: [{ ...base.placements[0], managedPostDraft: { text: "https://t.me/target", buttonRows: [] } }] } as unknown as NewSale;
+  renderWithI18n(<Review networks={[]} sale={sale} clientLinks={links} />);
+  expect(row("Advertises")).toHaveTextContent("Client channel");
+  expect(pictures("Advertises")).toEqual(["channel"]);
+});
+
+it("prefers the chosen or primary-card link when another card has the same URL", () => {
+  const links = [
+    { id: "l", advertiserId: "client", channelId: "c", channelName: "Primary", url: "https://t.me/target" },
+    { id: "other", advertiserId: "peer", channelId: "d", channelName: "Chosen", url: "https://t.me/target" },
+  ] as NonNullable<Parameters<typeof saleSummary>[0]["clientLinks"]>;
+  const sale = { ...base, leads: true, placements: [{ ...base.placements[0], key: "p", managedPostDraft: { text: "https://t.me/target", buttonRows: [] } }] } as unknown as NewSale;
+  const view = renderWithI18n(<Review networks={[]} sale={sale} clientLinks={links} />);
+  expect(row("Advertises")).toHaveTextContent("Primary");
+  view.rerender(<Review networks={[]} clientLinks={links} sale={{ ...sale, clientLink: { advertiserId: "client", linkId: "other", label: "Chosen", own: {} } } as NewSale} />);
+  expect(row("Advertises")).toHaveTextContent("Chosen");
 });

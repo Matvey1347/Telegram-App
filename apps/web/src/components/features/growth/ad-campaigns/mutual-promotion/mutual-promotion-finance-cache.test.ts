@@ -5,8 +5,10 @@ import {
   accountKeys,
   dashboardKeys,
   telegramChannelKeys,
+  telegramPublicationScheduleKeys,
 } from "@/lib/query-keys";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion-finance-cache";
+import { invalidateCalendarChannels } from "@/lib/features/telegram/calendar-cache";
 
 const folder = {
   id: "folder-1",
@@ -14,6 +16,23 @@ const folder = {
 } as MutualPromotionFolderDetail;
 
 describe("reconcileMutualPromotionFolder", () => {
+  it("invalidates board ranges when a deleted promotion's channels are unknown", async () => {
+    const client = new QueryClient();
+    const key = telegramPublicationScheduleKeys.dashboard("w", ["channel-1"], { from: "2026-12-01T00:00:00Z", to: "2026-12-08T00:00:00Z" });
+    client.setQueryData(key, {});
+    await invalidateCalendarChannels(client);
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+  it("invalidates cached board and week when a promotion changes", async () => {
+    const client = new QueryClient();
+    const range = { from: "2026-12-01T00:00:00Z", to: "2026-12-08T00:00:00Z" };
+    const board = telegramPublicationScheduleKeys.dashboard("w", ["channel-1"], range);
+    const week = telegramPublicationScheduleKeys.occurrences("channel-1", range);
+    client.setQueryData(board, {}); client.setQueryData(week, []);
+    await reconcileMutualPromotionFolder(client, folder);
+    expect(client.getQueryState(board)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(week)?.isInvalidated).toBe(true);
+  });
   it("invalidates Finance reads only after an expense-changing action", async () => {
     const client = new QueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
