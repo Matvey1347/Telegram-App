@@ -7,6 +7,7 @@ import {
 } from "@/lib/query-keys";
 import {
   invalidateManagedPostScheduleReads,
+  invalidateManagedPostScheduleReadsForChannels,
   reconcileManagedPost,
   upsertManagedPostInCache,
 } from "./managed-post-cache";
@@ -48,6 +49,18 @@ describe("upsertManagedPostInCache", () => {
 });
 
 describe("invalidateManagedPostScheduleReads", () => {
+  it("invalidates board ranges for both channels of a moved post, not unrelated channels", async () => {
+    const client = new QueryClient();
+    const range = { from: "2026-12-01T00:00:00Z", to: "2026-12-08T00:00:00Z" };
+    const source = telegramPublicationScheduleKeys.dashboard("w", ["a"], range);
+    const target = telegramPublicationScheduleKeys.dashboard("w", ["b"], range);
+    const other = telegramPublicationScheduleKeys.dashboard("w", ["c"], range);
+    for (const key of [source, target, other]) client.setQueryData(key, {});
+    await invalidateManagedPostScheduleReadsForChannels(client, ["a", "b"]);
+    expect(client.getQueryState(source)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(target)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+  });
   it("invalidates channel calendar and both slot availability query families", async () => {
     const client = new QueryClient();
     const managedCalendar = telegramPostKeys.managedCalendar("channel-1");
@@ -59,11 +72,14 @@ describe("invalidateManagedPostScheduleReads", () => {
       ["channel-1", "channel-2"],
       { from: "2026-11-02T00:00:00.000Z", to: "2026-11-05T00:00:00.000Z" },
     );
+    const board = telegramPublicationScheduleKeys.dashboard("workspace-1", ["channel-1"],
+      { from: "2026-11-02T00:00:00.000Z", to: "2026-11-05T00:00:00.000Z" });
     const otherData = ["unrelated", "read"] as const;
     for (const key of [
       managedCalendar,
       singleChannelSlots,
       sharedSlots,
+      board,
       otherData,
     ]) {
       client.setQueryData(key, { ready: true });
@@ -74,6 +90,7 @@ describe("invalidateManagedPostScheduleReads", () => {
     expect(client.getQueryState(managedCalendar)?.isInvalidated).toBe(true);
     expect(client.getQueryState(singleChannelSlots)?.isInvalidated).toBe(true);
     expect(client.getQueryState(sharedSlots)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(board)?.isInvalidated).toBe(true);
     expect(client.getQueryState(otherData)?.isInvalidated).toBe(false);
   });
 });

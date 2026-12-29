@@ -5,6 +5,7 @@ import { resolveBrowserApiBase } from '../../http/api-base';
 export const AUTH_TOKEN_KEY = 'telegram_system_access_token';
 export const AUTH_RETURN_TO_KEY = 'telegram_system_auth_return_to';
 export const SESSION_HINT = 'telegram_system_session_state';
+export const QUERY_PERSIST_STORAGE_KEY = 'telegram-system-react-query-cache';
 const AUTH_PATHS = new Set(['/login', '/register', '/forgot-password', '/reset-password']);
 
 export function isAuthPath(pathname: string): boolean {
@@ -20,6 +21,7 @@ export function markSession(state: 'active' | 'signed-out') {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(AUTH_TOKEN_KEY);
   localStorage.setItem(SESSION_HINT, state);
+  if (state === 'signed-out') localStorage.removeItem(QUERY_PERSIST_STORAGE_KEY);
   window.dispatchEvent(new Event(SESSION_HINT));
 }
 
@@ -101,7 +103,9 @@ async function revokeServerSession(): Promise<void> {
 }
 
 export async function logout({ redirect = true }: { redirect?: boolean } = {}): Promise<void> {
-  await revokeServerSession();
+  const revocation = revokeServerSession();
+  markSession('signed-out');
+  await revocation;
   if (redirect && typeof window !== 'undefined') leaveForLogin(keepDesign('/login'));
   else markSession('signed-out');
 }

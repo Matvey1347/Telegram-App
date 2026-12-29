@@ -2,6 +2,7 @@
 
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramPostKeys } from "@/lib/query-keys";
+import { invalidateManagedPostScheduleReads } from "../managed-post-cache";
 import type { useTelegramCalendarState } from "./use-telegram-calendar-state";
 import type { useTelegramCalendarModel } from "./use-telegram-calendar-model";
 import type { TelegramPostWorkspaceProps } from "./telegram-post-workspace-model";
@@ -140,6 +141,7 @@ export function useTelegramManualScheduling(input: Input) {
         current.filter((postId) => !successfulIds.has(postId)),
       );
       await Promise.all([
+        invalidateManagedPostScheduleReads(queryClient, channelId),
         queryClient.invalidateQueries({
           queryKey: telegramPostKeys.managedLists(channelId),
         }),

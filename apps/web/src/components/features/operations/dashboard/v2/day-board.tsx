@@ -155,7 +155,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate, showPast
   return (
     <section aria-label={ru ? "Доска дня" : "Day board"} className={styles.board}>
       <div className={styles.head}>
-        <h2>{calendar.loading || calendar.failed ? (ru ? "Доска дня" : "Day board") : board.free ? `${ru ? "Свободно" : "Free:"} ${freeText}` : ru ? "Свободных мест нет" : "No free slots"}</h2>
+        <h2>{calendar.checking ? (ru ? "Проверяем доступность…" : "Checking availability…") : calendar.loading || calendar.failed || calendar.needsRetry ? (ru ? "Доска дня" : "Day board") : board.free ? `${ru ? "Свободно" : "Free:"} ${freeText}` : ru ? "Свободных мест нет" : "No free slots"}</h2>
         <button type="button" className={styles.link} disabled={calendar.loading || calendar.failed} onClick={() => setMode(mode === "ads" ? "all" : "ads")}>
           {mode === "ads" ? (ru ? "Все слоты" : "All slots") : (ru ? "Реклама" : "Ads")}
         </button>
@@ -168,6 +168,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate, showPast
       </div>}
       {calendar.failed ? <ErrorState text={ru ? "Не удалось загрузить календарь дня" : "Could not load the day calendar"} onRetry={calendar.retry} />
         : calendar.loading ? <Skeleton className={styles.calendarLoading} /> : <>
+      {calendar.needsRetry && <button type="button" className={styles.link} onClick={calendar.retry}>{ru ? "Повторить проверку доступности" : "Retry availability check"}</button>}
       <div ref={stripRef} className={`${styles.days} ${showPastDays ? styles.daysScrollable : ""}`}>
         {stripDays.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => navigate(key)}>{dayName(key)}</button>)}
       </div>
@@ -210,7 +211,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate, showPast
                         : <button key={posts[0].id} type="button" className={styles.entry} data-bad="true" aria-label={label}
                             onClick={() => setConflict({ channelId, minute: boardPostMinute(posts[0]) })}>{content}</button>;
                     })}
-                    {cell.free.map(({ at, underTop }) => {
+                    {!calendar.checking && !calendar.needsRetry && cell.free.map(({ at, underTop }) => {
                       const time = channelLocalTime(at, timezone);
                       const state = underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free");
                       return (

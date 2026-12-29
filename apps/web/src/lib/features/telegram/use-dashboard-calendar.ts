@@ -11,10 +11,13 @@ const CHANNELS_PER_READ = 100;
 const CHANNELS_PER_PART = 50;
 
 /** One failed part fails the whole read: a calendar with silently missing channels would look free. */
-async function readCalendar(ids: string[], range: { from: string; to: string }): Promise<TelegramDashboardCalendar> {
+async function readCalendar(ids: string[], range: { from: string; to: string }, workspaceId?: string): Promise<TelegramDashboardCalendar> {
+  const read = (batch: string[]) => workspaceId
+    ? telegramPublicationSchedulesApi.dashboardCalendar(batch, range, workspaceId)
+    : telegramPublicationSchedulesApi.dashboardCalendar(batch, range);
   if (ids.length <= CHANNELS_PER_READ) {
     try {
-      return await telegramPublicationSchedulesApi.dashboardCalendar(ids, range);
+      return await read(ids);
     } catch (error) {
       // 400 is how the API says the channels hold too many rows for one read.
       const tooLarge = (error as { response?: { status?: number } }).response?.status === 400;
@@ -23,7 +26,7 @@ async function readCalendar(ids: string[], range: { from: string; to: string }):
   }
   const batches = Array.from({ length: Math.ceil(ids.length / CHANNELS_PER_PART) }, (_, index) =>
     ids.slice(index * CHANNELS_PER_PART, (index + 1) * CHANNELS_PER_PART));
-  const parts = await Promise.all(batches.map((batch) => telegramPublicationSchedulesApi.dashboardCalendar(batch, range)));
+  const parts = await Promise.all(batches.map(read));
   return {
     adSlotsByChannel: Object.assign({}, ...parts.map((part) => part.adSlotsByChannel)),
     publications: parts.flatMap((part) => part.publications),
@@ -36,19 +39,20 @@ async function readCalendar(ids: string[], range: { from: string; to: string }):
 
 type CalendarRange = { from: string; to: string };
 
-const calendarQuery = (workspaceId: string, channelIds: string[], range: CalendarRange) => {
+const calendarQuery = (workspaceId: string, channelIds: string[], range: CalendarRange, userId?: string) => {
   const ids = [...new Set(channelIds)];
   return queryOptions({
-    queryKey: telegramPublicationScheduleKeys.dashboard(workspaceId, ids, range),
-    queryFn: () => readCalendar(ids, range),
+    queryKey: [...telegramPublicationScheduleKeys.dashboard(workspaceId, ids, range), ...(userId ? [userId] : [])],
+    queryFn: () => readCalendar(ids, range, userId ? workspaceId : undefined),
     enabled: Boolean(workspaceId && ids.length),
     placeholderData: () => undefined,
+    ...(userId ? { staleTime: 0, refetchOnMount: "always" as const, refetchOnWindowFocus: true } : {}),
   });
 };
 
 /** Pass ISO instants for [from, to), including the offsets of both local midnights. */
-export function useDashboardCalendar(workspaceId: string, channelIds: string[], range: CalendarRange) {
-  return useQuery(calendarQuery(workspaceId, channelIds, range));
+export function useDashboardCalendar(workspaceId: string, channelIds: string[], range: CalendarRange, userId?: string) {
+  return useQuery(calendarQuery(workspaceId, channelIds, range, userId));
 }
 
 const loaded = (results: UseQueryResult<TelegramDashboardCalendar>[]) => results.map((result) => result.data);

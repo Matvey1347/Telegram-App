@@ -12,7 +12,7 @@ import { useWakeAt } from "./use-wake-at";
 
 /** One read for the whole screen: ad slots, publications and format checks of today and the next days, or of the days `skip` later. */
 export function useDayCalendar(skip = 0, selected?: string | null) {
-  const { workspace } = useAuth();
+  const { workspace, user } = useAuth();
   const timezone = useWorkspaceTimezone();
   const [now, setNow] = useState(() => new Date());
   const refreshNow = useCallback(() => setNow(new Date()), []);
@@ -26,13 +26,15 @@ export function useDayCalendar(skip = 0, selected?: string | null) {
   const tomorrow = boardDays(timezone, now)[1];
   const days = useMemo(() => boardDays("UTC", new Date(Date.parse(`${selected ?? today}T12:00:00Z`) + skip * 86_400_000)), [today, skip, selected]);
   const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
-  const { query: channelsQuery, channels: owned, saleableChannels } = useAdSalesChannels(true);
+  const { query: channelsQuery, channels: owned, saleableChannels } = useAdSalesChannels(Boolean(user?.id && workspace?.id), {
+    workspaceId: workspace?.id ?? "", userId: user?.id ?? "",
+  });
   // Nobody sells a place in a test channel, so the board neither shows nor counts it.
   const sold = useMemo(() => owned.filter((channel) => !channel.isTest), [owned]);
   const { channels, settling, networks } = useChannelOrder(sold);
   // Not the board's order: that one changes when the networks arrive and would read the calendar twice.
   const channelIds = useMemo(() => sold.map((channel) => channel.id), [sold]);
-  const calendar = useDashboardCalendar(workspace?.id ?? "", channelIds, range);
+  const calendar = useDashboardCalendar(workspace?.id ?? "", channelIds, range, user?.id);
   const items = useMemo(() => (calendar.data ? calendarItems(calendar.data) : []), [calendar.data]);
   // A board left open stops offering a slot when its time comes.
   const nextSlot = useMemo(() => {
@@ -48,8 +50,10 @@ export function useDayCalendar(skip = 0, selected?: string | null) {
     carriedTops: calendar.data?.carriedTops,
     // Rows must not jump under a finger. Without networks the board still works, ordered by size.
     loading: channelsQuery.isLoading || settling || calendar.isLoading,
-    failed: channelsQuery.isError || calendar.isError,
-    retry: () => void (channelsQuery.isError ? channelsQuery.refetch() : calendar.refetch()),
+    checking: calendar.isFetching || calendar.isPaused,
+    needsRetry: Boolean((channelsQuery.isError || calendar.isError) && channelsQuery.data && calendar.data),
+    failed: (channelsQuery.isError && !channelsQuery.data) || (calendar.isError && !calendar.data),
+    retry: () => { if (channelsQuery.isError) void channelsQuery.refetch(); if (calendar.isError) void calendar.refetch(); },
   };
 }
 

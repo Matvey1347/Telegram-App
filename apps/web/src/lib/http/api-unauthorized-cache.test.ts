@@ -53,3 +53,14 @@ it("keeps modal drafts for the user the server names", async () => {
   await api.post("/auth/login", {});
   expect([alice, workspaceModalDraftStorageKey("form", "w")]).toEqual(["form:w:user:alice", "form:w:user:bob"]);
 });
+
+it("does not reactivate cache writes when a pending session read finishes after logout", async () => {
+  const { markSession, sessionHint } = await import("../features/identity/auth");
+  markSession("active");
+  api.defaults.adapter = async (config) => {
+    markSession("signed-out");
+    return { data: { user: { id: "alice" } }, status: 200, statusText: "OK", headers: {}, config };
+  };
+  await api.get("/auth/me");
+  expect(sessionHint()).toBe("signed-out");
+});

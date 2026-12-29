@@ -22,6 +22,7 @@ import { AddPostsModal } from "@/components/features/telegram/telegram/add-posts
 import { PostStatusIcon } from "@/components/features/telegram/telegram/managed-post-presentation";
 import {
   mapManagedPostPages,
+  invalidateManagedPostScheduleReadsForChannels,
   restoreManagedPostPages,
   snapshotManagedPostPages,
 } from "@/components/features/telegram/telegram/managed-post-cache";
@@ -323,6 +324,7 @@ export function PostGroupsWorkspace({
   /** One group-wide action inside its modal: no progress toast, one result alert. */
   const runGroupBulk = async (request: () => Promise<BulkActionResult>) => {
     const result = await request();
+    void invalidateManagedPostScheduleReadsForChannels(queryClient, [channelId]);
     void refresh();
     const failure = bulkFailureMessage(result, locale, t);
     if (failure) throw new BulkPartialFailureError(failure);
@@ -628,8 +630,9 @@ export function PostGroupsWorkspace({
             channels={channels}
             sourceChannelId={group?.telegramChannelId || channelId}
             onClose={() => setMovingGroupPost(null)}
-            onMoved={async (result) => {
+            onMoved={async (result, targetId) => {
               setMovingGroupPost(null);
+              await invalidateManagedPostScheduleReadsForChannels(queryClient, [channelId, targetId]);
               await refresh();
               pushToast(
                 t("telegram.posts.bulk.completed", {

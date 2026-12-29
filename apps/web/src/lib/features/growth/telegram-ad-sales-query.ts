@@ -309,7 +309,7 @@ export async function invalidateTelegramAdSalesDerivedQueries(
           ]),
         ]
       : []),
-    ...(effects.publicationCalendar
+    ...(effects.publicationCalendar || effects.availability
       ? [telegramPublicationScheduleKeys.calendarRoot()]
       : []),
     ...(effects.crmContacts ? [telegramCrmKeys.contactLists()] : []),

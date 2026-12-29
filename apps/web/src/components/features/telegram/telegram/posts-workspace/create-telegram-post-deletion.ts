@@ -3,6 +3,7 @@
 import { useModalAction } from "@/hooks/use-modal-action";
 import { type TelegramManagedPost, telegramChannelsApi } from "@/lib/api";
 import { telegramPostKeys } from "@/lib/query-keys";
+import { invalidateManagedPostScheduleReads } from "../managed-post-cache";
 import type { useTelegramWorkspaceView } from "./use-telegram-workspace-view";
 import type { TelegramPostWorkspaceProps } from "./telegram-post-workspace-model";
 import type { useTelegramPostEditorState } from "./use-telegram-post-editor-state";
@@ -85,6 +86,7 @@ export function createTelegramPostDeletion(input: Input) {
           queryClient.invalidateQueries({
             queryKey: ["post-groups", channelId],
           }),
+          invalidateManagedPostScheduleReads(queryClient, channelId),
         ]);
         return result;
       },

@@ -33,7 +33,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
   canCreate: (id: string) => boolean; onCreate: (slot: ExactSlot) => void; onClose: () => void;
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
-  const { workspace } = useAuth();
+  const { workspace, user } = useAuth();
   const { channels, timezone } = calendar;
   const { now, create, warning: missed } = useFutureSlot({ calendarNow: calendar.now, timezone, ru, onCreate });
   const [selected, setSelected] = useState(channels[0].id);
@@ -41,12 +41,15 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
   const [offset, setOffset] = useState(0);
   const days = useMemo(() => weekDays(day, offset), [day, offset]);
   const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
-  const dashboard = useDashboardCalendar(workspace?.id ?? "", [id], range);
+  const dashboard = useDashboardCalendar(workspace?.id ?? "", [id], range, user?.id);
   // Dashboard slots are ads only. Regular post times come from the channel schedule.
   const schedule = useQuery({
-    queryKey: telegramPublicationScheduleKeys.occurrences(id, range),
-    queryFn: () => telegramPublicationSchedulesApi.occurrences(id, range),
+    queryKey: [...telegramPublicationScheduleKeys.occurrences(id, range), workspace?.id ?? "", user?.id ?? ""],
+    queryFn: () => telegramPublicationSchedulesApi.occurrences(id, range, workspace?.id),
     placeholderData: () => undefined,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
   const grid = useMemo(() => {
     const data = dashboard.data;
@@ -70,6 +73,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
     new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { ...options, timeZone: "UTC" }).format(new Date(key));
   const short = { month: "short", day: "numeric" } as const;
   const failed = dashboard.isError || schedule.isError;
+  const checking = failed || dashboard.isFetching || dashboard.isPaused || schedule.isFetching || schedule.isPaused;
   const enabled = canCreate(id);
   const busy = (key: string, time: string) => {
     const cell = grid?.columns[days.indexOf(key)]?.get(time);
@@ -87,11 +91,13 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
         <b aria-live="polite">{date(days[0], short)} – {date(days[6], short)}</b>
         <button type="button" aria-label={ru ? "Следующая неделя" : "Next week"} onClick={() => setOffset(offset + 1)}><ChevronRight size={20} /></button>
       </div>
+      {grid && checking && !failed && <p role="status">{ru ? "Проверяем доступность…" : "Checking availability…"}</p>}
       {failed ? <button type="button" className={styles.link} onClick={() => {
         if (dashboard.isError) void dashboard.refetch();
         if (schedule.isError) void schedule.refetch();
       }}>{ru ? "Не удалось загрузить. Повторить" : "Load failed. Retry"}</button>
-      : !grid ? <p role="status">{ru ? "Загрузка…" : "Loading…"}</p>
+      : null}
+      {!grid ? (!failed && <p role="status">{ru ? "Загрузка…" : "Loading…"}</p>)
       : !grid.times.length ? <p className={styles.empty}>{ru ? "Нет слотов и публикаций" : "No slots or publications"}</p>
       : <table className={styles.week}>
         <thead><tr><th />{days.map((key) => <th scope="col" key={key} aria-current={key === channelLocalDateKey(now, timezone) ? "date" : undefined}>
@@ -108,7 +114,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
                   : item.status === "PUBLISHED" || at > now.getTime();
                 return entry(item, canCover && grid.tops.some((top) => at > top.from && at < top.to));
               })}
-              {cell?.free.map(({ at, underTop, slotId, kind }) => {
+              {!checking && cell?.free.map(({ at, underTop, slotId, kind }) => {
                 const regular = kind === "CONTENT";
                 const status = regular ? (ru ? "время поста" : "post time") : (ru ? "свободно" : "free");
                 const warning = underTop ? (ru ? ", рядом чужой топ" : ", another ad is on top") : "";
@@ -134,7 +140,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
         <span><i data-tone="plain" />{ru ? "Время поста" : "Post time"}</span>
         <span><i data-bad="true" />{ru ? "Нарушение формата или перекрытие топа" : "Broken format or ad covered"}</span>
       </p>
-      {enabled && days[6] >= channelLocalDateKey(now, timezone) && <CustomTime key={days[0]} days={days} initial={days.includes(day) ? day : days[0]}
+      {enabled && !checking && days[6] >= channelLocalDateKey(now, timezone) && <CustomTime key={days[0]} days={days} initial={days.includes(day) ? day : days[0]}
         timezone={timezone} now={now} ru={ru} ready={Boolean(grid) || failed} busy={busy} onPick={(at) => create({ channelId: id, at })} />}
       {missed && <p role="alert" className={styles.warning}>{missed}</p>}
     </div>

@@ -1,9 +1,9 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { PaginatedResponse } from "@telegram-system/shared";
 import type { TelegramManagedPost } from "@/lib/api";
+import { invalidateCalendarChannels } from "@/lib/features/telegram/calendar-cache";
 import {
   telegramPostKeys,
-  telegramPublicationScheduleKeys,
 } from "@/lib/query-keys";
 
 /** Refreshes read models whose slot occupancy changes when a managed post moves. */
@@ -11,16 +11,14 @@ export async function invalidateManagedPostScheduleReads(
   queryClient: QueryClient,
   channelId: string,
 ) {
+  return invalidateManagedPostScheduleReadsForChannels(queryClient, [channelId]);
+}
+
+export async function invalidateManagedPostScheduleReadsForChannels(queryClient: QueryClient, channelIds: string[]) {
+  const ids = new Set(channelIds);
   await Promise.all([
-    queryClient.invalidateQueries({
-      queryKey: telegramPostKeys.managedCalendar(channelId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramPublicationScheduleKeys.occurrencesRoot(),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramPublicationScheduleKeys.occurrencesByChannelsRoot(),
-    }),
+    ...[...ids].map((id) => queryClient.invalidateQueries({ queryKey: telegramPostKeys.managedCalendar(id) })),
+    invalidateCalendarChannels(queryClient, [...ids]),
   ]);
 }
 

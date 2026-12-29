@@ -2,10 +2,9 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useAppPathname } from "@/hooks/use-app-pathname";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { logout } from "@/lib/features/identity/auth";
 import { accountApi } from "@/lib/api";
-import { clearPersistedQueryCache } from "@/providers/query-provider";
 import { canOpenNavigationPath } from "./navigation-model";
 import { useLastPageMemory } from "@/hooks/use-last-page-memory";
 import { useAccountAppearanceSync } from "./use-appearance-preference";
@@ -41,7 +40,6 @@ function readSidebarPreference() {
 export function useAppShellState() {
   const { locale, setLocale } = useI18n();
   const pathname = useAppPathname();
-  const qc = useQueryClient();
   const sidebarCollapsed = useSyncExternalStore(subscribeToSidebarPreference, readSidebarPreference, () => false);
   const [sidebarPeekBlocked, setSidebarPeekBlocked] = useState(true);
   const toggleSidebar = () => {
@@ -69,8 +67,6 @@ export function useAppShellState() {
   useAccountAppearanceSync(currentAccount);
   useDesignIcons(useAppearance().appearance.design);
   const handleLogout = () => {
-    qc.clear();
-    clearPersistedQueryCache();
     void logout();
   };
 

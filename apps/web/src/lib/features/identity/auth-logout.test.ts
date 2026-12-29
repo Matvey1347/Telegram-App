@@ -30,6 +30,18 @@ describe("logout", () => {
     expect(localStorage.getItem(AUTH_TOKEN_KEY)).toBeNull();
   });
 
+  it("removes a cache written while server logout is still in flight", async () => {
+    let finish!: () => void;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => new Promise((resolve) => { finish = () => resolve({ ok: true }); })));
+    localStorage.setItem("telegram-system-react-query-cache", "saved");
+    const signingOut = logout({ redirect: false });
+    expect(localStorage.getItem("telegram-system-react-query-cache")).toBeNull();
+    localStorage.setItem("telegram-system-react-query-cache", "late cache");
+    finish();
+    await signingOut;
+    expect(localStorage.getItem("telegram-system-react-query-cache")).toBeNull();
+  });
+
   it("revokes even without any local storage", async () => {
     localStorage.clear();
     const fetchMock = vi.fn();
