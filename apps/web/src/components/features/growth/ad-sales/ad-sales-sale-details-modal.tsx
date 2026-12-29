@@ -1,6 +1,7 @@
 "use client";
 
 import { currencyLabel } from "@/lib/features/finance/currency-label";
+import { saleRevision } from "./ad-sales-sale-revision";
 import { DealKindSwitch, DealLeadFields, pricingDraft, useDealPricing, useRememberedLeadPrice } from "./deal-pricing";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -23,6 +24,7 @@ import { adSaleClientName } from "./ad-sale-placement-value";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { PlacementEditor, type PaymentDraft, type PlacementDraft, type PlacementEditorProps, type PlacementPostOption } from "./ad-sales-sale-detail-editors";
 import { resolvePaymentTime } from "./payment-time";
+import { equalPaymentAllocations, normalizedPaymentAllocations } from "./payment-draft-allocations";
 import { ReceiptNotSent } from "./pending-receipt";
 import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
@@ -139,14 +141,6 @@ export function SaleDetailsModal(props: SaleDetailsModalProps) {
     </Modal>
   );
   return <LoadedSaleDetailsModal key={props.sale.id} {...props} sale={props.sale} />;
-}
-
-function saleRevision(sale: TelegramAdSale) {
-  return JSON.stringify([
-    sale.updatedAt,
-    sale.placements.map(({ id, updatedAt, status }) => [id, updatedAt, status]),
-    (sale.payments ?? []).map(({ id, updatedAt, status }) => [id, updatedAt, status]),
-  ]);
 }
 
 function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramAdSale }) {
@@ -784,17 +778,5 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         : <DealOverview {...overview} />)}
       {deletePayment}
     </Modal>
-  );
-}
-
-function normalizedPaymentAllocations(payment: PaymentDraft) {
-  return (payment.allocations ?? []).map(({ placementId, amount }) => ({ placementId, amount: toNumber(amount) })).filter(({ amount }) => amount > 0);
-}
-
-function equalPaymentAllocations(payment: PaymentDraft, original: NonNullable<TelegramAdSale["payments"]>[number]) {
-  const allocations = normalizedPaymentAllocations(payment);
-  const prior = original.allocations ?? [];
-  return allocations.length === prior.length && allocations.every((value) =>
-    prior.some((entry) => entry.telegramAdSalePlacementId === value.placementId && toNumber(entry.amount) === value.amount),
   );
 }
