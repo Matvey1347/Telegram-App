@@ -2,11 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { iconsApi } from "@/lib/api";
 import { BotAdCampaignDialog } from "./bot-ad-campaign-dialog";
 
 const seed = {};
 
-afterEach(() => localStorage.clear());
+afterEach(() => { localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it("restores an unfinished campaign from the standard picker", async () => {
   const user = userEvent.setup();
@@ -92,4 +93,40 @@ it("auto-names the campaign day/month//promo until the user types a name", async
   await user.type(name, "Mine");
   await pickDay("16");
   expect(name).toHaveValue("Mine");
+});
+
+it("does not wait for the emoji of a form that was put aside as a draft", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-10T10:00:00") });
+  const createEmoji = vi.spyOn(iconsApi, "createEmoji").mockReturnValue(new Promise(() => {}));
+  vi.spyOn(iconsApi, "list").mockResolvedValue([]);
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <BotAdCampaignDialog
+        seed={{ title: "January", channelId: "test", promo: { id: "promo", title: "Promo" } }}
+        promos={[{ id: "promo", title: "Promo" }]}
+        channels={[{ id: "test", title: "Editorial sandbox", avatarPresentation: null }]}
+        pending={false}
+        loading={false}
+        failed={false}
+        workspaceId="workspace"
+        botScope="bot:EMOJI"
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const create = () => screen.getByRole("button", { name: "Create campaign" });
+  await user.click(screen.getByRole("button", { name: "Select Date" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Select start date" })).getAllByText("15").find((el) => el.closest("button"))!);
+  await user.type(screen.getByRole("textbox", { name: /^time/i }), "12:00");
+  await user.tab();
+  expect(create()).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Campaign emoji" }));
+  await user.click(await screen.findByTitle("grinning face"));
+  expect(createEmoji).toHaveBeenCalledOnce();
+  expect(create()).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Save as draft" }));
+  await user.click(screen.getByRole("button", { name: /^Continue draft/ }));
+  expect(create()).toBeEnabled();
 });
