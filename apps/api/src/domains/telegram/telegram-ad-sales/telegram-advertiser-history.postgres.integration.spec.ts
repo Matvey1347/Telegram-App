@@ -21,7 +21,9 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     const other = randomUUID();
     const userId = randomUUID();
     const invite = 'https://t.me/+Private_Invite';
-    const now = new Date('2026-12-28T00:00:00Z');
+    const now = new Date();
+    const fixtureDate = (day: number) =>
+      new Date(now.getTime() + (day - 28) * 86_400_000);
     const channels = new TelegramAdvertiserChannelsService(
       db as never,
       {
@@ -69,7 +71,7 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
           },
         });
         const place = async (day: number, text: string, button?: string) => {
-          const at = new Date(Date.UTC(2026, 11, day, 12));
+          const at = fixtureDate(day);
           const post = await db.telegramManagedPost.create({
             data: {
               workspaceId: scope,
@@ -108,8 +110,8 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
         }
       }
       const dates = {
-        lastUsedAt: '2026-12-25T12:00:00.000Z',
-        plannedAt: '2026-12-29T12:00:00.000Z',
+        lastUsedAt: fixtureDate(25).toISOString(),
+        plannedAt: fixtureDate(29).toISOString(),
       };
       expect(await list()).toMatchObject({ ...dates, links: [dates] });
       expect(
