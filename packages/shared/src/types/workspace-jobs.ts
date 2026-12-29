@@ -12,7 +12,8 @@ export type WorkspaceJobKind =
   | "ad_sale.edit"
   | "ad_sale.cancel_publications"
   | "cross_promotion.publish_now"
-  | "cross_promotion.publication_update";
+  | "cross_promotion.publication_update"
+  | "posts.schedule_batch";
 
 export type WorkspaceJobStatus =
   | "QUEUED"
@@ -37,7 +38,8 @@ export type WorkspaceJobPhase =
 
 export type WorkspaceJobSubjectType =
   | "CROSS_PROMOTION_PLAN"
-  | "TELEGRAM_AD_SALE";
+  | "TELEGRAM_AD_SALE"
+  | "TELEGRAM_CHANNEL";
 
 export type WorkspaceJobSubject = {
   type: WorkspaceJobSubjectType;
@@ -58,6 +60,8 @@ export type WorkspaceJobProgress = {
 export type WorkspaceJobStepFailure = {
   /** Stable step key, for example `${publicationId}:${channelId}`. */
   stepKey: string;
+  /** Name of what the step is about when that is not a channel. */
+  title?: string;
   channel: {
     id: string;
     title: string;

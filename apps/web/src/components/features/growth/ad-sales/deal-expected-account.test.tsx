@@ -26,7 +26,7 @@ const unpaid = (expectedAccountId: string | null, patch: object = {}) => ({ id: 
 function open(sale: TelegramAdSale, { known = accounts, design = "v2" as "v2" | "classic" } = {}) {
   vi.spyOn(telegramAdSalesApi, "searchAdvertisers").mockResolvedValue([]);
   vi.spyOn(telegramAdSalesApi, "listAdvertisers").mockResolvedValue({ items: [] } as never);
-  const save = vi.spyOn(telegramAdSalesApi, "saveSaleWorkflow").mockResolvedValue(sale);
+  const save = vi.spyOn(telegramAdSalesApi, "saveSaleJob").mockResolvedValue({ job: { id: "job", status: "SUCCEEDED", failures: [] }, replayed: false } as never);
   const pay = vi.spyOn(telegramAdSalesApi, "createPayment").mockResolvedValue({} as never);
   const noop = vi.fn(), client = new QueryClient();
   render(<AppearanceProvider initialAppearance={{ design, theme: "light" }}><I18nProvider initialLocale="en"><QueryClientProvider client={client}><ToastProvider>

@@ -1000,7 +1000,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
             {
               where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
               include: {
-                managedPost: { select: { workspaceId: true, telegramChannelId: true, status: true, scheduledAt: true } }, telegramPost: { select: { workspaceId: true, telegramChannelId: true } },
+                managedPost: { select: { workspaceId: true, telegramChannelId: true, status: true, scheduledAt: true, scheduleTargetAt: true } }, telegramPost: { select: { workspaceId: true, telegramChannelId: true } },
               },
             },
           );
@@ -1013,6 +1013,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
         invalidateAvailabilityCache: () => undefined,
         notifyAdDeletionDueWorkChanged: () => undefined,
         notificationProjector: undefined,
+        telegramManagedPostMoveRequestService: {} as never,
         telegramManagedPostPublicationService: {} as never,
       };
       const scheduleRace = await Promise.allSettled([

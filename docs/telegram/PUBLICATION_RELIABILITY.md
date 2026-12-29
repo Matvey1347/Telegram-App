@@ -78,6 +78,27 @@ without content, with unusable media or a dead link, or identical to one already
 time. The row delete repeats the send condition (`onlySettled`), so a send that
 became uncertain meanwhile also keeps the post.
 
+## Recovering a missing future native schedule
+
+An operator with `posts.schedule` can ask to recover one ordinary system post
+through the bot. The operation reads the original sender's complete queue,
+looks up the exact scheduled IDs and reads complete channel history since the
+post was created, followed by the sender's queue again. It refuses incomplete
+reads or the original IDs. Other queued IDs must belong uniquely to another
+system-owned native schedule of the same sender; published IDs must have an
+acknowledged send operation of another non-imported system post, or a uniquely
+verified, content-matching text-only system publication. Attribution
+is checked again in the same serializable transaction as the update; unknown,
+imported or shared identities refuse the change. The transaction also rejects
+claims, send journal, admission, native recovery, pending moves, protected
+groups, changed state and deadlines within 15 seconds. It keeps the accepted
+time and optional slot and wakes the normal bot delivery lane; it sends no
+message itself. A pending move remains ineligible until it is reconciled.
+
+Regression: `telegram-missing-future-recovery.postgres.integration.spec.ts`,
+`telegram-missing-future-evidence.spec.ts` and
+`telegram-mtproto-history-read.spec.ts`.
+
 ## Durable recovery and remote uncertainty
 
 Each immediate send now has an immutable post/ordinal/payload/source identity.
@@ -465,9 +486,19 @@ the current ending, so an outdated link does not survive scheduling.
 
 A Telegram-native scheduled post is moved level-triggered: the requested time
 is stored, and passes converge Telegram to it. Only
-`TelegramManagedPostMoveRequestService.request` creates an intent. Its only
-caller is the VP endpoint below, which refuses every workspace that is not
-listed, so by default the wake finds no intent and makes no Telegram call.
+`TelegramManagedPostMoveRequestService.request` creates an intent. Its callers
+are the VP moves below and the time of an ad in a deal; without a request the
+wake finds no intent and makes no Telegram call.
+
+**Ads.** A deal edit or a placement's scheduling gives the post its time through
+`prepareAdPostSchedule` (`telegram-ad-sales-post-schedule.ts`). A post already in
+Telegram's queue is moved by intent and keeps its messages: it is never
+cancelled and sent again. Any other post is scheduled as before. A move whose
+current or new time is ten minutes ahead or less is refused with
+`AD_POST_MOVE_TOO_CLOSE` before anything is saved, the new format included. The
+placement takes the requested time once the request is accepted (`MOVED` or
+`PENDING`); a refusal leaves both times. Regression:
+`telegram-ad-sales-native-move.postgres.integration.spec.ts` (task 9711).
 
 **VP endpoint.** `PATCH cross-promotion-plans/:id/publications/:publicationId/times`
 with `{ from, to }` (ISO; contract `CrossPromotionPublicationTimesMoveRequest`
@@ -566,7 +597,8 @@ VP delivery keeps its own schedule and is not moved this way.
 `20261210180000_managed_post_schedule_intent`):
 - `scheduledAt`: the time last observed in Telegram's scheduled queue;
 - `scheduleTargetAt`: the requested time (the intent), kept until the post is
-  published or deleted;
+  published, deleted, scheduled anew or taken off its schedule
+  (`noScheduleIntent`);
 - `scheduleCheckAt`: when the intent is next read back; null when nothing is
   planned;
 - `scheduleIntentRevision`: incremented by every move request;

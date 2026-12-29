@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { isAxiosError } from "axios";
 import {
   useInfiniteQuery,
   useMutation,
@@ -171,7 +172,12 @@ export function FinanceTransactions({
       invalidateDerived();
       pushToast(t.transactionRestored, "success");
     },
-    onError: () => pushToast(t.transactionUndoError, "error"),
+    onError: (error) => pushToast(
+      isAxiosError<{ code?: string }>(error) && error.response?.data?.code === "FINANCE_IMPORT_IN_PROGRESS"
+        ? t.regularPaymentImportInProgress
+        : t.transactionUndoError,
+      "error",
+    ),
   });
   if (accounts.isLoading || categories.isLoading)
     return <LoadingState text={t.loadingReferences} />;

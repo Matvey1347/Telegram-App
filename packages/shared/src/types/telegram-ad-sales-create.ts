@@ -178,21 +178,10 @@ export type TelegramAdSaleEditWorkflowRequest = {
   };
   placements: TelegramAdSaleEditWorkflowPlacement[];
   payments: TelegramAdSaleEditWorkflowPayment[];
-};
-
-export type TelegramAdSaleEditWorkflowProgress = {
-  operation:
-    | "LOAD"
-    | "UPDATE_SALE"
-    | "UPDATE_PLACEMENT"
-    | "CREATE_POST"
-    | "UPDATE_POST"
-    | "SCHEDULE_POST"
-    | "ATTACH_POST"
-    | "UPDATE_PAYMENT"
-    | "REFRESH";
-  message: string;
-  placementId?: string;
-  completed: string[];
-  remaining: string[];
+  /** Another way to price the deal, saved after everything else. */
+  pricing?: { expectedAmount: number } & (
+    | { dealKind: "PLACEMENT" }
+    | { dealKind: "LEADS"; unitPrice: number; count: number; paymentLater?: false }
+    | { dealKind: "LEADS"; unitPrice?: number; count?: number; paymentLater: true }
+  );
 };

@@ -73,7 +73,7 @@ describe("v2 deal draft", () => {
     expect(screen.getByRole("textbox", { name: "Client" })).toHaveValue("Bob");
     expect(screen.getByLabelText("Seller")).toHaveValue("m2");
     press("Save changes");
-    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ advertiserId: "b", sellerMemberId: "m2" })));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ advertiserId: "b", sellerMemberId: "m2" }), expect.anything()));
   });
 
   it("says there is no client once it is cleared, also after a placement", () => {

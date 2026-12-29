@@ -13,7 +13,7 @@ vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: 
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: { isOwner: true, permissionKeys: [] } } }) }));
 
 function open(locale: "ru" | "en", pricing: Partial<TelegramAdSale> = {}) {
-  const onSave = vi.spyOn(telegramAdSalesApi, "convertDeal").mockReset().mockResolvedValue(undefined);
+  const save = vi.spyOn(telegramAdSalesApi, "saveSaleJob").mockReset().mockResolvedValue({ job: { id: "job", status: "SUCCEEDED", failures: [] }, replayed: false } as never);
   const sale = {
     id: "deal", advertiserId: null, sellerMemberId: null, assignedMemberId: null, status: "CONFIRMED", origin: "DIRECT", advertiserName: "Client",
     totalAgreedAmount: "100", totalPaidAmount: "100", settlementCurrency: "UAH",
@@ -25,7 +25,6 @@ function open(locale: "ru" | "en", pricing: Partial<TelegramAdSale> = {}) {
   } as TelegramAdSale;
   const queryClient = new QueryClient();
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-  const workflow = vi.spyOn(telegramAdSalesApi, "saveSaleWorkflow").mockResolvedValue(sale);
   const close = vi.fn();
   render(<QueryClientProvider client={queryClient}><I18nProvider initialLocale={locale}><ToastProvider>
     <AdSalesSaleDetailsDialog selectedSale={sale} selectedSaleId={sale.id} accounts={[]} channels={[]}
@@ -33,7 +32,7 @@ function open(locale: "ru" | "en", pricing: Partial<TelegramAdSale> = {}) {
       setSelectedSaleId={close} setPostEditorPlacement={vi.fn()} setPostTitle={vi.fn()}
       setPostText={vi.fn()} setPostImages={vi.fn()} refreshSaleAfterMutation={vi.fn().mockResolvedValue(undefined)} />
   </ToastProvider></I18nProvider></QueryClientProvider>);
-  return { save: onSave, workflow, close, invalidate };
+  return { save, close, invalidate };
 }
 
 describe("existing deal pricing", () => {
@@ -55,7 +54,7 @@ describe("existing deal pricing", () => {
   });
 
   it("calculates lead revenue and sends no separate payment edits", async () => {
-    const { save, workflow, close, invalidate } = open("ru");
+    const { save, close, invalidate } = open("ru");
     expect(screen.getByRole("button", { name: "Размещение", pressed: true })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Заявки" }));
     const submit = screen.getByRole("button", { name: /Save changes|^Сохранить/ });
@@ -72,15 +71,14 @@ describe("existing deal pricing", () => {
     fireEvent.change(screen.getByLabelText("Количество заявок"), { target: { value: "6" } });
     fireEvent.click(submit);
     await waitFor(() => expect(close).toHaveBeenCalledWith(null));
-    expect(workflow).not.toHaveBeenCalled();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramAdSalesKeys.listRoot() });
     expect(save).toHaveBeenCalledWith("deal",
-      { dealKind: "LEADS", unitPrice: 12.5, count: 6, expectedAmount: 100 },
+      { placements: [], payments: [], pricing: { dealKind: "LEADS", unitPrice: 12.5, count: 6, expectedAmount: 100 } }, expect.any(String),
     );
   });
 
   it("reopens stored pricing in English and can return to placement without touching cash", async () => {
-    const { save, workflow, close, invalidate } = open("en", { dealKind: "LEADS", leadUnitPrice: "12.5", leadCount: 8 });
+    const { save, close, invalidate } = open("en", { dealKind: "LEADS", leadUnitPrice: "12.5", leadCount: 8 });
     expect(screen.getByLabelText("Price per lead")).toHaveValue("12.5");
     expect(screen.getByLabelText("Lead count")).toHaveValue("8");
     expect(screen.queryByTestId("lead-balance")).toBeNull();
@@ -88,10 +86,9 @@ describe("existing deal pricing", () => {
     expect(screen.queryByLabelText("Lead count")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Save changes|^Сохранить/ }));
     await waitFor(() => expect(close).toHaveBeenCalledWith(null));
-    expect(workflow).not.toHaveBeenCalled();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramAdSalesKeys.listRoot() });
     expect(save).toHaveBeenCalledWith("deal",
-      { dealKind: "PLACEMENT", expectedAmount: 100 },
+      { placements: [], payments: [], pricing: { dealKind: "PLACEMENT", expectedAmount: 100 } }, expect.any(String),
     );
   });
 

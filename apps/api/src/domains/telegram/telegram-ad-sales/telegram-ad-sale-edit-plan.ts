@@ -75,14 +75,18 @@ const savedPayment = (payment: TelegramAdSalePayment): SavedPayment => ({
 
 /** Pricing the deal already has is not an edit. */
 export function pricingSaved(
-  sale: Pick<TelegramAdSale, 'dealKind' | 'leadCount' | 'leadUnitPrice'>,
+  sale: Pick<TelegramAdSale, 'dealKind' | 'financeSkipped' | 'leadCount' | 'leadUnitPrice'>,
   pricing: NonNullable<SaleEdit['pricing']>,
 ) {
   return (
     sale.dealKind === pricing.dealKind &&
     (pricing.dealKind === 'PLACEMENT' ||
-      (sale.leadCount === pricing.count &&
-        Number(sale.leadUnitPrice) === pricing.unitPrice))
+      ((sale.leadCount ?? null) === (pricing.count ?? null) &&
+        (sale.leadUnitPrice == null
+          ? pricing.unitPrice == null
+          : pricing.unitPrice != null &&
+            Number(sale.leadUnitPrice) === pricing.unitPrice) &&
+        (!pricing.paymentLater || sale.financeSkipped !== true)))
   );
 }
 

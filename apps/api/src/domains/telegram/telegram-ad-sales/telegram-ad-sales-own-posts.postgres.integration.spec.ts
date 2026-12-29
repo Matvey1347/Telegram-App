@@ -182,6 +182,7 @@ integration.each(['workspace', 'channel'])('Ad sale and a post of another %s (Po
       invalidateAvailabilityCache: () => undefined,
       // Taking off a foreign post would fail here.
       telegramManagedPostMoveService: {} as never,
+      telegramManagedPostMoveRequestService: {} as never,
       telegramManagedPostPublicationService: {} as never,
     };
     const patch = (dto: Parameters<typeof updatePlacement>[4]) =>

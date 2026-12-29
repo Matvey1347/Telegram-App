@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import type { CrossPromotionPlacementPost } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CreateCrossPromotionPlanDto } from './dto';
+import { hasPostContent } from './cross-promotion-post-content';
 
 export const RESCHEDULING_TIMEOUT_MS = 5 * 60_000;
 
@@ -86,14 +87,6 @@ function partnerPlacements(post: CrossPromotionPlacementPost): Array<{
     );
   }
   return post.partnerPlacements ?? [];
-}
-
-function hasPostContent(
-  post?: { text?: string; imageUrls?: string[]; mediaItems?: unknown[] } | null,
-) {
-  return Boolean(
-    post?.text?.trim() || post?.imageUrls?.length || post?.mediaItems?.length,
-  );
 }
 
 export function normalizePlanIds(ids: string[]) {

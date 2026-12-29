@@ -9,6 +9,7 @@ import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import {
   accountKeys,
   dashboardKeys,
+  memberFinanceKeys,
   networkKeys,
   telegramAdSalesKeys as channelAdSaleKeys,
   telegramChannelKeys,
@@ -84,6 +85,15 @@ describe("workspaceJobKinds", () => {
     expect(cancelled([...money, ...deal])).toEqual([...money, ...deal].map(() => true));
     expect(cancelled(untouched)).toEqual(untouched.map(() => false));
     expect((await staleAfter("ad_sale.checkout"))(money)).toEqual(money.map(() => false));
+  });
+
+  it("refreshes after an edit of a deal its posts, its money and the balances of its accounts", async () => {
+    const changed = [telegramAdSalesKeys.detail("sale-1", "UAH"), telegramPostKeys.managedList("c1", {}), dashboardKeys.summary(), accountKeys.transactions(), accountKeys.accounts(), memberFinanceKeys.all()];
+    const client = new QueryClient();
+    for (const key of changed) client.setQueryData(key, []);
+    const job = { subject: { type: "TELEGRAM_AD_SALE", id: "sale-1", title: "" } } as WorkspaceJob;
+    for (const queryKey of workspaceJobKinds["ad_sale.edit"]?.refresh(job) ?? []) await client.invalidateQueries({ queryKey });
+    expect(changed.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(changed.map(() => true));
   });
 
   it("refreshes what a scheduled mutual promotion changes: plans, channels and the calendar", async () => {

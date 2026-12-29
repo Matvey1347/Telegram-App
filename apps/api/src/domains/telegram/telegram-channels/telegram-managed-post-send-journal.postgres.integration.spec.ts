@@ -1117,6 +1117,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         },
         publishManagedPost: publish,
       } as never,
+      {} as never,
     );
     const outcome = await service.publishPostGroup(userId, group.id, {});
     expect(outcome.results[0]).toMatchObject({

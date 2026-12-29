@@ -5,6 +5,7 @@ import { FinanceCoreService } from '@consumer-finance/api/catalog/finance-core.s
 import { FinanceProposalService } from '@consumer-finance/api/chat-flows/finance-proposal.service';
 import { FinanceLedgerService } from '@consumer-finance/api/ledger/finance-ledger.service';
 import { FinanceDebtService } from '@consumer-finance/api/obligations/debts/finance-debt.service';
+import { FinanceRegularPaymentService } from '@consumer-finance/api/obligations/regular-payments/finance-regular-payment.service';
 import {
   lockFinanceImport,
   lockFinanceWriterAgainstImport,
@@ -62,6 +63,37 @@ const inProgress = expect.objectContaining({
 
   const ledger = () => new FinanceLedgerService(db as never);
   const debts = () => new FinanceDebtService(db as never, ledger(), { reschedule: jest.fn(), notify: jest.fn() } as never, {} as never);
+
+  it('rejects regular-payment changes while an import holds the lock', async () => {
+    const release = await holdLock(lockFinanceImport);
+    const regular = new FinanceRegularPaymentService(db as never, {} as never);
+    try {
+      await expect(regular.create(profileId, {} as never)).rejects.toEqual(inProgress);
+      await expect(regular.update(profileId, randomUUID(), {} as never)).rejects.toEqual(inProgress);
+      await expect(regular.changeStatus(profileId, randomUUID(), 'PAUSED')).rejects.toEqual(inProgress);
+      expect(await db.financeRecurringPayment.count({ where: { profileId } })).toBe(0);
+    } finally {
+      await release();
+    }
+  });
+
+  it('keeps a deleted transaction recoverable while an import runs', async () => {
+    const row = await db.financeTransaction.create({
+      data: {
+        profileId, accountId, type: 'EXPENSE', amount: '5', currency: 'USD',
+        amountInDefaultCurrency: '5', exchangeRateToDefault: '1',
+        occurredAt: new Date(), deletedAt: new Date(),
+      },
+    });
+    const release = await holdLock(lockFinanceImport);
+    try {
+      await expect(ledger().undo(profileId, row.id)).rejects.toEqual(inProgress);
+      expect((await db.financeTransaction.findUniqueOrThrow({ where: { id: row.id } })).deletedAt).not.toBeNull();
+    } finally {
+      await release();
+    }
+    await expect(ledger().undo(profileId, row.id)).resolves.toMatchObject({ undone: true, duplicate: false });
+  });
 
   it('rejects every debt write at once instead of timing out', async () => {
     const release = await holdLock(lockFinanceImport);
