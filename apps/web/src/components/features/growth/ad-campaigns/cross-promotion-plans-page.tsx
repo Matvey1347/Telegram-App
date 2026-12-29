@@ -48,6 +48,7 @@ import { AdsHeaderActions } from "./ads-header-actions";
 import { adsSectionHeader } from "./ads-section-header";
 import {
   useCrossPromotionPublishNowJob,
+  useCrossPromotionPublishPublicationNowJob,
   useCrossPromotionUpdatePublicationsJob,
   useCrossPromotionRemovalJob,
   useCrossPromotionResumeJob,
@@ -120,6 +121,7 @@ function CrossPromotionPlansContent({
   const resumeJob = useCrossPromotionResumeJob();
   const removalJob = useCrossPromotionRemovalJob();
   const publishNowJob = useCrossPromotionPublishNowJob();
+  const publishPublicationNowJob = useCrossPromotionPublishPublicationNowJob();
   const updatePublicationsJob = useCrossPromotionUpdatePublicationsJob();
   const [folderFlow, setFolderFlow] = useState<PromotionFolderFlow | null>(() => {
     const folderId = searchParams.get("folderId");
@@ -291,14 +293,15 @@ function CrossPromotionPlansContent({
       payload: CreateCrossPromotionPlanPayload;
     }) => {
       if (!editingPlan) throw new Error("Promotion is not available");
-      return crossPromotionPlansApi.replacePublicationAndPublishNow(
-        editingPlan.id,
-        publicationId,
-        payload,
-        () => undefined,
-      );
+      // Saved first: the plan refuses other changes while the job runs.
+      await crossPromotionPlansApi.updateDetails(editingPlan.id, publicationEditDetails(editingPlan, payload));
+      return publishPublicationNowJob(editingPlan.id, publicationId, payload);
     },
     onSuccess: async () => {
+      setOpen(false);
+      setEditingPlan(null);
+    },
+    onSettled: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
         qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
@@ -582,7 +585,7 @@ function CrossPromotionPlansContent({
           runPlanAction(() => updatePublicationMutation.mutateAsync({ publicationId, payload }))
         }
         onReplacePublicationAndPublishNow={(publicationId, payload) =>
-          replacePublicationMutation.mutateAsync({ publicationId, payload })
+          runPlanAction(() => replacePublicationMutation.mutateAsync({ publicationId, payload }))
         }
         onUpdatePublicationChannelSchedule={(publicationId, channelId, payload) =>
           updatePublicationChannelMutation.mutateAsync({
