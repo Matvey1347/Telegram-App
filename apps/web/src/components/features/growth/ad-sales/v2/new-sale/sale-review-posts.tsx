@@ -2,6 +2,7 @@
 
 import { SendPostButton } from "@/components/features/telegram/post-choice/send-post-button";
 import { BotConnectionHint } from "@/components/features/telegram/post-choice/bot-connection-hint";
+import { telegramPreviewPlainText } from "@/components/features/telegram/telegram/telegram-post-preview-markup";
 import type { TelegramChannel } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
@@ -21,7 +22,9 @@ export function SaleReviewPosts({ placements, channels, connected, username }: {
   return <div className="grid gap-3 pt-3">{posts.map(item => {
     const draft = { ...renderAdSaleInviteLink(item.managedPostDraft!, item.inviteLinkUrl ?? ""), openLink: undefined };
     const title = channelName(channels.find(channel => channel.id === item.channelId)?.title) || item.channelId;
+    const mayDiffer = Boolean((draft.mediaItems?.length || draft.imageUrls.length) && !draft.buttonRows.flat().length && telegramPreviewPlainText(draft.text).length > 1024);
     return <div key={item.key}>{posts.length > 1 && <p className="mb-1.5 text-sm">{title} · {dayLabel(i18n, item.date, channelLocalDateKey(new Date(), item.timezone))} {item.time}</p>}
+      {mayDiffer && <p className="mb-2 text-sm text-amber-600">{i18n.t("newSale.previewPremiumCaption")}</p>}
       <SendPostButton key={JSON.stringify(draft)} draft={draft} connected />
     </div>;
   })}</div>;

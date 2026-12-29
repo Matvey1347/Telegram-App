@@ -47,3 +47,9 @@ it("shows a retryable error when the bot cannot receive the post", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(/could not send/i);
   expect(screen.getByRole("button", { name: /send.*bot/i })).toBeEnabled();
 });
+
+it("warns when a Premium channel may publish a long caption differently", () => {
+  const placements = [{ key: "one", channelId: "one", managedPostDraft: { title: "Post", text: "a".repeat(1025), imageUrls: ["https://cdn.test/photo.jpg"], buttonRows: [] } }];
+  renderWithI18n(<SaleReviewPosts placements={placements as never} channels={[]} connected username="bot" />);
+  expect(screen.getByText(/premium.*caption/i)).toBeVisible();
+});

@@ -141,6 +141,7 @@ const newSale = {
   "newSale.creativeWhichLink": "Which link to replace with “{name}”?",
   "newSale.postPast": "The time has passed, so the post will not go out from here. The sale is saved without a post.",
   "newSale.postReady": "Post added",
+  "newSale.previewPremiumCaption": "A Premium channel may publish this long caption with the media, while the bot sends it separately.",
   "newSale.postExisting": "Published post",
   "newSale.detachPost": "Remove",
   "newSale.enterOwnLink": "Enter my own link",

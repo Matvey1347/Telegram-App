@@ -141,6 +141,7 @@ const newSale = {
   "newSale.creativeWhichLink": "Какую ссылку заменить на «{name}»?",
   "newSale.postPast": "Время уже прошло, поэтому пост отсюда не выйдет. Сделка сохранится без поста.",
   "newSale.postReady": "Пост есть",
+  "newSale.previewPremiumCaption": "Длинная подпись может выйти в канале с Premium одним сообщением, а в боте — отдельно от медиа.",
   "newSale.postExisting": "Готовый пост",
   "newSale.detachPost": "Убрать",
   "newSale.enterOwnLink": "Ввести свою ссылку",
