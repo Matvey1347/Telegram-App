@@ -81,6 +81,29 @@ describe("RescheduleChannelPostsButton", () => {
     expect(mocks.ask).toHaveBeenCalledTimes(1);
   });
 
+  it("checks the channel anew when a repeat of the job could change nothing", async () => {
+    const finish = await mountAndStart();
+    await screen.findByText(/close this window/);
+    await finish(job({ ...partial, failures: [partial.failures[1]] }));
+    await screen.findByText("Morning post");
+    fireEvent.click(start());
+    await waitFor(() => expect(mocks.ask).toHaveBeenCalledTimes(2));
+    expect(mocks.retry).not.toHaveBeenCalled();
+  });
+
+  it("checks the channel anew after the window was closed", async () => {
+    const finish = await mountAndStart();
+    await screen.findByText(/close this window/);
+    await finish(partial);
+    await screen.findByText("News post");
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+    fireEvent.click(screen.getByRole("button"));
+    expect(screen.queryByText("News post")).toBeNull();
+    fireEvent.click(start());
+    await waitFor(() => expect(mocks.ask).toHaveBeenCalledTimes(2));
+    expect(mocks.retry).not.toHaveBeenCalled();
+  });
+
   it("shows why the server refused and lets the person ask again", async () => {
     mocks.ask.mockRejectedValue(new AxiosError("Request failed", "400", undefined, undefined, { status: 400, data: { code: "TELEGRAM_POST_NOTHING_TO_RESCHEDULE", message: "raw" } } as never));
     await mountAndStart();
