@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '@api/prisma/prisma.service';
 import { financeAccountAllocationLockKey } from '@consumer-finance/api/assets/finance-asset-locks';
+import { lockFinancePreferencesAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 
 type AccountArchivePrisma = Pick<
   Prisma.TransactionClient,
@@ -37,6 +38,7 @@ export async function archiveFinanceAccount(
   accountId: string,
 ) {
   return prisma.$transaction(async (tx) => {
+    await lockFinancePreferencesAgainstImport(tx, profileId);
     const client = tx as AccountArchivePrisma;
     await client.$executeRaw(
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${financeAccountAllocationLockKey(profileId, accountId)}, 0))`,

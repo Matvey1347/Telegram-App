@@ -45,6 +45,12 @@ function renderAccounts(
 beforeEach(() => vi.clearAllMocks());
 
 describe("FinanceAccounts list", () => {
+  it("explains a temporary import conflict when archiving", async () => {
+    api.archiveAccount.mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } } });
+    renderAccounts([account]);
+    fireEvent.click(screen.getByRole("button", { name: "Archive account: Daily card" }));
+    expect(await screen.findByText("Import is in progress. Please try again in a minute.")).toBeInTheDocument();
+  });
   it("keeps a collection failure retryable in the lazy screen", async () => {
     api.accounts.mockRejectedValue(new Error("offline"));
     render(

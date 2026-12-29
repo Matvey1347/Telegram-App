@@ -1,5 +1,8 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+jest.mock('@consumer-finance/api/portability/finance-portability-settlements', () => ({
+  lockFinancePreferencesAgainstImport: jest.fn().mockResolvedValue(undefined),
+}));
 import {
   archiveFinanceAccount,
   assertFinanceAccountArchivable,
