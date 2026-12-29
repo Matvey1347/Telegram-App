@@ -11,6 +11,7 @@ import { PublicationCalendarEventEditor } from "./publication-calendar-event-edi
 const planList = vi.hoisted(() => ({ load: vi.fn() }));
 const rescheduleJob = vi.hoisted(() => vi.fn());
 
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { timezone: "Europe/Warsaw", access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => false }));
 vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
   crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind], combined: ["plans", "combined"], detail: (id: string) => ["plans", "detail", id] },

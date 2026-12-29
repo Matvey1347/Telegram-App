@@ -21,6 +21,11 @@ it("opens a simultaneous sale together, expands posts by time and opens a free p
   rerender(<CalendarViews {...props} period="day" />);
   fireEvent.click(screen.getByText("13:00"));
   expect(props.add).toHaveBeenCalledWith(day,slot);
+  expect(screen.getByRole("button",{name:/^Add on/})).toBeVisible();
+  // Without the right to create, the free place is shown and leads nowhere.
+  rerender(<CalendarViews {...props} add={undefined} period="day" />);
+  expect(screen.getByText("13:00")).toBeDisabled();
+  expect(screen.queryByRole("button",{name:/^Add on/})).toBeNull();
 });
 
 it("groups all ten publishers in one movable VP tile without merging another publication", () => {

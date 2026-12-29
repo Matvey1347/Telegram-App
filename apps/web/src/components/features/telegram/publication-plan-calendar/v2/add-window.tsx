@@ -2,7 +2,6 @@
 
 import Link from "@/components/navigation/link";
 import { ChevronRight } from "lucide-react";
-import type { EffectiveWorkspaceAccess } from "@telegram-system/shared";
 import { createActionsFor, createHrefForSlot } from "@/components/layout/v2/create-actions";
 import { Modal } from "@/components/ui/v2/primitives";
 import { offset, type Channel, type Slot } from "./calendar-data";
@@ -18,12 +17,17 @@ const TEXT: Record<string, { ru: [string, string]; en: [string, string] }> = {
   post: { ru:["Пост","свой, без рекламы"], en:["Post","my own, not an ad"] },
 };
 
+type Access = Parameters<typeof createActionsFor>[0];
+
+/** What the reader may put into the calendar. */
+export const publicationActionsFor = (access: Access) => createActionsFor(access).filter(a => a.kind in TEXT);
+
 /** "+" of a day or of one free slot: what to put there. */
 export function AddWindow({ day, slot, channel, today, ru, access, close }: {
   day: string; slot?: Slot; channel?: Channel; today: string; ru: boolean;
-  access?: Pick<EffectiveWorkspaceAccess, "isOwner" | "permissionKeys"> | null; close: () => void;
+  access?: Access; close: () => void;
 }) {
-  const actions = createActionsFor(access).filter(a => a.kind in TEXT);
+  const actions = publicationActionsFor(access);
   const word = day===today ? (ru?"сегодня":"today") : day===offset(today,1) ? (ru?"завтра":"tomorrow") : dateLabel(day,ru);
   return <Modal open onClose={close} closeLabel={ru?"Закрыть":"Close"} title={slot ? heading(day,today,ru)+", "+slot.time : (ru?"Добавить на ":"Add on ")+word}>
     {channel && <div className={s.head}><Avatar channel={channel}/><b>{channelName(channel.title)}</b></div>}

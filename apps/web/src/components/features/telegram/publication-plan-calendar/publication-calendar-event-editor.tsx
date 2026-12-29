@@ -14,6 +14,8 @@ import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad
 import { useCrossPromotionPublishNowJob,
   useCrossPromotionUpdatePublicationsJob, useCrossPromotionRescheduleJob } from "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job";
 import { CrossPromotionPlanModal } from "@/components/features/growth/ad-campaigns/cross-promotion-plan-modal";
+import { CrossPromotionPlanCard } from "@/components/features/growth/ad-campaigns/cross-promotion-plan-card";
+import { usePromotionAccess } from "@/components/features/growth/ad-campaigns/use-promotion-access";
 import { publicationEditDetails } from "@/components/features/growth/ad-campaigns/cross-promotion-edit-changes";
 import { Button, Modal } from "@/components/ui/v2/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -73,6 +75,7 @@ function SelectedCalendarEventEditor({ event, onClose, displayCurrency }: Calend
   const ru = useOptionalI18n()?.locale === "ru";
   const isAd = event?.kind === "AD";
   const isVp = event?.kind === "VP";
+  const canEditVp = usePromotionAccess().edit;
   const [postEditorPlacement, setPostEditorPlacement] =
     useState<PostEditorPlacement | null>(null);
   const [postTitle, setPostTitle] = useState("");
@@ -275,6 +278,9 @@ function SelectedCalendarEventEditor({ event, onClose, displayCurrency }: Calend
   if (isVp && !plan) return <Modal open title={ru?"ВП":"VP"} onClose={onClose} loading={waitingForPlan} allowCloseWhileLoading>
     {!waitingForPlan && <><p role="alert">{ru?"Не удалось загрузить ВП. Попробуйте ещё раз.":"Could not load the promotion. Try again."}</p>
       <Button onClick={()=>void plansQuery.refetch()}>{ru?"Повторить":"Retry"}</Button></>}
+  </Modal>;
+  if (isVp && plan && !canEditVp) return <Modal open title={ru?"ВП":"VP"} onClose={onClose}>
+    <CrossPromotionPlanCard v2 plan={plan}/>
   </Modal>;
   if (isVp)
     return (
