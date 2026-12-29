@@ -369,6 +369,7 @@ export class TelegramCrmDialogBatchWriter {
                   telegramUsername: dialog.peer.username,
                   phone: dialog.peer.phone ?? null,
                   source: 'TELEGRAM_MTPROTO_IMPORT',
+                  isAutoCreated: true,
                   ownerMemberId: context.autoContact!.ownerMemberId,
                   createdByUserId: context.autoContact!.createdByUserId,
                 };

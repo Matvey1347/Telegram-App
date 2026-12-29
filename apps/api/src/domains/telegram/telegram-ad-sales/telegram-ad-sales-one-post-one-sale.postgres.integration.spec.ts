@@ -25,7 +25,7 @@ import {
   includeSaleRelations,
   mapPlacement,
 } from './telegram-ad-sales-sale-projections';
-import { cancelSalePublications } from './telegram-ad-sales-publication-lifecycle';
+import { cancelPublication } from './telegram-ad-sales-publication-cancellation';
 import { deleteSale } from './telegram-ad-sales-sale-records';
 import {
   linkPostToAd,
@@ -898,18 +898,20 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
 
     it('does not cancel a publication sold while the others are cancelled', async () => {
       const { w, old, remove } = await soldMeanwhile('CANCELLED');
-      const { deleted, failed } = await cancelSalePublications(
-        {
-          ...w.base,
-          getSale: () => Promise.resolve({}),
-          telegramManagedPostMoveService: { deleteManagedPost: remove },
-        } as never,
-        userId,
-        old.telegramAdSaleId,
-      );
-      // The new ad has taken the second post: only the old placement is left.
+      const operations = {
+        ...w.base,
+        telegramManagedPostMoveService: { deleteManagedPost: remove },
+      } as never;
+      const placements = await db.telegramAdSalePlacement.findMany({
+        where: { telegramAdSaleId: old.telegramAdSaleId },
+        orderBy: { scheduledAt: 'asc' },
+      });
+      const cancel = (id: string) =>
+        cancelPublication(operations, userId, old.telegramAdSaleId, id);
+      await cancel(placements[0].id);
+      // The sale of the second post has already moved its link away.
+      await cancel(placements[1].id);
       expect(remove).toHaveBeenCalledTimes(1);
-      expect([deleted, failed]).toEqual([2, 0]);
     });
 
     it('cancels a publication that nobody can sell meanwhile', async () => {
@@ -920,18 +922,21 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
       const refused = jest.fn();
       const deleteManagedPost = () =>
         w.attach(next, { managedPostId: post.id }).catch(refused);
-      const { deleted } = await cancelSalePublications(
+      await cancelPublication(
         {
           ...w.base,
-          getSale: () => Promise.resolve({}),
           telegramManagedPostMoveService: { deleteManagedPost },
         } as never,
         userId,
         old.telegramAdSaleId,
+        old.id,
       );
       expect(refused).toHaveBeenCalledWith(expect.any(ConflictException));
-      expect(deleted).toBe(1);
-      expect((await w.stored(old)).lastDeletionAttemptAt).toBeNull();
+      expect(await w.stored(old)).toMatchObject({
+        status: 'CANCELLED',
+        managedPostId: null,
+        lastDeletionAttemptAt: null,
+      });
     });
 
     it('cannot get a removal time by an edit', async () => {
