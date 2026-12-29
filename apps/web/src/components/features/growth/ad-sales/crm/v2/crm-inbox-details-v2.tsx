@@ -6,7 +6,7 @@ import { CrmDetailRow as Row } from "../crm-detail-row";
 import { useQuery } from "@tanstack/react-query";
 import { deriveCrmBoardStatus, type CrmContactDetail, type CrmConversationListItem, type CrmInboxConversationItem } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { Button, Modal } from "@/components/ui/primitives";
+import { Modal } from "@/components/ui/primitives";
 import { StepAvatar } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
@@ -21,7 +21,7 @@ import { CrmInboxPurchases } from "../crm-inbox-purchases";
 import { CrmSharedStatusDialog } from "../crm-shared-status-dialog";
 import { useCrmSalesCopy } from "../crm-sales-copy";
 import { CrmTagIcon, crmTagDisplayName, isCrmLocalTag } from "../crm-tag-presentation";
-import { useCreateCrmClient } from "../use-create-crm-client";
+import { CrmConversationCardState } from "../crm-conversation-card-state";
 import { useCrmConversationStatus } from "../use-crm-conversation-status";
 import { statusColumn, useCrmStatusColumns } from "../use-crm-status-columns";
 
@@ -45,13 +45,6 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
     enabled: Boolean(contactId),
     staleTime: 60_000,
   });
-  const create = useCreateCrmClient(conversation);
-  // What was asked for before the chat had a client: it opens as soon as the card is there.
-  const [asked, setAsked] = useState<{ client: string; what: "price" | "channels" } | null>(null);
-  const opening = asked && asked.client === contactId ? asked.what : null;
-  const createFor = (what: "price" | "channels") => {
-    if (!create.isPending) create.mutate(undefined, { onSuccess: ({ contact: { id } }) => setAsked({ client: id, what }) });
-  };
   const canEdit = canManage || Boolean(canEditOwn && currentMemberId && contact.data?.ownerMemberId === currentMemberId);
   const username = peer.username?.replace(/^@/, "");
   const name = contact.data?.displayName || item?.contact?.displayName || [peer.firstName, peer.lastName].filter(Boolean).join(" ") || username || "Telegram";
@@ -61,21 +54,13 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
       <div className="font-semibold">{name}</div>
       {username && <a className="text-blue-300 hover:underline" href={`https://t.me/${encodeURIComponent(username)}`} target="_blank" rel="noreferrer">@{username}</a>}
     </div>
-    {!contactId ? <div className="space-y-3">
-      <p className="text-xs text-neutral-400">{t("crmDetails.noClient")}</p>
-      {canManage && <div className="divide-y divide-neutral-800 border-y border-neutral-800">
-        <Row label={t("crmDetails.leadPrice")} value={<span className="text-neutral-500">—</span>} onToggle={() => createFor("price")} />
-        <Row label={t("crmDetails.channels")} value={<span className="text-neutral-500">{t("crmDetails.noChannels")}</span>} onToggle={() => createFor("channels")} />
-      </div>}
-      {canManage && <Button disabled={create.isPending} onClick={() => create.mutate()}>{t("crmDetails.createClient")}</Button>}
-      {create.isError && <p role="alert" className="text-xs text-rose-300">{t("crmDetails.createFailed")}</p>}
-    </div> : <>
+    {!contactId ? <CrmConversationCardState conversation={conversation} canManage={canManage} /> : <>
       {contact.isError && <Failure text={t("crmDetails.loadFailed")} onRetry={() => void contact.refetch()} />}
       {contact.data ? <div className="divide-y divide-neutral-800 border-t border-neutral-800">
         {(item?.state ?? conversation.state) !== "ARCHIVED" && <StatusRow conversationId={conversation.id} contact={contact.data} item={item} canEdit={canEdit} peerName={[peer.firstName, peer.lastName].filter(Boolean).join(" ") || peer.username || "Telegram"} />}
         <TagsRow conversationId={conversation.id} contact={contact.data} canEdit={canEdit} />
-        <ClientLeadPrice advertiserId={contactId} canEdit={canEdit} compact startEditing={opening === "price"} />
-        <ChannelsRow contactId={contactId} name={name} canEdit={canEdit} startOpen={opening === "channels"} />
+        <ClientLeadPrice advertiserId={contactId} canEdit={canEdit} compact />
+        <ChannelsRow contactId={contactId} name={name} canEdit={canEdit} />
       </div> : !contact.isError && <p role="status" className="text-xs text-neutral-400">{t("crmDetails.loading")}</p>}
       {canViewSales && <CrmInboxPurchases contactId={contactId} conversationId={conversation.id} workspaceId={conversation.workspaceId} />}
     </>}
@@ -122,9 +107,9 @@ function TagsRow({ conversationId, contact, canEdit }: { conversationId: string;
   </Row>;
 }
 
-function ChannelsRow({ contactId, name, canEdit, startOpen }: { contactId: string; name: string; canEdit: boolean; startOpen: boolean }) {
+function ChannelsRow({ contactId, name, canEdit }: { contactId: string; name: string; canEdit: boolean }) {
   const t = useCrmSalesCopy();
-  const [open, setOpen] = useState(startOpen);
+  const [open, setOpen] = useState(false);
   // The live list of the window below, so an added channel shows here at once.
   const channels = useQuery({
     queryKey: [...clientChannelsKey(contactId), false],

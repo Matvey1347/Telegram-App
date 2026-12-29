@@ -188,6 +188,15 @@ export async function assertPostNotSold(db: Db, buyer: Buyer, link: PostLink) {
   return found?.others;
 }
 
+/** Somebody is taking the post off right now, or was stopped doing it. */
+export class PostBeingRemovedException extends ConflictException {
+  constructor() {
+    super(
+      'The ad is being removed from the channel right now. Try again in a few minutes.',
+    );
+  }
+}
+
 /** An ad keeps its links while its post is being removed. */
 export async function assertNotBeingRemoved(
   db: Pick<Db, 'telegramAdSalePlacement'>,
@@ -197,10 +206,7 @@ export async function assertNotBeingRemoved(
     where: { AND: [{ id: placementId }, beingRemoved()] },
     select: { id: true },
   });
-  if (removed)
-    throw new ConflictException(
-      'The ad is being removed from the channel right now. Try again in a few minutes.',
-    );
+  if (removed) throw new PostBeingRemovedException();
 }
 
 const owner = { select: { workspaceId: true, telegramChannelId: true } };

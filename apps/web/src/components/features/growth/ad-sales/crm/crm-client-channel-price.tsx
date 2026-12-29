@@ -26,12 +26,12 @@ export function useClientLeadPrice(advertiserId: string, enabled = true) {
 }
 
 /** One price for all of the client's channels, set even before there is a channel. */
-export function ClientLeadPrice({ advertiserId, canEdit, compact = false, startEditing = false }: { advertiserId: string; canEdit: boolean; compact?: boolean; startEditing?: boolean }) {
+export function ClientLeadPrice({ advertiserId, canEdit, compact = false }: { advertiserId: string; canEdit: boolean; compact?: boolean }) {
   const v2 = useAppearance().appearance.design === "v2";
   const { data } = useClientLeadPrice(advertiserId, v2);
   const { t } = useLinkText();
   const locale = useOptionalI18n()?.locale;
-  const [editing, setEditing] = useState(startEditing && canEdit);
+  const [editing, setEditing] = useState(false);
   if (!v2 || !data) return null;
   if (editing && canEdit) return <PriceEditor advertiserId={advertiserId} saved={data} compact={compact} close={() => setEditing(false)} />;
   return <CrmDetailRow label={t("crmClients.channels.leadPrice")} onToggle={canEdit ? () => setEditing(true) : undefined}
