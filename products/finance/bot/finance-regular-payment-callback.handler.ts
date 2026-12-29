@@ -5,6 +5,7 @@ import { FinanceRegularPaymentConfirmationService } from '@consumer-finance/api/
 import type { FinanceChatLocale } from '@consumer-finance/api/i18n/finance-chat-i18n';
 import type { TelegramBotApplicationContext } from '@api/domains/telegram/telegram-bots/core/telegram-bot-update.types';
 import { financeObligationCopy } from '@consumer-finance/bot/finance-obligation-chat-copy';
+import { isFinanceImportInProgress } from '@consumer-finance/api/portability/finance-portability-settlements';
 
 type ParsedCallback = {
   regularPaymentId: string;
@@ -67,9 +68,11 @@ export class FinanceRegularPaymentCallbackHandler {
       await this.interactive.send(input.context.token, input.chatId, {
         text: result.duplicate ? copy.alreadyConfirmed : copy.confirmed,
       });
-    } catch {
+    } catch (error) {
       await this.interactive.send(input.context.token, input.chatId, {
-        text: copy.unavailable,
+        text: isFinanceImportInProgress(error)
+          ? copy.importInProgress
+          : copy.unavailable,
       });
     }
     return true;
