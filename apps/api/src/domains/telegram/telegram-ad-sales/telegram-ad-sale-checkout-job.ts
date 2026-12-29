@@ -27,11 +27,14 @@ import { TelegramAdSalesService } from './telegram-ad-sales.service';
  * had passed already. Attempts cannot tell: a retry starts them over.
  */
 const LATE_SEND_MS = 15 * 60_000;
+export const isTooLateToSend = (scheduledAt: string, admittedAt: string) =>
+  Date.now() - Math.max(Date.parse(scheduledAt), Date.parse(admittedAt)) >
+  LATE_SEND_MS;
 
 /** A placement whose post waits for its time or is out. */
-const SCHEDULED = ['SCHEDULED', 'PUBLISHED', 'COMPLETED'];
+export const SCHEDULED = ['SCHEDULED', 'PUBLISHED', 'COMPLETED'];
 /** Statuses of a post whose sending was never tried. */
-const UNSENT = ['DRAFT', 'SCHEDULED'];
+export const UNSENT = ['DRAFT', 'SCHEDULED'];
 
 export type TelegramAdSaleCheckoutPorts = {
   sales: Pick<
@@ -258,11 +261,7 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
           'Check the post before sending it again',
           false,
         );
-      } else if (
-        Date.now() -
-          Math.max(Date.parse(placement.scheduledAt), Date.parse(admittedAt)) >
-        LATE_SEND_MS
-      ) {
+      } else if (isTooLateToSend(placement.scheduledAt, admittedAt)) {
         fail(
           id,
           'schedule',
