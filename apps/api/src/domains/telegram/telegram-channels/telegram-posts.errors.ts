@@ -36,6 +36,20 @@ export function telegramPostsNotFound(
   return notFound(code, message, params);
 }
 
+/** A batch refused as a whole, with the posts that are the reason. */
+export function scheduleBatchRefusal(
+  code: TelegramPostsErrorCode,
+  message: string,
+  items: { postId: string }[],
+  status = HttpStatus.BAD_REQUEST,
+) {
+  return new StructuredHttpException(status, {
+    code,
+    message,
+    details: { postIds: items.map(({ postId }) => postId) },
+  });
+}
+
 export function telegramPostsConflict(
   code: TelegramPostsErrorCode,
   message: string,
