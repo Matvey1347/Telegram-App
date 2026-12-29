@@ -20,6 +20,7 @@ import agents from "./agents";
 import dealCard from "./deal-card";
 import newSale from "./new-sale";
 import postChoice from "./post-choice";
+import workspaceJobs from "./workspace-jobs";
 
 const common = {
   "common.selectAnotherDate": "Select another date",
@@ -528,29 +529,7 @@ const common = {
   ...feedback,
   "common.today": "Today",
   ...navigation,
-  "workspaceJobs.title": "Background job",
-  "workspaceJobs.kind.ad_sale.checkout": "Scheduling the posts of a sale",
-  "workspaceJobs.kind.ad_sale.edit": "Saving a sale",
-  "workspaceJobs.kind.ad_sale.cancel_publications": "Cancelling the publications of a sale",
-  "workspaceJobs.kind.cross_promotion.schedule": "Scheduling mutual promotion",
-  "workspaceJobs.kind.cross_promotion.remove": "Deleting mutual promotion",
-  "workspaceJobs.kind.posts.schedule_batch": "Scheduling posts",
-  "workspaceJobs.kind.posts.reschedule_channel": "Checking and rescheduling posts",
-  "workspaceJobs.kind.posts.unified_import": "Importing groups and posts",
-  "workspaceJobs.kind.channels.sync": "Channel sync",
-  "workspaceJobs.kind.channels.sync_all": "Sync of all channels",
-  "workspaceJobs.queued": "Waiting in the queue…",
-  "workspaceJobs.stopping": "Stopping…",
-  "workspaceJobs.phase.VALIDATING": "Checking the data",
-  "workspaceJobs.phase.DELETING": "Removing posts",
-  "workspaceJobs.phase.CREATING_POSTS": "Creating posts",
-  "workspaceJobs.phase.SCHEDULING": "Scheduling publications",
-  "workspaceJobs.phase.SYNCING": "Synchronizing",
-  "workspaceJobs.phase.SAVING": "Saving",
-  "workspaceJobs.result.SUCCEEDED": "Done: {completed} of {total}",
-  "workspaceJobs.result.PARTIAL": "Done {completed} of {total}, failed: {failed}",
-  "workspaceJobs.result.FAILED": "Not completed: {completed} of {total} done",
-  "workspaceJobs.result.CANCELLED": "Stopped: {completed} of {total} done",
+  ...workspaceJobs,
   "common.premiumEmoji": "Telegram Premium emoji",
   "telegram.posts.error.generic":
     "Could not complete this Telegram posts action.",
@@ -610,6 +589,10 @@ const common = {
   "telegramPosts.errors.importRowFailed": "The import row was not carried out.",
   "telegramPosts.errors.importDependencyFailed":
     "A row this one depends on was not carried out.",
+  "telegramPosts.errors.actionFailed": "Could not complete the action on the post.",
+  "telegramPosts.errors.nothingToDo": "The group has no posts for this action.",
+  "telegramPosts.errors.changedMeanwhile": "Someone changed the post meanwhile, so it was left as it is.",
+  "telegramPosts.errors.linkedByScheduled": "Scheduled posts link to this post. Unschedule them first.",
   "telegramPosts.errors.notEditable": "This post cannot be edited.",
   "telegramPosts.errors.notScheduled": "This post is not scheduled.",
   "telegramPosts.errors.batchLimitExceeded":

@@ -16,6 +16,7 @@ import { TelegramChannelGptContextExporter } from './telegram-channel-gpt-contex
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
 import { TelegramChannelPostJobsController } from './telegram-channel-post-jobs.controller';
 import { TelegramChannelRescheduleAdmissionService } from './telegram-channel-reschedule-admission.service';
+import { TelegramPostsActionAdmissionService } from './telegram-posts-action-admission.service';
 import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelsService } from './telegram-channels.service';
@@ -50,6 +51,18 @@ const memberships = [
     workspaceId: 'ws-a',
     role: 'member',
     roleDefinition: role(['posts.publish']),
+  },
+  {
+    userId: 'editor',
+    workspaceId: 'ws-a',
+    role: 'member',
+    roleDefinition: role(['posts.editAny']),
+  },
+  {
+    userId: 'remover',
+    workspaceId: 'ws-a',
+    role: 'member',
+    roleDefinition: role(['posts.deleteAny']),
   },
   {
     userId: 'otherOwner',
@@ -135,6 +148,11 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         scoped(TelegramPostScheduleBatchAdmissionService, (a) => ({
           admit: spy('batchJob', () => a),
           admitSequence: spy('sequence', () => a),
+        })),
+        scoped(TelegramPostsActionAdmissionService, (a) => ({
+          publishGroup: spy('publishGroup', () => a),
+          resetGroup: spy('resetGroup', () => a),
+          deletePosts: spy('deletePosts', () => a),
         })),
         { provide: TelegramChannelGptContextExporter, useValue: {} },
         { provide: TelegramManagedPostRecoverySnapshotService, useValue: {} },
@@ -261,5 +279,18 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
     const res = await post(url, 'publisher');
     expect(res.status).toBeLessThan(300);
     expect(calls).toEqual(['publishAll']);
+  });
+
+  it.each([
+    ['post-groups/g1/publish-jobs', 'publisher', 'publishGroup'],
+    ['post-groups/g1/reset-jobs', 'editor', 'resetGroup'],
+    ['c1/managed-posts/delete-jobs', 'remover', 'deletePosts'],
+  ])('%s asks for the right of the same action', async (route, who, call) => {
+    const url = `/telegram-channels/${route}`;
+    for (const user of ['publisher', 'editor', 'remover', 'scheduler'])
+      if (user !== who) await post(url, user).expect(403);
+    expect(calls).toEqual([]);
+    await post(url, who).expect(202);
+    expect(calls).toEqual([call]);
   });
 });

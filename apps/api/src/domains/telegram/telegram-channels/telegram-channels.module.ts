@@ -130,6 +130,8 @@ import { TelegramChannelSyncJob } from './telegram-channel-sync-job';
 import { TelegramChannelSyncJobsController } from './telegram-channel-sync-jobs.controller';
 import { TelegramUnifiedImportAdmissionService } from './telegram-unified-import-admission.service';
 import { TelegramUnifiedImportJob } from './telegram-unified-import-job';
+import { TelegramPostsActionAdmissionService } from './telegram-posts-action-admission.service';
+import { TelegramPostsActionJob } from './telegram-posts-action-job';
 import { TelegramPostScheduleBatchJob } from './telegram-post-schedule-batch-job';
 import { TelegramManagedPostBulkService } from './telegram-managed-post-bulk.service';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
@@ -346,6 +348,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostDeliveryAlertsService,
     TelegramManagedPostPremiumEmojiRepairService,
     TelegramPostScheduleBatchJob,
+    TelegramPostsActionJob,
+    TelegramPostsActionAdmissionService,
     TelegramUnifiedImportJob,
     TelegramUnifiedImportAdmissionService,
     TelegramPostScheduleBatchAdmissionService,

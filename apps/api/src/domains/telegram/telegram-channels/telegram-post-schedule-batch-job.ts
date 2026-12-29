@@ -16,6 +16,10 @@ import {
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramManagedPostBulkService } from './telegram-managed-post-bulk.service';
 import { authorizeChannelPostsJob } from './telegram-channel-posts-job-access';
+import {
+  readChannelPostStates,
+  type ChannelPostState,
+} from './telegram-channel-posts-job-state';
 
 export const SCHEDULE_BATCH_KIND = 'posts.schedule_batch';
 export const SCHEDULE_BATCH_PERMISSION = 'posts.schedule';
@@ -33,17 +37,8 @@ export type ScheduleBatchPayload = {
   })[];
 };
 
-type PostState = {
-  id: string;
-  status: string;
-  scheduledAt: Date | null;
-  publishedAt: Date | null;
-  /** It had a time at some moment since the request and has none now. */
-  takenBack: boolean;
-};
-
 export type ScheduleBatchPorts = {
-  posts: (ids: string[]) => Promise<PostState[]>;
+  posts: (ids: string[]) => Promise<ChannelPostState[]>;
   bulk: Pick<TelegramManagedPostBulkService, 'scheduleManagedPostsBatch'>;
   authorize: () => Promise<void>;
 };
@@ -56,7 +51,7 @@ const PUBLISH_LATE_MS = 15 * 60_000;
 /** Why a post of the batch must not be scheduled any more, if there is a reason. */
 function refusal(
   item: ScheduleBatchPayload['items'][number],
-  post: PostState | undefined,
+  post: ChannelPostState | undefined,
 ): StructuredApiError | null {
   if (!post) {
     return {
@@ -100,7 +95,7 @@ function refusal(
 export function isScheduledAsAsked(
   item: Pick<ScheduleManagedPostsBatchItem, 'scheduledAt'>,
   post:
-    | Pick<PostState, 'status' | 'scheduledAt' | 'publishedAt'>
+    | Pick<ChannelPostState, 'status' | 'scheduledAt' | 'publishedAt'>
     | null
     | undefined,
 ) {
@@ -157,7 +152,8 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
             await access.require(actorUserId, SCHEDULE_BATCH_PERMISSION);
           },
           posts: (ids) =>
-            this.readPosts(
+            readChannelPostStates(
+              this.prisma,
               { workspaceId, telegramChannelId: subjectId ?? '' },
               ids,
               new Date((context.job.payload as ScheduleBatchPayload).askedAt),
@@ -165,38 +161,6 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
         });
       },
     });
-  }
-
-  async readPosts(
-    channel: { workspaceId: string; telegramChannelId: string },
-    ids: string[],
-    askedAt: Date,
-  ): Promise<PostState[]> {
-    const posts = await this.prisma.telegramManagedPost.findMany({
-      where: { id: { in: ids }, ...channel },
-      select: { id: true, status: true, scheduledAt: true, publishedAt: true },
-    });
-    const drafts = posts.filter(({ status }) => status === 'DRAFT');
-    // Every way back to drafts first keeps a copy of the scheduled post.
-    const copies = drafts.length
-      ? await this.prisma.telegramManagedPostRevision.findMany({
-          where: {
-            telegramManagedPostId: { in: drafts.map(({ id }) => id) },
-            workspaceId: channel.workspaceId,
-            status: 'SCHEDULED',
-            createdAt: { gte: askedAt },
-          },
-          select: { telegramManagedPostId: true },
-          distinct: ['telegramManagedPostId'],
-        })
-      : [];
-    const takenBack = new Set(
-      copies.map(({ telegramManagedPostId }) => telegramManagedPostId),
-    );
-    return posts.map((post) => ({
-      ...post,
-      takenBack: takenBack.has(post.id),
-    }));
   }
 
   async run(
@@ -228,7 +192,7 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
     let completed = 0;
     const report = () => progress({ phase: 'SCHEDULING', completed });
     /** Settles a post that needs no step; `true` when it still does. */
-    const isLeft = (item: (typeof items)[number], post?: PostState) => {
+    const isLeft = (item: (typeof items)[number], post?: ChannelPostState) => {
       if (isScheduledAsAsked(item, post)) {
         completed += 1;
         return false;

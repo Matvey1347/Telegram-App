@@ -5,6 +5,7 @@ import {
   TelegramManagedPostStatus,
 } from '@prisma/client';
 import type { BulkActionResultItem } from '@telegram-system/shared';
+import { structuredErrorPayload } from '../../../common/http/structured-http-error';
 import { noScheduleIntent } from './managed-post-schedule-intent-reset';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
@@ -364,6 +365,15 @@ export function bulkActionCounts(results: BulkActionResultItem[]) {
       .length,
     skippedCount: results.filter((result) => result.skipped).length,
   };
+}
+
+/** The code of a failed action on one post; the page translates it. */
+export function postActionErrorCode(
+  error: unknown,
+  fallbackCode = 'TELEGRAM_POST_ACTION_FAILED',
+) {
+  const { code, params } = structuredErrorPayload(error, fallbackCode, '');
+  return { errorCode: code, ...(params ? { errorParams: params } : {}) };
 }
 
 export function publishGroupPostSkipReason(

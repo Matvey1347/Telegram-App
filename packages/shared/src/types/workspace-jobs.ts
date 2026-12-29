@@ -17,6 +17,9 @@ export type WorkspaceJobKind =
   | "posts.schedule_batch"
   | "posts.reschedule_channel"
   | "posts.unified_import"
+  | "posts.publish_group"
+  | "posts.reset_group"
+  | "posts.delete_batch"
   | "channels.sync"
   | "channels.sync_all";
 
@@ -39,6 +42,7 @@ export type WorkspaceJobPhase =
   | "DELETING"
   | "CREATING_POSTS"
   | "SCHEDULING"
+  | "PUBLISHING"
   | "SAVING"
   | "SYNCING";
 

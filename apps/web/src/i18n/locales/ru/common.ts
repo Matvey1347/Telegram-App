@@ -17,6 +17,7 @@ import dealCard from "./deal-card";
 import newSale from "./new-sale";
 import postChoice from "./post-choice";
 import moneyForms from "./money-forms";
+import workspaceJobs from "./workspace-jobs";
 
 const common = {
   "common.selectAnotherDate": "Выбрать другую дату",
@@ -587,29 +588,7 @@ const common = {
   "common.processing": "Выполняется",
   "common.stopOperation": "Остановить операцию",
   "common.closeNotification": "Закрыть уведомление",
-  "workspaceJobs.title": "Фоновое задание",
-  "workspaceJobs.kind.ad_sale.checkout": "Планирование постов сделки",
-  "workspaceJobs.kind.ad_sale.edit": "Сохранение сделки",
-  "workspaceJobs.kind.ad_sale.cancel_publications": "Отмена публикаций сделки",
-  "workspaceJobs.kind.cross_promotion.schedule": "Планирование взаимопиара",
-  "workspaceJobs.kind.cross_promotion.remove": "Удаление взаимопиара",
-  "workspaceJobs.kind.posts.schedule_batch": "Планирование публикаций",
-  "workspaceJobs.kind.posts.reschedule_channel": "Проверка и перепланирование постов",
-  "workspaceJobs.kind.posts.unified_import": "Импорт групп и постов",
-  "workspaceJobs.kind.channels.sync": "Синхронизация канала",
-  "workspaceJobs.kind.channels.sync_all": "Синхронизация каналов",
-  "workspaceJobs.queued": "Ждёт в очереди…",
-  "workspaceJobs.stopping": "Останавливаю…",
-  "workspaceJobs.phase.VALIDATING": "Проверяю данные",
-  "workspaceJobs.phase.DELETING": "Удаляю посты",
-  "workspaceJobs.phase.CREATING_POSTS": "Создаю посты",
-  "workspaceJobs.phase.SCHEDULING": "Планирую публикации",
-  "workspaceJobs.phase.SYNCING": "Синхронизация",
-  "workspaceJobs.phase.SAVING": "Сохраняю",
-  "workspaceJobs.result.SUCCEEDED": "Готово: {completed} из {total}",
-  "workspaceJobs.result.PARTIAL": "Сделано {completed} из {total}, с ошибкой: {failed}",
-  "workspaceJobs.result.FAILED": "Не выполнено: сделано {completed} из {total}",
-  "workspaceJobs.result.CANCELLED": "Остановлено: сделано {completed} из {total}",
+  ...workspaceJobs,
   "common.premiumEmoji": "Премиум-эмодзи Telegram",
   "telegram.posts.error.generic":
     "Не удалось выполнить действие с публикациями Telegram.",
@@ -677,6 +656,10 @@ const common = {
   "telegramPosts.errors.importRowFailed": "Строка импорта не выполнена.",
   "telegramPosts.errors.importDependencyFailed":
     "Не выполнена строка, от которой зависит эта.",
+  "telegramPosts.errors.actionFailed": "Не удалось выполнить действие с постом.",
+  "telegramPosts.errors.nothingToDo": "В группе нет постов для этого действия.",
+  "telegramPosts.errors.changedMeanwhile": "Пост за это время изменил кто-то другой, его не трогали.",
+  "telegramPosts.errors.linkedByScheduled": "На пост ссылаются запланированные посты. Сначала снимите их с публикации.",
   "telegramPosts.errors.notEditable": "Эту публикацию нельзя изменить.",
   "telegramPosts.errors.notScheduled": "Эта публикация не запланирована.",
   "telegramPosts.errors.batchLimitExceeded":

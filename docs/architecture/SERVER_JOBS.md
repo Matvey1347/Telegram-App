@@ -464,6 +464,9 @@ export type WorkspaceJobKind =
   | "posts.schedule_batch"
   | "posts.reschedule_channel"
   | "posts.unified_import"
+  | "posts.publish_group"
+  | "posts.reset_group"
+  | "posts.delete_batch"
   // только после журнала шагов живой отправки (раздел 2):
   | "cross_promotion.publish_now"
   | "cross_promotion.publication_update";
@@ -1147,6 +1150,18 @@ guard: после проверки входа, до проверки тела з
       итоге. «Повторить» берёт то же задание и только оставшиеся посты. Старые
       `reschedule-all`, `reschedule-all-stream` и `reschedule-managed-posts-plan`
       отвечают `410` `TELEGRAM_POST_RESCHEDULE_RETIRED`.
+    - 19а (сделано, API): действия с несколькими постами —
+      `POST /telegram-channels/post-groups/:groupId/publish-jobs`
+      (`posts.publish`), `.../reset-jobs` (`posts.editAny`) и
+      `POST /telegram-channels/:id/managed-posts/delete-jobs`
+      (`posts.deleteAny`); виды `posts.publish_group`, `posts.reset_group`,
+      `posts.delete_batch`. Какие посты взять, решает приём; в `payload` их
+      состояние на этот момент. Сделанным считается пост, который вышел,
+      вернулся в черновики или удалён. Пост, который за это время перенёс,
+      вернул или удалил человек, не трогается и назван в итоге. Каждый пост
+      меняют прежние сервисы со своими захватами, журналом и проверкой ссылок;
+      `beforePost` открывает шаг и перечитывает пост. Обрыв во время отправки
+      не повторяется сам: пост остаётся `PUBLISHING` до сверки.
 16. Единый импорт файла (группы, гипотезы, посты, расписание, удаления). Раньше он
     шёл потоком и прерывался, как только страницу закрыли.
     - 16а (сделано, API): `POST /telegram-channels/:channelId/unified-import/jobs`
