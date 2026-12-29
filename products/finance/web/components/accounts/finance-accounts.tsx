@@ -6,6 +6,8 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import type { ConsumerFinanceAccount } from "@telegram-system/shared";
 import { Button, Card, EmptyState, ErrorState, LoadingState } from "@consumer-finance/web/components/ui";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
+import { isFinanceImportInProgress } from "@consumer-finance/web/lib/api/finance-import-error";
+import { financeTransactionsCopy } from "@consumer-finance/web/components/i18n/transactions";
 import { formatMoney } from "@consumer-finance/web/lib/formatters/consumer-finance-money";
 import { patchConsumerFinanceAccountCache } from "@consumer-finance/web/lib/cache/consumer-finance-cache";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
@@ -188,11 +190,13 @@ export function FinanceAccounts({
         </Card>
       ) : null}
       {archive.isError ? (
-        <p className="text-sm text-rose-300">{t.accountArchiveError}</p>
+        <p className="text-sm text-rose-300">{isFinanceImportInProgress(archive.error)
+          ? financeTransactionsCopy(locale).regularPaymentImportInProgress : t.accountArchiveError}</p>
       ) : null}
       <FinanceConfirmModal
         open={!!archiving}
         locale={locale}
+        suppressErrorToast={isFinanceImportInProgress}
         onClose={() => setArchiving(null)}
         onConfirm={() =>
           archiving ? archive.mutateAsync(archiving.id) : Promise.resolve()

@@ -1,11 +1,14 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { BulkActionResultItem } from '@telegram-system/shared';
+import { plainToInstance } from 'class-transformer';
 import {
   at as day,
   setupBatchSchedule,
 } from './__fixtures__/managed-post-batch-schedule.fixture';
 import { WorkspaceJobStop } from '../../operations/workspace-jobs/workspace-job-registry.service';
 import { readChannelPostStates } from './telegram-channel-posts-job-state';
+import { stableJson } from '../../operations/workspace-jobs/workspace-job-fingerprint';
+import { ScheduleManagedPostsBatchDto } from './dto';
 import { TelegramManagedPostGroupBulkService } from './telegram-managed-post-group-bulk.service';
 import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
 import {
@@ -596,6 +599,7 @@ describe('TelegramPostScheduleBatchAdmissionService', () => {
       { postId: 'b', scheduledAt: at(10) },
     ];
     return {
+      service,
       jobs,
       bulk,
       admit: () => service.admit('u1', 'c1', { items }, 'key-12345'),
@@ -608,6 +612,24 @@ describe('TelegramPostScheduleBatchAdmissionService', () => {
         ),
     };
   };
+
+  it('gives the job layer a fingerprint of the validated body', async () => {
+    const { service, jobs } = make();
+    const items = [
+      { postId: 'a', scheduledAt: at(12) },
+      { postId: 'b', scheduledAt: at(10) },
+    ];
+    // What the validation pipe hands to the controller.
+    const body = plainToInstance(ScheduleManagedPostsBatchDto, { items });
+    await service.admit('u1', 'c1', body, 'key-12345');
+
+    const [[{ fingerprint }]] = jobs.findReplay.mock.calls as [
+      [{ fingerprint: unknown }],
+    ];
+    expect(stableJson(fingerprint)).toBe(
+      stableJson({ channelId: 'c1', items }),
+    );
+  });
 
   it('keeps the times of the posts and takes the nearest as the deadline', async () => {
     const { admit, jobs } = make();

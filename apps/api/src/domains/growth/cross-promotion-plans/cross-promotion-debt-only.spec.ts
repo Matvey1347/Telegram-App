@@ -159,6 +159,36 @@ it('accepts an unspecified partner time but refuses malformed placements', () =>
   ).toBe(false);
 });
 
+it('rejects invalid partner deletion deadlines while allowing a valid interval', () => {
+  const ready = dto();
+  const partner = ready.publicationPost.partnerPublications[0];
+  const withInterval = (deleteAt: string) => ({
+    ...ready,
+    publicationPost: {
+      ...ready.publicationPost,
+      partnerPublications: [
+        {
+          ...partner,
+          placements: [
+            {
+              telegramChannelId: 'target',
+              scheduledAt: '2100-01-01T10:00:00Z',
+              deleteAt,
+            },
+          ],
+        },
+      ],
+    },
+  });
+  expect(isDebtOnlySchedule(withInterval('bad-date') as never)).toBe(false);
+  expect(
+    isDebtOnlySchedule(withInterval('2100-01-01T09:00:00Z') as never),
+  ).toBe(false);
+  expect(
+    isDebtOnlySchedule(withInterval('2100-01-02T10:00:00Z') as never),
+  ).toBe(true);
+});
+
 it('requires each part of the explicit debt and linked partner post', () => {
   const ready = dto();
   const partner = ready.publicationPost.partnerPublications[0];

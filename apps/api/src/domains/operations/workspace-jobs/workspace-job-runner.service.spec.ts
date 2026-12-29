@@ -1127,8 +1127,23 @@ describe('WorkspaceJobRunner', () => {
     expect(logged.warn).toHaveBeenCalledWith(
       `WORKSPACE_JOB_SHUTDOWN_TIMEOUT cross_promotion.schedule ${job.id}`,
     );
+    // A planned stop is not a failed attempt, returned once.
+    expect(job.attemptCount).toBe(0);
     step.open();
     await settle();
+    expect(job).toMatchObject({ status: 'QUEUED', attemptCount: 0 });
+  });
+
+  it('leaves no failed steps on a job that succeeded in a later run', async () => {
+    const table = jobTable();
+    const job = table.add({ failedCount: 2, progressCompleted: 1 });
+    startProcess(
+      table,
+      threeSteps(() => undefined),
+    ).wake();
+    await settle();
+
+    expect(job).toMatchObject({ status: 'SUCCEEDED', failedCount: 0 });
   });
 
   it('hands jobs back before the database disconnects when the app closes', async () => {

@@ -31,7 +31,12 @@ export function isPartnerOnlyPlan(
         publication.placements.every(
           (placement) =>
             typeof placement?.scheduledAt === 'string' &&
-            Number.isFinite(Date.parse(placement.scheduledAt)),
+            Number.isFinite(Date.parse(placement.scheduledAt)) &&
+            (placement.deleteAt == null ||
+              (typeof placement.deleteAt === 'string' &&
+                Number.isFinite(Date.parse(placement.deleteAt)) &&
+                Date.parse(placement.deleteAt) >
+                  Date.parse(placement.scheduledAt))),
         ) &&
         (publication.post?.text == null ||
           typeof publication.post.text === 'string') &&

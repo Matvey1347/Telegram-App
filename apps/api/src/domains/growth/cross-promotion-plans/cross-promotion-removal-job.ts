@@ -192,6 +192,9 @@ export class CrossPromotionRemovalJob implements OnModuleInit {
       if (!(error instanceof HttpException)) throw error;
       if (!(error instanceof NotFoundException)) {
         const { code } = structuredErrorPayload(error, UNCONFIRMED, '');
+        // The plan lock and database failures are transient; the runner can
+        // safely retry this local step after Telegram posts were removed.
+        if (code === 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE') throw error;
         return { status: 'FAILED', errorCode: code };
       }
     }

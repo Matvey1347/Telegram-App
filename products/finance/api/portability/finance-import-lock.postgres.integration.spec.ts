@@ -65,6 +65,31 @@ const inProgress = expect.objectContaining({
   const ledger = () => new FinanceLedgerService(db as never);
   const debts = () => new FinanceDebtService(db as never, ledger(), { reschedule: jest.fn(), notify: jest.fn() } as never, {} as never);
 
+  it('prevents account changes while an import holds the lock', async () => {
+    const archived = await db.financeAccount.create({ data: {
+      profileId, name: 'Archived', type: 'CASH', currency: 'USD', archivedAt: new Date(),
+    } });
+    const core = new FinanceCoreService(db as never);
+    const release = await holdLock(lockFinanceImport);
+    try {
+      await expect(core.createAccount(profileId, { name: 'New', type: 'CASH' } as never)).rejects.toEqual(inProgress);
+      await expect(core.updateAccount(profileId, accountId, { name: 'Changed' })).rejects.toEqual(inProgress);
+      await expect(core.archiveAccount(profileId, accountId)).rejects.toEqual(inProgress);
+      await expect(core.restoreAccount(profileId, archived.id)).rejects.toEqual(inProgress);
+      const current = await db.financeAccount.findUniqueOrThrow({ where: { id: accountId } });
+      expect(current.name).toBe('Card');
+      expect(current.archivedAt).toBeNull();
+      expect((await db.financeAccount.findUniqueOrThrow({ where: { id: archived.id } })).archivedAt).not.toBeNull();
+      expect(await db.financeAccount.count({ where: { profileId } })).toBe(2);
+    } finally {
+      await release();
+    }
+    await expect(core.updateAccount(profileId, accountId, { name: 'Changed' })).resolves.toMatchObject({ id: accountId });
+    await expect(core.restoreAccount(profileId, archived.id)).resolves.toMatchObject({ id: archived.id });
+    await expect(core.archiveAccount(profileId, accountId)).resolves.toMatchObject({ id: accountId });
+    await expect(core.createAccount(profileId, { name: 'New', type: 'CASH' } as never)).resolves.toMatchObject({ name: 'New' });
+  });
+
   it('rejects debt settlement promptly during import and accepts the same command afterwards', async () => {
     const debt = await db.financeDebt.create({ data: {
       profileId, accountId, direction: 'I_OWE', name: 'Debt', amount: '5', currency: 'USD',

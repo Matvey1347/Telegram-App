@@ -2,14 +2,11 @@ import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import type {
   BulkActionResultItem,
   PaginatedResponse,
-  SyncOperationResult,
-  TelegramChannelSyncProgressItem,
 } from "@telegram-system/shared";
 import type {
   PaginationParams,
   Promo,
   TelegramChannelAnalyticsResponse,
-  TelegramChannelSyncNowPayload,
   TelegramInviteLink,
   TelegramInviteLinkOption,
   TelegramInviteLinkHistory,
