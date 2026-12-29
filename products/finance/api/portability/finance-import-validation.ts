@@ -47,6 +47,7 @@ export const sectionFields: Record<ImportSection, readonly string[]> = {
     'accountRef',
     'categoryRef',
     'recurringPaymentRef',
+    'recurringPaymentOccurrence',
     'type',
     'amount',
     'economicAmount',

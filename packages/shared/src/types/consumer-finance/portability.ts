@@ -115,6 +115,15 @@ export type ConsumerFinanceImportTransaction = RefRow & {
   categoryRef?: string | null;
   /** Links a historical ordinary expense to an imported recurring payment. */
   recurringPaymentRef?: string | null;
+  recurringPaymentOccurrence?: {
+    scheduledFor: string;
+    scheduledAmount: string;
+    paidAmount: string;
+    currency: string;
+    advancesSchedule: boolean;
+    confirmedAt: string;
+    futureAmountAppliedAt: string | null;
+  };
   type: ConsumerFinanceTransactionType;
   amount: string;
   economicAmount?: string;

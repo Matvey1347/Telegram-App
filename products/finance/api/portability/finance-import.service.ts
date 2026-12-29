@@ -62,7 +62,7 @@ async function captureFinanceRollback(
   }
   if (document.version === 2) {
     try {
-      validateFinanceImportDocument(document);
+      validateFinanceImportDocument(document, { allowHistoricalAmountMismatch: true });
     } catch (cause) {
       throw new ConflictException(
         {
@@ -277,7 +277,7 @@ export class FinanceImportService {
     const stored = financeRollbackContents(
       await decodeFinanceRollbackSnapshot(source.rollbackSnapshot),
     );
-    const snapshot = validateFinanceImportDocument(stored.document);
+    const snapshot = validateFinanceImportDocument(stored.document, { allowHistoricalAmountMismatch: true });
     const document = { ...snapshot, mode: 'REPLACE' as const };
     const profile = await this.prisma.financeProfile.findUnique({
       where: { id: profileId },

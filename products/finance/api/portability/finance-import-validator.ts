@@ -54,6 +54,7 @@ function validateRows(
 
 export function validateFinanceImportDocument(
   input: unknown,
+  options: { allowHistoricalAmountMismatch?: boolean } = {},
 ): ConsumerFinanceImportDocument {
   const root = object(input, '$');
   exactKeys(root, '$', ['format', 'version', 'mode', 'settings', 'data']);
@@ -298,6 +299,29 @@ export function validateFinanceImportDocument(
   const historicOccurrenceKeys = new Set<string>();
   data.transactions.forEach((row, index) => {
     const path = `data.transactions[${index}]`;
+    let occurrence: Record<string, unknown> | undefined;
+    if (row.recurringPaymentOccurrence != null) {
+      const occurrencePath = `${path}.recurringPaymentOccurrence`;
+      occurrence = object(row.recurringPaymentOccurrence, occurrencePath);
+      exactKeys(occurrence, occurrencePath, [
+        'scheduledFor', 'scheduledAmount', 'paidAmount', 'currency',
+        'advancesSchedule', 'confirmedAt', 'futureAmountAppliedAt',
+      ]);
+      if (typeof row.recurringPaymentRef !== 'string')
+        fail(occurrencePath, 'A recurring payment reference is required');
+      instant(occurrence.scheduledFor, `${occurrencePath}.scheduledFor`);
+      decimal(occurrence.scheduledAmount, `${occurrencePath}.scheduledAmount`);
+      decimal(occurrence.paidAmount, `${occurrencePath}.paidAmount`);
+      if (!options.allowHistoricalAmountMismatch && !new Prisma.Decimal(occurrence.paidAmount as string).equals(new Prisma.Decimal(row.amount as string)))
+        fail(`${occurrencePath}.paidAmount`, 'Paid amount must match the transaction amount');
+      currency(occurrence.currency, `${occurrencePath}.currency`);
+      if (typeof occurrence.advancesSchedule !== 'boolean')
+        fail(`${occurrencePath}.advancesSchedule`, 'Expected a boolean');
+      instant(occurrence.confirmedAt, `${occurrencePath}.confirmedAt`);
+      if (occurrence.futureAmountAppliedAt === undefined)
+        fail(`${occurrencePath}.futureAmountAppliedAt`, 'Expected a date/time or null');
+      instant(occurrence.futureAmountAppliedAt, `${occurrencePath}.futureAmountAppliedAt`, true);
+    }
     requireRef(
       row.recurringPaymentRef,
       `${path}.recurringPaymentRef`,
@@ -310,7 +334,8 @@ export function validateFinanceImportDocument(
         `${path}.recurringPaymentRef`,
         'A recurring payment history row must be an ordinary EXPENSE transaction',
       );
-    const key = `${row.recurringPaymentRef}:${row.occurredAt}`;
+    const scheduledFor = occurrence?.scheduledFor ?? row.occurredAt;
+    const key = `${row.recurringPaymentRef}:${new Date(scheduledFor as string).toISOString()}:${occurrence?.advancesSchedule ?? true}`;
     if (historicOccurrenceKeys.has(key))
       fail(
         `${path}.occurredAt`,
