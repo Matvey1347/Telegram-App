@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import type { TelegramAdSale } from "@telegram-system/shared";
+import { telegramAdSalesApi } from "@/lib/api";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
@@ -14,18 +15,17 @@ vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", acc
 vi.mock("./use-deal-overlaps", () => ({ useDealOverlaps: () => new Map() }));
 vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJobs: () => ({ track: vi.fn() }) }));
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => null }));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => vi.restoreAllMocks());
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
-/** The deal window over a server that answers the save with `event`; a failed save loads the deal again as `fresh`. */
-function open(event: object, placement: object = {}, fresh?: (sale: TelegramAdSale) => TelegramAdSale) {
+/** The deal window over a server whose job of the save ends with `error`; a failed save loads the deal again as `fresh`. */
+function open(error: object, placement: object = {}, fresh?: (sale: TelegramAdSale) => TelegramAdSale) {
   const sale = { id: "deal", advertiserId: null, advertiserName: "Ann", status: "CONFIRMED", origin: "DIRECT", settlementCurrency: "USD", updatedAt: "1",
     totalAgreedAmount: "10", totalPaidAmount: "0", outstandingAmount: "10", payments: [], placements: [{
       id: "news", telegramChannelId: "news", scheduledAt: "2030-03-01T10:00:00.000Z", timezone: "UTC", updatedAt: "1", status: "RESERVED", agreedPrice: "10",
       recommendedPrice: "10", minimumPrice: "0", paidAllocatedAmount: "0", currency: "USD", telegramAdProductId: "f48", topDurationMinutesSnapshot: 60,
       feedDurationHoursSnapshot: 48, isPermanentSnapshot: false, ...placement }] } as unknown as TelegramAdSale;
-  const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => new Response(`${JSON.stringify(event)}\n`));
-  vi.stubGlobal("fetch", fetch);
+  const save = vi.spyOn(telegramAdSalesApi, "saveSaleJob").mockResolvedValue({ job: { id: "job", status: "FAILED", failures: [{ error }] }, replayed: false } as never);
   const noop = vi.fn(), client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const Window = () => {
     const [current, setCurrent] = useState(sale);
@@ -37,13 +37,10 @@ function open(event: object, placement: object = {}, fresh?: (sale: TelegramAdSa
     <Window />
   </ToastProvider></QueryClientProvider></I18nProvider></AppearanceProvider>);
   fireEvent.click(button("Edit: When"));
-  return () => {
-    const call = fetch.mock.calls.filter(([url]) => String(url).includes("edit-workflow")).at(-1);
-    return call && (JSON.parse(String(call[1].body)) as { placements: object[] }).placements;
-  };
+  return () => save.mock.calls.at(-1)?.[1].placements;
 }
 const changeTime = () => fireEvent.change(screen.getByLabelText("Time"), { target: { value: "15:30" } });
-const refused = { type: "error", code: "STREAM_ACTION_FAILED", message: "No" };
+const refused = { code: "AD_SALE_EDIT_FAILED", message: "No" };
 
 // The API before this change refuses a request with fields it does not know, so a save that leaves the format alone must not carry them.
 it.each([
@@ -59,7 +56,7 @@ it.each([
   expect(Object.keys(sent()![0]).sort()).toEqual(["agreedPrice", "currency", "expectedUpdatedAt", "id", "manualPriceReason", "minimumPrice", "recommendedPrice", "scheduledAt", "timezone"]);
 });
 
-const timeRefused = { type: "error", code: "AD_FORMAT_SAVED_TIME_KEPT", message: "x", params: { reason: "Too many scheduled messages", placementId: "news" } };
+const timeRefused = { code: "AD_FORMAT_SAVED_TIME_KEPT", message: "x", params: { reason: "Too many scheduled messages", placementId: "news" } };
 const saved = "The new format is saved, but the publication time stays as it was. Telegram did not accept the new time: Too many scheduled messages";
 const inWindow = () => screen.queryAllByRole("alert").filter((item) => item.closest("dialog")).map((item) => item.textContent);
 /** The deal after the server stored the format alone. */

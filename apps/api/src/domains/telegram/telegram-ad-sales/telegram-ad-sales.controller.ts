@@ -11,15 +11,12 @@ import {
   Patch,
   Post,
   Query,
-  Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Response } from 'express';
 import type {
   TelegramAdSaleCheckoutAdmission,
   TelegramAdSaleCheckoutAttempt,
 } from '@telegram-system/shared';
-import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
@@ -28,13 +25,11 @@ import {
   CreateTelegramAdSaleCheckoutDto,
   TelegramAdSalesBulkCreateDto,
   UpdateTelegramAdSaleDto,
-  TelegramAdSaleEditWorkflowDto,
   TelegramAdSaleDisplayQueryDto,
 } from './dto';
 import { TelegramAdSalesBulkService } from './telegram-ad-sales-bulk.service';
 import { TelegramAdSalesCheckoutAdmissionService } from './telegram-ad-sales-checkout-admission.service';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
-import { TelegramAdSalesEditWorkflowService } from './telegram-ad-sales-edit-workflow.service';
 import { TelegramAdSaleIdleGuard } from './telegram-ad-sale-idle.guard';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdSaleBotNotificationService } from './telegram-ad-sale-bot-notification.service';
@@ -49,9 +44,7 @@ export class TelegramAdSalesController {
     private readonly service: TelegramAdSalesService,
     private readonly bulkService: TelegramAdSalesBulkService,
     private readonly checkoutService: TelegramAdSalesCheckoutService,
-    private readonly editWorkflowService: TelegramAdSalesEditWorkflowService,
     private readonly botConfirmation: TelegramAdSaleBotNotificationService,
-    private readonly streamResponse: StreamResponseService,
     private readonly access: TelegramAdSalesHttpAuthorizationService,
     private readonly campaignTracking: TelegramAdCampaignTrackingService,
     private readonly checkoutAdmission: TelegramAdSalesCheckoutAdmissionService,
@@ -185,29 +178,13 @@ export class TelegramAdSalesController {
     return this.service.updateSale(user.sub, id, dto) as unknown;
   }
 
+  /** Retired: a page opened before `edit-jobs` is told to refresh. */
   @Post(':saleId/edit-workflow')
-  async saveSaleWorkflow(
-    @CurrentUser() user: JwtUser,
-    @Param('saleId') saleId: string,
-    @Body() dto: TelegramAdSaleEditWorkflowDto,
-    @Res() res: Response,
-  ) {
-    await this.access.requireSale(
-      user.sub,
-      saleId,
-      'edit',
-      dto.payments.length > 0,
-    );
-    await this.access.requireExpectedAccount(
-      user.sub,
-      dto.sale?.expectedAccountId,
-      saleId,
-    );
-    return this.streamResponse.stream(res, {
-      eventPrefix: 'telegram_ad_sales.edit_workflow',
-      persistLifecycleLogs: false,
-      action: (onProgress) =>
-        this.editWorkflowService.save(user.sub, saleId, dto, onProgress),
+  retiredEditStream(): never {
+    throw new GoneException({
+      code: 'AD_SALE_EDIT_STREAM_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'edit-jobs',
     });
   }
 
