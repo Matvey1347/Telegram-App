@@ -61,8 +61,6 @@ type Model = Pick<
   | "calendarSchedulablePosts"
   | "newPlannerFormatIcon"
   | "setNewPlannerFormatIcon"
-  | "pushToast"
-  | "localizedApiError"
   | "newPlannerFormatName"
   | "setNewPlannerFormatName"
   | "createPlannerFormat"

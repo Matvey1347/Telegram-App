@@ -12,7 +12,7 @@ import {
   type CreateBotAdPlacements,
   type ResolvedEmoji,
 } from "@telegram-system/shared";
-import { IconPicker } from "@/components/icons/icon-picker";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import { CommonAdSlotOptions } from "@/components/features/growth/common-ad-slot-options";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -194,10 +194,12 @@ export function BotAdCampaignDialog({
   const plannedAt = localDateTimeInputToIso(date, time);
   const [openedAt] = useState(() => Date.now());
   const [invalidTime, setInvalidTime] = useState(false);
+  const [iconPending, setIconPending] = useState(false);
   const future = Boolean(plannedAt && Date.parse(plannedAt) > openedAt);
   const tooMany = targets.length > BOT_AD_PLACEMENT_LIMIT;
   const disabled =
     pending ||
+    iconPending ||
     loading ||
     failed ||
     !title.trim() ||
@@ -314,30 +316,27 @@ export function BotAdCampaignDialog({
             void submit();
           }}
         >
-          <div className="flex items-end gap-2">
-            <IconPicker
-              compact
-              iconId={iconId}
-              icon={icon}
-              onChange={(id, presentation) =>
-                patch({ iconId: id, icon: presentation ?? null })
-              }
-              buttonLabel={say("botAds.campaignEmoji")}
-              iconOnly
-            />
-            <div className="min-w-0 flex-1">
-              <FormField label={say("botAds.campaignName")} required>
-                <Input
-                  aria-label={say("botAds.campaignName")}
-                  value={title}
-                  required
-                  maxLength={160}
-                  disabled={pending}
-                  onChange={(event) => patch({ title: event.target.value })}
-                />
-              </FormField>
-            </div>
-          </div>
+          <IconNameField
+            label={say("botAds.campaignName")}
+            picker={{
+              compact: true, iconOnly: true, iconId, icon, disabled: pending,
+              onChange: (id, presentation) => patch({ iconId: id, icon: presentation ?? null }),
+              onPendingChange: setIconPending,
+              buttonLabel: say("botAds.campaignEmoji"),
+            }}
+            input={{
+              "aria-label": say("botAds.campaignName"), value: title, required: true, maxLength: 160,
+              disabled: pending, onChange: (event) => patch({ title: event.target.value }),
+            }}
+            classic={(picker, input) => (
+              <div className="flex items-end gap-2">
+                {picker}
+                <div className="min-w-0 flex-1">
+                  <FormField label={say("botAds.campaignName")} required>{input}</FormField>
+                </div>
+              </div>
+            )}
+          />
           <FormField label={say("botAds.promo")} required>
             <PromoPicker
               ariaLabel={say("botAds.promo")}

@@ -1,10 +1,11 @@
+import { useEffect } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type {
   ResolvedEmoji,
   TelegramPublicationScheduleInput,
   TelegramPublicationSlotKind,
 } from "@telegram-system/shared";
-import { IconPicker } from "@/components/icons/icon-picker";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import {
   Button,
   FormField,
@@ -35,14 +36,18 @@ export function PublicationScheduleEditor({
   draft,
   icon,
   onIconChange,
+  onIconPending,
   onChange,
 }: {
   draft: TelegramPublicationScheduleInput;
   icon: ResolvedEmoji | null;
   onIconChange: (iconId: string | null, icon?: ResolvedEmoji | null) => void;
+  /** A chosen emoji is saved first: until then the schedule would be saved without it. */
+  onIconPending?: (pending: boolean) => void;
   onChange: (next: TelegramPublicationScheduleInput) => void;
 }) {
   const { say } = usePublicationScheduleText();
+  useEffect(() => () => onIconPending?.(false), [onIconPending]);
   const patchSlot = (
     index: number,
     patch: Partial<TelegramPublicationScheduleInput["slots"][number]>,
@@ -55,27 +60,23 @@ export function PublicationScheduleEditor({
     });
   return (
     <section className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)]">
-        <FormField label={say("publicationSchedules.emoji")}>
-          <IconPicker
-            compact
-            iconId={draft.iconId}
-            icon={icon}
-            onChange={onIconChange}
-            buttonLabel={say("publicationSchedules.addEmoji")}
-            iconOnly
-          />
-        </FormField>
-        <FormField label={say("publicationSchedules.name")} required>
-          <Input
-            value={draft.name}
-            placeholder={say("publicationSchedules.namePlaceholder")}
-            onChange={(event) =>
-              onChange({ ...draft, name: event.target.value })
-            }
-          />
-        </FormField>
-      </div>
+      <IconNameField
+        label={say("publicationSchedules.name")}
+        picker={{
+          compact: true, iconOnly: true, iconId: draft.iconId, icon, onChange: onIconChange, onPendingChange: onIconPending,
+          buttonLabel: say("publicationSchedules.addEmoji"),
+        }}
+        input={{
+          required: true, value: draft.name, placeholder: say("publicationSchedules.namePlaceholder"),
+          onChange: (event) => onChange({ ...draft, name: event.target.value }),
+        }}
+        classic={(picker, input) => (
+          <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)]">
+            <FormField label={say("publicationSchedules.emoji")}>{picker}</FormField>
+            <FormField label={say("publicationSchedules.name")} required>{input}</FormField>
+          </div>
+        )}
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-semibold text-neutral-100">

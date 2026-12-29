@@ -119,8 +119,6 @@ const messages = {
   "telegram.posts.calendar.error.schedulePlan": "Не удалось запланировать план.",
   "telegram.posts.calendar.error.scheduleDay": "Не удалось запланировать публикации на этот день.",
   "telegram.posts.calendar.error.sidebarOrder": "Не удалось сохранить порядок в боковой панели.",
-  "telegram.posts.calendar.error.selectEmoji": "Не удалось выбрать эмодзи.",
-  "telegram.posts.calendar.error.updateEmoji": "Не удалось обновить эмодзи формата.",
   "telegram.posts.calendar.createdInTelegram": "Создано в Telegram",
   "telegram.posts.calendar.noPostsDay": "В этот день публикаций нет",
   "telegram.posts.calendar.adPlacements": "Рекламные размещения",

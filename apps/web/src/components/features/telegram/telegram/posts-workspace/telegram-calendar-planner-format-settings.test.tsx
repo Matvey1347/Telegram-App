@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { TelegramCalendarPlannerFormatSettings } from "./telegram-calendar-planner-format-settings";
 
 vi.mock("./telegram-planner-format-controls", () => ({
-  PlannerFormatEmojiPicker: () => <span />,
+  PlannerFormatNameField: () => <span />,
 }));
 vi.mock("../managed-post-identity", () => ({ PostIcon: () => <span /> }));
 
@@ -15,8 +15,6 @@ function buildModel(overrides: Record<string, unknown> = {}) {
     newPlannerFormatIcon: "",
     autoPlannerBusy: false,
     setNewPlannerFormatIcon: vi.fn(),
-    pushToast: vi.fn(),
-    localizedApiError: vi.fn(),
     newPlannerFormatName: "",
     setNewPlannerFormatName: vi.fn(),
     createPlannerFormat: vi.fn(),

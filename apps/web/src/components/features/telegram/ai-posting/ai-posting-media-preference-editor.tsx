@@ -12,6 +12,7 @@ import { useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { IconPicker } from "@/components/icons/icon-picker";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import {
   Button,
   FormField,
@@ -250,46 +251,35 @@ export function AiPostingMediaPreferenceEditor({
           }
         >
           <div className="space-y-4 pt-1">
-            <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
-              <div>
-                <label className="mb-1 block text-sm text-neutral-300">
-                  {tx("Emoji")}
-                </label>
-                <IconPicker
-                  iconId={draft.emojiIconId}
-                  icon={
-                    draft.emojiIconId
-                      ? undefined
-                      : { type: "unicode", value: draft.emoji || "🎨" }
-                  }
-                  onChange={(iconId, icon) =>
-                    updateDraft({
-                      emojiIconId: iconId ?? undefined,
-                      emoji:
-                        icon?.type === "unicode"
-                          ? icon.value.slice(0, 16)
-                          : "🎨",
-                    })
-                  }
-                  buttonLabel={tx("Choose an emoji")}
-                  ariaLabel={tx("Choose an emoji for the preference")}
-                  allowImages
-                  compact
-                />
-              </div>
-              <FormField label={tx("Preference name")}>
-                <Input
-                  aria-label={tx("Preference name")}
-                  disabled={uploading || analyzing}
-                  value={draft.name}
-                  onChange={(event) =>
-                    updateDraft({ name: event.target.value })
-                  }
-                  maxLength={80}
-                  placeholder={tx("For example: hand-drawn business diagrams")}
-                />
-              </FormField>
-            </div>
+            <IconNameField
+              label={tx("Preference name")}
+              picker={{
+                compact: true, allowImages: true, disabled: uploading || analyzing,
+                iconId: draft.emojiIconId,
+                icon: draft.emojiIconId ? undefined : { type: "unicode", value: draft.emoji || "🎨" },
+                onChange: (iconId, icon) => updateDraft({
+                  emojiIconId: iconId ?? undefined,
+                  emoji: icon?.type === "unicode" ? icon.value.slice(0, 16) : "🎨",
+                }),
+                buttonLabel: tx("Choose an emoji"),
+                ariaLabel: tx("Choose an emoji for the preference"),
+              }}
+              input={{
+                "aria-label": tx("Preference name"), disabled: uploading || analyzing,
+                value: draft.name, maxLength: 80,
+                onChange: (event) => updateDraft({ name: event.target.value }),
+                placeholder: tx("For example: hand-drawn business diagrams"),
+              }}
+              classic={(picker, input) => (
+                <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
+                  <div>
+                    <span className="mb-1 block text-sm text-neutral-300">{tx("Emoji")}</span>
+                    {picker}
+                  </div>
+                  <FormField label={tx("Preference name")}>{input}</FormField>
+                </div>
+              )}
+            />
             <FormField label={tx("General concept")}>
               <Textarea
                 aria-label={tx("General concept")}

@@ -25,11 +25,12 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 vi.mock("@/components/icons/icon-picker", () => ({
-  IconPicker: ({ onChange }: { onChange: (id: string) => void }) => (
+  IconPicker: ({ onChange, onPendingChange }: { onChange: (id: string) => void; onPendingChange?: (pending: boolean) => void }) => (<>
     <button type="button" onClick={() => onChange("icon-1")}>
       Add emoji
     </button>
-  ),
+    <button type="button" onClick={() => onPendingChange?.(true)}>Start emoji</button>
+  </>),
 }));
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: mocks.pushToast }),
@@ -57,6 +58,20 @@ beforeEach(() => {
 });
 
 describe("PublicationSchedulesModal", () => {
+  it("does not save a schedule until its new emoji is saved, and forgets the wait when the form closes", async () => {
+    mocks.list.mockResolvedValue([{ id: "plan", name: "Plan", iconId: null, assignedChannelsCount: 0, assignedChannelIds: [], slots: [{ id: "slot", title: "Morning", kind: "CONTENT", time: "09:00" }] }]);
+    const user = userEvent.setup();
+    renderModal();
+    await user.click(await screen.findByRole("button", { name: "Edit Plan" }));
+    const save = () => screen.getByRole("button", { name: "Save schedule" });
+    expect(save()).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Start emoji" }));
+    expect(save()).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /back/i }));
+    await user.click(await screen.findByRole("button", { name: "Edit Plan" }));
+    expect(save()).toBeEnabled();
+  });
+
   it("opens an existing cached schedule in chronological order", async () => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([{

@@ -8,7 +8,7 @@ import {
   Trash2,
   ChevronDown,
 } from "lucide-react";
-import { IconPicker } from "@/components/icons/icon-picker";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import {
@@ -393,50 +393,36 @@ export function AiPostingTaxonomyEditor({
       >
         {editingSphere ? (
           <div className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)]">
-              <FormField label={tx("Emoji or icon")}>
-                <IconPicker
-                  iconId={editingSphere.emojiIconId}
-                  icon={
-                    editingSphere.emojiIconId
-                      ? undefined
-                      : { type: "unicode", value: editingSphere.emoji || "✨" }
-                  }
-                  onChange={(iconId, icon) =>
-                    patchSphere(editingSphere.id, {
-                      emojiIconId: iconId ?? undefined,
-                      emoji:
-                        icon?.type === "unicode"
-                          ? icon.value
-                          : editingSphere.emoji,
-                    })
-                  }
-                  buttonLabel={editingSphere.emoji || "✨"}
-                  ariaLabel={tx("Choose an emoji for the area")}
-                  allowImages
-                  className="!h-11 !w-14 !min-w-14"
-                />
-                <span className="mt-1 block text-xs text-neutral-500">
-                  {tx("Choose an emoji or upload an image.")}
-                </span>
-              </FormField>
-              <FormField
-                label={
-                  editingSphere.parentId
-                    ? tx("Subarea name")
-                    : tx("Area name")
-                }
-              >
-                <Input
-                  autoFocus
-                  value={editingSphere.name}
-                  onChange={(event) =>
-                    patchSphere(editingSphere.id, { name: event.target.value })
-                  }
-                  placeholder={tx("Name")}
-                />
-              </FormField>
-            </div>
+            <IconNameField
+              label={editingSphere.parentId ? tx("Subarea name") : tx("Area name")}
+              picker={{
+                iconId: editingSphere.emojiIconId,
+                icon: editingSphere.emojiIconId ? undefined : { type: "unicode", value: editingSphere.emoji || "✨" },
+                onChange: (iconId, icon) => patchSphere(editingSphere.id, {
+                  emojiIconId: iconId ?? undefined,
+                  emoji: icon?.type === "unicode" ? icon.value : editingSphere.emoji,
+                }),
+                buttonLabel: editingSphere.emoji || "✨",
+                ariaLabel: tx("Choose an emoji for the area"),
+                allowImages: true,
+                className: "!h-11 !w-14 !min-w-14",
+              }}
+              input={{
+                autoFocus: true, value: editingSphere.name, placeholder: tx("Name"),
+                onChange: (event) => patchSphere(editingSphere.id, { name: event.target.value }),
+              }}
+              classic={(picker, input) => (
+                <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)]">
+                  <FormField label={tx("Emoji or icon")}>
+                    {picker}
+                    <span className="mt-1 block text-xs text-neutral-500">
+                      {tx("Choose an emoji or upload an image.")}
+                    </span>
+                  </FormField>
+                  <FormField label={editingSphere.parentId ? tx("Subarea name") : tx("Area name")}>{input}</FormField>
+                </div>
+              )}
+            />
             {!editingSphere.parentId ? (
               <FormField label={tx("Priority")}>
                 <CustomSelect
@@ -532,41 +518,31 @@ export function AiPostingTaxonomyEditor({
       >
         {editingRubric ? (
           <div className="space-y-3">
-            <div className="grid grid-cols-[48px_minmax(0,1fr)] items-end gap-2 sm:grid-cols-[56px_minmax(0,1fr)]">
-              <div className="flex justify-center pb-1">
-                <IconPicker
-                  iconId={editingRubric.emojiIconId}
-                  icon={
-                    editingRubric.emojiIconId
-                      ? undefined
-                      : { type: "unicode", value: editingRubric.emoji || "📝" }
-                  }
-                  onChange={(iconId, icon) =>
-                    patchRubric(editingRubric.id, {
-                      emojiIconId: iconId ?? undefined,
-                      emoji:
-                        icon?.type === "unicode"
-                          ? icon.value
-                          : editingRubric.emoji,
-                    })
-                  }
-                  buttonLabel={editingRubric.emoji || "📝"}
-                  ariaLabel={tx("Rubric emoji")}
-                  allowImages
-                  className="!h-10 !w-12 !min-w-12"
-                />
-              </div>
-              <FormField label={tx("Name")}>
-                <Input
-                  autoFocus
-                  value={editingRubric.name}
-                  onChange={(event) =>
-                    patchRubric(editingRubric.id, { name: event.target.value })
-                  }
-                  placeholder={tx("Rubric name")}
-                />
-              </FormField>
-            </div>
+            <IconNameField
+              label={tx("Name")}
+              picker={{
+                iconId: editingRubric.emojiIconId,
+                icon: editingRubric.emojiIconId ? undefined : { type: "unicode", value: editingRubric.emoji || "📝" },
+                onChange: (iconId, icon) => patchRubric(editingRubric.id, {
+                  emojiIconId: iconId ?? undefined,
+                  emoji: icon?.type === "unicode" ? icon.value : editingRubric.emoji,
+                }),
+                buttonLabel: editingRubric.emoji || "📝",
+                ariaLabel: tx("Rubric emoji"),
+                allowImages: true,
+                className: "!h-10 !w-12 !min-w-12",
+              }}
+              input={{
+                autoFocus: true, value: editingRubric.name, placeholder: tx("Rubric name"),
+                onChange: (event) => patchRubric(editingRubric.id, { name: event.target.value }),
+              }}
+              classic={(picker, input) => (
+                <div className="grid grid-cols-[48px_minmax(0,1fr)] items-end gap-2 sm:grid-cols-[56px_minmax(0,1fr)]">
+                  <div className="flex justify-center pb-1">{picker}</div>
+                  <FormField label={tx("Name")}>{input}</FormField>
+                </div>
+              )}
+            />
             <FormField label={tx("Topic area")}>
               <CustomSelect
                 value={editingRubric.sphereId ?? ""}

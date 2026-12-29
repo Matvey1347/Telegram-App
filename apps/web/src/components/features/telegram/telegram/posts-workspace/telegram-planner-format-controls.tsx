@@ -1,44 +1,42 @@
 "use client";
 
 import { useI18n } from "@/providers/i18n-provider";
-import { IconPicker } from "@/components/icons/icon-picker";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import * as Slider from "@radix-ui/react-slider";
 import { plannerFormatResolvedIcon } from "./telegram-post-workspace-model";
 
-export function PlannerFormatEmojiPicker({
-  value,
-  disabled,
-  className = "h-9 w-9",
-  iconClassName = "!h-5 !w-5 !bg-transparent",
-  onChange,
-  onError,
-}: {
-  value?: string | null;
+/** The emoji and the name of a planner format; `compact` is the smaller row inside a format card. */
+export function PlannerFormatNameField({ icon, name, disabled, compact, onIcon, onName }: {
+  icon?: string | null;
+  name: string;
   disabled?: boolean;
-  className?: string;
-  iconClassName?: string;
-  onChange: (nextIcon: string | null) => void | Promise<void>;
-  onError: (error: unknown) => void;
+  compact?: boolean;
+  onIcon: (icon: string) => void;
+  onName: (name: string) => void;
 }) {
   const { t } = useI18n();
-  const handleEmojiChange = async (emoji: string | null) => {
-    await onChange(emoji);
-  };
+  const label = t("telegram.posts.calendar.formatName");
   return (
-    <IconPicker
-      compact
-      allowImages={false}
-      disabled={disabled}
-      icon={plannerFormatResolvedIcon(value)}
-      onChange={() => {}}
-      onEmojiChange={(emoji) => {
-        void handleEmojiChange(emoji).catch(onError);
-      }}
-      buttonLabel={t("telegram.posts.icon.addEmoji")}
-      iconOnly
-      className={className}
-      iconClassName={iconClassName}
-    />
+    <div className="min-w-0 flex-1">
+      <IconNameField
+        label={label}
+        picker={{
+          compact: true, iconOnly: true, allowImages: false, disabled,
+          icon: plannerFormatResolvedIcon(icon),
+          onChange: () => undefined,
+          onEmojiChange: (emoji) => onIcon(emoji ?? ""),
+          buttonLabel: t("telegram.posts.icon.addEmoji"),
+          className: compact ? "h-8 w-8" : "h-9 w-9",
+          iconClassName: compact ? "!h-4 !w-4 !bg-transparent" : "!h-5 !w-5 !bg-transparent",
+        }}
+        input={{
+          "aria-label": label, value: name, disabled, placeholder: label,
+          onChange: (event) => onName(event.target.value),
+          className: compact ? "h-9 min-w-0 flex-1" : undefined,
+        }}
+        classic={(picker, input) => <div className="flex items-center gap-2">{picker}{input}</div>}
+      />
+    </div>
   );
 }
 

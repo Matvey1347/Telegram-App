@@ -4,7 +4,7 @@ import { SwitchInput } from "@/components/ui/buttons";
 
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ListChecks, Trash2 } from "lucide-react";
-import { IconPicker } from "@/components/icons/icon-picker";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import {
   buildManagedPostInternalLinks,
   ManagedPostInternalLinksNotice,
@@ -253,38 +253,28 @@ export function ManagedPostsImportWorkspace({
               </label>
             </div>
 
-            <div
-              data-testid="managed-post-import-identity-fields"
-              className="grid gap-2 sm:grid-cols-[36px_minmax(0,1fr)]"
-            >
-              <FormField label={t("telegram.posts.import.icon")}>
-                <IconPicker
-                  compact
-                  allowImages={false}
-                  disabled={disabled}
-                  iconId={iconId}
-                  icon={iconPresentation}
-                  onChange={(icon) =>
-                    onUpdateRow(selectedRowIndex, { icon: icon ?? "" })
-                  }
-                  onEmojiChange={(icon) =>
-                    onUpdateRow(selectedRowIndex, { icon: icon ?? "" })
-                  }
-                  buttonLabel={t("telegram.posts.icon.addEmoji")}
-                  iconOnly
-                  className="!h-9 !w-9"
-                  iconClassName="!h-6 !w-6 !bg-transparent"
-                />
-              </FormField>
-              <FormField label={t("telegram.posts.import.titleField")}>
-                <Input
-                  value={selectedRow.title}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    onUpdateRow(selectedRowIndex, { title: event.target.value })
-                  }
-                />
-              </FormField>
+            <div data-testid="managed-post-import-identity-fields">
+              <IconNameField
+                label={t("telegram.posts.import.titleField")}
+                picker={{
+                  compact: true, iconOnly: true, allowImages: false, disabled, iconId, icon: iconPresentation,
+                  onChange: (icon) => onUpdateRow(selectedRowIndex, { icon: icon ?? "" }),
+                  onEmojiChange: (icon) => onUpdateRow(selectedRowIndex, { icon: icon ?? "" }),
+                  buttonLabel: t("telegram.posts.icon.addEmoji"),
+                  className: "!h-9 !w-9",
+                  iconClassName: "!h-6 !w-6 !bg-transparent",
+                }}
+                input={{
+                  value: selectedRow.title, disabled,
+                  onChange: (event) => onUpdateRow(selectedRowIndex, { title: event.target.value }),
+                }}
+                classic={(picker, input) => (
+                  <div className="grid gap-2 sm:grid-cols-[36px_minmax(0,1fr)]">
+                    <FormField label={t("telegram.posts.import.icon")}>{picker}</FormField>
+                    <FormField label={t("telegram.posts.import.titleField")}>{input}</FormField>
+                  </div>
+                )}
+              />
             </div>
 
             <FormField label={t("telegram.posts.import.telegramText")}>
