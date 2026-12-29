@@ -31,6 +31,7 @@ import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement
 import { DealDetailsSkeleton, DealOverview, type DealOverviewProps } from "./ad-sales-deal-overview";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { channelName } from "@/lib/channel-name";
+import { SavedInPartError, SaveStoppedError, type SaveFollow } from "./use-ad-sale-edit-job";
 import { DealSheet } from "./v2/deal-sheet";
 import { DealCardWindow } from "./v2/deal-card-window";
 import type { DealView } from "./v2/deal-view";
@@ -92,7 +93,7 @@ type SaleDetailsModalProps = {
   productsByChannelId: Record<string, TelegramAdProduct[]>;
   settings: Awaited<ReturnType<typeof currenciesApi.getSettings>> | undefined;
   rates: Awaited<ReturnType<typeof currenciesApi.listRates>> | undefined;
-  onSave: (sale: TelegramAdSale, draft: SaveDraft) => Promise<void>;
+  onSave: (sale: TelegramAdSale, draft: SaveDraft, follow: SaveFollow) => Promise<void>;
   onAction: (
     sale: TelegramAdSale,
     action: SaleActionKey,
@@ -127,14 +128,6 @@ type SaleDetailsModalProps = {
   workspaceTimezone?: string;
 };
 
-/** A save that stored the new format of a placement and nothing after it; the message says so. */
-export class SavedInPartError extends Error {
-  constructor(message: string, readonly placementId: string) { super(message); }
-}
-
-/** A refusal whose message already says in the reader's language what to do. */
-export class SaveRefusedError extends Error {}
-
 export function SaleDetailsModal(props: SaleDetailsModalProps) {
   const { t } = useDealText();
   const v2 = useIsV2();
@@ -153,6 +146,15 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const [sourceTimezone, setSourceTimezone] = useState(props.workspaceTimezone);
   const stale = saleRevision(sourceSale) !== saleRevision(props.sale);
   const { pending: saving, run } = useModalAction();
+  /** The server has the edits and saves them itself: closing the deal loses nothing. */
+  const [accepted, setAccepted] = useState(false);
+  const leavable = saving && accepted;
+  const left = useRef<AbortSignal>(undefined);
+  useEffect(() => {
+    const window = new AbortController();
+    left.current = window.signal;
+    return () => window.abort();
+  }, []);
   const [recordingPayment, setRecordingPayment] = useState(false);
   const showStale = stale && !saving && !recordingPayment;
   // The newest props, also for code that waited for the server. Written before the window's own effects run.
@@ -471,6 +473,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       })) {
         throw new Error(t("dealCard.error.belowAllocated"));
       }
+      setAccepted(false);
       const result = await run(() => props.onSave(sale, {
         origin,
         sellerMemberId: sellerMemberId || null,
@@ -521,12 +524,14 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
             allocations: normalizedPaymentAllocations(p),
           };
         }),
-      }), { successMessage: t("dealCard.saved") });
+      }, { onAccepted: () => setAccepted(true), signal: left.current }), {
+        // The end of a job is announced by the shared job layer, a request the server refused by nobody else.
+        errorMessage: (error) => error instanceof SaveStoppedError ? "" : error instanceof Error ? error.message : t("dealCard.error.save"),
+      });
+      if (left.current?.aborted) return true;
       // What was saved and what was not stays in the window after the alert is gone.
-      if (result.status === "error" && result.error instanceof SavedInPartError) { setError(result.error.message); setSavedInPart(result.error.placementId); }
-      else if (result.status === "error") setError(
-        result.error instanceof SaveRefusedError ? result.error.message : t("dealCard.error.save"),
-      );
+      if (result.status === "error") setError(result.error instanceof SaveStoppedError ? result.error.message : t("dealCard.error.save"));
+      if (result.status === "error" && result.error instanceof SavedInPartError) setSavedInPart(result.error.placementId);
       if (result.status !== "success") return false;
       finish();
       return true;
@@ -738,6 +743,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       onView={(next) => { setError(""); setView(next); }}
       onLeaveSubview={closeSubview}
       dirty={dirty}
+      leavable={leavable}
       stale={showStale}
       hasNewer={props.sale !== sourceSale}
       onReload={reload}
@@ -751,6 +757,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     <Modal
       open={props.open}
       loading={saving}
+      allowCloseWhileLoading={leavable}
       onClose={props.onClose}
       title={
         sharedPostOpen

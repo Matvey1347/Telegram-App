@@ -85,8 +85,6 @@ function controller({
         none,
         checkout,
         none,
-        none,
-        none,
         access,
         none,
         none,
