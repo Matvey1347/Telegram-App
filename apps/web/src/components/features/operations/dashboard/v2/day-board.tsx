@@ -19,7 +19,7 @@ import { PostWindow } from "./post-window";
 import { PlacePostWindow } from "./place-post-window";
 import { WeekSlots } from "./week-slots";
 import { boardPostMinute, buildBoard, groupBoardPosts, isBoardConflictPost, type BoardMode } from "./day-board-model";
-import { boardDays, dayLabel, type DayItem } from "./day-calendar-model";
+import { boardDays, boardStripDays, dayLabel, type DayItem } from "./day-calendar-model";
 import { exactNetwork } from "@/lib/features/telegram/exact-network";
 import { NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
@@ -29,11 +29,10 @@ import { channelName } from "@/lib/channel-name";
 
 const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
-type DayBoardCalendar = DayCalendar & { stripDays?: string[] };
 
 /** Channels × slots of one day. Starts with every publication; ads alone only when the owner asks. */
 export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
-  calendar: DayBoardCalendar;
+  calendar: DayCalendar;
   onOpenSale?: (saleId: string) => void;
   onNavigate?: (day: string) => void;
   /** Inside another window the board only shows the days: nothing opens or is created, and this acts on the day in view. */
@@ -42,10 +41,15 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();
   const { networks = [], days, timezone, now, refreshNow, channels, postableChannels, items, slots, carriedTops } = calendar;
-  const stripDays = calendar.stripDays ?? days;
   const today = channelLocalDateKey(now, timezone);
+  const overviewDays = useMemo(() => {
+    const aroundToday = boardStripDays(timezone, now);
+    const start = days[0];
+    return aroundToday.includes(start) ? aroundToday : boardStripDays("UTC", new Date(`${start}T12:00:00Z`), start);
+  }, [days, now, timezone]);
+  const stripDays = onNavigate ? overviewDays : days;
   const [picked, setPicked] = useState<string | null>(null);
-  const day = picked && stripDays.includes(picked) ? picked : calendar.stripDays && stripDays.includes(today) ? today : days[0];
+  const day = picked && days.includes(picked) ? picked : days[0];
   const [mode, setMode] = useState<BoardMode>("all");
   const [week, setWeek] = useState(false);
   const [place, setPlace] = useState<ExactSlot | null>(null);
