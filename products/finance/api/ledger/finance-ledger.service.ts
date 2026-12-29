@@ -583,34 +583,30 @@ export class FinanceLedgerService {
   }
 
   async removeTransaction(profileId: string, id: string) {
-    const linked = await findLinkedInvestmentTransaction(this.prisma, profileId, id);
-    if (linked?.investmentCashFlow)
-      return this.prisma.$transaction((tx) =>
-        removeLinkedInvestmentTransaction(tx, linked),
-      );
-    const result = await this.prisma.financeTransaction.updateMany({
-      where: {
-        id,
-        profileId,
-        deletedAt: null,
-        debtSettlement: { is: null },
-        debtSettlementReceipt: { is: null },
-        recurringPaymentOccurrence: { is: null },
-        investmentCashFlow: { is: null },
-        originatedDebts: { none: {} },
-        debtGrowths: { none: {} },
-        refundOfId: null,
-        refunds: { none: {} },
-      },
-      data: { deletedAt: new Date() },
+    return this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      const linked = await findLinkedInvestmentTransaction(tx, profileId, id);
+      if (linked?.investmentCashFlow)
+        return removeLinkedInvestmentTransaction(tx, linked);
+      const result = await tx.financeTransaction.updateMany({
+        where: {
+          id,
+          profileId,
+          deletedAt: null,
+          debtSettlement: { is: null },
+          debtSettlementReceipt: { is: null },
+          recurringPaymentOccurrence: { is: null },
+          investmentCashFlow: { is: null },
+          originatedDebts: { none: {} },
+          debtGrowths: { none: {} },
+          refundOfId: null,
+          refunds: { none: {} },
+        },
+        data: { deletedAt: new Date() },
+      });
+      await assertFinanceTransactionRemoved(tx, profileId, id, result.count);
+      return { deleted: true };
     });
-    await assertFinanceTransactionRemoved(
-      this.prisma,
-      profileId,
-      id,
-      result.count,
-    );
-    return { deleted: true };
   }
 
   async undo(profileId: string, id: string) {

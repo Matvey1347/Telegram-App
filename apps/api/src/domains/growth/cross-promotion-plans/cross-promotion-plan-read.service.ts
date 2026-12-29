@@ -540,8 +540,12 @@ export class CrossPromotionPlanReadService {
       }
       const isTrackedPlacement =
         row.status === 'ACTIVE' || row.status === 'SCHEDULED';
+      const deferredOwn =
+        row.deferredOwnOnly &&
+        (pendingByPlan.get(row.id) ?? []).some((item) => item.side === 'MINE');
       const trackingEnded =
         isTrackedPlacement &&
+        !deferredOwn &&
         (row.status === 'ACTIVE' || hasActivePlacement) &&
         (boundary == null
           ? allPlacementsEnded || ownCampaignWindowEnded
@@ -550,7 +554,8 @@ export class CrossPromotionPlanReadService {
       const historicalDraft =
         row.status === 'DRAFT' &&
         row.scheduledAt.getTime() <= now &&
-        baselines.length > 0;
+        baselines.length > 0 &&
+        !row.deferredOwnOnly;
       const interruptedReschedule =
         row.status === 'RESCHEDULING' &&
         (Boolean(row.lastError) ||
@@ -599,6 +604,7 @@ export class CrossPromotionPlanReadService {
           liveOwn: hasLiveOwnPlacement,
           hasPartnerPlacements: Boolean(partnerPlacements.length),
           activePlacement: hasActivePlacement,
+          partnerOnlyActive: row.deferredOwnOnly,
         }),
         lastError: interruptedReschedule
           ? (row.lastError ??

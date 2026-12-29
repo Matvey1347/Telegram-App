@@ -55,3 +55,14 @@ it('shows partner activity and transitions between scheduled and active', () => 
     }),
   ).toBe('ACTIVE');
 });
+
+it('keeps an active promotion visible when its own exits were explicitly deferred', () => {
+  expect(
+    readPromotionStatus({
+      ...active,
+      liveOwn: false,
+      activePlacement: false,
+      partnerOnlyActive: true,
+    }),
+  ).toBe('ACTIVE');
+});
