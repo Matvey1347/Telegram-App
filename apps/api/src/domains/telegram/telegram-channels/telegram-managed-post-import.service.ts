@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { TelegramManagedPostStatus } from '@prisma/client';
 import { createHash } from 'crypto';
+import { structuredErrorPayload } from '../../../common/http/structured-http-error';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { ImportTelegramManagedPostsDto } from './dto';
@@ -22,6 +23,16 @@ import {
   telegramPostsBadRequest,
   telegramPostsNotFound,
 } from './telegram-posts.errors';
+
+/** Why a row was not carried out: the text for a log, the code for a person. */
+const refusal = (error: unknown, code: string, message: string) => {
+  const payload = structuredErrorPayload(error, code, message);
+  return {
+    error: error instanceof Error ? error.message : message,
+    errorCode: payload.code,
+    ...(payload.params ? { errorParams: payload.params } : {}),
+  };
+};
 
 @Injectable()
 export class TelegramManagedPostImportService {
@@ -124,6 +135,8 @@ export class TelegramManagedPostImportService {
         index: row.index,
         status: 'skipped' as const,
         error: row.error ?? 'Row is invalid',
+        errorCode: row.errorCode ?? 'TELEGRAM_POST_IMPORT_ROW_INVALID',
+        ...(row.errorCode ? {} : { errorParams: { row: row.index + 1 } }),
       }));
     const validRows = normalized.filter(
       (row): row is { index: number; value: NormalizedManagedPostImportRow } =>
@@ -250,10 +263,11 @@ export class TelegramManagedPostImportService {
               index: row.index,
               status: 'scheduleFailed',
               post,
-              error:
-                error instanceof Error
-                  ? error.message
-                  : 'Could not schedule post',
+              ...refusal(
+                error,
+                'TELEGRAM_POST_PUBLISH_FAILED',
+                'Could not schedule post',
+              ),
             });
           }
         } else {
@@ -357,10 +371,11 @@ export class TelegramManagedPostImportService {
               index: row.index,
               status: 'scheduleFailed',
               post,
-              error:
-                error instanceof Error
-                  ? error.message
-                  : 'Could not schedule post',
+              ...refusal(
+                error,
+                'TELEGRAM_POST_PUBLISH_FAILED',
+                'Could not schedule post',
+              ),
             };
           }
         }
@@ -390,8 +405,11 @@ export class TelegramManagedPostImportService {
           rows.push({
             index: row.index,
             status: 'skipped',
-            error:
-              error instanceof Error ? error.message : 'Could not create post',
+            ...refusal(
+              error,
+              'TELEGRAM_POST_IMPORT_ROW_FAILED',
+              'Could not create post',
+            ),
           });
       }
       processedRows += 1;

@@ -11,6 +11,8 @@ const workspaceJobs = {
   "workspaceJobs.kind.posts.schedule_batch": "Планирование публикаций",
   "workspaceJobs.kind.posts.reschedule_channel": "Проверка и перепланирование постов",
   "workspaceJobs.kind.posts.unified_import": "Импорт групп и постов",
+  "workspaceJobs.kind.posts.import_posts": "Импорт постов",
+  "workspaceJobs.kind.posts.import_groups": "Импорт групп постов",
   "workspaceJobs.kind.posts.publish_group": "Публикация группы постов",
   "workspaceJobs.kind.posts.reset_group": "Возврат группы в черновики",
   "workspaceJobs.kind.posts.delete_batch": "Удаление постов",

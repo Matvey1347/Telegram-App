@@ -10,6 +10,7 @@ import type {
   BulkActionResultItem,
   TelegramChannelSyncProgressItem,
   TelegramManagedPostOrigin,
+  StructuredApiError,
   TelegramManagedPostsImportProgressItem,
 } from '@telegram-system/shared';
 
@@ -196,6 +197,8 @@ export type ManagedPostImportResultRow =
       index: number;
       status: 'skipped';
       error: string;
+      errorCode?: string;
+      errorParams?: StructuredApiError['params'];
     }
   | {
       index: number;
@@ -208,6 +211,8 @@ export type ManagedPostImportResultRow =
       status: 'scheduled' | 'scheduleFailed';
       post: unknown;
       error?: string;
+      errorCode?: string;
+      errorParams?: StructuredApiError['params'];
     };
 
 export type ManagedPostImportProgressHandler = (

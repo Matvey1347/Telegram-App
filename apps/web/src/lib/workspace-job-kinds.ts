@@ -157,6 +157,8 @@ export const workspaceJobKinds: Partial<
   "posts.schedule_batch": channelPosts("workspaceJobs.kind.posts.schedule_batch"),
   "posts.reschedule_channel": channelPosts("workspaceJobs.kind.posts.reschedule_channel"),
   "posts.unified_import": unifiedImport,
+  "posts.import_posts": channelPosts("workspaceJobs.kind.posts.import_posts"),
+  "posts.import_groups": channelPosts("workspaceJobs.kind.posts.import_groups"),
   "posts.publish_group": channelPosts("workspaceJobs.kind.posts.publish_group"),
   "posts.reset_group": channelPosts("workspaceJobs.kind.posts.reset_group"),
   "posts.delete_batch": channelPosts("workspaceJobs.kind.posts.delete_batch"),
