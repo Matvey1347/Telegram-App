@@ -129,8 +129,10 @@ export class TelegramAdSaleEditJob implements OnModuleInit {
       return { status: 'FAILED', errorCode: FAILED };
     }
     const { pricing } = payload.edit;
-    // The last step, and it rewrites the prices the earlier ones compare.
-    if (pricing && pricingSaved(sale, pricing)) return { status: 'SUCCEEDED' };
+    // Already there from an earlier run or from somebody else, which proves
+    // nothing about the other steps. It has replaced the prices they compare.
+    const repriced =
+      pricing?.dealKind === 'LEADS' && pricingSaved(sale, pricing);
 
     let completed = 0;
     for (const step of saleEditSteps(payload)) {
@@ -138,7 +140,11 @@ export class TelegramAdSaleEditJob implements OnModuleInit {
       try {
         // Posts go out and change behind the deal: read right before sending.
         if (step.type === 'schedule') sale = await read();
-        await this.save(step, { userId, saleId, sale, payload, read }, ports);
+        await this.save(
+          step,
+          { userId, saleId, sale, payload, repriced, read },
+          ports,
+        );
       } catch (error) {
         const failure = await this.failure(step, error, payload, ports);
         return {
@@ -160,20 +166,25 @@ export class TelegramAdSaleEditJob implements OnModuleInit {
       saleId,
       sale,
       payload: { before, admittedAt },
+      repriced,
       read,
     }: {
       userId: string;
       saleId: string;
       sale: TelegramAdSale;
       payload: SaleEditPayload;
+      /** The deal already has the price per lead that was asked for. */
+      repriced: boolean;
       read: () => Promise<TelegramAdSale>;
     },
     { sales, posts }: SaleEditPorts,
   ): Promise<unknown> {
     if (step.type === 'sale') {
+      if (repriced && step.data.externalAgreedAmount !== undefined) return;
       return sales.updateSale(userId, saleId, step.data);
     }
     if (step.type === 'pricing') {
+      if (pricingSaved(sale, step.data)) return;
       return sales.convertDeal(userId, saleId, step.data);
     }
     const { id } = step.edit;
@@ -189,14 +200,19 @@ export class TelegramAdSaleEditJob implements OnModuleInit {
         expectedUpdatedAt: now.updatedAt,
       });
     }
-    const { edit } = step;
     const now = sale.placements.find((item) => item.id === id);
     const saved = before.placements.find((item) => item.id === id);
     if (!now || !saved) throw changed();
+    const edit = repriced
+      ? { ...step.edit, agreedPrice: Number(now.agreedPrice) }
+      : step.edit;
+    const state = placementEditState(edit, saved, now);
     const draft = edit.managedPostDraft;
     switch (step.type) {
       case 'post': {
-        if (now.managedPostId !== saved.managedPostId) throw changed();
+        if (state === 'CHANGED' || now.managedPostId !== saved.managedPostId) {
+          throw changed();
+        }
         return posts.updateManagedPost(
           userId,
           saved.telegramChannelId,
@@ -214,7 +230,6 @@ export class TelegramAdSaleEditJob implements OnModuleInit {
         );
       }
       case 'placement': {
-        const state = placementEditState(edit, saved, now);
         if (state === 'CHANGED') throw changed();
         if (state === 'SAVED') return;
         // A job taken up late must not move a waiting post to a passed time.
@@ -244,6 +259,7 @@ export class TelegramAdSaleEditJob implements OnModuleInit {
       case 'newPost': {
         // Made by a run that was cut short: the post and its link are one write.
         if (now.managedPostId) return;
+        if (now.status === 'CANCELLED') throw changed();
         try {
           return await sales.createManagedPostFromPlacement(
             userId,

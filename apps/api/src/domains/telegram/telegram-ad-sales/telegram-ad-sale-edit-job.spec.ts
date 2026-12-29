@@ -124,10 +124,20 @@ const setup = (edit: Partial<SaleEdit>, placement: Partial<Placement> = {}) => {
     updatePlacement: jest.fn(
       write(
         'placement',
-        (_u, _s, _id, dto: { scheduledAt: string; agreedPrice: number }) =>
+        (
+          _u,
+          _s,
+          _id,
+          dto: {
+            scheduledAt: string;
+            agreedPrice: number;
+            manualPriceReason?: string;
+          },
+        ) =>
           touch(row, {
             scheduledAt: dto.scheduledAt,
             agreedPrice: String(dto.agreedPrice),
+            manualPriceReason: dto.manualPriceReason ?? null,
           }),
       ),
     ),
@@ -240,6 +250,69 @@ describe('TelegramAdSaleEditJob', () => {
     expect(calls).toEqual(['placement', 'pricing']);
     await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
     expect(calls).toHaveLength(2);
+  });
+
+  it('makes the edits left when the deal got the asked pricing from somebody else', async () => {
+    const pricing = {
+      dealKind: 'LEADS' as const,
+      expectedAmount: 10,
+      count: 3,
+      unitPrice: 4,
+    };
+    const { run, sales, row, calls } = setup({
+      placements: [placementEdit({ scheduledAt: NEW_TIME })],
+      pricing,
+    });
+    sales.updatePlacement.mockRejectedValueOnce(new BadRequestException('No'));
+    await expect(run()).resolves.toMatchObject({ status: 'FAILED' });
+    await sales.convertDeal();
+    calls.length = 0;
+
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(calls).toEqual(['placement']);
+    // The price the pricing has set stays.
+    expect(row).toMatchObject({ scheduledAt: NEW_TIME, agreedPrice: '12' });
+  });
+
+  it.each([
+    ['went out', { status: 'PUBLISHED', publishedAt: OLD_TIME }],
+    ['went out a moment ago', { managedPost: { status: 'PUBLISHED' } }],
+    ['was cancelled', { status: 'CANCELLED' }],
+  ])(
+    'does not write a new time to a placement that %s',
+    async (_case, change) => {
+      const edit = {
+        placements: [
+          placementEdit({ scheduledAt: NEW_TIME, managedPostDraft: draft }),
+        ],
+      };
+      const waiting = { status: 'SCHEDULED', managedPostId: 'm' } as const;
+      const late = setup(edit, waiting);
+      late.touch(late.row, change);
+      await expect(late.run()).resolves.toMatchObject({
+        status: 'FAILED',
+        errorCode: 'AD_SALE_EDIT_CHANGED',
+      });
+      expect(late.calls).toEqual([]);
+
+      // Moved by an earlier run and only then over: the edit is saved.
+      const moved = setup(edit, waiting);
+      await moved.run();
+      moved.touch(moved.row, change);
+      await expect(moved.run()).resolves.toEqual({ status: 'SUCCEEDED' });
+      expect(moved.calls.filter((call) => call === 'placement')).toHaveLength(
+        1,
+      );
+    },
+  );
+
+  it('still corrects a placement that was already out when it was edited', async () => {
+    const { run, row } = setup(
+      { placements: [placementEdit({ agreedPrice: 8 })] },
+      { status: 'PUBLISHED', publishedAt: OLD_TIME },
+    );
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(row.agreedPrice).toBe('8');
   });
 
   it('finishes a move whose new format alone was saved before the stop', async () => {

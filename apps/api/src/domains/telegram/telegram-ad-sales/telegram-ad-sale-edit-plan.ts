@@ -48,6 +48,8 @@ type SavedPlacement = Pick<
   TelegramAdSalePlacement,
   (typeof PLACEMENT_FIELDS)[number]
 >;
+/** `over`: it had gone out or was cancelled when the edit was asked for. */
+type PlacementBefore = SavedPlacement & { over: boolean };
 type SavedPayment = Pick<
   TelegramAdSalePayment,
   (typeof PAYMENT_FIELDS)[number]
@@ -56,7 +58,7 @@ type SavedPayment = Pick<
 /** What the person asked for and what was saved when they asked. */
 export type SaleEditPayload = {
   edit: SaleEdit;
-  before: { placements: SavedPlacement[]; payments: SavedPayment[] };
+  before: { placements: PlacementBefore[]; payments: SavedPayment[] };
   admittedAt: string;
 };
 
@@ -84,6 +86,15 @@ export function pricingSaved(
   );
 }
 
+const WAITS = ['DRAFT', 'RESERVED', 'SCHEDULED'];
+/** The post is out, also before its placement is told so, or will never go. */
+const placementOver = (
+  row: Pick<TelegramAdSalePlacement, 'status' | 'publishedAt' | 'managedPost'>,
+) =>
+  !WAITS.includes(row.status) ||
+  Boolean(row.publishedAt) ||
+  row.managedPost?.status === 'PUBLISHED';
+
 export function saleEditPayload(
   { sale: details, placements, payments, pricing }: SaleEdit,
   sale: TelegramAdSale,
@@ -101,9 +112,10 @@ export function saleEditPayload(
       ...(pricing && !pricingSaved(sale, pricing) ? { pricing } : {}),
     },
     before: {
-      placements: saved(sale.placements, placements).map((row) =>
-        pick(row, PLACEMENT_FIELDS),
-      ),
+      placements: saved(sale.placements, placements).map((row) => ({
+        ...pick(row, PLACEMENT_FIELDS),
+        over: placementOver(row),
+      })),
       payments: saved(sale.payments ?? [], payments).map(savedPayment),
     },
     admittedAt: admittedAt.toISOString(),
@@ -211,8 +223,8 @@ const sameVersion = (now: string, expected: string) =>
 
 export function placementEditState(
   edit: PlacementEdit,
-  before: SavedPlacement,
-  now: SavedPlacement,
+  before: PlacementBefore,
+  now: TelegramAdSalePlacement,
 ) {
   const field = <T>(
     asked: T | null | undefined,
@@ -225,7 +237,7 @@ export function placementEditState(
   const namesFeed =
     edit.feedDurationHours != null ||
     (edit.feedDurationHours === null && !product);
-  return editState(
+  const state = editState(
     sameVersion(now.updatedAt, edit.expectedUpdatedAt ?? before.updatedAt),
     [
       ...field(
@@ -279,6 +291,10 @@ export function placementEditState(
       ),
     ],
   );
+  // What was asked of a waiting post means nothing to one that is out.
+  return state === 'WAITING' && !before.over && placementOver(now)
+    ? 'CHANGED'
+    : state;
 }
 
 const shares = (rows: { placementId: string; amount: number }[]) =>
