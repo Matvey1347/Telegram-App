@@ -153,6 +153,23 @@ describe('TelegramSystemBotPostImportService', () => {
     expect(test.workflows.transition).not.toHaveBeenCalled();
   });
 
+  it('keeps a forwarded post handled when the prompt cannot be sent', async () => {
+    const test = setup();
+    const fresh = workflow({
+      controlMessageId: null,
+      postImportMode: 'MULTIPLE',
+      payload: { mode: 'multiple', contents: [] },
+    });
+    test.workflows.active.mockResolvedValue(fresh);
+    test.content.capture.mockResolvedValue(captured);
+    test.workflows.transition.mockResolvedValue(fresh);
+    test.api.sendMessage.mockRejectedValue(new TypeError('fetch failed'));
+
+    await expect(
+      test.service.input(scope, { message_id: 10, chat: { id: 42 } } as never),
+    ).resolves.toBeTruthy();
+  });
+
   it('does not hide a refusal by Telegram', async () => {
     const test = setup();
     test.workflows.create.mockResolvedValue(

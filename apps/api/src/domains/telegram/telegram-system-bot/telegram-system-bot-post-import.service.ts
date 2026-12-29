@@ -427,6 +427,15 @@ export class TelegramSystemBotPostImportService {
         reply_markup,
       });
     }
+    const sent = await this.sendControlMessage({
+      chat_id: scope.chatId,
+      text,
+      reply_markup,
+    });
+    // Still truthy: the bot's handler reads an empty result as "not mine" and
+    // would pass the forwarded post on to the other flows.
+    if (!sent) return true;
+    // The old prompt goes only once the new one is there to replace it.
     if (workflow.controlMessageId) {
       await this.api
         .deleteMessage(this.config.token!, {
@@ -435,12 +444,7 @@ export class TelegramSystemBotPostImportService {
         })
         .catch(() => undefined);
     }
-    const sent = await this.sendControlMessage({
-      chat_id: scope.chatId,
-      text,
-      reply_markup,
-    });
-    if (!sent || !active) return sent;
+    if (!active) return sent;
     const attached = await this.workflows.transition({
       ...scope,
       id: workflow.id,
@@ -465,7 +469,8 @@ export class TelegramSystemBotPostImportService {
         return await this.api.sendMessage(this.config.token!, payload);
       } catch (error) {
         if (!isNetworkBreak(error)) throw error;
-        if (attempt === 2) {
+        // A timeout may have delivered it, and a second wait outlasts the site.
+        if (attempt === 2 || (error as Error).name === 'TimeoutError') {
           this.logger.warn(
             `post import prompt not sent: ${describeSendFailure(error)}`,
           );
