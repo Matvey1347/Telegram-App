@@ -1,9 +1,9 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CURRENCIES, type TelegramAdvertiserChannel, type TelegramClientLeadPrice } from "@telegram-system/shared";
-import { Button, CurrencySelect } from "@/components/ui/primitives";
+import { Button, CurrencySelect, Input } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { StepField } from "@/components/ui/v2/step-parts";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
@@ -11,8 +11,9 @@ import { telegramAdSalesApi } from "@/lib/api";
 import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { CrmDetailRow } from "./crm-detail-row";
 import { LinkError } from "./crm-client-link-row";
-import { clientLeadPriceKey, useClientChange, useLinkText, type LinkTextKey } from "./crm-client-link-text";
+import { clientChannelsKey, clientLeadPriceKey, clientLinksKey, linkErrorKey, useLinkText } from "./crm-client-link-text";
 
 /** The client's price; an API without it answers 404 and `data` stays empty. */
 export function useClientLeadPrice(advertiserId: string, enabled = true) {
@@ -28,60 +29,82 @@ export function useClientLeadPrice(advertiserId: string, enabled = true) {
 export function ClientLeadPrice({ advertiserId, canEdit, compact = false, startEditing = false }: { advertiserId: string; canEdit: boolean; compact?: boolean; startEditing?: boolean }) {
   const v2 = useAppearance().appearance.design === "v2";
   const { data } = useClientLeadPrice(advertiserId, v2);
-  return v2 && data ? <LeadPrice advertiserId={advertiserId} price={data} canEdit={canEdit} compact={compact} startEditing={startEditing}
-    onSave={(price, currency) => telegramAdSalesApi.setClientLeadPrice(advertiserId, price, currency)} /> : null;
-}
-
-/** A channel without a price of its own shows the client's one and can be given its own. */
-export function ClientChannelPrice({ channel, canEdit }: { channel: TelegramAdvertiserChannel; canEdit: boolean }) {
-  const { data: client } = useClientLeadPrice(channel.advertiserId);
-  const own = Boolean(channel.leadUnitPrice);
-  const save = (price: string | null, currency: string | null) =>
-    telegramAdSalesApi.setAdvertiserChannelLeadPrice(channel.advertiserId, channel.id, price, currency);
-  return <LeadPrice advertiserId={channel.advertiserId} price={own || !client?.leadUnitPrice ? { leadUnitPrice: channel.leadUnitPrice ?? null, leadCurrency: channel.leadCurrency ?? null } : client}
-    note={!own && client?.leadUnitPrice ? "crmClients.channels.fromClient" : undefined} canEdit={canEdit} onSave={save}
-    onReset={own && client?.leadUnitPrice ? () => save(null, null) : undefined} />;
-}
-
-function LeadPrice({ advertiserId, price: saved, note, canEdit, onSave, onReset, compact = false, startEditing = false }: {
-  advertiserId: string; price: TelegramClientLeadPrice; note?: LinkTextKey; canEdit: boolean; compact?: boolean;
-  onSave: (price: string | null, currency: string | null) => Promise<unknown>; onReset?: () => Promise<unknown>; startEditing?: boolean;
-}) {
-  const { t } = useLinkText(), change = useClientChange(advertiserId);
+  const { t } = useLinkText();
   const locale = useOptionalI18n()?.locale;
+  const [editing, setEditing] = useState(startEditing && canEdit);
+  if (!v2 || !data) return null;
+  if (editing && canEdit) return <PriceEditor advertiserId={advertiserId} saved={data} compact={compact} close={() => setEditing(false)} />;
+  return <CrmDetailRow label={t("crmClients.channels.leadPrice")} onToggle={canEdit ? () => setEditing(true) : undefined}
+    value={<strong className="text-xl font-semibold tabular-nums wrap-anywhere">{moneyLabel(data.leadUnitPrice, data.leadCurrency, locale)}</strong>} />;
+}
+
+export function ClientChannelPrice({ channel, close }: { channel: TelegramAdvertiserChannel; close?: () => void }) {
+  const { t } = useLinkText();
+  const locale = useOptionalI18n()?.locale;
+  if (close) return <PriceEditor advertiserId={channel.advertiserId} channel={channel} close={close}
+    saved={{ leadUnitPrice: channel.leadUnitPrice ?? null, leadCurrency: channel.leadCurrency ?? null }} />;
+  return channel.leadUnitPrice ? <p className="text-sm text-neutral-300">
+    {t("crmClients.channels.leadPrice")}: <strong>{moneyLabel(channel.leadUnitPrice, channel.leadCurrency, locale)}</strong>
+  </p> : null;
+}
+
+function PriceEditor({ advertiserId, saved, channel, compact, close }: {
+  advertiserId: string; saved: TelegramClientLeadPrice; channel?: TelegramAdvertiserChannel; compact?: boolean; close: () => void;
+}) {
+  const { t } = useLinkText();
+  const client = useQueryClient();
   const display = useFinanceDisplay();
-  const priceId = useId();
-  const firstCurrency = () => saved.leadCurrency ?? (compact ? display.currency ?? display.primaryCurrency ?? "UAH" : "");
-  const [editing, setEditing] = useState(startEditing && canEdit), [price, setPrice] = useState(saved.leadUnitPrice ?? "");
-  const [currency, setCurrency] = useState(firstCurrency);
-  const currencies = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : [...CURRENCIES];
+  const [title, setTitle] = useState(channel?.title ?? "");
+  const [price, setPrice] = useState(saved.leadUnitPrice ?? "");
+  const [currency, setCurrency] = useState(() => {
+    const clientCurrency = channel && client.getQueryData<TelegramClientLeadPrice>(clientLeadPriceKey(advertiserId))?.leadCurrency;
+    return saved.leadCurrency ?? clientCurrency ?? (compact || channel ? display.currency ?? display.primaryCurrency ?? "UAH" : "");
+  });
   const normalized = price.trim().replace(",", ".");
-  const valid = !normalized || (/^\d{1,13}(?:\.\d{1,2})?$/.test(normalized) && /[1-9]/.test(normalized) && Boolean(currency));
-  const save = (event: FormEvent) => {
+  const valid = (!channel || title.trim()) && (!normalized || (/^\d{1,13}(?:\.\d{1,2})?$/.test(normalized) && /[1-9]/.test(normalized) && Boolean(currency)));
+  const change = useMutation({
+    mutationFn: async () => {
+      const amount = normalized || null, code = amount ? currency : null;
+      if (!channel) {
+        const updated = await telegramAdSalesApi.setClientLeadPrice(advertiserId, amount, code);
+        client.setQueryData(clientLeadPriceKey(advertiserId), updated);
+        return;
+      }
+      const key = [...clientChannelsKey(advertiserId), false];
+      const replace = (updated: TelegramAdvertiserChannel) =>
+        client.setQueryData<TelegramAdvertiserChannel[]>(key, rows => rows?.map(row => row.id === updated.id ? updated : row));
+      // The API saves these independently. Keep the new name even if the price needs a retry.
+      if (title.trim() !== channel.title) {
+        replace(await telegramAdSalesApi.renameAdvertiserChannel(advertiserId, channel.id, title.trim()));
+        void client.invalidateQueries({ queryKey: clientLinksKey(advertiserId) });
+      }
+      if (amount !== saved.leadUnitPrice || code !== saved.leadCurrency)
+        replace(await telegramAdSalesApi.setAdvertiserChannelLeadPrice(advertiserId, channel.id, amount, code));
+    },
+    onSuccess: close,
+  });
+  return <form onSubmit={event => {
     event.preventDefault();
-    if (!valid) return;
-    change.mutate(() => onSave(normalized || null, normalized ? currency : null), { onSuccess: () => setEditing(false) });
-  };
-  if (!editing) return <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
-    <span>{t("crmClients.channels.leadPrice")}: {saved.leadUnitPrice ? moneyLabel(saved.leadUnitPrice, saved.leadCurrency, locale) : "—"}{note ? ` · ${t(note)}` : null}</span>
-    {canEdit && <button type="button" className="text-blue-300" onClick={() => { change.reset(); setPrice(saved.leadUnitPrice ?? ""); setCurrency(firstCurrency()); setEditing(true); }}>{t("crmClients.channels.editLeadPrice")}</button>}
-    {canEdit && onReset && <button type="button" className="text-blue-300" disabled={change.isPending} onClick={() => change.mutate(onReset)}>{t("crmClients.channels.useClientPrice")}</button>}
-    <LinkError errorKey={change.errorKey} />
-  </div>;
-  return <form className="grid gap-2" onSubmit={save}>
-    {compact ? <StepField label={t("crmClients.channels.leadPrice")}>
-      <CurrencyAmountInput id={priceId} aria-label={t("crmClients.channels.leadPrice")} inputMode="decimal" currency={currency} value={price} onChange={event => setPrice(event.target.value)} />
-    </StepField> : <>
+    if (valid && !change.isPending) change.mutate();
+  }}>
+    <fieldset className="grid min-w-0 gap-2" disabled={change.isPending}>
+      {channel && <StepField label={t("crmClients.channels.name")}>
+        <Input value={title} maxLength={160} aria-label={t("crmClients.channels.name")} onChange={event => setTitle(event.target.value)} />
+      </StepField>}
       <StepField label={t("crmClients.channels.leadPrice")}>
-        <CurrencyAmountInput id={priceId} aria-label={t("crmClients.channels.leadPrice")} inputMode="decimal" currency={currency} value={price} onChange={event => setPrice(event.target.value)} />
+        <CurrencyAmountInput aria-label={t("crmClients.channels.leadPrice")} inputMode="decimal" currency={currency} value={price} onChange={event => setPrice(event.target.value)} />
       </StepField>
-      <StepField label={t("crmClients.channels.currency")} plain>
-        <CurrencySelect ariaLabel={t("crmClients.channels.currency")} value={currency} onChange={setCurrency} currencies={currencies}
+      {!compact && <StepField label={t("crmClients.channels.currency")} plain>
+        <CurrencySelect ariaLabel={t("crmClients.channels.currency")} value={currency} onChange={setCurrency}
+          currencies={typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : [...CURRENCIES]}
           placeholder={t("crmClients.channels.currency")} emptyLabel={t("crmClients.channels.noCurrency")} />
-      </StepField>
-    </>}
-    <div className="flex gap-2"><Button type="submit" disabled={!valid || change.isPending}>{t("crmClients.channels.saveLeadPrice")}</Button>
-      <Button type="button" variant="secondary" onClick={() => setEditing(false)}>{t("crmClients.links.cancel")}</Button></div>
-    <LinkError errorKey={change.errorKey} />
+      </StepField>}
+      {channel && saved.leadUnitPrice && <button className="text-left text-sm text-blue-300" type="button" onClick={() => setPrice("")}>{t("crmClients.channels.useClientPrice")}</button>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={!valid || change.isPending}>{t(channel ? "crmClients.links.save" : "crmClients.channels.saveLeadPrice")}</Button>
+        <Button type="button" variant="secondary" disabled={change.isPending} onClick={close}>{t("crmClients.links.cancel")}</Button>
+      </div>
+    </fieldset>
+    <LinkError errorKey={linkErrorKey(change.error)} />
   </form>;
 }

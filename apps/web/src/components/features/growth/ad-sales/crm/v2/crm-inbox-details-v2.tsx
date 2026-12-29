@@ -1,7 +1,8 @@
 "use client";
 
 import { useUiText } from "@/i18n/ui-text";
-import { useId, useState, type ReactNode } from "react";
+import { useState } from "react";
+import { CrmDetailRow as Row } from "../crm-detail-row";
 import { useQuery } from "@tanstack/react-query";
 import { deriveCrmBoardStatus, type CrmContactDetail, type CrmConversationListItem, type CrmInboxConversationItem } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
@@ -73,7 +74,7 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
       {contact.data ? <div className="divide-y divide-neutral-800 border-t border-neutral-800">
         {(item?.state ?? conversation.state) !== "ARCHIVED" && <StatusRow conversationId={conversation.id} contact={contact.data} item={item} canEdit={canEdit} peerName={[peer.firstName, peer.lastName].filter(Boolean).join(" ") || peer.username || "Telegram"} />}
         <TagsRow conversationId={conversation.id} contact={contact.data} canEdit={canEdit} />
-        <div className="py-2 empty:hidden"><ClientLeadPrice advertiserId={contactId} canEdit={canEdit} compact startEditing={opening === "price"} /></div>
+        <ClientLeadPrice advertiserId={contactId} canEdit={canEdit} compact startEditing={opening === "price"} />
         <ChannelsRow contactId={contactId} name={name} canEdit={canEdit} startOpen={opening === "channels"} />
       </div> : !contact.isError && <p role="status" className="text-xs text-neutral-400">{t("crmDetails.loading")}</p>}
       {canViewSales && <CrmInboxPurchases contactId={contactId} conversationId={conversation.id} workspaceId={conversation.workspaceId} />}
@@ -85,23 +86,6 @@ function Failure({ text, onRetry }: { text: string; onRetry: () => void }) {
   const t = useCrmSalesCopy();
   return <p role="alert" className="text-xs text-amber-200">{text}{" "}
     <button type="button" className="min-h-8 font-medium text-blue-300" onClick={onRetry}>{t("crmDetails.retry")}</button></p>;
-}
-
-/** The value and its button; `children` is the choice that opens under them. */
-function Row({ label, value, open, onToggle, children }: { label: string; value: ReactNode; open?: boolean; onToggle?: () => void; children?: ReactNode }) {
-  const t = useCrmSalesCopy();
-  const id = useId();
-  return <section aria-labelledby={id} className="py-2">
-    <div className="flex items-start gap-2">
-      <div className="min-w-0 flex-1">
-        <h3 id={id} className="text-xs text-neutral-500">{label}</h3>
-        <div className="mt-0.5 min-w-0 text-neutral-200">{value}</div>
-      </div>
-      {onToggle && <button type="button" aria-label={`${t(open ? "crmDetails.done" : "crmDetails.edit")}: ${label}`} aria-expanded={Boolean(open)} onClick={onToggle}
-        className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-medium text-blue-300 hover:bg-neutral-800 lg:min-h-8">{t(open ? "crmDetails.done" : "crmDetails.edit")}</button>}
-    </div>
-    {open && children ? <div className="mt-2">{children}</div> : null}
-  </section>;
 }
 
 function StatusRow({ conversationId, contact, item, canEdit, peerName }: { conversationId: string; contact: CrmContactDetail; item?: CrmInboxConversationItem; canEdit: boolean; peerName: string }) {
