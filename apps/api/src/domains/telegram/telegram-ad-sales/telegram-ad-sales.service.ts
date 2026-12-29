@@ -543,8 +543,8 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
   getPublications(userId: string, saleId: string) {
     return publicationCancellation.getSalePublications(this.operations, userId, saleId);
   }
-  cancelPublication(userId: string, saleId: string, placementId: string) {
-    return publicationCancellation.cancelPublication(this.operations, userId, saleId, placementId);
+  cancelPublication(userId: string, saleId: string, placementId: string, resumedSince?: Date) {
+    return publicationCancellation.cancelPublication(this.operations, userId, saleId, placementId, resumedSince);
   }
   completePermanentPlacement(userId: string, saleId: string, placementId: string, _dto: CompletePermanentPlacementDto) {
     return publicationLifecycle.completePermanentPlacement(this.operations, userId, saleId, placementId, _dto);

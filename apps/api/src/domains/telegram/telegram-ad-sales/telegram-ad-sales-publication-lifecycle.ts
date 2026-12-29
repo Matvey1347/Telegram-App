@@ -25,7 +25,7 @@ import {
 } from './telegram-ad-single-placement-publication';
 import { rethrowPlacementCancelled } from './telegram-ad-placement-cancellation';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
-import { cancelPlacementPublication, hasPublicationToCancel } from './telegram-ad-sales-publication-cancellation';
+import { cancelPublication, hasPublicationToCancel } from './telegram-ad-sales-publication-cancellation';
 import { withOwnPostIds } from './telegram-ad-sales-own-posts';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import { dispatchConfirmation } from '../telegram-system-bot/scheduled-confirmation-claim';
@@ -370,7 +370,7 @@ export async function cancelSalePublications(
       placements.length,
     );
     try {
-      await cancelPlacementPublication(operations, { userId, workspaceId, saleId }, placement);
+      await cancelPublication(operations, userId, saleId, placement.id);
       const result = {
         placementId: placement.id,
         telegramChannelId: placement.telegramChannelId,

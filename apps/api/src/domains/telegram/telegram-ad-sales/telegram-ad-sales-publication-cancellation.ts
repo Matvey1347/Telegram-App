@@ -1,9 +1,13 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { TelegramAdPlacementStatus } from '@prisma/client';
-import { takePostOff } from './telegram-ad-placement-cancellation';
+import {
+  CancellationUnfinished,
+  takePostOff,
+} from './telegram-ad-placement-cancellation';
 import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import {
   holdPostForRemoval,
+  PostBeingRemovedException,
   releaseHeldPosts,
   type RemovalHold,
 } from './telegram-ad-sales-sold-post';
@@ -15,22 +19,14 @@ const UNPUBLISHED: TelegramAdPlacementStatus[] = [
   TelegramAdPlacementStatus.SCHEDULED,
 ];
 
-type Placement = {
-  id: string;
-  telegramChannelId: string;
-  managedPostId: string | null;
-  telegramPostId: string | null;
-};
-
 /**
  * A cancelled placement that still owns a post counts too: an earlier version
  * of this action only returned the post to drafts.
  */
-export const hasPublicationToCancel = (
-  placement: Pick<Placement, 'managedPostId'> & {
-    status: TelegramAdPlacementStatus;
-  },
-) =>
+export const hasPublicationToCancel = (placement: {
+  status: TelegramAdPlacementStatus;
+  managedPostId: string | null;
+}) =>
   UNPUBLISHED.includes(placement.status) ||
   (placement.status === TelegramAdPlacementStatus.CANCELLED &&
     Boolean(placement.managedPostId));
@@ -61,48 +57,104 @@ type Operations = Pick<
   | 'prisma'
   | 'telegramManagedPostMoveService'
   | 'telegramManagedPostPublicationService'
+  | 'workspace'
 >;
+
+/** The post is in the channel: only its own deletion may take it off. */
+export class PublicationAlreadyOutException extends ConflictException {
+  constructor() {
+    super('The post is already published');
+  }
+}
+
+/** Nothing is refused for good: another removal has yet to end, or to be given up. */
+export const isCancellationPending = (error: unknown) =>
+  error instanceof PostBeingRemovedException ||
+  error instanceof CancellationUnfinished;
+
+const NO_HOLD = { lastDeletionAttemptAt: null, lastDeletionError: null };
+const owner = { select: { workspaceId: true, telegramChannelId: true } };
 
 /**
  * Takes the waiting post of one placement off and only then cancels the
  * placement. A post that went out meanwhile is refused: dropping our copy of it
- * would leave the ad in the channel with nobody to remove it. Stopped halfway,
- * it leaves a placement without its post, which the next run only cancels.
+ * would leave the ad in the channel with nobody to remove it.
+ *
+ * It may be called again after a process stopped halfway. `resumedSince` is
+ * the start of the caller's own work on the deal: a hold set since then was left
+ * by its earlier run and is taken over instead of being waited for.
  */
-export async function cancelPlacementPublication(
+export async function cancelPublication(
   operations: Operations,
-  scope: { userId: string; workspaceId: string; saleId: string },
-  placement: Placement,
+  userId: string,
+  saleId: string,
+  placementId: string,
+  resumedSince?: Date,
 ) {
   const { prisma } = operations;
-  const { userId, workspaceId, saleId } = scope;
-  const { managedPostId } = placement;
+  const workspaceId = await operations.workspace(userId);
+  const where = { id: placementId, workspaceId, telegramAdSaleId: saleId };
+  const row = await prisma.telegramAdSalePlacement.findFirst({
+    where,
+    select: {
+      id: true,
+      workspaceId: true,
+      telegramChannelId: true,
+      managedPostId: true,
+      telegramPostId: true,
+      managedPost: {
+        select: { ...owner.select, deliveryClaimOwner: true },
+      },
+      telegramPost: owner,
+      lastDeletionAttemptAt: true,
+      lastDeletionError: true,
+    },
+  });
+  if (!row) throw new NotFoundException('Telegram ad sale placement not found');
+  // A post that was moved to another channel is no longer this ad's.
+  const placement = withOwnPosts(row);
+  const { managedPostId: postId, managedPost } = placement;
+  const left = row.lastDeletionError === null && row.lastDeletionAttemptAt;
+  const mine =
+    left && resumedSince && left >= resumedSince ? { since: left } : undefined;
   let hold: RemovalHold | undefined;
   try {
-    if (managedPostId) {
+    if (postId) {
       // The post of a cancelled ad can be sold again while the others are deleted.
       hold = await holdPostForRemoval(
         prisma,
         { workspaceId, saleId },
         placement,
+        mine,
       );
-      await takePostOff(operations, userId, workspaceId, {
-        channelId: placement.telegramChannelId,
-        postId: managedPostId,
-      });
+      // Releasing must not bring the hold of the stopped run back.
+      if (mine) hold = { ...hold, before: NO_HOLD };
+      // A cancellation stopped after it had asked Telegram: find out what it did.
+      const outcome = managedPost?.deliveryClaimOwner?.startsWith(
+        'native-cancel:',
+      )
+        ? await operations.telegramManagedPostPublicationService.settleNativeCancellation(
+            workspaceId,
+            postId,
+          )
+        : null;
+      if (outcome === 'UNKNOWN') throw new CancellationUnfinished();
+      if (outcome !== 'DELETED')
+        await takePostOff(operations, userId, workspaceId, {
+          channelId: placement.telegramChannelId,
+          postId,
+        });
     }
     const { count } = await prisma.telegramAdSalePlacement.updateMany({
       where: {
-        id: placement.id,
-        workspaceId,
-        telegramAdSaleId: saleId,
+        ...where,
         status: { in: [...UNPUBLISHED, TelegramAdPlacementStatus.CANCELLED] },
+        // Deleting the post cleared the link. A post linked meanwhile must not
+        // be left waiting with no ad behind it.
+        OR: [{ managedPostId: null }, { managedPostId: row.managedPostId }],
       },
       data: {
         status: TelegramAdPlacementStatus.CANCELLED,
-        // The database relation also uses onDelete: SetNull. Set this
-        // explicitly so the placement cannot retain a local publication
-        // reference if deletion semantics change in a future migration.
         managedPostId: null,
         scheduledManagedAt: null,
       },
@@ -112,41 +164,36 @@ export async function cancelPlacementPublication(
         'The placement changed while it was being cancelled. Reload the deal.',
       );
     }
+  } catch (error) {
+    const out = await isOut(prisma, where).catch(() => false);
+    throw out ? new PublicationAlreadyOutException() : error;
   } finally {
     if (hold) await releaseHeldPosts(prisma, [hold]);
     operations.invalidateAvailabilityCache(workspaceId);
   }
 }
 
-const owner = { select: { workspaceId: true, telegramChannelId: true } };
-
-/** The same for a placement known by its id, read anew. */
-export async function cancelPublication(
-  operations: Operations & Pick<TelegramAdSalesOperations, 'workspace'>,
-  userId: string,
-  saleId: string,
-  placementId: string,
+/** Whether the ad is in the channel by now, whichever record says so first. */
+async function isOut(
+  prisma: Operations['prisma'],
+  where: { id: string; workspaceId: string; telegramAdSaleId: string },
 ) {
-  const workspaceId = await operations.workspace(userId);
-  const placement = await operations.prisma.telegramAdSalePlacement.findFirst({
-    where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
-    select: {
-      id: true,
-      workspaceId: true,
-      telegramChannelId: true,
-      managedPostId: true,
-      telegramPostId: true,
-      managedPost: owner,
-      telegramPost: owner,
+  const published = await prisma.telegramAdSalePlacement.findFirst({
+    where: {
+      ...where,
+      OR: [
+        {
+          status: {
+            in: [
+              TelegramAdPlacementStatus.PUBLISHED,
+              TelegramAdPlacementStatus.COMPLETED,
+            ],
+          },
+        },
+        { managedPost: { status: 'PUBLISHED' } },
+      ],
     },
+    select: { id: true },
   });
-  if (!placement) {
-    throw new NotFoundException('Telegram ad sale placement not found');
-  }
-  await cancelPlacementPublication(
-    operations,
-    { userId, workspaceId, saleId },
-    // A post that was moved to another channel is no longer this ad's.
-    withOwnPosts(placement),
-  );
+  return Boolean(published);
 }

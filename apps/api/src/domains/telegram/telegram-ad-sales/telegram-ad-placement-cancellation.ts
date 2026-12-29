@@ -37,7 +37,7 @@ const cancelledMeanwhile = () =>
     'The placement was cancelled or changed meanwhile. Reload the deal and try again.',
   );
 /** The post may be off already, so the placement can neither be cancelled nor shown as ready. */
-class CancellationUnfinished extends ConflictException {
+export class CancellationUnfinished extends ConflictException {
   constructor() {
     super(
       'It is not confirmed that the scheduled post was removed, so the placement is not cancelled yet and its ad may not go out. Cancel it again in a few minutes to finish.',
