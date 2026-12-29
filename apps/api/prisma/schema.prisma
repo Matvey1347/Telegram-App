@@ -4535,6 +4535,8 @@ model CrossPromotionPlan {
   partnerTelegramUsername      String?
   kind                         CrossPromotionPlanKind
   status                       CrossPromotionPlanStatus @default(DRAFT)
+  /// This plan was explicitly scheduled with no ready own publications.
+  deferredOwnOnly              Boolean                  @default(false)
   title                        String
   publisherChannelIds          String[]                 @default([])
   partnerChannelIds            String[]                 @default([])

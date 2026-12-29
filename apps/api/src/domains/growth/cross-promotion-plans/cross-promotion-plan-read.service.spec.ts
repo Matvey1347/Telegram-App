@@ -43,6 +43,7 @@ describe('CrossPromotionPlanReadService', () => {
       kind: 'DIRECT_MUTUAL',
       title: 'VP',
       status: 'DRAFT',
+      deferredOwnOnly: true,
       publisherChannelIds: ['own'],
       partnerChannelIds: [],
       targets: [target],
@@ -80,6 +81,9 @@ describe('CrossPromotionPlanReadService', () => {
       ({ where }: { where: Record<string, unknown> }) =>
         Promise.resolve('resolvedAt' in where ? [] : [debt]),
     );
+    expect((await service.shape('workspace-1', row as never)).status).toBe(
+      'DRAFT',
+    );
     expect(
       (
         await service.shape('workspace-1', {
@@ -89,16 +93,81 @@ describe('CrossPromotionPlanReadService', () => {
         } as never)
       ).status,
     ).toBe('ACTIVE');
-    prisma.crossPromotionPendingPlacement.findMany.mockResolvedValue([]);
-    expect((await service.shape('workspace-1', row as never)).status).toBe(
-      'COMPLETED',
-    );
+    const future = '2100-01-01T10:00:00Z';
+    prisma.telegramManagedPost.findMany.mockResolvedValue([
+      { id: 'post', telegramMessageIds: [], telegramRemoteStatus: 'NONE' },
+    ] as never);
     expect(
       (
         await service.shape('workspace-1', {
           ...row,
           status: 'ACTIVE',
           trackingEndsAt: null,
+          placementPostIds: [
+            {
+              managedPostId: 'post',
+              telegramChannelId: 'own',
+              publicationId: 'debt',
+            },
+          ],
+          publicationPost: {
+            ...row.publicationPost,
+            text: 'Own',
+            publisherPublications: [
+              {
+                id: 'debt',
+                post: { text: 'Own' },
+                placements: [{ telegramChannelId: 'own', scheduledAt: future }],
+              },
+            ],
+          },
+        } as never)
+      ).status,
+    ).toBe('ACTIVE');
+    expect(
+      (
+        await service.shape('workspace-1', {
+          ...row,
+          status: 'ACTIVE',
+          trackingEndsAt: null,
+          deferredOwnOnly: false,
+          placementPostIds: [
+            {
+              managedPostId: 'post',
+              telegramChannelId: 'own',
+              publicationId: 'debt',
+            },
+          ],
+          publicationPost: {
+            ...row.publicationPost,
+            text: 'Own',
+            publisherPublications: [
+              {
+                id: 'debt',
+                post: { text: 'Own' },
+                placements: [{ telegramChannelId: 'own', scheduledAt: future }],
+              },
+            ],
+          },
+        } as never)
+      ).status,
+    ).toBe('SCHEDULED');
+    prisma.crossPromotionPendingPlacement.findMany.mockResolvedValue([]);
+    expect(
+      (
+        await service.shape('workspace-1', {
+          ...row,
+          deferredOwnOnly: false,
+        } as never)
+      ).status,
+    ).toBe('COMPLETED');
+    expect(
+      (
+        await service.shape('workspace-1', {
+          ...row,
+          status: 'ACTIVE',
+          trackingEndsAt: null,
+          deferredOwnOnly: false,
         } as never)
       ).status,
     ).toBe('DRAFT');

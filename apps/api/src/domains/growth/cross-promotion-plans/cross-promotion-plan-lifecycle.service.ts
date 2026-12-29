@@ -1,15 +1,11 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
-import type {
-  CrossPromotionPlacementPost,
-  CrossPromotionTargetInput,
-} from '@telegram-system/shared';
+import type { CrossPromotionPlacementPost } from '@telegram-system/shared';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { MANAGED_POST_IDENTITY_RETRY_MS } from '../../operations/scheduled-tasks/due-work-predicates';
 import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { placementSlot } from './cross-promotion-placement-binding';
-import { isPartnerOnlyPlan } from './cross-promotion-debt-only';
 import {
   configuredPlacements,
   dueByPlan,
@@ -176,21 +172,7 @@ export class CrossPromotionPlanLifecycleService {
       const partnerOnlyStarted =
         !partnerPlacements.length &&
         plan.scheduledAt <= now &&
-        isPartnerOnlyPlan({
-          kind: plan.kind,
-          targets: json<CrossPromotionTargetInput[]>(plan.targets, []),
-          publicationPost: post,
-        }) &&
-        Boolean(
-          await this.prisma.crossPromotionPendingPlacement.findFirst({
-            where: {
-              workspaceId: plan.workspaceId,
-              planId: plan.id,
-              side: 'MINE',
-            },
-            select: { id: true },
-          }),
-        );
+        plan.deferredOwnOnly;
       const isActive =
         hasPublishedPost || hasPartnerPublicationStarted || partnerOnlyStarted;
       // A post with no record cannot be deleted by us or retried: the plan
@@ -242,6 +224,22 @@ export class CrossPromotionPlanLifecycleService {
           return false;
         })
         .map((placement) => placement.managedPostId);
+      if (partnerOnlyStarted) {
+        for (const managedPost of managedPosts) {
+          if (
+            ['SCHEDULED', 'PUBLISHING'].includes(managedPost.status) ||
+            (managedPost.status === 'FAILED' &&
+              managedPost.deliveryNextAttemptAt)
+          ) {
+            awaiting.push(
+              Math.max(
+                now.getTime() + 60_000,
+                managedPost.scheduledAt?.getTime() ?? 0,
+              ),
+            );
+          }
+        }
+      }
       const awaitingAt = awaiting.length
         ? new Date(Math.min(...awaiting))
         : null;
