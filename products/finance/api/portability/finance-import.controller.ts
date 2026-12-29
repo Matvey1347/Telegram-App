@@ -3,18 +3,16 @@ import {
   Body,
   Controller,
   Get,
+  GoneException,
   HttpCode,
   Param,
   Post,
   Req,
-  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import type { Response } from 'express';
-import { StreamResponseService } from '@api/common/stream/stream-response.service';
 import {
   FinanceConsumerAuthGuard,
   type FinanceImportRequest,
@@ -49,37 +47,15 @@ const FINANCE_IMPORT_FILE = FileInterceptor('file', {
 export class FinanceImportController {
   constructor(
     private readonly imports: FinanceImportService,
-    private readonly streams: StreamResponseService,
     private readonly runs: FinanceImportRunsService,
   ) {}
 
+  /** The import used to live inside this request and died with the page; an old tab has to load the new one. */
   @Post('import-stream')
-  @UseInterceptors(FINANCE_IMPORT_FILE)
-  streamImport(
-    @Req() request: FinanceImportRequest,
-    @Res() response: Response,
-    @UploadedFile() file: Express.Multer.File | undefined,
-    @Body('mode') requestedMode?: string,
-    @Body('replacementCommand') replacementCommand?: string,
-  ) {
-    return this.streams.stream(response, {
-      eventPrefix: 'consumer-finance.import',
-      persistLifecycleLogs: false,
-      action: async (onProgress, signal) => {
-        const document = readFinanceImportUpload(
-          file,
-          requestedMode,
-          replacementCommand,
-        );
-        return this.imports.import(
-          request.financeConsumerSession.profileId,
-          document,
-          onProgress,
-          signal,
-          file?.originalname,
-          replacementCommand,
-        );
-      },
+  retiredStream(): never {
+    throw new GoneException({
+      code: 'FINANCE_IMPORT_STREAM_RETIRED',
+      message: 'Reload the page and start the import again',
     });
   }
 

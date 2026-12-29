@@ -94,6 +94,7 @@ export function FinancePrivacy({
         open={importOpen}
         botId={botId}
         locale={locale}
+        onResume={() => setImportOpen(true)}
         onClose={() => setImportOpen(false)}
       />
       <FinancePortabilityHistory botId={botId} locale={locale} />

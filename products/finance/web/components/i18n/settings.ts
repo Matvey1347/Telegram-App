@@ -47,6 +47,12 @@ const copy = {
       "This exact file was already imported. Nothing was duplicated.",
     importedRecords: "Imported records",
     importError: "The import could not be completed.",
+    importGoesOn:
+      "The import runs on the server. You can close this window or the page and come back.",
+    importAlreadyRunning:
+      "Another import is still running. Wait until it ends.",
+    importUnread:
+      "The result of the last import is in the history. If it is not there, start the import again: nothing will be duplicated.",
     importCategoryPreferencesError: "The file must contain an unambiguous match for default categories and merchant mappings. Check the categories and try again.",
     importProgress: "Import progress",
     portabilityHistory: "Import and export history",
@@ -143,6 +149,12 @@ const copy = {
     importDuplicate: "Цей файл уже імпортовано. Дані не дублювалися.",
     importedRecords: "Імпортовано записів",
     importError: "Не вдалося завершити імпорт.",
+    importGoesOn:
+      "Імпорт виконується на сервері. Можна закрити це вікно або сторінку й повернутися.",
+    importAlreadyRunning:
+      "Інший імпорт ще триває. Зачекайте, доки він завершиться.",
+    importUnread:
+      "Результат останнього імпорту дивіться в історії. Якщо його там немає, запустіть імпорт ще раз: дані не задвояться.",
     importCategoryPreferencesError: "Файл має містити однозначні відповідники для категорій за замовчуванням і прив'язок продавців. Перевірте категорії та спробуйте ще раз.",
     importProgress: "Прогрес імпорту",
     portabilityHistory: "Історія імпорту та експорту",
@@ -240,6 +252,12 @@ const copy = {
     importDuplicate: "Этот файл уже импортирован. Данные не дублировались.",
     importedRecords: "Импортировано записей",
     importError: "Не удалось завершить импорт.",
+    importGoesOn:
+      "Импорт идёт на сервере. Можно закрыть это окно или страницу и вернуться.",
+    importAlreadyRunning:
+      "Другой импорт ещё идёт. Дождитесь, когда он закончится.",
+    importUnread:
+      "Итог последнего импорта смотрите в истории. Если его там нет, запустите импорт ещё раз: данные не задвоятся.",
     importCategoryPreferencesError: "Файл должен содержать однозначные соответствия для категорий по умолчанию и привязок продавцов. Проверьте категории и повторите попытку.",
     importProgress: "Прогресс импорта",
     portabilityHistory: "История импорта и экспорта",

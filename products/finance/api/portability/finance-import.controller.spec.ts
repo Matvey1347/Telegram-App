@@ -1,4 +1,3 @@
-import type { Response } from 'express';
 import type { FinanceImportRequest } from '@consumer-finance/api/portability/finance-consumer-auth.guard';
 import { FinanceImportRunsService } from '@consumer-finance/api/portability/finance-import-runs.service';
 import { FinanceImportController } from '@consumer-finance/api/portability/finance-import.controller';
@@ -14,30 +13,10 @@ function setup() {
     rollback: jest.fn(),
     history: jest.fn(),
   };
-  const streams = {
-    stream: (
-      _response: Response,
-      input: {
-        action: (progress: jest.Mock, signal: AbortSignal) => Promise<unknown>;
-      },
-    ) => input.action(jest.fn(), new AbortController().signal),
-  };
   const controller = new FinanceImportController(
     imports as never,
-    streams as never,
     new FinanceImportRunsService(),
   );
-  const upload = (document: object, mode?: string, command?: string) =>
-    controller.streamImport(
-      request,
-      {} as Response,
-      {
-        buffer: Buffer.from(JSON.stringify(document)),
-        originalname: 'finance.json',
-      } as Express.Multer.File,
-      mode,
-      command,
-    );
   const start = (document: object, mode?: string, command?: string) =>
     controller.startImport(
       request,
@@ -48,7 +27,7 @@ function setup() {
       mode,
       command,
     );
-  return { controller, imports, upload, start };
+  return { controller, imports, start };
 }
 
 const paused = { response: { code: 'FINANCE_REPLACEMENT_PAUSED' } };
@@ -67,9 +46,13 @@ describe('FinanceImportController replacement pause', () => {
       { version: 2, mode: 'REPLACE' },
       undefined,
     ],
-  ])('refuses %s before the import starts', async (_name, document, mode) => {
-    const { imports, upload } = setup();
-    await expect(upload(document, mode)).rejects.toMatchObject(paused);
+  ])('refuses %s before the import starts', (_name, document, mode) => {
+    const { imports, start } = setup();
+    expect(() => start(document, mode)).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining(paused.response) as object,
+      }),
+    );
     expect(imports.import).not.toHaveBeenCalled();
   });
 
@@ -85,9 +68,9 @@ describe('FinanceImportController replacement pause', () => {
     expect(imports.rollback).not.toHaveBeenCalled();
   });
 
-  it('still adds records, including a file saved for replacement', async () => {
-    const { imports, upload } = setup();
-    await upload({ version: 1, mode: 'REPLACE' }, 'ADD');
+  it('still adds records, including a file saved for replacement', () => {
+    const { imports, start } = setup();
+    start({ version: 1, mode: 'REPLACE' }, 'ADD');
     expect(imports.import).toHaveBeenCalledWith(
       'profile-1',
       { version: 1, mode: 'ADD' },
@@ -128,14 +111,12 @@ describe('FinanceImportController import run', () => {
     });
   });
 
-  it('refuses a paused replacement and leaves no run behind', () => {
-    const { controller, imports, start } = setup();
-    expect(() => start({ version: 1, mode: 'ADD' }, 'REPLACE')).toThrow(
-      expect.objectContaining({
-        response: expect.objectContaining(paused.response) as object,
-      }),
-    );
-    expect(imports.import).not.toHaveBeenCalled();
+  it('leaves no run behind a refusal and retires the old stream', () => {
+    const { controller, start } = setup();
+    expect(() => start({ version: 1, mode: 'ADD' }, 'REPLACE')).toThrow();
     expect(controller.currentImport(request)).toEqual({ run: null });
+    expect(() => controller.retiredStream()).toThrow(
+      expect.objectContaining({ status: 410 }),
+    );
   });
 });

@@ -1,4 +1,6 @@
 import { webcrypto } from "node:crypto";
+import { AxiosError } from "axios";
+import type { ConsumerFinanceImportRun } from "@telegram-system/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render as baseRender, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,13 +16,50 @@ const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[
 
 const pause = vi.hoisted(() => ({ FINANCE_REPLACEMENT_PAUSED: false }));
 vi.mock("@consumer-finance/web/components/portability/finance-replacement-pause", () => pause);
-const portability = vi.hoisted(() => ({ importData: vi.fn() }));
+const portability = vi.hoisted(() => ({
+  startImport: vi.fn(),
+  currentImport: vi.fn(),
+  cancelImport: vi.fn(),
+}));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-portability-api", () => ({
   CONSUMER_FINANCE_IMPORT_MAX_BYTES: 10 * 1024 * 1024,
-  importConsumerFinanceData: portability.importData,
+  consumerFinancePortabilityApi: portability,
 }));
 
 const onClose = vi.fn();
+const onResume = vi.fn();
+
+function run(change: Partial<ConsumerFinanceImportRun> = {}): ConsumerFinanceImportRun {
+  return {
+    id: "run-1",
+    state: "RUNNING",
+    mode: "ADD",
+    fileName: "finance.json",
+    progress: null,
+    result: null,
+    error: null,
+    startedAt: "2026-12-29T10:00:00.000Z",
+    finishedAt: null,
+    ...change,
+  };
+}
+const done = (imported: number, change: Partial<ConsumerFinanceImportRun> = {}) =>
+  run({
+    state: "SUCCEEDED",
+    result: { importId: "import-1", duplicate: false, imported, counts: {}, warnings: [] },
+    ...change,
+  });
+const running = run({
+  progress: {
+    item: { phase: "IMPORTING", section: "transactions", processed: 1, total: 2 },
+    current: 4,
+    total: 15,
+  },
+});
+/** The server refused, or the connection broke when there is no status. */
+const failure = (status?: number, data?: object) =>
+  new AxiosError("failed", undefined, undefined, undefined, status ? ({ status, data } as never) : undefined);
+
 function renderModal(locale: "en" | "uk" | "ru" = "ru") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -31,6 +70,7 @@ function renderModal(locale: "en" | "uk" | "ru" = "ru") {
         open
         botId="bot-1"
         locale={locale}
+        onResume={onResume}
         onClose={onClose}
       />
     </QueryClientProvider>,
@@ -59,13 +99,26 @@ function importFile(version = 1, mode = "ADD") {
   return file;
 }
 
+async function submit(button = "Start import", file = importFile()) {
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
+  await screen.findByText("finance.json");
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: button }));
+  await waitFor(() => expect(portability.startImport).toHaveBeenCalled());
+  return file;
+}
+
 describe("FinanceImportModal", () => {
   beforeEach(() => {
     vi.stubGlobal("crypto", webcrypto);
     sessionStorage.clear();
     pause.FINANCE_REPLACEMENT_PAUSED = false;
-    portability.importData.mockReset();
+    localStorage.clear();
+    portability.startImport.mockReset().mockResolvedValue(run());
+    portability.currentImport.mockReset().mockResolvedValue(null);
+    portability.cancelImport.mockReset().mockResolvedValue(undefined);
     onClose.mockReset();
+    onResume.mockReset();
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -154,61 +207,27 @@ describe("FinanceImportModal", () => {
     expect(financeImportTemplate).toContain('"correctsRef"');
   });
 
-  it("streams localized progress, completes and invalidates Finance reads", async () => {
-    portability.importData.mockImplementation(
-      async (input?: { onProgress: (...args: unknown[]) => void }) => {
-        input?.onProgress(
-          {
-            phase: "IMPORTING",
-            section: "transactions",
-            processed: 2,
-            total: 2,
-          },
-          4,
-          15,
-        );
-        return {
-          importId: "import-1",
-          duplicate: false,
-          imported: 2,
-          counts: { transactions: 2 },
-          warnings: [],
-        };
-      },
-    );
-    const { client, container } = renderModal("ru");
+  it("shows localized progress, completes and invalidates Finance reads", async () => {
+    portability.currentImport
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(running)
+      .mockResolvedValue(done(2));
+    const { client } = renderModal("ru");
     const invalidate = vi.spyOn(client, "invalidateQueries");
-    const input = container.querySelector(
-      'input[type="file"]',
-    ) as HTMLInputElement;
+    const file = await submit("Начать импорт");
 
-    fireEvent.change(input, { target: { files: [importFile()] } });
-    await screen.findByText("finance.json");
-    fireEvent.click(screen.getByRole("checkbox"));
-    fireEvent.click(screen.getByRole("button", { name: "Начать импорт" }));
-
-    expect(portability.importData).toHaveBeenCalledWith(
-      expect.objectContaining({
-        botId: "bot-1",
-        file: expect.any(File),
-        mode: "ADD",
-      }),
-    );
-    expect(await screen.findByText(/Импортировано записей: 2/)).toBeVisible();
+    expect(portability.startImport).toHaveBeenCalledWith({ botId: "bot-1", file, mode: "ADD" });
+    expect(await screen.findByText("27%")).toBeVisible();
+    expect(await screen.findByText(/Импортировано записей: 2/, undefined, { timeout: 3000 })).toBeVisible();
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(localStorage).toHaveLength(0);
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: ["consumer-finance", "bot-1"],
     });
   });
 
   it("requires destructive confirmation and imports in replace mode", async () => {
-    portability.importData.mockResolvedValue({
-      importId: "replacement",
-      duplicate: false,
-      imported: 1,
-      counts: { accounts: 1 },
-      warnings: [],
-    });
+    portability.startImport.mockResolvedValue(done(1));
     const { container } = renderModal("en");
     const input = container.querySelector(
       'input[type="file"]',
@@ -227,7 +246,7 @@ describe("FinanceImportModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start import" }));
 
     await waitFor(() =>
-      expect(portability.importData).toHaveBeenCalledWith(
+      expect(portability.startImport).toHaveBeenCalledWith(
         expect.objectContaining({ mode: "REPLACE" }),
       ),
     );
@@ -238,9 +257,12 @@ describe("FinanceImportModal", () => {
     ["uk", "Почати імпорт", /категорій за замовчуванням і прив'язок продавців/i],
     ["ru", "Начать импорт", /категорий по умолчанию и привязок продавцов/i],
   ] as const)("explains category preference conflicts in %s", async (locale, submit, message) => {
-    portability.importData.mockRejectedValue(Object.assign(new Error("unmatched categories"), {
-      code: "FINANCE_IMPORT_CATEGORY_PREFERENCES_UNMATCHED",
-    }));
+    portability.startImport.mockResolvedValue(
+      run({
+        state: "FAILED",
+        error: { code: "FINANCE_IMPORT_CATEGORY_PREFERENCES_UNMATCHED", message: "unmatched categories" },
+      }),
+    );
     const { container } = renderModal(locale);
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [importFile()] } });
@@ -253,13 +275,7 @@ describe("FinanceImportModal", () => {
   it.each(["ADD", "REPLACE", "READ_ONLY"])(
     "uploads a v2 %s backup using the confirmed mode",
     async (documentMode) => {
-      portability.importData.mockResolvedValue({
-        importId: "restored",
-        duplicate: false,
-        imported: 1,
-        counts: { accounts: 1 },
-        warnings: [],
-      });
+      portability.startImport.mockResolvedValue(done(1));
       const { container } = renderModal("en");
       const input = container.querySelector('input[type="file"]')!;
       const file = importFile(2, documentMode);
@@ -275,16 +291,16 @@ describe("FinanceImportModal", () => {
       fireEvent.click(start);
 
       expect(await screen.findByText(/Imported records: 1/)).toBeVisible();
-      expect(portability.importData).toHaveBeenCalledWith(
+      expect(portability.startImport).toHaveBeenCalledWith(
         expect.objectContaining({ file, mode }),
       );
     },
   );
 
   it("retries a replacement with the same command after losing the response and remounting", async () => {
-    portability.importData
-      .mockRejectedValueOnce(new Error("Response lost"))
-      .mockResolvedValueOnce({ importId: "replacement", duplicate: true, imported: 1, counts: {}, warnings: [] });
+    portability.startImport
+      .mockRejectedValueOnce(failure())
+      .mockResolvedValueOnce(done(1, { mode: "REPLACE" }));
 
     const submit = async () => {
       const modal = renderModal("en");
@@ -298,17 +314,16 @@ describe("FinanceImportModal", () => {
     };
 
     const first = await submit();
-    expect(await screen.findByText(/Response lost/)).toBeVisible();
-    expect(screen.getAllByText(/Response lost/)).toHaveLength(1);
+    expect(await screen.findByText(/could not be completed/)).toBeVisible();
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByText("finance.json")).toBeVisible();
-    const command = portability.importData.mock.calls[0][0].replacementCommand;
+    const command = portability.startImport.mock.calls[0][0].replacementCommand;
     expect(command).toMatch(/^[a-f0-9-]{36}:[a-f0-9]{64}$/);
     first.unmount();
 
     await submit();
-    await waitFor(() => expect(portability.importData).toHaveBeenCalledTimes(2));
-    expect(portability.importData.mock.calls[1][0].replacementCommand).toBe(command);
+    await waitFor(() => expect(portability.startImport).toHaveBeenCalledTimes(2));
+    expect(portability.startImport.mock.calls[1][0].replacementCommand).toBe(command);
   });
 
   it.each([
@@ -324,7 +339,7 @@ describe("FinanceImportModal", () => {
 
       expect(await screen.findByRole("alert")).toBeVisible();
       expect(screen.getByRole("button", { name: "Start import" })).toBeDisabled();
-      expect(portability.importData).not.toHaveBeenCalled();
+      expect(portability.startImport).not.toHaveBeenCalled();
     },
   );
 
@@ -347,62 +362,96 @@ describe("FinanceImportModal", () => {
         "Choose a valid JSON file in the documented format.",
       ),
     ).toBeVisible();
-    expect(portability.importData).not.toHaveBeenCalled();
+    expect(portability.startImport).not.toHaveBeenCalled();
   });
 
-  it("aborts an active import and clears the stale progress state", async () => {
-    portability.importData.mockImplementation(
-      (input?: {
-        signal: AbortSignal;
-        onProgress: (
-          progress: {
-            phase: "IMPORTING";
-            section: "transactions";
-            processed: number;
-            total: number;
-          },
-          current: number,
-          total: number,
-        ) => void;
-      }) =>
-        new Promise((_resolve, reject) => {
-          if (!input) return;
-          const { signal, onProgress } = input;
-          onProgress(
-            {
-              phase: "IMPORTING",
-              section: "transactions",
-              processed: 1,
-              total: 2,
-            },
-            4,
-            15,
-          );
-          signal.addEventListener("abort", () => {
-            const error = new Error("cancelled");
-            error.name = "AbortError";
-            reject(error);
-          });
-        }),
-    );
-    const { container } = renderModal("en");
-    const input = container.querySelector(
-      'input[type="file"]',
-    ) as HTMLInputElement;
-
-    fireEvent.change(input, { target: { files: [importFile()] } });
-    await screen.findByText("finance.json");
-    fireEvent.click(screen.getByRole("checkbox"));
-    fireEvent.click(screen.getByRole("button", { name: "Start import" }));
+  it("asks the server to stop and keeps the file for another try", async () => {
+    portability.currentImport.mockResolvedValueOnce(null).mockResolvedValueOnce(running);
+    renderModal("en");
+    await submit();
     expect(await screen.findByText("Adding data · Transactions")).toBeVisible();
 
+    portability.currentImport.mockResolvedValue(run({ state: "CANCELLED" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel import" }));
-
-    await waitFor(() =>
-      expect(
-        screen.queryByText("Adding data · Transactions"),
-      ).not.toBeInTheDocument(),
+    expect(portability.cancelImport).toHaveBeenCalledWith("bot-1", "run-1");
+    await waitFor(
+      () => expect(screen.getByRole("button", { name: "Start import" })).toBeEnabled(),
+      { timeout: 3000 },
     );
+    expect(screen.queryByText("Adding data · Transactions")).not.toBeInTheDocument();
+  });
+
+  it("leaves the import alone when the window or the page closes", async () => {
+    portability.currentImport.mockResolvedValueOnce(null).mockResolvedValue(running);
+    const { unmount } = renderModal("en");
+    await submit();
+    await screen.findByText("27%");
+    fireEvent.click(screen.getByRole("button", { name: "Close importer" }));
+    expect(onClose).toHaveBeenCalledOnce();
+    unmount();
+    expect(portability.cancelImport).not.toHaveBeenCalled();
+  });
+
+  it("opens again with the progress of an import that is still running", async () => {
+    portability.currentImport.mockResolvedValue(running);
+    renderModal("en");
+    expect(await screen.findByText("27%")).toBeVisible();
+    expect(screen.getByText("finance.json")).toBeVisible();
+    expect(onResume).toHaveBeenCalledOnce();
+    expect(portability.startImport).not.toHaveBeenCalled();
+  });
+
+  it("tells once how an import ended while the page was closed", async () => {
+    localStorage.setItem("finance-import-run:bot-1", "run-1");
+    portability.currentImport.mockResolvedValue(done(7));
+    const first = renderModal("en");
+    expect(await screen.findByText(/Imported records: 7/)).toBeVisible();
+    expect(onResume).not.toHaveBeenCalled();
+    first.unmount();
+
+    renderModal("en");
+    await waitFor(() => expect(portability.currentImport).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/Imported records: 7/)).not.toBeInTheDocument();
+  });
+
+  it("points to the history when the server no longer knows the import", async () => {
+    localStorage.setItem("finance-import-run:bot-1", "run-1");
+    renderModal("en");
+    expect(await screen.findByText(/result of the last import is in the history/)).toBeVisible();
+  });
+
+  it("takes over the running import when the answer to the start is lost", async () => {
+    portability.startImport.mockRejectedValue(failure(502));
+    portability.currentImport
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(run())
+      .mockResolvedValue(done(3));
+    renderModal("en");
+    await submit();
+    expect(await screen.findByText(/Imported records: 3/)).toBeVisible();
+    expect(portability.startImport).toHaveBeenCalledOnce();
+  });
+
+  it("does not show an import of another file as this one", async () => {
+    portability.startImport.mockRejectedValue(
+      failure(409, { code: "FINANCE_IMPORT_ALREADY_RUNNING", message: "busy" }),
+    );
+    portability.currentImport
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(run({ fileName: "other.json" }));
+    renderModal("en");
+    await submit();
+    expect(await screen.findByText(/Another import is still running/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Start import" })).toBeEnabled();
+  });
+
+  it("goes on reading after a short break of the connection", async () => {
+    portability.currentImport
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(failure())
+      .mockResolvedValue(done(5));
+    renderModal("en");
+    await submit();
+    expect(await screen.findByText(/Imported records: 5/, undefined, { timeout: 3000 })).toBeVisible();
   });
 });
