@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, useState } from "react";
+import { lazy, useEffect, useRef, useState } from "react";
 import { LazyDealSheet } from "@/components/features/growth/ad-sales/v2/deal-sheet";
 import { Settings } from "lucide-react";
 import { CardActionsMenu, CardMenuLink } from "@/components/ui/card-actions-menu";
@@ -23,6 +23,13 @@ export function TodayV2() {
   const [selected, setSelected] = useState<string | null>(null);
   const calendar = useDayCalendar(0, selected);
   const { now, timezone: timeZone, days } = calendar;
+  const todayKey = channelLocalDateKey(now, timeZone);
+  const observedToday = useRef(todayKey);
+  useEffect(() => {
+    if (observedToday.current === todayKey) return;
+    observedToday.current = todayKey;
+    setSelected(null);
+  }, [todayKey]);
   const [saleId, setSaleId] = useState<string | null>(null);
   const closeSale = () => setSaleId(null);
   const date = new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { weekday: "long", day: "numeric", month: "long", timeZone });
@@ -35,7 +42,7 @@ export function TodayV2() {
         </CardActionsMenu>
       </div>
       <TodayHero />
-      <DayBoard calendar={calendar} onOpenSale={setSaleId} onNavigate={(day) => {
+      <DayBoard calendar={calendar} showPastDays onOpenSale={setSaleId} onNavigate={(day) => {
         const today = channelLocalDateKey(new Date(), timeZone);
         setSelected(day === today ? null : day);
       }} />

@@ -38,6 +38,7 @@ import { publicationEditDetails } from "./cross-promotion-edit-changes";
 import { BackgroundModalMount } from "@/providers/background-modal-provider";
 import { ConfirmActionModal } from "@/components/ui/confirm-action-modal";
 import { PendingPublicationModal } from "./pending-publication-modal";
+import { PendingPartnerModal } from "./pending-partner-modal";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion/mutual-promotion-finance-cache";
 import { MutualPromotionFolderCard } from "./mutual-promotion/mutual-promotion-folder-card";
@@ -227,7 +228,7 @@ function CrossPromotionPlansContent({
     setEditingPlan(null);
   };
   const { channelsQuery, networksQuery, networksLoading, runPlanAction, saveMutation, saveDraftMutation } =
-    usePromotionPlanWindow({ open, modalKind, alsoChannels: Boolean(previewPromoId), onSaved: closePlan });
+    usePromotionPlanWindow({ open, modalKind, alsoChannels: Boolean(previewPromoId || pendingToComplete?.pending.side === "PARTNER"), onSaved: closePlan });
   const updateDetailsMutation = useMutation({
     mutationFn: (details: UpdateCrossPromotionPlanDetails) => {
       if (!editingPlan) throw new Error("Promotion is not available");
@@ -392,13 +393,14 @@ function CrossPromotionPlansContent({
     onSuccess: (plan, { selection, payload }) => {
       qc.setQueryData<CrossPromotionPlan[]>(crossPromotionPlanKeys.combined, (current) => current?.map((item) => item.id === plan.id ? plan : item));
       qc.setQueryData<CrossPromotionPlan>(crossPromotionPlanKeys.detail(plan.id), (current) => current ? plan : current);
-      if (matchesPendingPublication(plan, selection.pending.id, payload)) pushToast(tx("Publication scheduled"), "success");
+      if (matchesPendingPublication(plan, selection.pending.id, payload)) pushToast(tx(selection.pending.side === "PARTNER" ? "Post added" : "Publication scheduled"), "success");
       else pushToast(tx("The saved result differs from the request. Check the promotion."), "info");
     },
-    onError: (error) => {
+    onError: (error, { selection }) => {
+      const fallback = selection.pending.side === "PARTNER" ? tx("Could not add post.") : tx("Could not schedule publication.");
       const message = error instanceof PromotionWorkspaceChangedError
         ? tx("Switch back to the original workspace to submit this promotion.")
-        : i18n ? safeApiErrorMessage(error, i18n.locale, i18n.t, tx("Could not schedule publication.")) : tx("Could not schedule publication.");
+        : i18n ? safeApiErrorMessage(error, i18n.locale, i18n.t, fallback) : fallback;
       pushToast(message, "error");
     },
     onSettled: () => { void qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }); void refreshCalendar(); },
@@ -509,7 +511,8 @@ function CrossPromotionPlansContent({
                     sendingToBot={sendToBotMutation.isPending}
                     onOpenPromo={access.editPromo ? setPreviewPromoId : undefined}
                     onDismissPending={!access.edit ? undefined : (pending) => setPendingToDismiss({ plan, pending })}
-                    onCompletePending={!access.schedule ? undefined : (pending) => setPendingToComplete({ plan, pending, workspaceId: authWorkspace?.id })}
+                    onCompletePending={!access.edit ? undefined : (pending) => setPendingToComplete({ plan, pending, workspaceId: authWorkspace?.id })}
+                    canSchedule={access.schedule}
                   />
                 </div>
               );
@@ -646,8 +649,11 @@ function CrossPromotionPlansContent({
         description={tx("The pending publication will be removed without creating a post.")}
         onConfirm={async () => { if (pendingToDismiss) await dismissPendingMutation.mutateAsync(pendingToDismiss); }}
       />
-      {pendingToComplete && <PendingPublicationModal key={pendingToComplete.pending.id} plan={pendingToComplete.plan} pending={pendingToComplete.pending} timezone={timezone}
-        onClose={() => setPendingToComplete(null)} onSubmit={async (payload) => { await completePendingMutation.mutateAsync({ selection: pendingToComplete, payload }); }} />}
+      {pendingToComplete && (pendingToComplete.pending.side === "PARTNER"
+        ? <PendingPartnerModal key={pendingToComplete.pending.id} plan={pendingToComplete.plan} pending={pendingToComplete.pending} channels={channelsQuery.data ?? []}
+          onClose={() => setPendingToComplete(null)} onSubmit={async (payload) => { await completePendingMutation.mutateAsync({ selection: pendingToComplete, payload }); }} />
+        : <PendingPublicationModal key={pendingToComplete.pending.id} plan={pendingToComplete.plan} pending={pendingToComplete.pending} timezone={timezone}
+          onClose={() => setPendingToComplete(null)} onSubmit={async (payload) => { await completePendingMutation.mutateAsync({ selection: pendingToComplete, payload }); }} />)}
     </>
   );
 }
