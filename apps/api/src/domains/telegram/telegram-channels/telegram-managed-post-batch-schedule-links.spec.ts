@@ -20,14 +20,20 @@ it('rejects a group schedule when its target remains a draft', async () => {
   const service = new TelegramManagedPostGroupBulkService(
     prisma as never,
     { workspace: () => Promise.resolve('workspace') } as never,
-    { normalizePostGroupNumbering: () => Promise.resolve() } as never,
+    {} as never,
     h.publication,
   );
-  const result = await service.schedulePostGroupSequence('user', 'group', {
+  const plan = await service.planPostGroupSequence('user', 'group', {
     startDate: '2100-01-01',
     time: '13:00',
     intervalDays: 1,
-  } as never);
+  });
+  const result = await h.service.scheduleManagedPostsBatch('user', 'channel', {
+    items: plan.posts.map(({ post, scheduledAt }) => ({
+      postId: post.id,
+      scheduledAt,
+    })),
+  });
   expect(result.results[0]).toMatchObject({
     success: false,
     error: expect.stringContaining('Target'),
@@ -50,14 +56,20 @@ it('schedules a group target before its dependent through the real publisher', a
   const service = new TelegramManagedPostGroupBulkService(
     prisma as never,
     { workspace: () => Promise.resolve('workspace') } as never,
-    { normalizePostGroupNumbering: () => Promise.resolve() } as never,
+    {} as never,
     h.publication,
   );
-  const result = await service.schedulePostGroupSequence('user', 'group', {
+  const plan = await service.planPostGroupSequence('user', 'group', {
     startDate: '2100-01-01',
     time: '13:00',
     intervalDays: 1,
-  } as never);
+  });
+  const result = await h.service.scheduleManagedPostsBatch('user', 'channel', {
+    items: plan.posts.map(({ post, scheduledAt }) => ({
+      postId: post.id,
+      scheduledAt,
+    })),
+  });
   expect(result.results.every((item) => item.success)).toBe(true);
   expect(h.updates).toEqual(['target', 'source']);
 });

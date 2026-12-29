@@ -12,7 +12,10 @@ import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
-import { ScheduleManagedPostsBatchDto } from './dto';
+import {
+  ScheduleManagedPostsBatchDto,
+  SchedulePostGroupSequenceDto,
+} from './dto';
 import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
 import { SCHEDULE_BATCH_PERMISSION } from './telegram-post-schedule-batch-job';
 
@@ -35,5 +38,17 @@ export class TelegramChannelPostJobsController {
   ): Promise<WorkspaceJobAdmission> {
     await this.authorization.require(user.sub, SCHEDULE_BATCH_PERMISSION);
     return this.scheduleBatch.admit(user.sub, channelId, dto, key);
+  }
+
+  @Post('post-groups/:groupId/schedule-sequence-jobs')
+  @HttpCode(202)
+  async scheduleSequence(
+    @CurrentUser() user: JwtUser,
+    @Param('groupId') groupId: string,
+    @Body() dto: SchedulePostGroupSequenceDto,
+    @Headers('idempotency-key') key: string | undefined,
+  ): Promise<WorkspaceJobAdmission> {
+    await this.authorization.require(user.sub, SCHEDULE_BATCH_PERMISSION);
+    return this.scheduleBatch.admitSequence(user.sub, groupId, dto, key);
   }
 }

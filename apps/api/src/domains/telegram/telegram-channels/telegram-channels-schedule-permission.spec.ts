@@ -121,7 +121,6 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         scoped(TelegramChannelsService, (a) => ({
           scheduleManagedPost: spy('schedule', () => a),
           scheduleManagedPostForUser: spy('schedule', () => a),
-          schedulePostGroupSequence: spy('sequence', () => a),
           publishPostGroup: spy('publishAll', () => a),
         })),
         scoped(TelegramPostCalendarPlannerService, (a) => ({
@@ -133,6 +132,7 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         })),
         scoped(TelegramPostScheduleBatchAdmissionService, (a) => ({
           admit: spy('batchJob', () => a),
+          admitSequence: spy('sequence', () => a),
         })),
         { provide: TelegramChannelGptContextExporter, useValue: {} },
         { provide: TelegramManagedPostRecoverySnapshotService, useValue: {} },
@@ -175,13 +175,8 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       'batchJob',
     ],
     [
-      'sequence',
-      '/telegram-channels/post-groups/g1/schedule-sequence',
-      'sequence',
-    ],
-    [
-      'sequence-stream',
-      '/telegram-channels/post-groups/g1/schedule-sequence-stream',
+      'sequence-job',
+      '/telegram-channels/post-groups/g1/schedule-sequence-jobs',
       'sequence',
     ],
     [
@@ -243,16 +238,18 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
     },
   );
 
-  it.each(['schedule-batch', 'schedule-batch-stream'])(
+  it.each([
+    ['c1/managed-posts/schedule-batch', 'BATCH'],
+    ['c1/managed-posts/schedule-batch-stream', 'BATCH'],
+    ['post-groups/g1/schedule-sequence', 'SEQUENCE'],
+    ['post-groups/g1/schedule-sequence-stream', 'SEQUENCE'],
+  ])(
     '%s tells an out of date page to refresh and schedules nothing',
-    async (route) => {
-      const res = await post(
-        `/telegram-channels/c1/managed-posts/${route}`,
-        'scheduler',
-      );
+    async (route, name) => {
+      const res = await post(`/telegram-channels/${route}`, 'scheduler');
       expect(res.status).toBe(410);
       expect(res.body).toMatchObject({
-        code: 'TELEGRAM_POST_SCHEDULE_BATCH_RETIRED',
+        code: `TELEGRAM_POST_SCHEDULE_${name}_RETIRED`,
       });
       expect(calls).toEqual([]);
     },

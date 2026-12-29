@@ -222,6 +222,18 @@ describe('TelegramPostScheduleBatchJob', () => {
     });
   });
 
+  it('takes a group larger than one batch in parts', async () => {
+    const ids = Array.from({ length: 51 }, (_, i) => `p${i}`);
+    const { run, calls } = setup(
+      ids.map((id, i) =>
+        item(id, new Date(Date.UTC(2100, 0, 1 + i)).toISOString()),
+      ),
+      ids.map((id) => row(id)),
+    );
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(calls.map((batch) => batch.length)).toEqual([50, 1]);
+  });
+
   it('ends without a change when the author lost the right', async () => {
     const { run, calls, authorize } = setup([item('a', at(10))], [row('a')]);
     authorize.mockRejectedValue(new ForbiddenException());
@@ -445,9 +457,22 @@ describe('TelegramPostScheduleBatchAdmissionService', () => {
         ]),
       }),
     };
+    const groups = {
+      planPostGroupSequence: jest.fn().mockResolvedValue({
+        channel: { id: 'c7', title: 'Group channel' },
+        posts: [
+          {
+            post: row('g'),
+            scheduledAt: at(9),
+            longTextMode: 'CAPTION_THEN_TEXT',
+          },
+        ],
+      }),
+    };
     const service = new TelegramPostScheduleBatchAdmissionService(
       { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('w1') } as never,
       bulk as never,
+      groups as never,
       jobs as never,
     );
     const items = [
@@ -458,6 +483,13 @@ describe('TelegramPostScheduleBatchAdmissionService', () => {
       jobs,
       bulk,
       admit: () => service.admit('u1', 'c1', { items }, 'key-12345'),
+      admitSequence: () =>
+        service.admitSequence(
+          'u1',
+          'g1',
+          { startDate: '2100-01-01', time: '09:00', intervalDays: 1 },
+          'key-12345',
+        ),
     };
   };
 
@@ -477,6 +509,21 @@ describe('TelegramPostScheduleBatchAdmissionService', () => {
         },
         total: 2,
         deadlineAt: new Date(at(10)),
+      }),
+    );
+  });
+
+  it('hands the planned times of a group to the same job', async () => {
+    const { admitSequence, jobs } = make();
+    await admitSequence();
+    expect(jobs.admit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'posts.schedule_batch',
+        subject: { type: 'TELEGRAM_CHANNEL', id: 'c7', title: 'Group channel' },
+        payload: {
+          items: [{ ...item('g', at(9)), longTextMode: 'CAPTION_THEN_TEXT' }],
+        },
+        total: 1,
       }),
     );
   });

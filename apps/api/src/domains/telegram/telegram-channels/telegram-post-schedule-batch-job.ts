@@ -20,6 +20,8 @@ import { authorizeChannelPostsJob } from './telegram-channel-posts-job-access';
 export const SCHEDULE_BATCH_KIND = 'posts.schedule_batch';
 export const SCHEDULE_BATCH_PERMISSION = 'posts.schedule';
 const FAILED = 'TELEGRAM_POST_PUBLISH_FAILED';
+/** The most the scheduling service takes at once; a group may be larger. */
+const BATCH_LIMIT = 50;
 
 export type ScheduleBatchPayload = {
   /** Read after the posts: what they became later is not what was asked. */
@@ -320,7 +322,10 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
       return taken;
     };
     while (left.length) {
-      const taken = await schedule(left);
+      const taken: Awaited<ReturnType<typeof schedule>> = [];
+      for (let from = 0; from < left.length; from += BATCH_LIMIT) {
+        taken.push(...(await schedule(left.slice(from, from + BATCH_LIMIT))));
+      }
       // A time may be free now that another post of the batch has moved.
       if (taken.length === left.length) {
         for (const { item, error } of taken) fail(item.postId, error, true);
