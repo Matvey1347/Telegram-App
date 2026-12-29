@@ -65,6 +65,7 @@ describe("v2 deal window", () => {
       expect(screen.getByRole("dialog")).toBe(dialog);
       view.rerender(dashboard(deal));
       expect(screen.getByText("Ann Lee")).toBeVisible();
+      expect(within(dialog).getByRole("heading", { name: /10 USD/ })).toHaveFocus();
       expect(screen.getByRole("dialog")).toBe(dialog);
       expect(dialog.querySelector("section")).toBe(sheet);
       expect(show).toHaveBeenCalledTimes(1);

@@ -46,7 +46,7 @@ export function ModalFrame({ open, stableHeight, anchor, children }: Pick<Props,
     place();
     window.addEventListener("resize", place);
     const first = dialog.querySelector<HTMLElement>("[data-initial-focus]");
-    if (first) first.focus();
+    if (first) first.focus({ preventScroll: true });
     // The browser picks the header's close button, which then looks already chosen; the window itself is the neutral start.
     else if (document.activeElement === panel.querySelector(".nx-head > button")) panel.focus({ preventScroll: true });
     return () => {
@@ -103,6 +103,12 @@ export function ModalContent({ onClose, title, closeLabel, headerAction, leading
   const locked = loading || !!readOnlyReason;
   const disabled = loading && !allowCloseWhileLoading;
   useImperativeHandle(disabled ? null : frame?.dismiss, () => onClose, [onClose]);
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Content arriving after showModal still gets its requested starting focus.
+    const node = body.current;
+    if (node?.closest("dialog[open]")) node.querySelector<HTMLElement>("[data-initial-focus]")?.focus({ preventScroll: true });
+  }, []);
   if (!frame) throw new Error("ModalContent requires a ModalFrame");
   return <>
       <header className="nx-head">
@@ -114,7 +120,7 @@ export function ModalContent({ onClose, title, closeLabel, headerAction, leading
         {headerAction && <fieldset className="contents" disabled={locked}>{headerAction}</fieldset>}
       </header>
       {readOnlyReason && <p role="alert" className="mb-2 text-sm text-amber-300">{readOnlyReason}</p>}
-      <div className="nx-body" aria-busy={loading} inert={locked}>{children}</div>
+      <div ref={body} className="nx-body" aria-busy={loading} inert={locked}>{children}</div>
       {loading && <LoaderCircle aria-hidden className="absolute self-center top-1/2 animate-spin" />}
       {footer && <fieldset className="nx-footer" disabled={locked}>{footer}</fieldset>}
   </>;
