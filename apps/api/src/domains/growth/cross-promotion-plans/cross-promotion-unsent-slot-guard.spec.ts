@@ -325,6 +325,17 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
   });
 
+  it('refuses adding an unscheduled post through a metadata save on an explicitly empty plan', async () => {
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      publicationPost: { ...content, publisherPublications: [], publisherPlacements: [] },
+      placementPostIds: [],
+    });
+    await expect(save([publication('new', 'publisher-1', future)])).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_UNSENT_SLOT_CHANGE' },
+    });
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
   it.each(['SCHEDULED', 'PUBLISHING', 'FAILED'])(
     'refuses to move a %s publication only in the database',
     async (status) => {

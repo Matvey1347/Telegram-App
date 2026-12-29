@@ -79,6 +79,7 @@ export class CrossPromotionPlacementReadStore {
         scheduledAt: true,
         publicationPost: true,
         publisherChannelIds: true,
+        placementPostIds: true,
       },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
