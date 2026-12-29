@@ -86,6 +86,26 @@ describe("day board", () => {
     } finally { offsetLeft.mockRestore(); offsetWidth.mockRestore(); }
   });
 
+  it("keeps the owner's strip position when the clock updates within the day", () => {
+    const offsetLeft = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("aria-pressed") === "true" ? 400 : 0;
+    });
+    const offsetWidth = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(70);
+    try {
+      const client = new QueryClient();
+      const days = ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"];
+      const board = (now: Date) => <QueryClientProvider client={client}>
+        <DayBoard calendar={{ now, refreshNow: vi.fn(), timezone: "UTC", days, channels: [], postableChannels: [], items: [] } as unknown as DayCalendar}
+          showPastDays onNavigate={() => undefined} />
+      </QueryClientProvider>;
+      const { rerender } = render(board(new Date(at("11:20"))));
+      const strip = screen.getByRole("button", { name: "Today" }).parentElement!;
+      strip.scrollLeft = 600;
+      rerender(board(new Date(at("11:21"))));
+      expect(strip.scrollLeft).toBe(600);
+    } finally { offsetLeft.mockRestore(); offsetWidth.mockRestore(); }
+  });
+
   it("opens the first day when the loaded calendar moves to the next range", () => {
     const calendar = { now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC",
       days: ["2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"],

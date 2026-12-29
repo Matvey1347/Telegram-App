@@ -47,7 +47,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate, showPast
     const aroundToday = boardStripDays(timezone, now);
     const start = days[0];
     return aroundToday.includes(start) ? aroundToday : boardStripDays("UTC", new Date(`${start}T12:00:00Z`), start);
-  }, [days, now, timezone]);
+  }, [days, today, timezone]);
   const stripDays = showPastDays ? overviewDays : days;
   const [picked, setPicked] = useState<string | null>(null);
   const observedToday = useRef(today);
