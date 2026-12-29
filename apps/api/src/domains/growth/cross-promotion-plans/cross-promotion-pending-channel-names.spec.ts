@@ -81,7 +81,7 @@ it('returns workspace channel names for pending publications in a batch', async 
   expect(result[0].pendingPlacements[0]).toMatchObject({
     channelTitles: { mine: 'My channel' },
   });
-  expect(result[1].pendingPlacements[0]).toMatchObject({ channelTitles: {} });
+  expect(result[1].pendingPlacements[0].channelTitles).toEqual({});
   expect(findChannels).toHaveBeenCalledTimes(2);
   expect(findChannels.mock.calls[1][0].where).toEqual({
     workspaceId: 'workspace-1',
