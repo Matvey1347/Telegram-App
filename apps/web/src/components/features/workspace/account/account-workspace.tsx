@@ -24,6 +24,7 @@ import {
 } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
 import { AppearanceSettings } from "./appearance-settings";
+import { PwaMetrics } from "./pwa-metrics";
 import { localizedAccountError } from "@/lib/features/workspace/account-error";
 
 const IconPicker = dynamic(() =>
@@ -178,6 +179,7 @@ export function AccountWorkspace() {
         <>
           {renderProfile()}
           <AppearanceSettings />
+          <PwaMetrics />
         </>
       ) : (
         renderPassword()

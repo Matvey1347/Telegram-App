@@ -25,6 +25,22 @@ export function savesPaymentsFirst(
   return change.includes(-1) && !change.includes(1);
 }
 
+/**
+ * A price cut to 0 is refused while payment shares still cover the placement, so payments (which clear
+ * the shares) are saved first; a raise needs the old order, so any raise keeps placements first.
+ */
+export function savesPaymentsFirst(
+  edits: { id: string; agreedPrice: number }[],
+  saved: { id: string; agreedPrice: string }[],
+) {
+  const change = edits.map((edit) =>
+    decimal(edit.agreedPrice).comparedTo(
+      saved.find((item) => item.id === edit.id)!.agreedPrice,
+    ),
+  );
+  return change.includes(-1) && !change.includes(1);
+}
+
 @Injectable()
 export class TelegramAdSalesEditWorkflowService {
   constructor(private readonly sales: TelegramAdSalesService) {}
