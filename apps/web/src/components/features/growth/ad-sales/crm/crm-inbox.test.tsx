@@ -147,6 +147,7 @@ function renderInbox(
 describe("CrmInbox", () => {
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
+    window.localStorage.clear();
     vi.restoreAllMocks();
     vi.clearAllMocks();
     vi.spyOn(window.history, "pushState").mockImplementation(() => {});
