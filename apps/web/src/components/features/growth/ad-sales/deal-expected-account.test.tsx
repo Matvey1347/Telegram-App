@@ -13,6 +13,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales" }));
 const auth = vi.hoisted(() => ({ access: { isOwner: true, permissionKeys: [] as string[] } }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: auth.access } }) }));
 vi.mock("./v2/use-deal-overlaps", () => ({ useDealOverlaps: () => new Map() }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJobs: () => ({ track: vi.fn() }) }));
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => null }));
 
 const account = (id: string, name: string, patch: Partial<Account> = {}) => ({ id, name, currency: "UAH", isActive: true, ...patch }) as Account;

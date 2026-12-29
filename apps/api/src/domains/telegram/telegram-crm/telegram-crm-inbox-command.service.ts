@@ -3,7 +3,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
 import type {
   CrmInboxPromotionResult,
   CrmInboxStateResult,
@@ -14,18 +13,11 @@ import {
   PromoteCrmInboxPeerDto,
   SetCrmInboxStateDto,
 } from './telegram-crm-inbox.dto';
-import { crmContactSelect, mapCrmContact } from './telegram-crm-contact.mapper';
+import { mapCrmContact } from './telegram-crm-contact.mapper';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { crmConversationWriteScope } from './telegram-crm-contact-write-access';
-import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
-import { findCanonicalAdvertiser } from './telegram-advertiser-identity-resolver';
-
-const latestDate = (...values: Array<Date | null>) => {
-  const timestamps = values.flatMap((value) =>
-    value ? [value.getTime()] : [],
-  );
-  return timestamps.length ? new Date(Math.max(...timestamps)) : null;
-};
+import { ensureCrmPeerCard } from './telegram-crm-peer-card';
+import { retryCrmDeadlock } from './telegram-crm-shared-status';
 
 @Injectable()
 export class TelegramCrmInboxCommandService {
@@ -35,6 +27,7 @@ export class TelegramCrmInboxCommandService {
     private readonly events: TelegramCrmEventHub,
   ) {}
 
+  /** Returns the person's card, creating it when there is none. Safe to repeat. */
   async promote(
     userId: string,
     peerId: string,
@@ -44,111 +37,16 @@ export class TelegramCrmInboxCommandService {
       userId,
       'adSales.crm.editAny',
     );
-    const result = await this.prisma.$transaction(async (tx) => {
-      const peer = await tx.telegramCrmPeer.findFirst({
-        where: { id: peerId, workspaceId: access.workspaceId },
-        select: {
-          id: true,
-          contactId: true,
-          username: true,
-          firstName: true,
-          lastName: true,
-          telegramUserId: true,
-        },
-      });
-      if (!peer) throw new NotFoundException('CRM Inbox peer not found');
-      if (peer.contactId)
-        throw new ConflictException('CRM Inbox peer is already promoted');
-      // Use the same lock order as conversation tag edits before linking rows.
-      await lockCrmTagSettings(tx, access.workspaceId);
-      const signals = await tx.telegramCrmConversation.aggregate({
-        where: {
+    const result = await retryCrmDeadlock(() =>
+      this.prisma.$transaction((tx) =>
+        ensureCrmPeerCard(tx, {
           workspaceId: access.workspaceId,
-          telegramCrmPeerId: peer.id,
-        },
-        _max: {
-          lastMessageAt: true,
-          lastInboundAt: true,
-          lastOutboundAt: true,
-        },
-      });
-      const displayName =
-        [peer.firstName, peer.lastName].filter(Boolean).join(' ').trim() ||
-        (peer.username
-          ? `@${peer.username}`
-          : `Telegram ${peer.telegramUserId}`);
-      const identity = {
-        workspaceId: access.workspaceId,
-        username: peer.username?.replace(/^@+/, '').toLowerCase() ?? null,
-        phone: null,
-        email: null,
-        // A Telegram display name is not an identity: different peers may share it.
-        displayName: null,
-        requireNoPeers: true,
-      };
-      const candidate = await findCanonicalAdvertiser(tx.telegramAdvertiser, identity);
-      // The unlinked peer is unique by Telegram user ID in this workspace.
-      // A card already linked to a different peer cannot be identified by a
-      // reusable username alone.
-      const locked = candidate ? await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "TelegramAdvertiser" WHERE "id" = ${candidate.id} AND "workspaceId" = ${access.workspaceId} FOR UPDATE` : [];
-      const verified = candidate && locked.length ? await findCanonicalAdvertiser(tx.telegramAdvertiser, { ...identity, advertiserId: candidate.id }) : null;
-      const existing = verified && !(await tx.telegramCrmPeer.count({
-        where: { workspaceId: access.workspaceId, contactId: verified.id },
-      })) ? verified : null;
-      const contact = existing
-        ? await tx.telegramAdvertiser.findUniqueOrThrow({
-            where: { id: existing.id },
-            select: crmContactSelect,
-          })
-        : await tx.telegramAdvertiser.create({
-            data: {
-              workspaceId: access.workspaceId,
-              displayName,
-              telegramUsername: peer.username,
-              stage: dto.stage,
-              ownerMemberId: access.memberId,
-              createdByUserId: userId,
-              source: 'TELEGRAM_INBOX',
-              lastContactAt: latestDate(
-                signals._max.lastMessageAt,
-                signals._max.lastInboundAt,
-                signals._max.lastOutboundAt,
-              ),
-              lastInboundAt: signals._max.lastInboundAt,
-              lastOutboundAt: signals._max.lastOutboundAt,
-            },
-            select: crmContactSelect,
-          });
-      const claimed = await tx.telegramCrmPeer.updateMany({
-        where: {
-          id: peer.id,
-          workspaceId: access.workspaceId,
-          contactId: null,
-        },
-        data: { contactId: contact.id },
-      });
-      if (claimed.count !== 1) {
-        throw new ConflictException('CRM Inbox peer is already promoted');
-      }
-      const linked = await tx.telegramCrmConversation.updateMany({
-        where: {
-          workspaceId: access.workspaceId,
-          telegramCrmPeerId: peer.id,
-          contactId: null,
-        },
-        data: { contactId: contact.id },
-      });
-      const promoted = linked.count
-        ? await this.transferConversationOrganization(tx, {
-            workspaceId: access.workspaceId,
-            telegramCrmPeerId: peer.id,
-            contactId: contact.id,
-            userId,
-            transferStatus: !existing || (contact.manualSalesStatus === null && contact.salesStatusChangedAt === null),
-          })
-        : undefined;
-      return { contact: promoted ?? contact, linkedConversationCount: linked.count };
-    });
+          peerId,
+          stage: dto.stage,
+          fallback: { ownerMemberId: access.memberId, userId },
+        }),
+      ),
+    );
     this.events.emit({
       type: 'contact.updated',
       workspaceId: access.workspaceId,
@@ -170,54 +68,6 @@ export class TelegramCrmInboxCommandService {
       peerId,
       linkedConversationCount: result.linkedConversationCount,
     };
-  }
-
-  private async transferConversationOrganization(
-    tx: Prisma.TransactionClient,
-    { workspaceId, telegramCrmPeerId, contactId, userId, transferStatus }: {
-      workspaceId: string;
-      telegramCrmPeerId: string;
-      contactId: string;
-      userId: string;
-      transferStatus: boolean;
-    },
-  ) {
-    const conversations = { workspaceId, telegramCrmPeerId, contactId };
-    const withDecision = {
-      ...conversations,
-      OR: [{ manualSalesStatus: { not: null } }, { salesStatusChangedAt: { not: null } }],
-    };
-    const decision = await tx.telegramCrmConversation.findFirst({
-      where: withDecision,
-      orderBy: [{ salesStatusChangedAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
-      select: { manualSalesStatus: true, salesStatusChangedAt: true },
-    });
-    const assignments = await tx.telegramCrmConversationTagAssignment.findMany({
-      where: { workspaceId, conversation: conversations },
-      select: { tagId: true },
-      distinct: ['tagId'],
-    });
-    if (assignments.length) {
-      await tx.telegramAdvertiserTagAssignment.createMany({
-        data: assignments.map(({ tagId }) => ({ workspaceId, advertiserId: contactId, tagId, assignedByUserId: userId })),
-        skipDuplicates: true,
-      });
-      await tx.telegramCrmConversationTagAssignment.deleteMany({
-        where: { workspaceId, conversation: conversations },
-      });
-    }
-    if (!decision) return;
-    await tx.telegramCrmConversation.updateMany({
-      where: withDecision,
-      data: { manualSalesStatus: null, salesStatusChangedAt: null },
-    });
-    if (transferStatus) {
-      return tx.telegramAdvertiser.update({
-        where: { id: contactId, workspaceId },
-        data: decision,
-        select: crmContactSelect,
-      });
-    }
   }
 
   async setArchived(userId: string, conversationId: string, archived: boolean) {

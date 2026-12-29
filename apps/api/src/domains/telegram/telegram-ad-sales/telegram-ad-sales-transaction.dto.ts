@@ -415,6 +415,14 @@ export class TelegramAdSaleEditWorkflowDto {
   payments!: TelegramAdSaleEditWorkflowPaymentDto[];
 }
 
+export class TelegramAdSaleEditJobDto extends TelegramAdSaleEditWorkflowDto {
+  /** Another way to price the deal, saved after everything else. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ConvertDealDto)
+  pricing?: ConvertDealDto;
+}
+
 export class TelegramAdSaleCheckoutPriceAllocationDto {
   @IsIn(['PROPORTIONAL_BY_AUDIENCE'])
   mode!: 'PROPORTIONAL_BY_AUDIENCE';

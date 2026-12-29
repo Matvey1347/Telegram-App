@@ -8,8 +8,7 @@ import type {
   TelegramAdPricingSeriesResponse,
   TelegramAdProduct,
   TelegramAdSale,
-  TelegramAdSalePublicationDeletionProgress,
-  TelegramAdSalePublicationDeletionResult,
+  WorkspaceJobAdmission,
   TelegramAdAnalyticsAlertsResponse,
   TelegramAdAnalyticsOverviewResponse,
   TelegramAdAnalyticsSummaryResponse,
@@ -662,18 +661,14 @@ export function createTelegramAdSalesApi({
           silent ? silentFeedbackConfig : undefined,
         )
       ).data,
-    cancelSalePublications: async (
-      saleId: string,
-      onProgress: (
-        item: TelegramAdSalePublicationDeletionProgress,
-        current: number,
-        total: number,
-      ) => void,
-    ) =>
-      streamProgressAction<
-        TelegramAdSalePublicationDeletionResult,
-        TelegramAdSalePublicationDeletionProgress
-      >(`/telegram-ad-sales/${saleId}/cancel-publications`, {}, onProgress),
+    /** Its progress and outcome come from the shared job layer. */
+    cancelPublicationsJob: async (saleId: string, idempotencyKey: string) =>
+      (
+        await api.post<WorkspaceJobAdmission>(`/telegram-ad-sales/${saleId}/cancel-publication-jobs`, {}, {
+          ...silentFeedbackConfig,
+          headers: { "Idempotency-Key": idempotencyKey },
+        })
+      ).data,
     completePermanentPlacement: async (
       saleId: string,
       placementId: string,

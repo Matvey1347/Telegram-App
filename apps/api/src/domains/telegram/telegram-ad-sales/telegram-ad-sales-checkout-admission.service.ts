@@ -19,7 +19,7 @@ import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.ser
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 const KIND = 'ad_sale.checkout';
-const MAX_DRAFT_BYTES = 256 * 1024;
+export const MAX_DRAFT_BYTES = 256 * 1024;
 
 const target = (channelId: string, scheduledAt: string) =>
   `${channelId}:${Date.parse(scheduledAt)}`;

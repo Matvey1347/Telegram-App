@@ -153,6 +153,7 @@ describe("v2 deal window", () => {
     const leads = { ...paid, dealKind: "LEADS", placements: [{ ...paid.placements[0], advertisedChannel: "Mirror" }] } as TelegramAdSale;
     render(card(leads));
     expect(screen.getByText("Advertises").parentElement).toHaveTextContent(/Mirror$/);
+    expect(screen.getByRole("region", { name: "Client" })).not.toHaveTextContent("Mirror");
   });
 
   it("shows the advertised channel beside the post, or says it is undetermined", () => {
@@ -189,6 +190,15 @@ describe("v2 deal window", () => {
       expect(row("Advertises")).toHaveTextContent("Mirror");
       expect(row("Advertises").querySelector("img")?.getAttribute("src")).toContain("m.jpg");
       expect(row("Advertises").querySelector(".lucide-megaphone")).toBeNull();
+    });
+
+    it("keeps long channel and post names with emoji on one truncating line", () => {
+      const channel = ("📣 " + "Very long advertised channel ".repeat(12)).trim();
+      const post = ("🔔 " + "Very long post title ".repeat(12)).trim();
+      render(card(sold([{ managedPostId: "m", managedPost: { title: post } }], {
+        advertisedChannels: [{ title: channel, photoUrl: "https://x.test/m.jpg", placementIds: ["p0"] }],
+      }), { channels }));
+      for (const name of [channel, post]) expect(screen.getByText(name)).toHaveClass("truncate");
     });
 
     it.each([
@@ -372,6 +382,13 @@ describe("v2 deal: rights", () => {
     expect(screen.getByRole("link", { name: /campaign/i })).toBeInTheDocument();
   });
 
+  it("shows the advertised channel to a read-only member even without a post", () => {
+    can();
+    const leads = { ...deal, dealKind: "LEADS", placements: [{ ...deal.placements[0], advertisedChannel: "Mirror" }] } as TelegramAdSale;
+    render(card(leads));
+    expect(screen.getByRole("region", { name: "Post" })).toHaveTextContent("Mirror");
+  });
+
   it("does not offer payments to a member who may edit but not record them", () => {
     can("adSales.sales.editAny");
     render(card(paid, { onChangeCurrency: vi.fn(), onDeleteSale: vi.fn() }));
@@ -490,6 +507,12 @@ describe("v2 deal: more actions", () => {
     fireEvent.click(button(/^Delete publications/));
     fireEvent.click(within(screen.getAllByRole("dialog")[1]).getByRole("button", { name: "Delete publications" }));
     await waitFor(() => expect(props.onAction).toHaveBeenCalledWith(many, "delete-publications", undefined));
+  });
+
+  it("offers no deletion of the publications while a job works on the deal", () => {
+    const activeJob = { id: "job", kind: "ad_sale.cancel_publications", status: "RUNNING", progress: { phase: "DELETING", completed: 0, total: 2, failed: 0 } } as TelegramAdSale["activeJob"];
+    render(card({ ...many, activeJob }));
+    expect(screen.queryByRole("button", { name: /^Delete publications/ })).toBeNull();
   });
 
   it("deletes the deal after the question, and says why it could not", async () => {

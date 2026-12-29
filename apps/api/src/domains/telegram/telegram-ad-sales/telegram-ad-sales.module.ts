@@ -7,8 +7,13 @@ import { TelegramAdSalesBulkService } from './telegram-ad-sales-bulk.service';
 import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-jobs.module';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import { TelegramAdSalesCheckoutAdmissionService } from './telegram-ad-sales-checkout-admission.service';
+import { TelegramAdSaleCancelPublicationsJob } from './telegram-ad-sale-cancel-publications-job';
+import { TelegramAdSaleJobsController } from './telegram-ad-sale-jobs.controller';
+import { TelegramAdSalesCancelPublicationsAdmissionService } from './telegram-ad-sales-cancel-publications-admission.service';
 import { TelegramAdSaleCheckoutJob } from './telegram-ad-sale-checkout-job';
 import { TelegramAdSalesEditWorkflowService } from './telegram-ad-sales-edit-workflow.service';
+import { TelegramAdSalesEditAdmissionService } from './telegram-ad-sales-edit-admission.service';
+import { TelegramAdSaleEditJob } from './telegram-ad-sale-edit-job';
 import { TelegramAdSalesCrmAdvertisersService } from './telegram-ad-sales-crm-advertisers.service';
 import { TelegramAdSalesLeadPriceService } from './telegram-ad-sales-lead-price.service';
 import { TelegramAdSalesCrmSettingsService } from './telegram-ad-sales-crm-settings.service';
@@ -79,6 +84,7 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
     TelegramAdvertiserLeadPriceController,
     TelegramAdSalesPlacementController,
     TelegramAdSalesController,
+    TelegramAdSaleJobsController,
   ],
   providers: [
     TelegramAdCampaignTrackingService,
@@ -92,7 +98,11 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
     TelegramAdSalesCheckoutService,
     TelegramAdSalesCheckoutAdmissionService,
     TelegramAdSaleCheckoutJob,
+    TelegramAdSalesCancelPublicationsAdmissionService,
+    TelegramAdSaleCancelPublicationsJob,
     TelegramAdSalesEditWorkflowService,
+    TelegramAdSalesEditAdmissionService,
+    TelegramAdSaleEditJob,
     TelegramAdSalesCrmAdvertisersService,
     TelegramAdSalesCrmSettingsService,
     TelegramAdSalesLegacyCrmService,

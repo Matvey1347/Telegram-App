@@ -1,6 +1,5 @@
 import { TelegramCrmLegacyAuthorizationService } from '../telegram-crm/telegram-crm-legacy-authorization.service';
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { type TelegramAdSalePublicationDeletionProgress } from '@telegram-system/shared';
 import {
   Prisma,
   TelegramAdPlacementStatus,
@@ -73,6 +72,7 @@ import { assertDealEditCanMoveRemoval } from './telegram-ad-sales-sold-removal';
 import { TelegramAdSalesAnalyticsFacade } from './telegram-ad-sales-analytics.facade';
 import * as publicationLifecycle from './telegram-ad-sales-publication-lifecycle';
 import { cancelPlacement } from './telegram-ad-placement-cancellation';
+import * as publicationCancellation from './telegram-ad-sales-publication-cancellation';
 import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import * as placementDeletion from './telegram-ad-sales-placement-deletion';
 
@@ -532,12 +532,11 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
   cancelPlacement(userId: string, saleId: string, placementId: string, _dto: CancelPlacementDto) {
     return cancelPlacement(this.operations, userId, saleId, placementId);
   }
-  cancelSalePublications(userId: string, saleId: string, onProgress?: (
-      item: TelegramAdSalePublicationDeletionProgress,
-      current: number,
-      total: number,
-    ) => void, signal?: AbortSignal) {
-    return publicationLifecycle.cancelSalePublications(this.operations, userId, saleId, onProgress, signal);
+  getPublications(userId: string, saleId: string) {
+    return publicationCancellation.getSalePublications(this.operations, userId, saleId);
+  }
+  cancelPublication(userId: string, saleId: string, placementId: string, resumedSince?: Date) {
+    return publicationCancellation.cancelPublication(this.operations, userId, saleId, placementId, resumedSince);
   }
   completePermanentPlacement(userId: string, saleId: string, placementId: string, _dto: CompletePermanentPlacementDto) {
     return publicationLifecycle.completePermanentPlacement(this.operations, userId, saleId, placementId, _dto);

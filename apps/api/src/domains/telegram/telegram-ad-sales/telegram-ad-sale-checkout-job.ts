@@ -14,13 +14,12 @@ import { resolveForWorkspace } from '../../../common/workspace-scoped-provider';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   WorkspaceJobRegistry,
-  type WorkspaceJobAccessTarget,
   type WorkspaceJobResultTarget,
   type WorkspaceJobRunContext,
   type WorkspaceJobRunResult,
 } from '../../operations/workspace-jobs/workspace-job-registry.service';
 import type { CreatePlacementManagedPostDto } from './dto';
-import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
+import { authorizeAdSaleJob } from './telegram-ad-sale-job-access';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 /**
@@ -28,11 +27,14 @@ import { TelegramAdSalesService } from './telegram-ad-sales.service';
  * had passed already. Attempts cannot tell: a retry starts them over.
  */
 const LATE_SEND_MS = 15 * 60_000;
+export const isTooLateToSend = (scheduledAt: string, admittedAt: string) =>
+  Date.now() - Math.max(Date.parse(scheduledAt), Date.parse(admittedAt)) >
+  LATE_SEND_MS;
 
 /** A placement whose post waits for its time or is out. */
-const SCHEDULED = ['SCHEDULED', 'PUBLISHED', 'COMPLETED'];
+export const SCHEDULED = ['SCHEDULED', 'PUBLISHED', 'COMPLETED'];
 /** Statuses of a post whose sending was never tried. */
-const UNSENT = ['DRAFT', 'SCHEDULED'];
+export const UNSENT = ['DRAFT', 'SCHEDULED'];
 
 export type TelegramAdSaleCheckoutPorts = {
   sales: Pick<
@@ -72,7 +74,8 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
   onModuleInit() {
     this.registry.register({
       kind: 'ad_sale.checkout',
-      authorize: (userId, job, action) => this.authorize(userId, job, action),
+      authorize: (userId, job, action) =>
+        authorizeAdSaleJob(this.moduleRef, userId, job, action),
       result: (job, failures) => this.result(job, failures),
       run: async (context) =>
         this.run(context, {
@@ -92,30 +95,6 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
             }),
         }),
     });
-  }
-
-  /** Whoever sees the sale sees its job; acting on it needs to edit it. */
-  async authorize(
-    userId: string,
-    { workspaceId, subjectId }: WorkspaceJobAccessTarget,
-    action: 'view' | 'manage',
-  ) {
-    const access = await resolveForWorkspace(
-      this.moduleRef,
-      TelegramAdSalesHttpAuthorizationService,
-      workspaceId,
-    );
-    try {
-      await access.requireSale(
-        userId,
-        subjectId ?? '',
-        action === 'view' ? 'view' : 'edit',
-      );
-      return true;
-    } catch (error) {
-      if (error instanceof HttpException) return false;
-      throw error;
-    }
   }
 
   /**
@@ -282,11 +261,7 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
           'Check the post before sending it again',
           false,
         );
-      } else if (
-        Date.now() -
-          Math.max(Date.parse(placement.scheduledAt), Date.parse(admittedAt)) >
-        LATE_SEND_MS
-      ) {
+      } else if (isTooLateToSend(placement.scheduledAt, admittedAt)) {
         fail(
           id,
           'schedule',

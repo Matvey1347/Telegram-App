@@ -2,6 +2,10 @@ import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { FinanceRegularPaymentConfirmationService } from "@consumer-finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service";
 
+jest.mock("@consumer-finance/api/portability/finance-portability-settlements", () => ({
+  lockFinancePreferencesAgainstImport: jest.fn().mockResolvedValue(undefined),
+}));
+
 const account = {
   id: "account-1",
   name: "Card",
