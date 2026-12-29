@@ -12,7 +12,7 @@ import {
   leadKeys,
   leadQueryPolicy,
 } from "@/lib/features/growth/lead-discovery-query";
-import { useJobAdmission } from "@/hooks/use-job-admission";
+import { admitAnew, useJobAdmission } from "@/hooks/use-job-admission";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { LeadSourceCard, sourceState } from "./lead-source-card";
@@ -58,7 +58,7 @@ export function LeadSources({
     refreshAll.run(() =>
       admitJob(
         "lead-sources",
-        (key) => leadDiscoveryApi.refreshSourcesJob(null, key),
+        admitAnew((key) => leadDiscoveryApi.refreshSourcesJob(null, key)),
         workspace,
       ),
     );

@@ -2,7 +2,7 @@ import { CrmRuntimeQueue, type CrmRuntimeQueueCounter } from './telegram-crm-run
 import { TelegramCrmFolderRefreshService } from './telegram-crm-folder-refresh.service';
 import { crmRuntimeEnabled } from '../../../config/deployment-config';
 import { reconcileCrmReactionHints } from './telegram-crm-reaction-reconcile';
-import { withCrmAccountHandle } from './telegram-crm-runtime-operations';
+import { CrmAccountNotReadyHere, withCrmAccountHandle } from './telegram-crm-runtime-operations';
 import { TelegramLeadTransportEvents } from '@api/telegram/shared/mtproto/telegram-lead-transport-events';
 import { TelegramOperatorSessionHandoff } from '@api/telegram/shared/mtproto/telegram-mtproto-session-pool';
 import {
@@ -187,13 +187,17 @@ export class TelegramCrmRuntimeManager
     const managed = this.accounts.get(accountId);
     await managed?.connecting;
     const current = await this.sessions.find(accountId, workspaceId);
+    if (!current || !this.sessions.isLiveEligible(current))
+      throw new ConflictException('LEAD_EXISTING_LIVE_ACCOUNT_REQUIRED');
     if (
       this.runtimeHeldByAnotherInstance ||
       this.shuttingDown ||
-      !managed?.handle?.leadDiscovery ||
-      managed.account.workspaceId !== workspaceId ||
-      !current ||
-      !this.sessions.isLiveEligible(current)
+      !managed?.handle
+    )
+      throw new CrmAccountNotReadyHere('LEAD_EXISTING_LIVE_ACCOUNT_REQUIRED');
+    if (
+      !managed.handle.leadDiscovery ||
+      managed.account.workspaceId !== workspaceId
     )
       throw new ConflictException('LEAD_EXISTING_LIVE_ACCOUNT_REQUIRED');
     if (this.folderRefresh?.needsRetry(accountId)) this.refreshFolders(managed);

@@ -2,7 +2,7 @@
 import { FileText, Megaphone, Users, Brain, Sparkles, Tag, Repeat2, Info } from "lucide-react";
 import type { LeadSourceView } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { useJobAdmission } from "@/hooks/use-job-admission";
+import { admitAnew, useJobAdmission } from "@/hooks/use-job-admission";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { Button } from "@/components/ui/primitives";
@@ -44,7 +44,7 @@ export function LeadSourceCard({ source, canManage, enabled }: { source: LeadSou
     refresh.run(() =>
       admitJob(
         source.id,
-        (key) => leadDiscoveryApi.refreshSourcesJob(source.id, key),
+        admitAnew((key) => leadDiscoveryApi.refreshSourcesJob(source.id, key)),
         source.workspaceId,
       ),
     );
