@@ -32,7 +32,7 @@ describe("app icons follow the design", () => {
   });
 
   it("the new design is green by default and on /new, which only there installs its own app", async () => {
-    const green = { icons: { shortcut: "/brand/v2/app-icon-192.png", apple: [{ url: "/brand/v2/app-icon-180.png" }] } };
+    const green = { icons: { shortcut: "/brand/v2/app-icon-192.png", apple: [{ url: "/brand/v2/app-icon-white-180.png" }] } };
     expect(await generateMetadata()).toMatchObject(green);
     // The plain app follows the choice in the profile, so the old design can be chosen in it.
     expect(await generateMetadata()).not.toHaveProperty("manifest");
