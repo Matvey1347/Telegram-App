@@ -1,6 +1,8 @@
 "use client";
 
 import { Tooltip } from "@/components/ui/tooltip";
+import { IconAvatar } from "@/components/icons/icon-avatar";
+import type { TelegramChannelNetworkOption } from "@telegram-system/shared";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { chosenFormat, duration, formatCheck, shortFormat, type DayItem } from "./day-calendar-model";
 import { NameAvatar } from "./name-avatar";
@@ -33,7 +35,7 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   /** Channel names, in the order of `items`. */
   titles: string[];
   /** The network these channels make up, named instead of their list. */
-  network?: string;
+  network?: Pick<TelegramChannelNetworkOption, "name" | "iconPresentation">;
   timezone: string; ru: boolean; covers?: boolean; showTime?: boolean;
   /** Without them the block only shows and explains itself. */
   onOpenSale?: (saleId: string) => void;
@@ -57,6 +59,8 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   const paid = ad?.paid == null || (leads && ad.paid) ? null : ad.paid ? t("оплачено", "paid") : t("ждёт оплату", "unpaid");
   const money = entryMoney(items, ru);
   const advertised = [...new Set(items.flatMap((row) => row.ad?.leads?.channel ?? []))].join(", ");
+  const advertisedChannels = [...new Map(items.flatMap((row) => row.advertisedChannels ?? []).map((channel) => [channel.title, channel])).values()];
+  if (!advertisedChannels.length && advertised) advertisedChannels.push({ title: advertised, photoUrl: null });
   const perRequest = leads?.unitPrice && Number(leads.unitPrice) > 0
     ? new Intl.NumberFormat(ru ? "ru-RU" : "en-US", { style: "currency", currency: leads.currency, currencyDisplay: "narrowSymbol", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(leads.unitPrice))
     : null;
@@ -78,7 +82,7 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   const onTop = ad?.actualTopMinutes ?? ad?.projectedTopMinutes;
 
   const label = [
-    ...(network ? [network] : titles), time, [kindName, name].filter(Boolean).join(" "), format, [check?.text, closes].filter(Boolean).join(": "), leads ? t("заявки", "requests") : null, paid, money,
+    ...(network ? [network.name] : titles), time, [kindName, name].filter(Boolean).join(" "), format, [check?.text, closes].filter(Boolean).join(": "), leads ? t("заявки", "requests") : null, paid, money,
     views && `≈ ${shortCount(views, ru)} ${t("просм.", "views")}`, covers && t("перекрывает топ рекламы", "covers ad"),
   ].filter(Boolean).join(", ");
   const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
@@ -125,10 +129,13 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
           <span><b>{name || kindName}</b>{handle && <small>@{handle}</small>}</span>
         </span>
         {row(kindName.replace(/^./, (letter) => letter.toUpperCase()), time)}
-        {network ? row(t("Сеть", "Network"), network)
+        {network ? row(t("Сеть", "Network"), <span className={styles.tipIdentity}>{network.iconPresentation && <IconAvatar icon={network.iconPresentation} size="xs" decorative plain bordered={false} />}<span>{network.name}</span></span>)
           : row(items.length > 1 ? t("Каналы", "Channels") : t("Канал", "Channel"), items.length > 1 ? `${items.length}: ${titles.join(", ")}` : titles[0])}
-        {row(t("Сумма", "Price"), money && [money, paid].filter(Boolean).join(", "))}
-        {advertised && row(t("Рекламируем", "Advertises"), advertised)}
+        {row(t("Сумма", "Price"), money && <>{money}{paid && (ad?.paid && !leads
+          ? <> <span className={styles.tipPaid} data-payment="paid">{paid}</span></>
+          : `, ${paid}`)}</>)}
+        {advertisedChannels.length > 0 && row(t("Рекламируем", "Advertises"), <span className={styles.tipChannels}>{advertisedChannels.map(({ title, photoUrl }) =>
+          <span key={title} className={styles.tipIdentity}><span className={styles.tipChannelAvatar}><NameAvatar name={title} photoUrl={photoUrl} channel /></span><span title={title}>{title}</span></span>)}</span>)}
         {leads ? row(t("Заявки", "Requests"), requests) : !money && row(t("Оплата", "Payment"), paid)}
         {row(t("Просмотры", "Views"), views != null && `≈ ${shortCount(views, ru)}`)}
         {row(t("Приход", "Arrivals"), arrivals != null && `+${arrivals}`)}

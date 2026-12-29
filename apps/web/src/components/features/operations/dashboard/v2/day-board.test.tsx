@@ -896,13 +896,40 @@ describe("a deal hint on the board", () => {
     leads: { count: null, unitPrice: "7", currency: "UAH", channel: "Mirror" },
   }));
 
+  it("shows paid placement deals as a green badge in the price row", () => {
+    show({}, [ad({ paid: true, price: "1500", currency: "UAH" })], []);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /Ad Anna Kim/ }).parentElement!);
+    const row = screen.getByText("Price").parentElement!;
+    expect(within(row).getByText("paid")).toHaveAttribute("data-payment", "paid");
+  });
+
+  it.each(["n", "system-all"])("shows the network icon and name for %s", (id) => {
+    show({ channels: two, postableChannels: two, networks: [{ id, name: "All", iconPresentation: { type: "unicode", value: "🌐" }, channels: two }] } as unknown as Partial<DayCalendar>, deal, []);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /^All,/ }).parentElement!);
+    const row = screen.getByText("Network").parentElement!;
+    expect(row).toHaveTextContent("🌐");
+    expect(row).toHaveTextContent("All");
+  });
+
+  it("shows the advertised channel photo beside its name", () => {
+    const items = calendarItems({ placements: [deal[0]], publications: [], advertisedChannels: [
+      { title: "A very long advertised channel name", photoUrl: "https://example.test/channel.jpg", placementIds: ["city"] },
+    ] });
+    show({ items }, [], []);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /Ad @Dimaa0022/ }).parentElement!);
+    const row = screen.getByText("Advertises").parentElement!;
+    expect(row.querySelector('img[src="https://example.test/channel.jpg"]')).toBeInTheDocument();
+    expect(within(row).getByText("A very long advertised channel name")).toBeVisible();
+  });
+
   it("names the network, says requests, counts the time on top and shows one name once", () => {
     show({ channels: two, postableChannels: two, networks: [{ id: "n", name: "Залив", channels: two }] } as unknown as Partial<DayCalendar>, deal, []);
     const cell = screen.getByRole("button", { name: /^Залив,/ });
     fireEvent.mouseEnter(cell.parentElement!);
     const tip = screen.getByText("Network").parentElement!.parentElement!;
     expect(tip).toHaveTextContent("NetworkЗалив");
-    expect(tip).toHaveTextContent("AdvertisesMirror");
+    expect(tip).toHaveTextContent("Advertises");
+    expect(tip).toHaveTextContent("Mirror");
     expect(tip).toHaveTextContent(/Requests.*7.*each/);
     expect(tip).toHaveTextContent("Topon top 2 h");
     expect(tip).not.toHaveTextContent("Payment");

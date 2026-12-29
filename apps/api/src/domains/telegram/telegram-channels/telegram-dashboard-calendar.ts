@@ -11,7 +11,7 @@ import type {
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from '../telegram-ad-sales/domain/sales-text';
-import { readAdvertisedChannels } from '../telegram-ad-sales/telegram-advertised-channel';
+import { readDealAdvertisedChannels } from '../telegram-ad-sales/telegram-advertised-channel';
 import { withOwnPosts } from '../telegram-ad-sales/telegram-ad-sales-own-posts';
 import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
@@ -83,7 +83,6 @@ export async function readDashboardCalendar(
   const limit = 5000;
   const seesAll = canReadSales && access.promotions;
   const [channels, adRows, managed, history, carriedTops] = await Promise.all([
-
     db.telegramChannel.findMany({
       where: { workspaceId, id: { in: ids } },
       select: {
@@ -107,7 +106,9 @@ export async function readDashboardCalendar(
         managedPostId: true,
         telegramPostId: true,
         managedPost: { select: { workspaceId: true, telegramChannelId: true } },
-        telegramPost: { select: { workspaceId: true, telegramChannelId: true } },
+        telegramPost: {
+          select: { workspaceId: true, telegramChannelId: true },
+        },
         id: true,
         telegramChannelId: true,
         telegramAdSaleId: true,
@@ -424,13 +425,24 @@ export async function readDashboardCalendar(
       ];
     }),
   );
-  const advertised = await readAdvertisedChannels(
+  const advertisedChannels = await readDealAdvertisedChannels(
     db,
     workspaceId,
     canReadSales
-      ? ads.filter((ad) => ad.sale.dealKind === 'LEADS').map((ad) => ad.id)
+      ? timed
+          .filter(
+            ({ ad, at }) =>
+              ad.sale.dealKind === 'LEADS' &&
+              ((at >= from && at < to) ||
+                (ad.scheduledAt >= from && ad.scheduledAt < to)),
+          )
+          .map(({ ad }) => ad.id)
       : [],
   );
+  const advertised = new Map<string, string[]>();
+  for (const channel of advertisedChannels)
+    for (const id of channel.placementIds)
+      advertised.set(id, [...(advertised.get(id) ?? []), channel.title]);
   const now = Date.now();
   const placements: TelegramDashboardCalendar['placements'] = [];
   // Sweep backwards once so lookahead is channel-local and linear after sorting.
@@ -508,7 +520,7 @@ export async function readDashboardCalendar(
               count: ad.sale.leadCount,
               unitPrice: ad.sale.leadUnitPrice?.toString() ?? null,
               currency: ad.sale.settlementCurrency,
-              channel: advertised.get(ad.id) ?? null,
+              channel: advertised.get(ad.id)?.join(', ') ?? null,
             }
           : null,
       price: ad.agreedPrice.toFixed(2),
@@ -547,6 +559,7 @@ export async function readDashboardCalendar(
   return {
     adSlotsByChannel,
     placements: placements.reverse(),
+    advertisedChannels,
     carriedTops,
     publications: publications.filter(
       (p) =>

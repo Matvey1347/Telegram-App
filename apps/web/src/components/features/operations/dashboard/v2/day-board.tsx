@@ -20,7 +20,7 @@ import { PlacePostWindow } from "./place-post-window";
 import { WeekSlots } from "./week-slots";
 import { boardPostMinute, buildBoard, groupBoardPosts, isBoardConflictPost, type BoardMode } from "./day-board-model";
 import { boardDays, dayLabel, type DayItem } from "./day-calendar-model";
-import { networkName } from "./channel-order";
+import { exactNetwork } from "@/lib/features/telegram/exact-network";
 import { NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
 import type { DayCalendar } from "./use-day-calendar";
@@ -115,7 +115,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
     `${tracks[index] + lane + 2}${span > 1 ? ` / span ${span}` : ""}`;
   const entry = (row: DayItem[], covers?: boolean, column?: string) => (
     <BoardEntry key={row[0].id} items={row} titles={row.map(({ channelId }) => titleOf(channelId))}
-      network={networkName(row.map(({ channelId }) => channelId), channels.map(({ id }) => id), networks)} timezone={timezone} ru={ru}
+      network={exactNetwork(row.map(({ channelId }) => channelId), channels.map(({ id }) => id), networks)} timezone={timezone} ru={ru}
       showTime={mode === "all" && covers === undefined && (row[0].kind === "CONTENT" || !column?.startsWith(channelLocalTime(row[0].at, timezone)))} covers={covers}
       onOpenSale={channelLocalDateKey(row[0].at, timezone) >= today && onOpenSale ? (saleId) => { setWeek(false); onOpenSale(saleId); } : undefined}
       onOpenPost={dayAction || channelLocalDateKey(row[0].at, timezone) < today ? undefined : (item) => { setWeek(false); setConflictPostId(null); setOpenPost(item); }} />

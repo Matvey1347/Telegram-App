@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TelegramPublicationSchedulesController } from './telegram-publication-schedules.controller';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
+import * as advertised from '../telegram-ad-sales/telegram-advertised-channel';
 
 const start = new Date('2026-03-29T23:45:00+02:00');
 const query = {
@@ -202,6 +203,38 @@ it('tells a deal paid per request apart from a paid placement', async () => {
     channel: null,
   });
   expect((await read()).placements[0].leads).toBeNull();
+});
+
+it('returns each advertised channel and photo once for its placements', async () => {
+  const spy = jest
+    .spyOn(advertised, 'readDealAdvertisedChannels')
+    .mockResolvedValue([
+      {
+        title: 'Mirror',
+        photoUrl: 'https://example.test/mirror.jpg',
+        placementIds: ['ad'],
+      },
+    ]);
+  try {
+    const sale = {
+      ...ad.sale,
+      dealKind: 'LEADS',
+      leadCount: null,
+      leadUnitPrice: null,
+      settlementCurrency: 'UAH',
+    };
+    const result = await read({ ads: [{ ...ad, sale }] });
+    expect(result.advertisedChannels).toEqual([
+      {
+        title: 'Mirror',
+        photoUrl: 'https://example.test/mirror.jpg',
+        placementIds: ['ad'],
+      },
+    ]);
+    expect(result.placements[0].leads?.channel).toBe('Mirror');
+  } finally {
+    spy.mockRestore();
+  }
 });
 
 it("shows the client's own Telegram photo when no chat has one", async () => {
