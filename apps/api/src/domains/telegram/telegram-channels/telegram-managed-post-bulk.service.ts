@@ -44,10 +44,11 @@ export class TelegramManagedPostBulkService {
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
-    const channel = await this.telegramChannelCatalogService.findOne(
+    // The catalog reads the channel untyped.
+    const channel = (await this.telegramChannelCatalogService.findOne(
       userId,
       channelId,
-    );
+    )) as { title: string };
     const items = dto.items ?? [];
     if (!items.length) {
       throw telegramPostsBadRequest(

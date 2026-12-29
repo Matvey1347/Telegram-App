@@ -457,6 +457,7 @@ export type WorkspaceJobKind =
   | "ad_sale.checkout"
   | "ad_sale.edit"
   | "ad_sale.cancel_publications"
+  | "posts.schedule_batch"
   // только после журнала шагов живой отправки (раздел 2):
   | "cross_promotion.publish_now"
   | "cross_promotion.publication_update";
@@ -478,7 +479,7 @@ export type WorkspaceJobPhase =
   | "SAVING";
 
 export type WorkspaceJobSubject = {
-  type: "CROSS_PROMOTION_PLAN" | "TELEGRAM_AD_SALE";
+  type: "CROSS_PROMOTION_PLAN" | "TELEGRAM_AD_SALE" | "TELEGRAM_CHANNEL";
   id: string;
   /** Название для тоста, чтобы не читать сущность отдельно. */
   title: string;

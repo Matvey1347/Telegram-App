@@ -66,7 +66,7 @@ function setup(
             success,
             message: 'Post',
             ...(success ? {} : { error: 'No rights', errorCode: 'NO_RIGHTS' }),
-          } as BulkActionResultItem);
+          });
         }
       },
     ),
