@@ -254,22 +254,61 @@ describe('CrossPromotionPublicationNowJob', () => {
     expect(plan.status).toBe('ACTIVE');
   });
 
-  it('names the channel that failed and finishes it on a repeat', async () => {
-    const { run, telegram, plan } = world();
-    telegram.publishManagedPostNow.mockRejectedValueOnce(new Error('flood'));
+  it('names the channel Telegram refused and never sends to it again', async () => {
+    const { run, telegram, plan, posts } = world();
+    telegram.publishManagedPostNow.mockImplementationOnce(
+      (_user: string, _channel: string, id: string) => {
+        // As the sender leaves it: whether the message is out is a person's to check.
+        posts.get(id)!.status = 'FAILED';
+        return Promise.reject(new Error('flood'));
+      },
+    );
 
     await expect(run()).resolves.toMatchObject({
       status: 'PARTIAL',
       failures: [
-        { stepKey: 'pub-1:channel-1', channel: { id: 'channel-1' } },
+        {
+          stepKey: 'pub-1:channel-1',
+          channel: { id: 'channel-1' },
+          retryable: false,
+        },
       ],
     });
     // One channel is out: the promotion runs.
     expect(plan.status).toBe('ACTIVE');
 
-    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
-    expect(telegram.createManagedPost).toHaveBeenCalledTimes(2);
+    await expect(run()).resolves.toMatchObject({
+      status: 'PARTIAL',
+      failures: [{ error: { code: 'CROSS_PROMOTION_PLACEMENT_NEEDS_CHECK' } }],
+    });
+    expect(telegram.publishManagedPostNow).toHaveBeenCalledTimes(2);
   });
+
+  it('finishes on a repeat the channel whose post was not created', async () => {
+    const { run, telegram } = world();
+    telegram.createManagedPost.mockRejectedValueOnce(new Error('database'));
+
+    await expect(run()).resolves.toMatchObject({
+      status: 'PARTIAL',
+      failures: [{ stepKey: 'pub-1:channel-1', retryable: true }],
+    });
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(telegram.publishManagedPostNow).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['RESCHEDULING', 'CANCELLED'])(
+    'removes nothing from a plan that is %s',
+    async (status) => {
+      const { run, plan, deletePublishedManagedPosts } = world();
+      plan.status = status;
+
+      await expect(run()).resolves.toMatchObject({
+        status: 'FAILED',
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+      });
+      expect(deletePublishedManagedPosts).not.toHaveBeenCalled();
+    },
+  );
 
   it('sends nothing while Telegram has not confirmed the removal', async () => {
     const { run, telegram, deletePublishedManagedPosts, plan } = world();

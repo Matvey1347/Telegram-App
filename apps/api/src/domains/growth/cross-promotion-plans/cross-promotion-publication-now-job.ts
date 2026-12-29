@@ -37,6 +37,9 @@ import type { CreateCrossPromotionPlanDto } from './dto';
 /** Other writers may touch the plan's title; more collisions are a fault. */
 const MAX_LINK_ATTEMPTS = 5;
 
+const free = (status: string) =>
+  status !== 'CANCELLED' && status !== 'RESCHEDULING';
+
 export type PublicationNowPayload = {
   publicationId: string;
   /** The form cut down to this partner post, its times the admission moment. */
@@ -74,8 +77,6 @@ export function publicationStore(
         item.publicationId === publicationId &&
         !previous.has(item.managedPostId),
     );
-  const free = (status: string) =>
-    status !== 'CANCELLED' && status !== 'RESCHEDULING';
   const holds = (
     row: { status: string; placementPostIds: unknown } | null,
     seen: ScheduledPost[],
@@ -229,6 +230,13 @@ export class CrossPromotionPublicationNowJob implements OnModuleInit {
     );
     if (!state) {
       return { status: 'FAILED', errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND' };
+    }
+    // Taken by another change, or cancelled: nothing may be removed either.
+    if (!free(state.status)) {
+      return {
+        status: 'FAILED',
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+      };
     }
     if (await superseded()) {
       return {
