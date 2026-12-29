@@ -87,6 +87,7 @@ module.exports = {
     await page.context().clearCookies({ name: 'nexeloq-design-view' });
     await page.goto(ORIGIN + '/finance');
     await at('/finance', 'classic');
+    await page.getByRole('link', { name: 'Back to the new design' }).waitFor({ timeout: 60000 });
     assert.deepEqual(await page.locator('a[href^="/new"]').evaluateAll((links) => links.map((link) => link.getAttribute('href'))), ['/new/finance'],
       'the old design links to itself, except the way to the new one');
 
