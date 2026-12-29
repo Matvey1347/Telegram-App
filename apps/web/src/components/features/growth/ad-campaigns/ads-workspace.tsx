@@ -304,7 +304,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
         subtitle={v2Purchases ? undefined : sectionHeader.subtitle}
         action={
           <AdsHeaderActions>
-            {viewMode === "hypotheses" || canCreateCampaign ? (
+            {canCreateCampaign ? (
               <Button onClick={openCreateForCurrentView}>
                 {sectionHeader.actionLabel}
               </Button>
@@ -443,7 +443,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
           loading={showHypothesesInitialLoading}
           error={hypothesesError}
           moneySettings={moneySettings}
-          onEdit={async (hypothesis) => {
+          onEdit={!canEditCampaign ? undefined : async (hypothesis) => {
             const requestId = ++editingHypothesisRequest.current;
             setEditingHypothesis(hypothesis);
             setHypothesisFormOpen(true);
@@ -468,10 +468,10 @@ const requestedPromoId = searchParams.get("promoId") || "";
               }
             }
           }}
-          onDelete={setDeletingHypothesis}
+          onDelete={canDeleteCampaign ? setDeletingHypothesis : undefined}
           onOpenCampaigns={setPreviewHypothesis}
           onOpenHistory={setHistoryHypothesis}
-          onToggleExclude={(hypothesis, excludeFromAnalytics) =>
+          onToggleExclude={!canEditCampaign ? undefined : (hypothesis, excludeFromAnalytics) =>
             excludeHypothesisMutation.mutate({
               id: hypothesis.id,
               excludeFromAnalytics,

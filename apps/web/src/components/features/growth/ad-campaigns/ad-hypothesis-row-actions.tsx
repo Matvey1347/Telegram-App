@@ -15,25 +15,25 @@ export function AdHypothesisRowActions({
   onDelete,
 }: {
   hypothesis: AdHypothesis;
-  onEdit: (hypothesis: AdHypothesis) => void;
-  onToggleExclude: (
+  onEdit?: (hypothesis: AdHypothesis) => void;
+  onToggleExclude?: (
     hypothesis: AdHypothesis,
     excludeFromAnalytics: boolean,
   ) => void;
-  onDelete: (hypothesis: AdHypothesis) => void;
+  onDelete?: (hypothesis: AdHypothesis) => void;
 }) {
   const tx = useUiText();
-  if (hypothesis.isSystem) return null;
+  if (hypothesis.isSystem || !(onEdit || onToggleExclude || onDelete)) return null;
   return (
     <CardActionsMenu label={tx("Actions for {name}", { name: hypothesis.name })}>
       {
         <>
-          <CardMenuAction
+          {onEdit ? <CardMenuAction
             label={tx("Edit hypothesis")}
             icon={<Pencil size={16} />}
             onClick={() => onEdit(hypothesis)}
-          />
-          <CardMenuAction
+          /> : null}
+          {onToggleExclude ? <CardMenuAction
             label={
               hypothesis.allCampaignsExcludedFromAnalytics
                 ? tx("Include campaigns in analytics")
@@ -46,13 +46,13 @@ export function AdHypothesisRowActions({
                 !hypothesis.allCampaignsExcludedFromAnalytics,
               )
             }
-          />
-          <CardMenuAction
+          /> : null}
+          {onDelete ? <CardMenuAction
             label={tx("Delete hypothesis")}
             icon={<Trash2 size={16} />}
             danger
             onClick={() => onDelete(hypothesis)}
-          />
+          /> : null}
         </>
       }
     </CardActionsMenu>
