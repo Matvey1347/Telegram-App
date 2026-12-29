@@ -7,7 +7,10 @@ import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
-import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
+import {
+  managedPostDeliveryContext,
+  type ManagedPostDelivery,
+} from './telegram-managed-post-delivery-context';
 import { shouldSwitchAfterRateLimit } from './telegram-rate-limit-failover';
 import {
   nextUnknownCheckAt,
@@ -292,20 +295,24 @@ export class TelegramManagedPostDeliveryDispatcherService {
       const refusedSenders = new Set<string>();
       let rateSwitches = 0;
       let acceptedVia = outcome.acceptedVia;
+      let premiumSender: string | undefined;
       // A definite sender refusal hands the post to the next sender inside the
       // same claim; a content refusal or an uncertain outcome never does.
       for (let attempt = 1; ; attempt++) {
         if (attempt > 1) await this.resumeClaim(post, owner);
+        const delivery: ManagedPostDelivery = {
+          postId: post.id,
+          owner,
+          signal: controller.signal,
+          refusedSenders,
+          rateLimited,
+          acceptedVia,
+          premiumFirst: attempt === 1 && outcome.state === 'READY',
+          premiumSender,
+        };
         try {
           await managedPostDeliveryContext.run(
-            {
-              postId: post.id,
-              owner,
-              signal: controller.signal,
-              refusedSenders,
-              rateLimited,
-              acceptedVia,
-            },
+            delivery,
             () =>
               this.publication.publishManagedPost(
                 post.workspaceId,
@@ -322,6 +329,16 @@ export class TelegramManagedPostDeliveryDispatcherService {
             post.telegramChannelId,
           );
           if ('acceptedVia' in after) acceptedVia = after.acceptedVia;
+          premiumSender = delivery.premiumSender;
+          // The Premium account failed before its send began (disconnected).
+          if (
+            delivery.premiumFirst &&
+            premiumSender &&
+            after.state === 'READY'
+          ) {
+            refusedSenders.add(premiumSender);
+            continue;
+          }
           const refused =
             after.state === 'BLOCKED' &&
             'senderRefused' in after &&
