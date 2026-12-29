@@ -16,6 +16,7 @@ const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[
 const api = vi.hoisted(() => ({
   accounts: vi.fn(),
   transfers: vi.fn(),
+  deleteTransfer: vi.fn(),
 }));
 
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-ledger-api", () => ({
@@ -26,7 +27,7 @@ vi.mock("@consumer-finance/web/lib/api/consumer-finance-api", () => ({
     transfers: api.transfers,
     createTransfer: vi.fn(),
     updateTransfer: vi.fn(),
-    deleteTransfer: vi.fn(),
+    deleteTransfer: api.deleteTransfer,
   },
 }));
 
@@ -68,7 +69,22 @@ describe("FinanceTransfers account prerequisite", () => {
   beforeEach(() => {
     api.accounts.mockReset();
     api.transfers.mockReset();
+    api.deleteTransfer.mockReset();
     api.transfers.mockResolvedValue({ items: [], nextCursor: null });
+  });
+
+  it("explains a temporary import conflict when deleting a transfer", async () => {
+    api.accounts.mockResolvedValue([account("one"), account("two")]);
+    api.transfers.mockResolvedValue({ items: [{
+      id: "transfer", fromAccountId: "one", toAccountId: "two", fromAmount: "5", toAmount: "5",
+      fromCurrency: "USD", toCurrency: "USD", exchangeRate: "1", occurredAt: "2026-09-19T12:00:00Z",
+      fromAccount: account("one"), toAccount: account("two"),
+    }], nextCursor: null });
+    api.deleteTransfer.mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } } });
+    renderTransfers();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete transfer" }));
+    expect(await screen.findByText("Import is in progress. Please try again in a minute.")).toBeInTheDocument();
+    expect(screen.queryByText("Could not complete this action. Try again.")).not.toBeInTheDocument();
   });
 
   it("offers the first account as the only action when no active account exists", async () => {

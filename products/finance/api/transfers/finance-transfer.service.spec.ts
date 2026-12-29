@@ -1,7 +1,11 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return */
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { FinanceTransferService } from '@consumer-finance/api/transfers/finance-transfer.service';
+
+jest.mock('@consumer-finance/api/portability/finance-portability-settlements', () => ({
+  lockFinancePreferencesAgainstImport: jest.fn().mockResolvedValue(undefined),
+}));
 
 const date = new Date('2026-08-01T10:00:00.000Z');
 const account = (
@@ -33,6 +37,39 @@ const row = {
 };
 
 describe('FinanceTransferService', () => {
+  it('rejects a transfer if an account currency changes before the write', async () => {
+    const prisma: any = {
+      financeProfile: { findUnique: jest.fn().mockResolvedValue({ botIntegration: { workspaceId: 'workspace-1' } }) },
+      financeAccount: { findMany: jest.fn()
+        .mockResolvedValueOnce([account('from', 'EUR'), account('to', 'USD')])
+        .mockResolvedValueOnce([account('from', 'GBP'), account('to', 'USD')]) },
+      financeTransfer: { create: jest.fn() },
+    };
+    prisma.$transaction = jest.fn((callback) => callback(prisma));
+    await expect(new FinanceTransferService(prisma, {} as never).create('profile-1', {
+      fromAccountId: 'from', toAccountId: 'to', amount: '10', toAmount: '11', occurredAt: date.toISOString(),
+    })).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.financeTransfer.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['removed', [account('from', 'EUR')]],
+    ['archived', [account('from', 'EUR'), account('to', 'USD', date)]],
+  ])('rejects creation if the destination account was %s before the write', async (_case, current) => {
+    const prisma: any = {
+      financeProfile: { findUnique: jest.fn().mockResolvedValue({ botIntegration: { workspaceId: 'workspace-1' } }) },
+      financeAccount: { findMany: jest.fn()
+        .mockResolvedValueOnce([account('from', 'EUR'), account('to', 'USD')])
+        .mockResolvedValueOnce(current) },
+      financeTransfer: { create: jest.fn() },
+    };
+    prisma.$transaction = jest.fn((callback) => callback(prisma));
+    await expect(new FinanceTransferService(prisma, {} as never).create('profile-1', {
+      fromAccountId: 'from', toAccountId: 'to', amount: '10', toAmount: '11', occurredAt: date.toISOString(),
+    })).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.financeTransfer.create).not.toHaveBeenCalled();
+  });
+
   it('creates a cross-currency snapshot from the server rate', async () => {
     const prisma: any = {
       financeProfile: {
@@ -47,6 +84,7 @@ describe('FinanceTransferService', () => {
       },
       financeTransfer: { create: jest.fn().mockResolvedValue(row) },
     };
+    prisma.$transaction = jest.fn((callback) => callback(prisma));
     const conversion = {
       getRateMetadata: jest
         .fn()
@@ -93,6 +131,7 @@ describe('FinanceTransferService', () => {
       financeAccount: { findMany: jest.fn().mockResolvedValue([account('from', 'EUR'), account('to', 'USD')]) },
       financeTransfer: { create: jest.fn().mockResolvedValue(row) },
     };
+    prisma.$transaction = jest.fn((callback) => callback(prisma));
     const conversion = { getRateMetadata: jest.fn() };
     await new FinanceTransferService(prisma, conversion as never).create('profile-1', {
       fromAccountId: 'from', toAccountId: 'to', amount: '10', toAmount: '12.5', occurredAt: date.toISOString(),

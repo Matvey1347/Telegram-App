@@ -18,6 +18,8 @@ import {
   Select,
 } from "@consumer-finance/web/components/ui";
 import { consumerFinanceApi } from "@consumer-finance/web/lib/api/consumer-finance-api";
+import { isFinanceImportInProgress } from "@consumer-finance/web/lib/api/finance-import-error";
+import { financeTransactionsCopy } from "@consumer-finance/web/components/i18n/transactions";
 import {
   financeCalendarDate,
   financeOccurredAtForDate,
@@ -124,7 +126,9 @@ export function FinanceTransferEditor({
       setOpen(false);
       pushToast(t.savedToast, "success");
     },
-    onError: () => pushToast(t.transferSaveError, "error"),
+    onError: (error) => pushToast(isFinanceImportInProgress(error)
+      ? financeTransactionsCopy(locale).regularPaymentImportInProgress
+      : t.transferSaveError, "error"),
   });
   const activeCount = accounts.filter((item) => !item.archivedAt).length;
   return (
