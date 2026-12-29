@@ -4,7 +4,10 @@ import type { TranslationKey } from "@/i18n/catalog";
 import { crossPromotionPlanKeys } from "@/lib/features/growth/cross-promotion-plans-api";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
-import { telegramChannelQueryKeys } from "@/lib/features/telegram/telegram-query-invalidation";
+import {
+  telegramAccessQueryKeys,
+  telegramChannelQueryKeys,
+} from "@/lib/features/telegram/telegram-query-invalidation";
 import {
   accountKeys,
   dashboardKeys,
@@ -165,6 +168,10 @@ export const workspaceJobKinds: Partial<
   "posts.delete_batch": channelPosts("workspaceJobs.kind.posts.delete_batch"),
   "channels.sync": channelSync,
   "channels.sync_all": allChannelsSync,
+  "channels.import_account": {
+    title: "workspaceJobs.kind.channels.import_account",
+    refresh: telegramAccessQueryKeys,
+  },
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,

@@ -18,6 +18,7 @@ const workspaceJobs = {
   "workspaceJobs.kind.posts.delete_batch": "Deleting posts",
   "workspaceJobs.kind.channels.sync": "Channel sync",
   "workspaceJobs.kind.channels.sync_all": "Sync of all channels",
+  "workspaceJobs.kind.channels.import_account": "Adding channels of an account",
   "workspaceJobs.queued": "Waiting in the queue…",
   "workspaceJobs.stopping": "Stopping…",
   "workspaceJobs.phase.VALIDATING": "Checking the data",

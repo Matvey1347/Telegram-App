@@ -4,9 +4,9 @@ import { formatDateTime } from "@/lib/date-format";
 
 import { useId, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { useJobAdmission } from "@/hooks/use-job-admission";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { TelegramChannelSyncProgressItem } from "@telegram-system/shared";
 import { useForm } from "react-hook-form";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import {
@@ -16,7 +16,7 @@ import {
   type TelegramUserAccount,
   type TelegramUserAccountSyncDialogsResponse,
 } from "@/lib/api";
-import { scheduleProgressDismiss, syncProgressToToast } from "@/lib/progress";
+import { scheduleProgressDismiss } from "@/lib/progress";
 import {
   Button,
   ConfirmDeleteModal,
@@ -228,70 +228,34 @@ export function MtprotoAccountsPanel({
       pushToast(errorMessage(error, tx("Failed to sync admin channels.")), "error"),
   });
   const importAction = useModalAction();
+  const admitJob = useJobAdmission();
   const importChannels = async ({
     account,
+    response,
     channelIds,
   }: {
     account: TelegramUserAccount;
+    response: TelegramUserAccountSyncDialogsResponse;
     channelIds: string[];
   }) => {
+    const channels = channelIds.map((telegramChannelId) => ({
+      telegramChannelId,
+      title: response.availableChannels?.find(
+        ({ channelId }) => channelId === telegramChannelId,
+      )?.title,
+    }));
     const result = await importAction.run(
-      async () => {
-        const progressId = `telegram-user-import:${account.id}:${Date.now()}`;
-        const totalProgress = Math.max(1, channelIds.length * 100);
-        setProgress({
-          id: progressId,
-          title: tx("Import from {name}", { name: accountDisplayName(account) }),
-          current: 0,
-          total: totalProgress,
-          message: tx("Starting import…"),
-          iconUrl: account.photoUrl || undefined,
-        });
-        try {
-          const response =
-            await telegramUserAccountsApi.importChannelsWithProgress(
-              account.id,
-              channelIds.map((telegramChannelId) => ({ telegramChannelId })),
-              (item: TelegramChannelSyncProgressItem, current, total) => {
-                setProgress(
-                  syncProgressToToast({
-                    id: progressId,
-                    title: tx("Import from {name}", { name: accountDisplayName(account) }),
-                    item,
-                    current,
-                    total,
-                    iconUrl: account.photoUrl || undefined,
-                  }),
-                );
-              },
-            );
-          setProgress({
-            id: progressId,
-            title: tx("Import from {name}", { name: accountDisplayName(account) }),
-            current: totalProgress,
-            total: totalProgress,
-            message: tx("Channel import completed"),
-            completed: true,
-            successCount: 1,
-            failedCount: 0,
-            skippedCount: 0,
-            iconUrl: account.photoUrl || undefined,
-          });
-          scheduleProgressDismiss(clearProgress, progressId);
-          return response;
-        } catch (error) {
-          clearProgress(progressId);
-          throw error;
-        }
-      },
+      () =>
+        admitJob(JSON.stringify([account.id, channelIds]), (key) =>
+          telegramUserAccountsApi.importChannelsJob(account.id, channels, key),
+        ),
       {
-        successMessage: (response) => response.message || tx("Channels added."),
-        errorMessage: (error) => errorMessage(error, tx("Failed to add channels.")),
+        errorMessage: (error) =>
+          errorMessage((error as Error).cause, tx("Failed to add channels.")),
       },
     );
-    if (result.status !== "success") return;
-    void invalidateTelegramAccessQueries(qc);
-    setSyncReview(null);
+    // From here the shared job layer shows the progress and the outcome.
+    if (result.status === "success") setSyncReview(null);
   };
   const deleteMutation = useMutation({
     mutationFn: (id: string) => telegramUserAccountsApi.remove(id),
@@ -406,7 +370,7 @@ export function MtprotoAccountsPanel({
           onClose={() => setSyncReview(null)}
           onSubmit={(channelIds) =>
             void importChannels({
-              account: syncReview.account,
+              ...syncReview,
               channelIds,
             })
           }

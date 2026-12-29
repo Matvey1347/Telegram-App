@@ -94,36 +94,29 @@ export async function reconcileTelegramChannelSettings(
   ]);
 }
 
+/** Who gives access to which channels, and every list of channels. */
+export const telegramAccessQueryKeys = (): QueryKey[] => [
+  telegramAccountKeys.accounts(),
+  telegramChannelKeys.sourceChannels(),
+  telegramChannelKeys.sources(),
+  telegramChannelKeys.publishingCapabilities(),
+  telegramChannelKeys.analyticsSources(),
+  telegramChannelKeys.lists(),
+  telegramChannelKeys.cardLists(),
+  telegramChannelKeys.selects(),
+  networkKeys.list(),
+];
+
 export async function invalidateTelegramAccessQueries(
   queryClient: QueryClient,
   { includeBots = true }: { includeBots?: boolean } = {},
 ) {
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: telegramAccountKeys.accounts() }),
-    ...(includeBots
-      ? [
-          queryClient.invalidateQueries({
-            queryKey: telegramAccountKeys.bots(),
-          }),
-        ]
-      : []),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.sourceChannels(),
-    }),
-    queryClient.invalidateQueries({ queryKey: telegramChannelKeys.sources() }),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.publishingCapabilities(),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.analyticsSources(),
-    }),
-    queryClient.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
-    queryClient.invalidateQueries({
-      queryKey: telegramChannelKeys.cardLists(),
-    }),
-    queryClient.invalidateQueries({ queryKey: telegramChannelKeys.selects() }),
-    queryClient.invalidateQueries({ queryKey: networkKeys.list() }),
-  ]);
+  await Promise.all(
+    [
+      ...telegramAccessQueryKeys(),
+      ...(includeBots ? [telegramAccountKeys.bots()] : []),
+    ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  );
 }
 
 /** Everything that shows a channel: what its sync or its edit may change. */

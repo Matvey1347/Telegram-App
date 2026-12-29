@@ -2,7 +2,6 @@ import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { InviteLinksTable } from "@/components/features/telegram/telegram/invite-links-table";
-import { syncProgressToToast } from "@/lib/progress";
 import type { TelegramInviteLink } from "@/lib/api";
 
 function renderWithQuery(ui: React.ReactNode) {
@@ -124,38 +123,5 @@ describe("InviteLinksTable", () => {
     expect(screen.queryByText("https://t.me/+hidden")).not.toBeInTheDocument();
     expect(screen.getByText("https://t.me/+visible")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
-  });
-});
-
-describe("syncProgressToToast", () => {
-  it("uses inner invite-link phase progress sequentially", () => {
-    const discovering = syncProgressToToast({
-      id: "sync-1",
-      title: "Sync Channel",
-      item: {
-        phase: "discovering_invite_admins",
-        message: "Discovering invite-link creators",
-      },
-      current: 2,
-      total: 8,
-    });
-    const loading = syncProgressToToast({
-      id: "sync-1",
-      title: "Sync Channel",
-      item: {
-        phase: "loading_invite_links",
-        message: "Loading invite links 1/24",
-        stageCurrent: 1,
-        stageTotal: 24,
-      },
-      current: 2,
-      total: 8,
-    });
-
-    expect(discovering.current).toBeUndefined();
-    expect(discovering.total).toBeUndefined();
-    expect(loading.current).toBe(1);
-    expect(loading.total).toBe(24);
-    expect(loading.message).toBe("Loading invite links 1/24");
   });
 });

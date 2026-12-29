@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  GoneException,
   Headers,
   HttpCode,
   Param,
@@ -19,7 +20,6 @@ import {
   Confirm2faPasswordDto,
   ConfirmLoginCodeDto,
   CreateTelegramUserAccountDto,
-  ImportUserAccountChannelsDto,
   ImportUserAccountChannelsJobDto,
   StartLoginDto,
   UpdateTelegramUserAccountDto,
@@ -145,12 +145,14 @@ export class TelegramUserAccountsController {
       'telegram_user_account.sync_dialogs_stream',
     );
   }
-  @Post(':id/channels/import') importChannels(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: ImportUserAccountChannelsDto,
-  ) {
-    return this.service.importChannels(user.sub, id, dto);
+  /** Retired: a page opened before `import-jobs` is told to refresh. */
+  @Post([':id/channels/import', ':id/channels/import-stream'])
+  retiredImport(): never {
+    throw new GoneException({
+      code: 'TELEGRAM_CHANNEL_IMPORT_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'import-jobs',
+    });
   }
   @Post(':id/channels/import-jobs')
   @HttpCode(202)
@@ -161,18 +163,5 @@ export class TelegramUserAccountsController {
     @Headers('idempotency-key') key: string | undefined,
   ) {
     return this.channelsAdmission.admit(user.sub, id, dto, key);
-  }
-  @Post(':id/channels/import-stream') importChannelsStream(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: ImportUserAccountChannelsDto,
-    @Res() res: Response,
-  ) {
-    return this.streamAction(
-      res,
-      (onProgress) =>
-        this.service.importChannels(user.sub, id, dto, onProgress),
-      'telegram_user_account.import_channels_stream',
-    );
   }
 }
