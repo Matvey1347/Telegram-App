@@ -627,6 +627,9 @@ const common = {
   "telegramChannels.errors.syncFailed": "Канал не синхронизирован полностью.",
   "telegramChannels.errors.syncNothingSelected": "Выберите, что синхронизировать.",
   "telegramChannels.errors.syncNoChannels": "Нет каналов, которыми управляет воркспейс.",
+  "telegramChannels.errors.importFailed": "Канал не добавлен.",
+  "telegramChannels.errors.importNotFound": "Аккаунт больше не управляет этим каналом.",
+  "telegramChannels.errors.accountNotConnected": "Аккаунт Telegram не подключён. Подключите его снова.",
   "telegramPosts.errors.returnedToDraft": "Время публикации прошло, пост снова в черновиках.",
   "telegramPosts.errors.scheduleInPast":
     "Время публикации должно быть в будущем.",

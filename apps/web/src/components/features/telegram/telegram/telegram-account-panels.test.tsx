@@ -8,20 +8,22 @@ const {
   loginWithQr,
   startLogin,
   syncDialogsWithProgress,
-  importChannelsWithProgress,
+  importChannelsJob,
   listSourceChannels,
   setProgress,
   pushToast,
+  track,
   account,
 } = vi.hoisted(() => ({
   listAccounts: vi.fn(),
   loginWithQr: vi.fn(() => new Promise(() => undefined)),
   startLogin: vi.fn(),
   syncDialogsWithProgress: vi.fn(),
-  importChannelsWithProgress: vi.fn(),
+  importChannelsJob: vi.fn(),
   listSourceChannels: vi.fn(),
   setProgress: vi.fn(),
   pushToast: vi.fn(),
+  track: vi.fn(),
   account: {
     id: "account-1",
     label: "Owner account",
@@ -68,9 +70,13 @@ vi.mock("@/lib/api", () => ({
     confirmPassword: vi.fn(),
     check: vi.fn(),
     syncDialogsWithProgress,
-    importChannelsWithProgress,
+    importChannelsJob,
   },
   telegramBotsApi: {},
+}));
+
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJobs: () => ({ track }),
 }));
 
 vi.mock("@/hooks/use-auth", () => ({
@@ -95,7 +101,7 @@ describe("MtprotoAccountsPanel QR recovery", () => {
     loginWithQr.mockImplementation(() => new Promise(() => undefined));
     startLogin.mockReset();
     syncDialogsWithProgress.mockReset();
-    importChannelsWithProgress.mockReset();
+    importChannelsJob.mockReset();
     listSourceChannels.mockReset().mockResolvedValue([]);
     setProgress.mockReset();
     listAccounts.mockReset();
@@ -320,88 +326,6 @@ describe("MtprotoAccountsPanel QR recovery", () => {
     expect(dialog).toHaveTextContent("CH");
   });
 
-  it("renders detailed backend progress while importing channel data", async () => {
-    listAccounts.mockResolvedValue([
-      {
-        ...account,
-        status: "connected",
-        username: "owner",
-        lastErrorMessage: undefined,
-      },
-    ]);
-    syncDialogsWithProgress.mockResolvedValue({
-      success: true,
-      syncedChannels: [],
-      availableChannels: [
-        {
-          channelId: "channel-2",
-          telegramChannelId: "-1002",
-          title: "New channel",
-          username: null,
-          photoUrl: null,
-          role: "ADMIN",
-          permissions: {},
-          canBeUsedForAnalytics: true,
-        },
-      ],
-    });
-    importChannelsWithProgress.mockImplementation(
-      async (_accountId, _channels, onProgress) => {
-        onProgress(
-          {
-            phase: "sync_step",
-            message: "New channel: Importing historical posts",
-          },
-          35,
-          100,
-        );
-        onProgress(
-          {
-            phase: "loading_invite_links",
-            message: "New channel: Loading invite links 2/5",
-            stageCurrent: 2,
-            stageTotal: 5,
-          },
-          45,
-          100,
-        );
-        return { success: true, channels: [] };
-      },
-    );
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <MtprotoAccountsPanel createOpen={false} onCreateClose={vi.fn()} />
-      </QueryClientProvider>,
-    );
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Actions for @owner" }),
-    );
-    fireEvent.click(screen.getByRole("menuitem", { name: "Sync channels" }));
-    fireEvent.click(await screen.findByRole("checkbox"));
-    fireEvent.click(screen.getByRole("button", { name: "Add 1" }));
-
-    await waitFor(() =>
-      expect(setProgress).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: "New channel: Importing historical posts",
-          current: 35,
-          total: 100,
-        }),
-      ),
-    );
-    expect(setProgress).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: "New channel: Loading invite links 2/5",
-        current: 2,
-        total: 5,
-      }),
-    );
-  });
-
   it("keeps the sync review open and reports the error when the import fails", async () => {
     listAccounts.mockResolvedValue([
       {
@@ -427,7 +351,7 @@ describe("MtprotoAccountsPanel QR recovery", () => {
         },
       ],
     });
-    importChannelsWithProgress.mockRejectedValue(new Error("Import exploded"));
+    importChannelsJob.mockRejectedValue(new Error("Import exploded"));
     pushToast.mockClear();
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -451,7 +375,11 @@ describe("MtprotoAccountsPanel QR recovery", () => {
         "error",
       ),
     );
-    expect(screen.getByRole("button", { name: "Add 1" })).toBeTruthy();
+    // The answer was lost: a second press asks for the same job.
+    fireEvent.click(screen.getByRole("button", { name: "Add 1" }));
+    await waitFor(() => expect(importChannelsJob).toHaveBeenCalledTimes(2));
+    const [first, second] = importChannelsJob.mock.calls;
+    expect(second?.[2]).toBe(first?.[2]);
   });
 
   it("does not open the code modal when startLogin fails", async () => {
@@ -482,7 +410,7 @@ describe("MtprotoAccountsPanel QR recovery", () => {
     expect(screen.queryByText(/Enter code/)).toBeNull();
   });
 
-  it("shows the loader while importing and closes the sync review on success", async () => {
+  it("hands the chosen channels to a server job and closes the sync review once it is taken", async () => {
     listAccounts.mockResolvedValue([
       {
         ...account,
@@ -508,7 +436,7 @@ describe("MtprotoAccountsPanel QR recovery", () => {
       ],
     });
     let finish: (value: unknown) => void = () => undefined;
-    importChannelsWithProgress.mockReturnValue(
+    importChannelsJob.mockReturnValue(
       new Promise((resolve) => {
         finish = resolve;
       }),
@@ -531,11 +459,21 @@ describe("MtprotoAccountsPanel QR recovery", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add 1" }));
 
     expect(await screen.findByText("Adding...")).toBeTruthy();
-    finish({ success: true, channels: [], message: "Added." });
+    expect(importChannelsJob).toHaveBeenCalledExactlyOnceWith(
+      "account-1",
+      [{ telegramChannelId: "channel-2", title: "New channel" }],
+      expect.any(String),
+    );
+    setProgress.mockClear();
+    pushToast.mockClear();
+    finish({ job: { id: "job-1" }, replayed: false });
     await waitFor(() =>
       expect(screen.queryByText(/Sync channels:/)).toBeNull(),
     );
-    expect(pushToast).toHaveBeenCalledWith("Added.", "success");
+    // The outcome is told by the job layer, not by this window.
+    expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-1" });
+    expect(setProgress).not.toHaveBeenCalled();
+    expect(pushToast).not.toHaveBeenCalledWith(expect.anything(), "success");
   });
 
   it("opens the code modal after startLogin succeeds and ignores a second login while one runs", async () => {

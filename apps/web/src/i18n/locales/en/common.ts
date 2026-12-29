@@ -561,6 +561,9 @@ const common = {
   "telegramChannels.errors.syncFailed": "The channel was not fully synchronized.",
   "telegramChannels.errors.syncNothingSelected": "Choose what to synchronize.",
   "telegramChannels.errors.syncNoChannels": "The workspace administers no channels.",
+  "telegramChannels.errors.importFailed": "The channel was not added.",
+  "telegramChannels.errors.importNotFound": "The account no longer manages this channel.",
+  "telegramChannels.errors.accountNotConnected": "The Telegram account is not connected. Connect it again.",
   "telegramPosts.errors.returnedToDraft": "The publication time has passed: the post is a draft again.",
   "telegramPosts.errors.scheduleInPast":
     "Publication time must be in the future.",

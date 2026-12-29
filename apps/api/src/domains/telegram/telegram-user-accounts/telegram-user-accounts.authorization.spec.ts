@@ -92,6 +92,17 @@ describe('MTProto account HTTP authorization', () => {
     await del().expect(403);
     expect(remove).not.toHaveBeenCalled();
   });
+  it.each(['import', 'import-stream'])(
+    'tells a page opened before the job that %s is retired',
+    async (path) => {
+      role = 'owner';
+      const { body } = await request(app.getHttpServer())
+        .post(`/telegram-user-accounts/account/channels/${path}`)
+        .send({ channels: [{ telegramChannelId: '-1001' }] })
+        .expect(410);
+      expect(body).toMatchObject({ code: 'TELEGRAM_CHANNEL_IMPORT_RETIRED' });
+    },
+  );
   it.each([
     ['post', '/telegram-user-accounts'],
     ['patch', '/telegram-user-accounts/account'],
