@@ -34,6 +34,17 @@ it("is in the new design for a browser that never chose one", async () => {
   expect(await screen.findByText("Что-то пошло не так")).toBeInTheDocument();
 });
 
+it("keeps the neutral screen in Groshly, but not on the Finance page of the app", async () => {
+  window.history.replaceState(null, "", "/finance/bot-1/accounts");
+  const { unmount } = render(<AppError reset={vi.fn()} />);
+  expect(screen.getByText("Something went wrong.")).toBeInTheDocument();
+  expect(document.querySelector("[data-error-theme]")).toBeNull();
+  unmount();
+  window.history.replaceState(null, "", "/finance");
+  render(<AppError reset={vi.fn()} />);
+  expect(await screen.findByText("Что-то пошло не так")).toBeInTheDocument();
+});
+
 it("keeps the classic error screen for a member who chose the old design", () => {
   document.cookie = "nexeloq-design-choice=classic.light; Path=/";
   render(<AppError reset={vi.fn()} />);

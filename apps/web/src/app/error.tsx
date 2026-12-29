@@ -5,7 +5,7 @@ import { ErrorState } from "@/components/ui/feedback-states";
 import { appearanceFromCookies } from "@/lib/appearance";
 import { claimChunkReload } from "@/lib/chunk-load-error";
 import { reloadPage, reportBoundaryError } from "@/lib/error-recovery";
-import { isNewDesignPath, keepDesign } from "@/lib/new-design-url";
+import { isNewDesignPath, keepDesign, withNewDesign } from "@/lib/new-design-url";
 import styles from "./error.module.css";
 
 export default function AppError({ error, reset }: { error?: Error; reset: () => void }) {
@@ -30,7 +30,10 @@ export default function AppError({ error, reset }: { error?: Error; reset: () =>
       return [part.slice(0, index), part.slice(index + 1)];
     }));
     const appearance = appearanceFromCookies((name) => cookies.get(name));
-    if (!isNewDesignPath(window.location.pathname) && appearance.design !== "v2") return;
+    const { pathname } = window.location;
+    // Groshly shares this boundary but has no designs: `/new` never applies to its addresses.
+    const groshly = !isNewDesignPath(pathname) && withNewDesign(pathname) === pathname;
+    if (groshly || !isNewDesignPath(pathname) && appearance.design !== "v2") return;
     const media = window.matchMedia?.("(prefers-color-scheme: dark)");
     const update = () => setTheme(appearance.theme === "dark" || appearance.theme === "system" && media?.matches ? "dark" : "light");
     update();
