@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  GoneException,
   Param,
   Patch,
   Post,
@@ -22,7 +23,6 @@ import {
   PostIdsDto,
   PublishPostGroupDto,
   ReorderPostGroupDto,
-  SchedulePostGroupSequenceDto,
   UpdatePostGroupDto,
 } from './dto';
 import { TelegramChannelsService } from './telegram-channels.service';
@@ -217,34 +217,16 @@ export class TelegramChannelPostGroupsController {
     );
   }
 
-  @Post('post-groups/:groupId/schedule-sequence')
-  async schedulePostGroupSequence(
-    @CurrentUser() user: JwtUser,
-    @Param('groupId') groupId: string,
-    @Body() dto: SchedulePostGroupSequenceDto,
-  ) {
-    await this.authorization.require(user.sub, 'posts.schedule');
-    return this.service.schedulePostGroupSequence(user.sub, groupId, dto);
-  }
-
-  @Post('post-groups/:groupId/schedule-sequence-stream')
-  async schedulePostGroupSequenceStream(
-    @CurrentUser() user: JwtUser,
-    @Param('groupId') groupId: string,
-    @Body() dto: SchedulePostGroupSequenceDto,
-    @Res() res: Response,
-  ) {
-    await this.authorization.require(user.sub, 'posts.schedule');
-    return this.streamBulkAction(
-      res,
-      (onProgress) =>
-        this.service.schedulePostGroupSequence(
-          user.sub,
-          groupId,
-          dto,
-          onProgress,
-        ),
-      'telegram_channel.post_group_schedule_sequence_stream',
-    );
+  /** Retired: a page opened before `schedule-sequence-jobs` is told to refresh. */
+  @Post([
+    'post-groups/:groupId/schedule-sequence',
+    'post-groups/:groupId/schedule-sequence-stream',
+  ])
+  retiredScheduleSequence(): never {
+    throw new GoneException({
+      code: 'TELEGRAM_POST_SCHEDULE_SEQUENCE_RETIRED',
+      message: 'This page is out of date. Refresh the page and try again.',
+      replacement: 'schedule-sequence-jobs',
+    });
   }
 }

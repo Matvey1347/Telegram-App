@@ -1124,6 +1124,12 @@ guard: после проверки входа, до проверки тела з
       импорта можно закрыть, как только сервер принял план. Старые
       `schedule-batch` и `schedule-batch-stream` отвечают `410`
       `TELEGRAM_POST_SCHEDULE_BATCH_RETIRED`.
+    - 15в (сделано): последовательность группы —
+      `POST /telegram-channels/post-groups/:groupId/schedule-sequence-jobs`. Приём
+      считает время каждого поста и отдаёт их тому же `posts.schedule_batch`;
+      пропущенные по условиям посты в задание не попадают. Окно закрывается после
+      приёма. Старые маршруты отвечают `410`
+      `TELEGRAM_POST_SCHEDULE_SEQUENCE_RETIRED`.
 
 ## 6. Приёмка первого этапа
 

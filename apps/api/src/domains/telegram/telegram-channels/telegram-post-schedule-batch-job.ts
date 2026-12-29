@@ -20,6 +20,8 @@ import { authorizeChannelPostsJob } from './telegram-channel-posts-job-access';
 export const SCHEDULE_BATCH_KIND = 'posts.schedule_batch';
 export const SCHEDULE_BATCH_PERMISSION = 'posts.schedule';
 const FAILED = 'TELEGRAM_POST_PUBLISH_FAILED';
+/** The most the scheduling service takes at once; a group may be larger. */
+const BATCH_LIMIT = 50;
 
 export type ScheduleBatchPayload = {
   /** Read after the posts: what they became later is not what was asked. */
@@ -241,13 +243,16 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
       .filter((item) => isLeft(item, known.get(item.postId)));
     await report();
 
+    const begun = new Set<string>();
     // A batch takes minutes: a person may have changed the post meanwhile.
     const beforePost = async (postId: string) => {
       await checkpoint();
       try {
         const post = (await read([postId])).get(postId);
-        if (isLeft(items.find((item) => item.postId === postId)!, post))
+        if (isLeft(items.find((item) => item.postId === postId)!, post)) {
+          begun.add(postId);
           return true;
+        }
       } catch (error) {
         // Nothing was sent, so the step ends here and the job runs again.
         await report();
@@ -256,9 +261,9 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
       await report();
       return false;
     };
-    /** Schedules the posts together and returns those whose time is taken. */
+    /** Schedules the posts together and returns those another post holds. */
     const schedule = async (group: typeof left) => {
-      const taken: {
+      const held: {
         item: (typeof left)[number];
         error: StructuredApiError;
       }[] = [];
@@ -276,23 +281,26 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
             },
             async (item) => {
               if (!('success' in item)) return;
+              const error = {
+                code: item.errorCode ?? FAILED,
+                message: item.error ?? item.message,
+                ...(item.errorParams ? { params: item.errorParams } : {}),
+              };
+              // Refused by its links before its step: the post that links to
+              // it may be in a later part of the batch and move first.
+              const waits = !item.skipped && !begun.has(item.postId);
               if (item.success) completed += 1;
-              else {
-                fail(
-                  item.postId,
-                  {
-                    code: item.errorCode ?? FAILED,
-                    message: item.error ?? item.message,
-                    ...(item.errorParams ? { params: item.errorParams } : {}),
-                  },
-                  !item.skipped,
-                );
-              }
+              else if (waits)
+                held.push({
+                  item: group.find(({ postId }) => postId === item.postId)!,
+                  error,
+                });
+              else fail(item.postId, error, !item.skipped);
               await report();
             },
             beforePost,
           );
-          return taken;
+          return held;
         } catch (error) {
           // A stop and a lost database are not refusals: the job runs again.
           if (!(error instanceof HttpException)) throw error;
@@ -311,22 +319,25 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
             !named.size || named.has(postId);
           for (const item of group.filter(isReason)) {
             if (named.size && code === 'TELEGRAM_POST_INVALID_SCHEDULE')
-              taken.push({ item, error: reason });
+              held.push({ item, error: reason });
             else fail(item.postId, reason, true);
           }
           group = group.filter((item) => !isReason(item));
         }
       }
-      return taken;
+      return held;
     };
     while (left.length) {
-      const taken = await schedule(left);
-      // A time may be free now that another post of the batch has moved.
-      if (taken.length === left.length) {
-        for (const { item, error } of taken) fail(item.postId, error, true);
+      const held: Awaited<ReturnType<typeof schedule>> = [];
+      for (let from = 0; from < left.length; from += BATCH_LIMIT) {
+        held.push(...(await schedule(left.slice(from, from + BATCH_LIMIT))));
+      }
+      // A time or a link may be free now that another post has moved.
+      if (held.length === left.length) {
+        for (const { item, error } of held) fail(item.postId, error, true);
         break;
       }
-      left = taken.map(({ item }) => item);
+      left = held.map(({ item }) => item);
     }
 
     if (!failures.length) return { status: 'SUCCEEDED' };

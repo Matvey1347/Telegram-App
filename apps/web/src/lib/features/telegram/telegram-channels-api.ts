@@ -585,7 +585,8 @@ export function createTelegramChannelsApi({
               background ? silentFeedbackConfig : undefined,
             )
           ).data,
-    schedulePostGroupSequence: async (
+    /** Plans the posts of a group as a server job. */
+    schedulePostGroupSequenceJob: async (
       groupId: string,
       payload: {
         startDate: string;
@@ -596,22 +597,18 @@ export function createTelegramChannelsApi({
         overwriteExistingScheduled?: boolean;
         includeFailed?: boolean;
       },
-      background = false,
-      onProgress?: BulkProgressHandler,
+      idempotencyKey: string,
     ) =>
-      onProgress
-        ? streamBulkAction(
-            `/telegram-channels/post-groups/${groupId}/schedule-sequence-stream`,
-            payload,
-            onProgress,
-          )
-        : (
-            await api.post<BulkActionResult>(
-              `/telegram-channels/post-groups/${groupId}/schedule-sequence`,
-              payload,
-              background ? silentFeedbackConfig : undefined,
-            )
-          ).data,
+      (
+        await api.post<WorkspaceJobAdmission>(
+          `/telegram-channels/post-groups/${groupId}/schedule-sequence-jobs`,
+          payload,
+          {
+            ...silentFeedbackConfig,
+            headers: { "Idempotency-Key": idempotencyKey },
+          },
+        )
+      ).data,
     publishManagedPost: async (
       channelId: string,
       postId: string,

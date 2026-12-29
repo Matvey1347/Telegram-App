@@ -104,6 +104,7 @@ const channelPosts = (title: TranslationKey): WorkspaceJobKindPresentation => ({
           ["telegram-ad-availability", "telegram-posts-overlay", subject.id],
         ]
       : [telegramPostKeys.managedRoot(), telegramPostKeys.managedCalendarRoot()]),
+    telegramPostKeys.postGroupRoot(),
     telegramPublicationScheduleKeys.occurrencesRoot(),
     telegramPublicationScheduleKeys.occurrencesByChannelsRoot(),
     telegramPublicationScheduleKeys.calendarRoot(),

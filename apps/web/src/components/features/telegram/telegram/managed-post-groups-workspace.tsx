@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Rocket,
 } from "lucide-react";
+import { admitAnew, useJobAdmission } from "@/hooks/use-job-admission";
 import { AddPostsModal } from "@/components/features/telegram/telegram/add-posts-to-group-modal";
 import { PostStatusIcon } from "@/components/features/telegram/telegram/managed-post-presentation";
 import {
@@ -94,6 +95,7 @@ export function PostGroupsWorkspace({
       }),
     );
   };
+  const admitJob = useJobAdmission();
   const [groupForm, setGroupForm] = useState<PostGroup | "new" | null>(null);
   useEffect(() => {
     if (!newGroupRequested) return;
@@ -337,6 +339,23 @@ export function PostGroupsWorkspace({
       "success",
       7000,
     );
+  };
+  // The window closes once the server has the plan; the shared job layer shows
+  // the progress and the outcome and refreshes the lists.
+  const scheduleSequence = async (
+    groupId: string,
+    payload: Parameters<
+      typeof telegramChannelsApi.schedulePostGroupSequenceJob
+    >[1],
+  ) => {
+    await admitJob(
+      `${groupId}:${JSON.stringify(payload)}`,
+      admitAnew((key) =>
+        telegramChannelsApi.schedulePostGroupSequenceJob(groupId, payload, key),
+      ),
+    ).catch((error: Error) => {
+      throw error.cause ?? error;
+    });
   };
   const groupActionError = (title: string) => (error: unknown) =>
     error instanceof BulkPartialFailureError
@@ -666,9 +685,7 @@ export function PostGroupsWorkspace({
             t("telegram.posts.groups.scheduleProgress"),
           )}
           onSubmit={(payload) =>
-            runGroupBulk(() =>
-              telegramChannelsApi.schedulePostGroupSequence(group!.id, payload),
-            )
+            scheduleSequence(group!.id, payload)
           }
         />
         <ResetGroupDraftsModal
