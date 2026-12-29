@@ -16,6 +16,7 @@ import {
   observedRequestPeak,
 } from '../promotion-invite-link-peaks';
 import { openPendingByPlan } from './cross-promotion-pending-placement';
+import { pendingClaimOwner } from './cross-promotion-addition-claim';
 import {
   publisherPlacements,
   RESCHEDULING_TIMEOUT_MS,
@@ -589,6 +590,7 @@ export class CrossPromotionPlanReadService {
           row.status === 'RESCHEDULING' &&
           row.claimType === 'ADDITION' &&
           row.updatedAt.getTime() < now - RESCHEDULING_TIMEOUT_MS,
+        recoveryPendingId: row.status === 'RESCHEDULING' && row.claimType === 'ADDITION' && row.updatedAt.getTime() < now - RESCHEDULING_TIMEOUT_MS ? pendingClaimOwner(row.claimToken) : null,
         status: interruptedReschedule
           ? 'DRAFT'
           : historicalDraft || trackingEnded

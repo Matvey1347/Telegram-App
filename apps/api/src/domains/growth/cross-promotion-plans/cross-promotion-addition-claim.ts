@@ -7,10 +7,29 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { RESCHEDULING_TIMEOUT_MS } from './cross-promotion-plan-input';
 
+/** An interrupted pending addition may only be recovered by that same debt. */
+export function pendingClaimOwner(token: string | null | undefined) {
+  const match = /^pending:([^:]+):[0-9a-f-]{36}$/i.exec(token ?? '');
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+const held = () =>
+  new StructuredHttpException(HttpStatus.CONFLICT, {
+    code: 'CROSS_PROMOTION_PLAN_HELD',
+    message: 'The promotion is being changed right now, try again in a moment',
+  });
+
 export async function claimAddition(
   prisma: PrismaService,
   workspaceId: string,
   id: string,
+  pendingId?: string,
+  preserveError = false,
 ) {
   const interruptedBefore = new Date(Date.now() - RESCHEDULING_TIMEOUT_MS);
   const row = await prisma.crossPromotionPlan.findFirst({
@@ -35,7 +54,27 @@ export async function claimAddition(
   });
   const previousStatus =
     row?.status === 'RESCHEDULING' ? row.claimPreviousStatus : row?.status;
-  const token = randomUUID();
+  if (row?.status === 'RESCHEDULING') {
+    const owner = pendingClaimOwner(row.claimToken);
+    if (owner && owner !== pendingId) {
+      const ownerClosed =
+        owner &&
+        (await prisma.crossPromotionPendingPlacement.findFirst({
+          where: {
+            id: owner,
+            planId: id,
+            workspaceId,
+            placementPostIds: { equals: [] },
+            OR: [{ dismissedAt: { not: null } }, { resolvedAt: { not: null } }],
+          },
+          select: { id: true },
+        }));
+      if (!ownerClosed) throw held();
+    }
+  }
+  const token = pendingId
+    ? `pending:${encodeURIComponent(pendingId)}:${randomUUID()}`
+    : randomUUID();
   const taken =
     row &&
     previousStatus &&
@@ -54,7 +93,7 @@ export async function claimAddition(
           },
           data: {
             status: 'RESCHEDULING',
-            lastError: null,
+            ...(!preserveError && { lastError: null }),
             claimType: 'ADDITION',
             claimToken: token,
             claimPreviousStatus: previousStatus,
@@ -69,12 +108,7 @@ export async function claimAddition(
       where: { id, workspaceId, status: 'RESCHEDULING' },
       select: { id: true },
     });
-    if (busy || row)
-      throw new StructuredHttpException(HttpStatus.CONFLICT, {
-        code: 'CROSS_PROMOTION_PLAN_HELD',
-        message:
-          'The promotion is being changed right now, try again in a moment',
-      });
+    if (busy || row) throw held();
     throw badRequest(
       'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
       'A post can no longer be added to this promotion',

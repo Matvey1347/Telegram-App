@@ -28,6 +28,8 @@ import {
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
+import { pendingClaimOwner } from './cross-promotion-addition-claim';
+import { RESCHEDULING_TIMEOUT_MS } from './cross-promotion-plan-input';
 import {
   publicScheduleFailure,
   saveRefusal,
@@ -86,8 +88,11 @@ export class CrossPromotionPendingPlacementsService {
   ) {
     const workspaceId = await this.plans.workspaceIdOf(userId);
     const pending = await this.find(workspaceId, planId, pendingId);
-    if (pending.resolvedAt) return this.plan(workspaceId, planId);
-    if (pending.dismissedAt) throw closed();
+    if (pending.resolvedAt || pending.dismissedAt) {
+      await this.releaseClosedClaim(userId, workspaceId, planId, pendingId);
+      if (pending.resolvedAt) return this.plan(workspaceId, planId);
+      throw closed();
+    }
     checkPendingPublication(pending, dto);
     const mine = pending.side === 'MINE';
     if (mine) {
@@ -95,7 +100,7 @@ export class CrossPromotionPendingPlacementsService {
       // A post left by an earlier attempt may be out: its time has passed.
       assertFuture(dto, links(pending.placementPostIds));
     }
-    const claim = await this.plans.claimAddition(userId, planId);
+    const claim = await this.plans.claimAddition(userId, planId, pendingId);
     const created: ScheduledPost[] = [];
     let kept: ScheduledPost[] = [];
     try {
@@ -190,40 +195,102 @@ export class CrossPromotionPendingPlacementsService {
   async dismiss(userId: string, planId: string, pendingId: string) {
     const workspaceId = await this.plans.workspaceIdOf(userId);
     const pending = await this.find(workspaceId, planId, pendingId);
-    if (pending.dismissedAt) return this.plan(workspaceId, planId);
-    if (pending.resolvedAt) throw closed();
+    if (pending.dismissedAt || pending.resolvedAt) {
+      await this.releaseClosedClaim(userId, workspaceId, planId, pendingId);
+      if (pending.dismissedAt) return this.plan(workspaceId, planId);
+      throw closed();
+    }
+    const snapshot = await this.prisma.crossPromotionPlan.findFirst({
+      where: { id: planId, workspaceId },
+      select: {
+        status: true,
+        claimType: true,
+        claimToken: true,
+        revision: true,
+      },
+    });
+    if (!snapshot)
+      throw new NotFoundException('Cross-promotion plan not found');
+    const direct =
+      !links(pending.placementPostIds).length &&
+      (['DRAFT', 'CANCELLED'].includes(snapshot.status) ||
+        (snapshot.status === 'RESCHEDULING' &&
+          pendingClaimOwner(snapshot.claimToken) !== pendingId));
+    const claim = direct
+      ? null
+      : await this.plans.claimAddition(userId, planId, pendingId, true);
     // Posts exist only while a request is adding them (then the claim refuses
     // this one) or after it stopped halfway: those must not go out any more.
-    if (links(pending.placementPostIds).length) {
-      const claim = await this.plans.claimAddition(userId, planId);
-      try {
+    try {
+      if (claim) {
         const left = await this.settle(
           userId,
           workspaceId,
           await this.find(workspaceId, planId, pendingId),
         );
         if (left.stuck || left.kept.length) throw unconfirmed();
-      } finally {
-        await this.plans.releaseAddition(userId, planId, claim);
       }
-    }
-    const { count } =
-      await this.prisma.crossPromotionPendingPlacement.updateMany({
-        where: {
-          id: pendingId,
-          planId,
-          workspaceId,
-          ...OPEN_PENDING,
-          placementPostIds: { equals: [] },
-        },
-        data: { dismissedAt: new Date() },
-      });
-    if (!count) {
-      const now = await this.find(workspaceId, planId, pendingId);
-      if (now.resolvedAt) throw closed();
-      if (!now.dismissedAt) throw unconfirmed();
+      const { count } =
+        await this.prisma.crossPromotionPendingPlacement.updateMany({
+          where: {
+            id: pendingId,
+            planId,
+            workspaceId,
+            ...OPEN_PENDING,
+            placementPostIds: { equals: [] },
+            plan: {
+              is: claim
+                ? { status: 'RESCHEDULING', claimToken: claim.token }
+                : {
+                    status: snapshot.status,
+                    claimType: snapshot.claimType,
+                    claimToken: snapshot.claimToken,
+                    revision: snapshot.revision,
+                  },
+            },
+          },
+          data: { dismissedAt: new Date() },
+        });
+      if (!count) {
+        const now = await this.find(workspaceId, planId, pendingId);
+        if (now.resolvedAt) throw closed();
+        if (!now.dismissedAt) throw unconfirmed();
+      }
+    } finally {
+      if (claim) await this.plans.releaseAddition(userId, planId, claim);
     }
     return this.plan(workspaceId, planId);
+  }
+
+  private async releaseClosedClaim(
+    userId: string,
+    workspaceId: string,
+    planId: string,
+    pendingId: string,
+  ) {
+    const row = await this.prisma.crossPromotionPlan.findFirst({
+      where: { id: planId, workspaceId },
+      select: {
+        status: true,
+        claimType: true,
+        claimToken: true,
+        updatedAt: true,
+      },
+    });
+    if (
+      row?.status !== 'RESCHEDULING' ||
+      row.claimType !== 'ADDITION' ||
+      pendingClaimOwner(row.claimToken) !== pendingId ||
+      row.updatedAt.getTime() >= Date.now() - RESCHEDULING_TIMEOUT_MS
+    )
+      return;
+    const claim = await this.plans.claimAddition(
+      userId,
+      planId,
+      pendingId,
+      true,
+    );
+    await this.plans.releaseAddition(userId, planId, claim);
   }
 
   /**

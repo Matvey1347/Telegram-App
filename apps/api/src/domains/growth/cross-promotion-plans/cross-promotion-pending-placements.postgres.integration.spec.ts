@@ -414,7 +414,7 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     const interrupt = async (status: 'SCHEDULED' | 'PUBLISHED') => {
       const parts = setup();
       const ids = await seed({ owed: [channels[0]] });
-      await parts.plans.claimAddition('user', ids.planId);
+      await parts.plans.claimAddition('user', ids.planId, ids.pendingId);
       const left = await db.telegramManagedPost.create({
         data: {
           workspaceId,
@@ -532,7 +532,7 @@ integration('publications whose post is added later, on PostgreSQL', () => {
           // As if the process died: nothing below may clean up after it.
           await db.crossPromotionPlan.update({
             where: { id: ids.planId },
-            data: { claimToken: 'dead' },
+            data: { claimToken: `pending:${ids.pendingId}:${randomUUID()}` },
           });
           throw stop;
         },
@@ -681,6 +681,97 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     });
   });
 
+  it('releases the interrupted claim when a debt is dismissed before any post was made', async () => {
+    const parts = setup();
+    const ids = await seed();
+    await parts.plans.claimAddition('user', ids.planId, ids.pendingId);
+    await expect(
+      parts.service.dismiss('user', ids.planId, ids.pendingId),
+    ).rejects.toMatchObject({ status: 409 });
+    await db.crossPromotionPlan.update({
+      where: { id: ids.planId },
+      data: { updatedAt: new Date(Date.now() - 6 * 60_000) },
+    });
+    await parts.service.dismiss('user', ids.planId, ids.pendingId);
+    const saved = await plan(ids.planId);
+    expect(saved).toMatchObject({
+      status: 'SCHEDULED',
+      claimToken: null,
+      pendingPlacements: [{ placementPostIds: [] }],
+    });
+    expect(saved.pendingPlacements[0].dismissedAt).toBeInstanceOf(Date);
+  });
+
+  it('does not release an unrelated interrupted addition when a debt is dismissed', async () => {
+    const parts = setup();
+    const ids = await seed();
+    const claim = await parts.plans.claimAddition('user', ids.planId);
+    await db.crossPromotionPlan.update({
+      where: { id: ids.planId },
+      data: { updatedAt: new Date(Date.now() - 6 * 60_000) },
+    });
+    await parts.service.dismiss('user', ids.planId, ids.pendingId);
+    const saved = await plan(ids.planId);
+    expect(saved).toMatchObject({
+      status: 'RESCHEDULING',
+      claimToken: claim.token,
+    });
+    expect(saved.pendingPlacements[0].dismissedAt).toBeInstanceOf(Date);
+  });
+
+  it('does not clear a plan error when an empty debt is dismissed', async () => {
+    const parts = setup();
+    const ids = await seed();
+    await db.crossPromotionPlan.update({
+      where: { id: ids.planId },
+      data: { lastError: 'Earlier failure' },
+    });
+    await parts.service.dismiss('user', ids.planId, ids.pendingId);
+    expect(await plan(ids.planId)).toMatchObject({
+      status: 'SCHEDULED',
+      lastError: 'Earlier failure',
+    });
+  });
+
+  it('releases a stale claim on a repeated dismissal after the debt was already closed', async () => {
+    const parts = setup();
+    const ids = await seed();
+    await parts.plans.claimAddition('user', ids.planId, ids.pendingId);
+    await db.crossPromotionPendingPlacement.update({
+      where: { id: ids.pendingId },
+      data: { dismissedAt: new Date() },
+    });
+    await db.crossPromotionPlan.update({
+      where: { id: ids.planId },
+      data: { updatedAt: new Date(Date.now() - 6 * 60_000) },
+    });
+    await parts.service.dismiss('user', ids.planId, ids.pendingId);
+    expect(await plan(ids.planId)).toMatchObject({
+      status: 'SCHEDULED',
+      claimToken: null,
+    });
+  });
+
+  it('lets another addition recover a stale claim after its debt was closed', async () => {
+    const parts = setup();
+    const ids = await seed();
+    await parts.plans.claimAddition('user', ids.planId, ids.pendingId);
+    await db.crossPromotionPendingPlacement.update({
+      where: { id: ids.pendingId },
+      data: { dismissedAt: new Date() },
+    });
+    await db.crossPromotionPlan.update({
+      where: { id: ids.planId },
+      data: { updatedAt: new Date(Date.now() - 6 * 60_000) },
+    });
+    const claim = await parts.plans.claimAddition('user', ids.planId);
+    await parts.plans.releaseAddition('user', ids.planId, claim);
+    expect(await plan(ids.planId)).toMatchObject({
+      status: 'SCHEDULED',
+      claimToken: null,
+    });
+  });
+
   describe('while a refused addition takes its posts back', () => {
     /** Two channels: the second one is refused, both posts are to be removed. */
     const refused = async () => {
@@ -740,10 +831,11 @@ integration('publications whose post is added later, on PostgreSQL', () => {
 
     it('removes nothing more once the plan is taken over, and the next one adopts what is left', async () => {
       const h = await refused();
+      const nextClaim = `pending:${h.pendingId}:${randomUUID()}`;
       h.refuseSecond(() => Promise.resolve());
       h.telegram.deleteManagedPost.mockImplementationOnce(async (...args) => {
         await h.remove(...args);
-        await h.old({ claimToken: 'another' });
+        await h.old({ claimToken: nextClaim });
       });
       await expect(h.add()).rejects.toThrow('refused');
       expect(h.telegram.deleteManagedPost).toHaveBeenCalledTimes(1);
@@ -751,7 +843,7 @@ integration('publications whose post is added later, on PostgreSQL', () => {
       expect(rest).toHaveLength(0);
       expect(left.telegramChannelId).toBe(channels[0]);
       const held = await plan(h.planId);
-      expect(held.claimToken).toBe('another');
+      expect(held.claimToken).toBe(nextClaim);
       expect(held.pendingPlacements[0].placementPostIds).toContainEqual(
         expect.objectContaining({ managedPostId: left.id }),
       );
@@ -824,7 +916,7 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     }
   });
 
-  it('does not drop a publication whose failed addition left a post behind', async () => {
+  it('rechecks a stale debt and removes its failed post before dropping it', async () => {
     const { service, telegram } = setup();
     const { planId, pendingId } = await seed();
     const before = await db.crossPromotionPendingPlacement.findFirst({
@@ -839,14 +931,12 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     const read = jest
       .spyOn(db.crossPromotionPendingPlacement, 'findFirst')
       .mockResolvedValueOnce(before);
-    await expect(
-      service.dismiss('user', planId, pendingId),
-    ).rejects.toMatchObject({
-      response: { code: 'CROSS_PROMOTION_REMOVAL_UNCONFIRMED' },
-    });
+    await service.dismiss('user', planId, pendingId);
     read.mockRestore();
-    expect((await plan(planId)).pendingPlacements[0].dismissedAt).toBeNull();
-    expect(await posts()).toHaveLength(1);
+    expect(
+      (await plan(planId)).pendingPlacements[0].dismissedAt,
+    ).toBeInstanceOf(Date);
+    expect(await posts()).toHaveLength(0);
   });
 
   it('is not lost with a plan deleted by code that does not know it, and goes with the workspace', async () => {
