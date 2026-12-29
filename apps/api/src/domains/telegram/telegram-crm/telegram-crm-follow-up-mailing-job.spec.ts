@@ -1,6 +1,10 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
-import { WorkspaceJobStop } from '../../operations/workspace-jobs/workspace-job-registry.service';
+import {
+  WorkspaceJobStop,
+  type WorkspaceJobKindDefinition,
+} from '../../operations/workspace-jobs/workspace-job-registry.service';
 import { TelegramCrmFollowUpMailingAdmissionService } from './telegram-crm-follow-up-mailing-admission.service';
+import { CRM_RUNTIME_ELSEWHERE } from './telegram-crm-runtime-operations';
 import {
   TelegramCrmFollowUpMailingJob,
   type FollowUpMailingPayload,
@@ -130,6 +134,17 @@ describe('TelegramCrmFollowUpMailingJob', () => {
     });
   });
 
+  it('waits while the previous instance still owns Telegram', async () => {
+    const h = setup();
+    h.errors.set('b', new ConflictException(CRM_RUNTIME_ELSEWHERE));
+    // Thrown after a report, outside a step: the runner takes the job later.
+    await expect(h.run()).rejects.toThrow(CRM_RUNTIME_ELSEWHERE);
+    expect(h.completed).toEqual([0, 1, 1]);
+    h.errors.clear();
+    await expect(h.run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(h.written()).toEqual(['a', 'b', 'b', 'c']);
+  });
+
   it('does not call a lost answer of Telegram a refusal', async () => {
     const h = setup();
     h.errors.set('a', new Error('connection closed'));
@@ -137,6 +152,60 @@ describe('TelegramCrmFollowUpMailingJob', () => {
       status: 'PARTIAL',
       failures: [{ error: { code: 'CRM_MAILING_UNCONFIRMED' } }],
     });
+  });
+});
+
+describe('access to a mailing', () => {
+  const allowed = async (
+    userId: string,
+    permissionKeys: string[],
+    action: 'view' | 'manage' = 'manage',
+  ) => {
+    let definition: WorkspaceJobKindDefinition | undefined;
+    new TelegramCrmFollowUpMailingJob(
+      {
+        register: (value: WorkspaceJobKindDefinition) => {
+          definition = value;
+        },
+      } as never,
+      {
+        registerRequestByContextId: jest.fn(),
+        resolve: () =>
+          Promise.resolve({
+            context: () => Promise.resolve({ isOwner: false, permissionKeys }),
+          }),
+      } as never,
+    ).onModuleInit();
+    return definition!.authorize(
+      userId,
+      {
+        id: 'job-1',
+        workspaceId: 'w1',
+        actorUserId: 'author',
+        subjectType: 'CRM_FOLLOW_UP',
+        subjectId: 'w1',
+      },
+      action,
+    );
+  };
+  const send = 'adSales.crm.sendManualMessages';
+
+  it('lets the author with only own clients stop and retry it', async () => {
+    await expect(
+      allowed('author', [send, 'adSales.crm.viewOwn']),
+    ).resolves.toBe(true);
+    await expect(allowed('author', ['adSales.crm.viewOwn'])).resolves.toBe(
+      false,
+    );
+  });
+
+  it('shows it to another member only with access to all clients', async () => {
+    await expect(
+      allowed('other', [send, 'adSales.crm.viewOwn'], 'view'),
+    ).resolves.toBe(false);
+    await expect(
+      allowed('other', [send, 'adSales.crm.viewAny'], 'view'),
+    ).resolves.toBe(true);
   });
 });
 

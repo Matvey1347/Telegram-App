@@ -49,6 +49,10 @@ const mapCrmManualMessage = (row: CrmManualMessageRow) => ({
   sentByMember: mapCrmMemberSummary(row.sentByMember ?? null),
 });
 
+/** See `classifyTelegramSendFailure`: nothing else proves a refusal. */
+export const isRejectedSend = (error: unknown) =>
+  (error as { explicitRejected?: unknown } | null)?.explicitRejected === true;
+
 @Injectable()
 export class TelegramCrmManualSendService {
   constructor(
@@ -248,18 +252,27 @@ export class TelegramCrmManualSendService {
           replyToMessageId: dto.replyToMessageId,
           ...approval,
         });
-        return handle.sendText({
-          ...(localManual ? { localManual: true } : {}),
-          ...(replyToTelegramMessageId ? { replyToTelegramMessageId } : {}),
-          telegramUserId: peer.telegramUserId,
-          telegramAccessHash: peer.telegramAccessHash,
-          text,
-          randomId: this.randomId(
-            conversation.mtprotoAccountId,
-            conversation.id,
-            key,
-          ),
-        });
+        try {
+          return await handle.sendText({
+            ...(localManual ? { localManual: true } : {}),
+            ...(replyToTelegramMessageId ? { replyToTelegramMessageId } : {}),
+            telegramUserId: peer.telegramUserId,
+            telegramAccessHash: peer.telegramAccessHash,
+            text,
+            randomId: this.randomId(
+              conversation.mtprotoAccountId,
+              conversation.id,
+              key,
+            ),
+          });
+        } catch (error) {
+          if (intent && isRejectedSend(error))
+            // A claim that stays only asks the person to check the chat.
+            await this.intents!.release(access.workspaceId, intent).catch(
+              () => undefined,
+            );
+          throw error;
+        }
       },
     );
     let transactionResult: {
