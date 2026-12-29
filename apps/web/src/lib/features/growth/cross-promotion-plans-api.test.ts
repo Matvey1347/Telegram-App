@@ -109,3 +109,11 @@ it("pins a VP scheduling admission to the workspace captured at submit", async (
     expect.objectContaining({ headers: { "Idempotency-Key": "submit-key", "X-Workspace-Id": "workspace-a" } }),
   );
 });
+
+it("dismisses the selected debt and names the result without saying a post was created", async () => {
+  const updated = { id: "plan-1", pendingPlacements: [] };
+  post.mockResolvedValue({ data: updated });
+  const { crossPromotionPlansApi } = await import("./cross-promotion-plans-api");
+  await expect(crossPromotionPlansApi.dismissPending("plan-1", "pending-1", "Publication removed")).resolves.toBe(updated);
+  expect(post).toHaveBeenLastCalledWith("/cross-promotion-plans/plan-1/pending-placements/pending-1/dismiss", undefined, expect.objectContaining({ feedback: { successMessage: "Publication removed" } }));
+});
