@@ -1,3 +1,4 @@
+import { noScheduleIntent } from './managed-post-schedule-intent-reset';
 import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
 import {
   admitNativeManagedPostSchedule,
@@ -661,6 +662,7 @@ export class TelegramManagedPostPublisherService {
             lastError: null,
             lastTelegramSyncedAt: new Date(),
             lastTelegramSyncNote: null,
+            ...noScheduleIntent,
             ...(await commitManualSchedule(tx, post, manualSchedule)),
           },
           include: managedPostPublisherInclude,

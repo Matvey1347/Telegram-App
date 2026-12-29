@@ -32,7 +32,8 @@ module.exports = {
     for (const [action, expected, inPlace] of ACTIONS) {
       // Not "/": it sends the member back to the remembered page.
       await page.goto(ORIGIN + '/telegram-channels');
-      await bar.getByRole('link', { name: 'Posts' }).waitFor({ timeout: 60000 });
+      await bar.getByRole('link', { name: 'CRM' }).waitFor({ timeout: 60000 });
+      assert.equal(await bar.getByRole('link', { name: 'Posts' }).count(), 0, 'publications are not in the quick navigation');
       await bar.getByRole('button', { name: 'Add' }).click({ timeout: 60000 });
       const menu = page.getByRole('dialog', { name: 'Add' });
       // The first button of the sheet closes it; every other button or link is a row.
