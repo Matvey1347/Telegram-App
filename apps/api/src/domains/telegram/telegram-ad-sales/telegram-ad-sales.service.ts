@@ -74,6 +74,7 @@ import { assertDealEditCanMoveRemoval } from './telegram-ad-sales-sold-removal';
 import { TelegramAdSalesAnalyticsFacade } from './telegram-ad-sales-analytics.facade';
 import * as publicationLifecycle from './telegram-ad-sales-publication-lifecycle';
 import { cancelPlacement } from './telegram-ad-placement-cancellation';
+import * as publicationCancellation from './telegram-ad-sales-publication-cancellation';
 import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import * as placementDeletion from './telegram-ad-sales-placement-deletion';
 
@@ -540,6 +541,12 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
       total: number,
     ) => void, signal?: AbortSignal) {
     return publicationLifecycle.cancelSalePublications(this.operations, userId, saleId, onProgress, signal);
+  }
+  getPublications(userId: string, saleId: string) {
+    return publicationCancellation.getSalePublications(this.operations, userId, saleId);
+  }
+  cancelPublication(userId: string, saleId: string, placementId: string, resumedSince?: Date) {
+    return publicationCancellation.cancelPublication(this.operations, userId, saleId, placementId, resumedSince);
   }
   completePermanentPlacement(userId: string, saleId: string, placementId: string, _dto: CompletePermanentPlacementDto) {
     return publicationLifecycle.completePermanentPlacement(this.operations, userId, saleId, placementId, _dto);
