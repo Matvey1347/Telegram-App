@@ -85,7 +85,9 @@ export function usePayClientLeads(onClose: () => void) {
   const accounts = active.filter(account => account.currency === currency);
   const accountId = (accounts.find(account => account.id === form.accountId) ?? accounts[0])?.id ?? "";
   const base = payClientLeads(deals, form.lines, "total", form.total);
-  const price = form.price ?? (savedPrice.data?.leadCurrency === currency ? savedPrice.data.leadUnitPrice ?? "" : "");
+  const dealPrice = base.chosen.length === 1 ? base.chosen[0].leadUnitPrice : null;
+  const price = form.price ?? (dealPrice != null ? String(Number(dealPrice))
+    : savedPrice.data?.leadCurrency === currency ? savedPrice.data.leadUnitPrice ?? "" : "");
   // Keep the order in which the user chose deals even if a refresh moves one into the paid fold.
   const selected = new Map(base.chosen.map(sale => [sale.id, sale]));
   const ordered = Object.keys(form.lines).flatMap(id => selected.get(id) ?? []);

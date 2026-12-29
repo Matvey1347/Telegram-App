@@ -166,6 +166,19 @@ it("shows only the deals of the chosen client, without emoji in channel names", 
   expect(submit()).toBeDisabled();
 });
 
+it("prefills the selected deal price even if the client's current price differs", async () => {
+  api.listSalesPage.mockResolvedValue({ items: [deal("a1", "Ann", "c1", { leadUnitPrice: "6.5", leadCount: null })] });
+  open();
+  await choose("Ann");
+  fireEvent.click(box(/^City/));
+  await waitFor(() => expect(screen.getByLabelText("Price per lead")).toHaveValue("6.5"));
+  type("Price per lead", "6.57");
+  type("Lead count", "3");
+  fireEvent.click(submit());
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect(sent()[0].sales).toMatchObject([{ saleId: "a1", count: 3, unitPrice: 6.57 }]);
+});
+
 it("uses the saved client price and one count for the selected deals", async () => {
   open();
   await choose("Ann");
