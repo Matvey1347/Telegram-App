@@ -4,6 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import {
   AD_FORMAT_SAVED_TIME_KEPT,
+  AD_POST_MOVE_TOO_CLOSE,
   TELEGRAM_POSTS_ERROR_KEYS,
   type TelegramAdSaleEditWorkflowRequest,
   type WorkspaceJob,
@@ -51,6 +52,9 @@ export function useAdSaleEditJob(queryClient: QueryClient) {
           }),
           String(params?.placementId ?? ""),
         );
+      }
+      if (code === AD_POST_MOVE_TOO_CLOSE) {
+        return new SaveStoppedError(t("dealCard.error.moveTooClose"));
       }
       const known = TELEGRAM_POSTS_ERROR_KEYS[
         code as keyof typeof TELEGRAM_POSTS_ERROR_KEYS

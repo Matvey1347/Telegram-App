@@ -651,13 +651,10 @@ integration('Cancelling a placement with PostgreSQL', () => {
     const placement = await createPlacement(post.id, 'RESERVED');
     const t = setup(post, late);
     const g = gate();
-    const operations = t.operations as {
-      telegramManagedPostPublicationService: {
-        scheduleManagedPost: () => Promise<void>;
-      };
-    };
-    operations.telegramManagedPostPublicationService.scheduleManagedPost =
-      g.pass;
+    // The post waits in Telegram's own queue, so its time is moved.
+    Object.assign(t.operations as object, {
+      telegramManagedPostMoveRequestService: { request: g.pass },
+    });
     const scheduling = expect(
       schedulePlacement(
         t.operations,

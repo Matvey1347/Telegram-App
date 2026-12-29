@@ -17,6 +17,7 @@ import {
 } from '../promotion-invite-link-peaks';
 import { openPendingByPlan } from './cross-promotion-pending-placement';
 import { pendingClaimOwner } from './cross-promotion-addition-claim';
+import { readPromotionStatus } from './cross-promotion-read-status';
 import {
   publisherPlacements,
   RESCHEDULING_TIMEOUT_MS,
@@ -591,19 +592,14 @@ export class CrossPromotionPlanReadService {
           row.claimType === 'ADDITION' &&
           row.updatedAt.getTime() < now - RESCHEDULING_TIMEOUT_MS,
         recoveryPendingId: row.status === 'RESCHEDULING' && row.claimType === 'ADDITION' && row.updatedAt.getTime() < now - RESCHEDULING_TIMEOUT_MS ? pendingClaimOwner(row.claimToken) : null,
-        status: interruptedReschedule
-          ? 'DRAFT'
-          : historicalDraft || trackingEnded
-            ? 'COMPLETED'
-            : row.status === 'ACTIVE' &&
-                !hasLiveOwnPlacement &&
-                !partnerPlacements.length
-              ? 'DRAFT'
-              : isTrackedPlacement
-                ? hasActivePlacement
-                  ? 'ACTIVE'
-                  : 'SCHEDULED'
-                : row.status,
+        status: readPromotionStatus({
+          status: row.status,
+          interrupted: interruptedReschedule,
+          ended: historicalDraft || trackingEnded,
+          liveOwn: hasLiveOwnPlacement,
+          hasPartnerPlacements: Boolean(partnerPlacements.length),
+          activePlacement: hasActivePlacement,
+        }),
         lastError: interruptedReschedule
           ? (row.lastError ??
             'Scheduling was interrupted. Open the promotion and schedule it again.')
