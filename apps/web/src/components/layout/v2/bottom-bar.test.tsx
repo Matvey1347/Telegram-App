@@ -64,6 +64,13 @@ describe("bottom bar", () => {
     rerender(<BottomBar {...props} access={{ canViewAdmin: false, effectivePermissionKeys: [] }} pathname="/finance" />);
     expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales");
   });
+
+  it("does not restore leads after lead access is removed", () => {
+    const props = { access: { canViewAdmin: false }, createOpen: false, userId: "user", workspaceId: "one" };
+    const { rerender } = render(<BottomBar {...props} pathname="/ad-sales/leads" />);
+    rerender(<BottomBar {...props} access={{ canViewAdmin: false, effectivePermissionKeys: ["adSales.crm.viewAny"] }} pathname="/finance" />);
+    expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales");
+  });
 });
 
 describe("＋ actions", () => {

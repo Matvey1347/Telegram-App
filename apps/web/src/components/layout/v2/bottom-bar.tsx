@@ -65,7 +65,7 @@ export function BottomBar({ pathname, workspaceId, userId, isOwner, access, crea
     const active = routeIsActive(pathname, href);
     const tab = lastCrm ? crmTabFromPathname(lastCrm.split("?")[0]) : null;
     const permissions = access.effectivePermissionKeys;
-    const allowed = !permissions || isOwner || (tab === "inbox" ? permissions.some((p) => p === "adSales.crm.viewOwn" || p === "adSales.crm.viewAny") : tab === "sales" ? permissions.includes("adSales.sales.view") : true);
+    const allowed = !permissions || isOwner || (tab === "leads" ? permissions.includes("adSales.leads.view") : tab === "sales" ? permissions.includes("adSales.sales.view") : permissions.some((p) => p === "adSales.crm.viewOwn" || p === "adSales.crm.viewAny"));
     const restore = (href === "/ad-sales" || href === "/ad-sales/leads") && tab && allowed && (href !== "/ad-sales/leads" || tab === "leads");
     return (
       <Link key={href} href={restore ? lastCrm! : href} aria-current={active ? "page" : undefined} className={styles.item}>
