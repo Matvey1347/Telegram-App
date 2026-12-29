@@ -13,6 +13,7 @@ const COPY = {
     confirmed: 'Payment confirmed and added to transactions.',
     alreadyConfirmed: 'This payment was already confirmed.',
     unavailable: 'This regular payment action is no longer available.',
+    importInProgress: 'Import is in progress. Please confirm the payment again in a minute.',
   },
   uk: {
     debtDue: (name: string, amount: string, currency: string) =>
@@ -26,6 +27,7 @@ const COPY = {
     confirmed: 'Платіж підтверджено й додано до операцій.',
     alreadyConfirmed: 'Цей платіж уже підтверджено.',
     unavailable: 'Ця дія для регулярного платежу вже недоступна.',
+    importInProgress: 'Триває імпорт. Підтвердьте платіж ще раз за хвилину.',
   },
   ru: {
     debtDue: (name: string, amount: string, currency: string) =>
@@ -39,6 +41,7 @@ const COPY = {
     confirmed: 'Платёж подтверждён и добавлен в операции.',
     alreadyConfirmed: 'Этот платёж уже подтверждён.',
     unavailable: 'Это действие для регулярного платежа уже недоступно.',
+    importInProgress: 'Идёт импорт. Подтвердите платёж ещё раз через минуту.',
   },
 } as const;
 

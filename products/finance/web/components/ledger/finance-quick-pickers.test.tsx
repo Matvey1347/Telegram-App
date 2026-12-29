@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { ConsumerFinanceInvestment, ConsumerFinanceRegularPayment } from "@telegram-system/shared";
 import { QuickInvestmentPicker } from "./finance-quick-investment";
-import { QuickRegularPaymentPicker } from "./finance-quick-regular-payment";
+import { QuickRegularPaymentPicker, quickRegularPaymentError } from "./finance-quick-regular-payment";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 
 const filters = { status: "ACTIVE", limit: 100 } as const;
@@ -18,6 +18,10 @@ function Pickers() {
 }
 
 describe("quick entity pickers", () => {
+  it("recognizes an import conflict separately from a changed payment", () => {
+    const error = { isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } } };
+    expect(quickRegularPaymentError(error)).toBe("regularPaymentImportInProgress");
+  });
   it("shows icons and currency and retains each selected entity", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
     client.setQueryData(consumerFinanceKeys.investments("bot", filters), { pages: [{ items: [investment], nextCursor: null }], pageParams: [undefined] });
