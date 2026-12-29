@@ -1,6 +1,25 @@
 import { FinanceRegularPaymentConfirmationService } from '@consumer-finance/api/obligations/regular-payments/finance-regular-payment-confirmation.service';
+import { FinanceRegularPaymentService } from '@consumer-finance/api/obligations/regular-payments/finance-regular-payment.service';
 
 describe('regular payment writes during an import', () => {
+  it('rejects create, update and status changes before reading payment data', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: false }]),
+      financeProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+      financeRecurringPayment: { findFirst: jest.fn().mockResolvedValue(null) },
+    };
+    const prisma = { $transaction: jest.fn((action) => action(tx)) };
+    const service = new FinanceRegularPaymentService(prisma as never, {} as never);
+    const conflict = expect.objectContaining({
+      status: 409, response: expect.objectContaining({ code: 'FINANCE_IMPORT_IN_PROGRESS' }),
+    });
+    await expect(service.create('profile', {} as never)).rejects.toEqual(conflict);
+    await expect(service.update('profile', 'payment', {} as never)).rejects.toEqual(conflict);
+    await expect(service.changeStatus('profile', 'payment', 'PAUSED')).rejects.toEqual(conflict);
+    expect(tx.financeProfile.findUnique).not.toHaveBeenCalled();
+    expect(tx.financeRecurringPayment.findFirst).not.toHaveBeenCalled();
+  });
+
   it('rejects confirmation and future amount updates before reading or writing payment data', async () => {
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([{ locked: false }]),

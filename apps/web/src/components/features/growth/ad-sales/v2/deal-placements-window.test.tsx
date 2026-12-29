@@ -56,7 +56,7 @@ describe("placements of the v2 deal card", () => {
     fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "11" } });
     fireEvent.click(button("Save changes"));
     await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(props.sale, expect.objectContaining({
-      placements: [expect.objectContaining({ id: "news", agreedPrice: 11, telegramAdProductId: "f" })] })));
+      placements: [expect.objectContaining({ id: "news", agreedPrice: 11, telegramAdProductId: "f" })] }), expect.anything()));
     await waitFor(() => expect(button("Edit: Where")).toBeVisible());
   });
 
@@ -95,7 +95,7 @@ describe("placements of the v2 deal card", () => {
     fireEvent.click(button("Save for placements: 2"));
     const text = expect.objectContaining({ text: "Hello" });
     await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(props.sale, expect.objectContaining({ placements: [
-      expect.objectContaining({ id: "news", managedPostDraft: text }), expect.objectContaining({ id: "city", managedPostDraft: text })] })));
+      expect.objectContaining({ id: "news", managedPostDraft: text }), expect.objectContaining({ id: "city", managedPostDraft: text })] }), expect.anything()));
   });
 
   it("says once for all that the post comes later, and leaves out the placement that goes without one on purpose", async () => {
@@ -106,7 +106,7 @@ describe("placements of the v2 deal card", () => {
     fireEvent.click(screen.getByRole("radio", { name: /^Add later/ }));
     fireEvent.click(button("Save for placements: 2"));
     await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(props.sale, expect.objectContaining({ placements: [
-      expect.objectContaining({ id: "news", postPlan: "LATER" }), expect.objectContaining({ id: "city", postPlan: "LATER" })] })));
+      expect.objectContaining({ id: "news", postPlan: "LATER" }), expect.objectContaining({ id: "city", postPlan: "LATER" })] }), expect.anything()));
   });
 
   it("opens the bot post directly from the card and returns to the card", () => {

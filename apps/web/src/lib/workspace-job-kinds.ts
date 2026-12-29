@@ -7,6 +7,7 @@ import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import {
   accountKeys,
   dashboardKeys,
+  memberFinanceKeys,
   networkKeys,
   telegramAdSalesKeys as channelAdSaleKeys,
   telegramChannelKeys,
@@ -78,11 +79,22 @@ const adSaleCancellation: WorkspaceJobKindPresentation = {
   ],
 };
 
+/** The edits of a deal reach its posts, its prices and its payments. */
+const adSaleEdit: WorkspaceJobKindPresentation = {
+  title: "workspaceJobs.kind.ad_sale.edit",
+  refresh: (job) => [
+    ...adSaleCancellation.refresh(job),
+    accountKeys.accounts(),
+    memberFinanceKeys.all(),
+  ],
+};
+
 export const workspaceJobKinds: Partial<
   Record<WorkspaceJobKind, WorkspaceJobKindPresentation>
 > = {
   "ad_sale.checkout": adSaleCheckout,
   "ad_sale.cancel_publications": adSaleCancellation,
+  "ad_sale.edit": adSaleEdit,
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,
