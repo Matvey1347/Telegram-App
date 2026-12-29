@@ -23,7 +23,8 @@ import { useUiText } from "@/i18n/ui-text";
 
 export function useDeletePublications(sale: TelegramAdSale, onAction: (action: SaleActionKey) => Promise<void>) {
   const [deleting, setDeleting] = useState(false);
-  const remove = allowedSaleActions(sale).includes("delete-publications")
+  // Its own job, or another one, owns the deal until it ends.
+  const remove = !sale.activeJob && allowedSaleActions(sale).includes("delete-publications")
     ? async () => {
         setDeleting(true);
         try {

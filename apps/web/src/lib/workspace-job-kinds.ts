@@ -56,6 +56,10 @@ export const workspaceJobKinds: Partial<
   Record<WorkspaceJobKind, WorkspaceJobKindPresentation>
 > = {
   "ad_sale.checkout": adSaleCheckout,
+  "ad_sale.cancel_publications": {
+    ...adSaleCheckout,
+    title: "workspaceJobs.kind.ad_sale.cancel_publications",
+  },
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,

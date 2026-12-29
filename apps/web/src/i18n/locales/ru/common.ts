@@ -590,6 +590,7 @@ const common = {
   "common.closeNotification": "Закрыть уведомление",
   "workspaceJobs.title": "Фоновое задание",
   "workspaceJobs.kind.ad_sale.checkout": "Планирование постов сделки",
+  "workspaceJobs.kind.ad_sale.cancel_publications": "Отмена публикаций сделки",
   "workspaceJobs.kind.cross_promotion.schedule": "Планирование взаимопиара",
   "workspaceJobs.kind.cross_promotion.remove": "Удаление взаимопиара",
   "workspaceJobs.queued": "Ждёт в очереди…",

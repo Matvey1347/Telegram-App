@@ -996,7 +996,11 @@ guard: после проверки входа, до проверки тела з
       публикаций. Маршрут стоит в `TelegramAdSaleJobsController` без
       `TelegramAdSaleIdleGuard`: иначе повтор запроса получил бы отказ из-за
       собственного задания; чужое задание отклоняет сам приём.
-    - 10б: web и `410` на потоковом `cancel-publications`.
+    - 10б (сделано): web идёт через `useAdSaleCancelPublicationsJob`, пока у
+      сделки есть активное задание, действие скрыто; потоковый
+      `cancel-publications` отвечает `410`
+      `AD_SALE_CANCEL_PUBLICATIONS_STREAM_RETIRED`, его код удалён. Приём
+      задания с ключом на вкладку вынесен в `hooks/use-job-admission.ts`.
 11. **Подготовка: журнал шагов живой отправки ВП** (STARTED/ACKED, пропуск уже
     опубликованного). Уже есть на уровне отправителя поста
     (`PUBLICATION_RELIABILITY.md`, «Durable recovery»): отдельного кода не
