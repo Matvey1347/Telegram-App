@@ -6,7 +6,7 @@ import type { CreateSlot } from "@/hooks/use-create-request";
 import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
 import "@/components/ui/v2/dialog-test";
 import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan, CrossPromotionPlanKind } from "@telegram-system/shared";
-import { authApi, promosApi, telegramAdSalesApi, telegramPublicationSchedulesApi, telegramSystemBotApi, type TelegramChannel, type TelegramChannelNetworkOption } from "@/lib/api";
+import { adCampaignsApi, authApi, promosApi, telegramAdSalesApi, telegramPublicationSchedulesApi, telegramSystemBotApi, type TelegramChannel, type TelegramChannelNetworkOption } from "@/lib/api";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { renderWithI18n } from "@/test/render-with-i18n";
@@ -94,6 +94,15 @@ it("opens an existing scheduled promotion on the review rather than the old edit
   expect(screen.getByRole("button",{name:"Save changes"})).toBeVisible();
   expect(onSubmit).not.toHaveBeenCalled();
   expect(onSaveDraft).not.toHaveBeenCalled();
+});
+
+it("shows the partner post found for an existing mutual promotion", async () => {
+  vi.spyOn(adCampaignsApi, "planPlacements").mockResolvedValue({ items: [{ id: "observation", source: "SEARCH", observedChannelTgId: "-100123", observedChannelUsername: "partner", observedChannelTitle: "Partner channel", observedMessageId: 42, messageDate: "2026-12-10T12:00:00Z", lastObservedAt: "2026-12-11T12:00:00Z", availability: "AVAILABLE" }], pagination: { page: 1, pageSize: 10, totalItems: 1, totalPages: 1, hasNextPage: false, hasPreviousPage: false }, coverage: "UNKNOWN" } as never);
+  const plan = { ...last, status: "SCHEDULED" as const, partnerChannelIds: [], placementPostIds: [], baselineTargetCounters: [], baselinePublisherSubscribers: [], targetResults: [], publisherResults: [], partnerResults: [], publicationPost: { ...emptyCrossPromotionPost(), ...last.publicationPost } };
+  open("DIRECT_MUTUAL", plan);
+  const link = await screen.findByRole("link", { name: "Partner channel" });
+  expect(link).toHaveAttribute("href", "https://t.me/partner/42");
+  expect(screen.getByText("Where it was published")).toBeVisible();
 });
 
 it("opens an older promotion whose stored post has no text or media fields", async () => {
