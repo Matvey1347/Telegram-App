@@ -38,14 +38,6 @@ export function setAdSaleCheckoutAttempt(key: string, workspaceId = currentWorks
   sessionStorage.setItem(storageKey(workspaceId), key);
 }
 
-/** The deal is recorded, but a post of it was not created or planned. */
-export class AdSalePostFailure extends Error {
-  constructor(message: string, readonly reason: string) {
-    super(message);
-    this.name = "AdSalePostFailure";
-  }
-}
-
 export function markAdSaleCheckoutUncertain(workspaceId = currentWorkspaceId()) {
   const attempt = getAdSaleCheckoutAttemptContext(workspaceId);
   sessionStorage.setItem(`${storageKey(attempt.workspaceId)}:uncertain`, attempt.key);

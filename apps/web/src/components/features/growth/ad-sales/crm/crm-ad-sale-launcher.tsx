@@ -1,35 +1,26 @@
 "use client";
 
-import { type ComponentProps } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   accountsApi,
   authApi,
-  telegramAdSalesApi,
   telegramChannelNetworksApi,
   telegramSystemBotApi,
 } from "@/lib/api";
 import { accountKeys, authKeys, networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
 import {
-  invalidateTelegramAdSaleCheckoutFailure,
-  invalidateTelegramAdSaleReads,
   invalidateTelegramAdSalesDerivedQueries,
   telegramAdSalesKeys,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
-import { AdSalePostFailure, clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useModalAction } from "@/hooks/use-modal-action";
-import { adFormatRequest } from "../ad-format-choice";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
+import { useAdSaleCheckoutJob, type SalePayload } from "../use-ad-sale-checkout-job";
 import { useAdSalesChannels } from "../use-ad-sales-channels";
-import { adSaleCheckoutPayment } from "../ad-sale-checkout-payment";
 import { accountsLoader } from "../deal-expected-account";
-import { useCheckoutRefusal } from "../use-checkout-refusal";
-import type { AdSaleModal } from "../ad-sale-modal";
 import { useUiText } from "@/i18n/ui-text";
-
-type SubmitPayload = Parameters<ComponentProps<typeof AdSaleModal>["onSubmit"]>[0];
 
 export function CrmAdSaleLauncher({
   open,
@@ -41,7 +32,7 @@ export function CrmAdSaleLauncher({
   const tx = useUiText();
   const queryClient = useQueryClient();
   const saleAction = useModalAction(), isV2 = useIsV2();
-  const refusal = useCheckoutRefusal();
+  const recordSale = useAdSaleCheckoutJob();
   const { channels } = useAdSalesChannels(open);
   const accountsQuery = useQuery({
     queryKey: accountKeys.accounts(),
@@ -68,75 +59,24 @@ export function CrmAdSaleLauncher({
     staleTime: 60_000,
   });
   const checkout = useMutation({
-    mutationFn: async ({ payload, workspaceId }: { payload: SubmitPayload; workspaceId?: string }) => {
-      const attempt = getAdSaleCheckoutAttemptContext(workspaceId);
-      const key = attempt.key;
-      try {
-        const result = await telegramAdSalesApi.checkoutSaleWorkflow(
-          {
-            externalChannelOwner: payload.externalChannelOwner,
-            advertiserId: payload.advertiserId,
-            createAdvertiser: payload.createAdvertiser,
-            advertiserName: payload.advertiserName,
-            advertiserTelegram: payload.advertiserTelegram,
-            advertiserContact: payload.advertiserContact,
-            dealKind: payload.dealKind,
-            leadUnitPrice: payload.leadUnitPrice,
-            leadCount: payload.leadCount,
-            origin: payload.origin,
-            settlementCurrency: payload.paymentCurrency,
-            assignedMemberId: payload.assignedMemberId,
-            ...adSaleCheckoutPayment(payload, key),
-            rejectReplay: payload.rejectReplay,
-            priceAllocation: payload.priceAllocation,
-            placements: payload.placements.map((placement) => ({
-              telegramChannelId: placement.channelId,
-              ...adFormatRequest(placement.productId, placement.topMinutes),
-              inventoryOpportunityKey: placement.inventoryOpportunityKey,
-              scheduledAt: placement.scheduledAt,
-              timezone: placement.timezone,
-              agreedPrice: placement.agreedPrice,
-              recommendedPrice: placement.recommendedPrice,
-              minimumPrice: placement.minimumPrice,
-              expectedViews: placement.expectedViews,
-              pricingMode: placement.pricingMode,
-              currency: payload.paymentCurrency,
-              manualPriceReason: placement.manualPriceReason,
-              advertiserLinkId: placement.advertiserLinkId,
-              promoId: placement.promoId,
-              telegramPostId: placement.telegramPostId,
-              managedPostDraft: placement.managedPostDraft,
-              postPlan: placement.postPlan,
-            })),
-          },
-          () => undefined,
-          workspaceId,
-        );
-        if (result.failures.length) {
-          if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) void invalidateTelegramAdSaleReads(queryClient, { saleId: result.sale.id }).catch(() => undefined);
-          throw new AdSalePostFailure(result.failures[0].message, result.failures[0].message);
-        }
-        clearAdSaleCheckoutAttempt(key, attempt.workspaceId);
-        if (!isAdSaleCheckoutWorkspace(attempt.workspaceId)) return result;
-        void Promise.all([
-          queryClient.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() }),
-          queryClient.invalidateQueries({ queryKey: telegramCrmKeys.analytics() }),
-          queryClient.invalidateQueries({ queryKey: telegramAdSalesKeys.listRoot() }),
-          invalidateTelegramAdSalesDerivedQueries(queryClient, {
-            finance: !payload.financeSkipped && !payload.paymentLater,
-            recognition: !payload.financeSkipped && !payload.paymentLater,
-            availability: result.sale.placements.length > 0,
-            analytics: true,
-            channelSummaries: result.sale.placements.length > 0,
-            channelIds: result.sale.placements.map(placement => placement.telegramChannelId),
-            publicationCalendar: result.sale.placements.length > 0,
-          }),
-        ]).catch(() => undefined);
-        return result;
-      } catch (error) {
-        if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) void invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
-        throw refusal(error);
-      }
+    mutationFn: async ({ payload, workspaceId }: { payload: SalePayload; workspaceId?: string }) => {
+      const { sale, workspaceId: attemptWorkspaceId } = await recordSale(payload, workspaceId);
+      if (!isAdSaleCheckoutWorkspace(attemptWorkspaceId)) return { sale };
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() }),
+        queryClient.invalidateQueries({ queryKey: telegramCrmKeys.analytics() }),
+        queryClient.invalidateQueries({ queryKey: telegramAdSalesKeys.listRoot() }),
+        invalidateTelegramAdSalesDerivedQueries(queryClient, {
+          finance: !payload.financeSkipped && !payload.paymentLater,
+          recognition: !payload.financeSkipped && !payload.paymentLater,
+          availability: sale.placements.length > 0,
+          analytics: true,
+          channelSummaries: sale.placements.length > 0,
+          channelIds: sale.placements.map(placement => placement.telegramChannelId),
+          publicationCalendar: sale.placements.length > 0,
+        }),
+      ]).catch(() => undefined);
+      return { sale };
     },
   });
 
