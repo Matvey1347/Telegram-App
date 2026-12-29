@@ -154,6 +154,27 @@ export function isPersistedQuery(queryKey: readonly unknown[]) {
   const [root] = queryKey;
   if (root === "telegram-publication-schedules") {
     if (queryKey[1] === "list" || queryKey[1] === "assignment") return true;
+    if (queryKey[1] === "occurrences" && queryKey.length === 6) {
+      const range = queryKey[3] as { from?: unknown; to?: unknown } | undefined;
+      const from = typeof range?.from === "string" ? Date.parse(range.from) : NaN;
+      const to = typeof range?.to === "string" ? Date.parse(range.to) : NaN;
+      const windowMs = 45 * 24 * 60 * 60_000;
+      return typeof queryKey[2] === "string" && !!queryKey[2] &&
+        typeof queryKey[4] === "string" && !!queryKey[4] && typeof queryKey[5] === "string" && !!queryKey[5] &&
+        Number.isFinite(from) && Number.isFinite(to) && to > from && to - from <= windowMs &&
+        from >= Date.now() - windowMs && to <= Date.now() + windowMs;
+    }
+    if (queryKey[1] === "calendar" && queryKey[2] === "dashboard") {
+      const range = queryKey[5] as { from?: unknown; to?: unknown } | undefined;
+      const from = typeof range?.from === "string" ? Date.parse(range.from) : NaN;
+      const to = typeof range?.to === "string" ? Date.parse(range.to) : NaN;
+      const windowMs = 45 * 24 * 60 * 60_000;
+      return queryKey.length === 7 && typeof queryKey[3] === "string" && !!queryKey[3] &&
+        Array.isArray(queryKey[4]) && queryKey[4].length > 0 && queryKey[4].length <= 100 &&
+        typeof queryKey[6] === "string" && !!queryKey[6] && Number.isFinite(from) &&
+        Number.isFinite(to) && to > from && to - from <= windowMs &&
+        from >= Date.now() - windowMs && to <= Date.now() + windowMs;
+    }
     if (
       queryKey[1] !== "calendar" ||
       (queryKey.length !== 4 && queryKey.length !== 5)

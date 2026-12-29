@@ -21,6 +21,10 @@ export async function invalidateManagedPostScheduleReads(
     queryClient.invalidateQueries({
       queryKey: telegramPublicationScheduleKeys.occurrencesByChannelsRoot(),
     }),
+    queryClient.invalidateQueries({
+      queryKey: [...telegramPublicationScheduleKeys.calendarRoot(), "dashboard"],
+      predicate: (query) => Array.isArray(query.queryKey[4]) && query.queryKey[4].includes(channelId),
+    }),
   ]);
 }
 

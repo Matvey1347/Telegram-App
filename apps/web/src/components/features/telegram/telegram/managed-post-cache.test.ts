@@ -59,11 +59,14 @@ describe("invalidateManagedPostScheduleReads", () => {
       ["channel-1", "channel-2"],
       { from: "2026-11-02T00:00:00.000Z", to: "2026-11-05T00:00:00.000Z" },
     );
+    const board = telegramPublicationScheduleKeys.dashboard("workspace-1", ["channel-1"],
+      { from: "2026-11-02T00:00:00.000Z", to: "2026-11-05T00:00:00.000Z" });
     const otherData = ["unrelated", "read"] as const;
     for (const key of [
       managedCalendar,
       singleChannelSlots,
       sharedSlots,
+      board,
       otherData,
     ]) {
       client.setQueryData(key, { ready: true });
@@ -74,6 +77,7 @@ describe("invalidateManagedPostScheduleReads", () => {
     expect(client.getQueryState(managedCalendar)?.isInvalidated).toBe(true);
     expect(client.getQueryState(singleChannelSlots)?.isInvalidated).toBe(true);
     expect(client.getQueryState(sharedSlots)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(board)?.isInvalidated).toBe(true);
     expect(client.getQueryState(otherData)?.isInvalidated).toBe(false);
   });
 });

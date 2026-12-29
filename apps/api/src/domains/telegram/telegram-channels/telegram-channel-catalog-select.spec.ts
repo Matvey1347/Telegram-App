@@ -1,8 +1,26 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment -- focused Prisma read double and Jest matcher assertions */
 import { TelegramChannelCatalogListService } from './telegram-channel-catalog-list.service';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
+import sharp from 'sharp';
 
 describe('TelegramChannelCatalogListService.selectOptions', () => {
+  it('sends a compact publishing source avatar without changing posting rights', async () => {
+    const bytes = await sharp({ create: { width: 256, height: 256, channels: 3, background: '#186542' } }).png().toBuffer();
+    const avatarUrl = `data:image/png;base64,${bytes.toString('base64')}`;
+    const capabilities = { source: { sourceId: 's1', sourceType: 'BOT', displayName: 'Bot', avatarUrl, isPremium: false }, captionLengthMax: 1024, messageLengthMax: 4096, maxUploadFileSizeMb: null, supportsCustomEmoji: false, canPublishInlineButtons: true, checkedAt: null, isFallback: false };
+    const service = new TelegramChannelCatalogListService(
+      { telegramChannel: { findMany: jest.fn().mockResolvedValue([{ id: 'c1', title: 'Channel', adminLinks: [], presentationIcon: null }]) } } as never,
+      { publishingCapabilitiesForChannels: jest.fn().mockResolvedValue(new Map([['c1', capabilities]])) } as never,
+      { workspace: jest.fn().mockResolvedValue('w1') } as never,
+      { timePostsByChannelIds: jest.fn().mockResolvedValue(new Map()) } as never,
+      {} as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    const [row] = await service.selectOptions('user-1', { owned: true });
+    expect(row.canPostMessages).toBe(true);
+    expect(row.publishingCapabilities.canPublishInlineButtons).toBe(true);
+    expect(row.publishingCapabilities.source?.avatarUrl).toMatch(/^data:image\/webp;base64,/);
+    expect(row.publishingCapabilities.source?.avatarUrl?.length).toBeLessThan(avatarUrl.length);
+  });
   it('returns every active channel in one compact owned-channel query', async () => {
     const prisma = {
       telegramChannel: {

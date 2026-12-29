@@ -12,7 +12,7 @@ import { useWakeAt } from "./use-wake-at";
 
 /** One read for the whole screen: ad slots, publications and format checks of today and the next days, or of the days `skip` later. */
 export function useDayCalendar(skip = 0, selected?: string | null) {
-  const { workspace } = useAuth();
+  const { workspace, user } = useAuth();
   const timezone = useWorkspaceTimezone();
   const [now, setNow] = useState(() => new Date());
   const refreshNow = useCallback(() => setNow(new Date()), []);
@@ -32,7 +32,7 @@ export function useDayCalendar(skip = 0, selected?: string | null) {
   const { channels, settling, networks } = useChannelOrder(sold);
   // Not the board's order: that one changes when the networks arrive and would read the calendar twice.
   const channelIds = useMemo(() => sold.map((channel) => channel.id), [sold]);
-  const calendar = useDashboardCalendar(workspace?.id ?? "", channelIds, range);
+  const calendar = useDashboardCalendar(workspace?.id ?? "", channelIds, range, user?.id);
   const items = useMemo(() => (calendar.data ? calendarItems(calendar.data) : []), [calendar.data]);
   // A board left open stops offering a slot when its time comes.
   const nextSlot = useMemo(() => {

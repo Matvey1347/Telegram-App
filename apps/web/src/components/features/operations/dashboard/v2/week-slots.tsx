@@ -33,7 +33,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
   canCreate: (id: string) => boolean; onCreate: (slot: ExactSlot) => void; onClose: () => void;
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
-  const { workspace } = useAuth();
+  const { workspace, user } = useAuth();
   const { channels, timezone } = calendar;
   const { now, create, warning: missed } = useFutureSlot({ calendarNow: calendar.now, timezone, ru, onCreate });
   const [selected, setSelected] = useState(channels[0].id);
@@ -41,12 +41,15 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
   const [offset, setOffset] = useState(0);
   const days = useMemo(() => weekDays(day, offset), [day, offset]);
   const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
-  const dashboard = useDashboardCalendar(workspace?.id ?? "", [id], range);
+  const dashboard = useDashboardCalendar(workspace?.id ?? "", [id], range, user?.id);
   // Dashboard slots are ads only. Regular post times come from the channel schedule.
   const schedule = useQuery({
-    queryKey: telegramPublicationScheduleKeys.occurrences(id, range),
-    queryFn: () => telegramPublicationSchedulesApi.occurrences(id, range),
+    queryKey: [...telegramPublicationScheduleKeys.occurrences(id, range), workspace?.id ?? "", user?.id ?? ""],
+    queryFn: () => telegramPublicationSchedulesApi.occurrences(id, range, true),
     placeholderData: () => undefined,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
   const grid = useMemo(() => {
     const data = dashboard.data;

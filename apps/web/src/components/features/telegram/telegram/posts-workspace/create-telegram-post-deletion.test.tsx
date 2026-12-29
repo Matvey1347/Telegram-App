@@ -27,6 +27,7 @@ function deferred<T>() {
 }
 
 const setProgress = vi.fn();
+const invalidate = vi.fn().mockResolvedValue(undefined);
 
 function Harness() {
   const [open, setOpen] = useState(true);
@@ -37,7 +38,7 @@ function Harness() {
     setProgress,
     clearProgress: vi.fn(),
     locale: "en",
-    queryClient: { invalidateQueries: vi.fn().mockResolvedValue(undefined) },
+    queryClient: { invalidateQueries: invalidate },
     localizedApiError: (error: unknown) => (error as Error).message,
     channelId: "c1",
     channelPhotoUrl: null,
@@ -63,6 +64,7 @@ describe("post deletion (one-click, R268)", () => {
   beforeEach(() => {
     api.deleteManagedPosts.mockReset();
     setProgress.mockReset();
+    invalidate.mockClear();
   });
 
   it("closes at once, no progress toast, then exactly one success notice", async () => {
@@ -82,6 +84,9 @@ describe("post deletion (one-click, R268)", () => {
     expect(await screen.findAllByText("telegram.posts.editor.deletedCount:2")).toHaveLength(1);
     expect(screen.queryByText("common.deleted")).not.toBeInTheDocument();
     expect(api.deleteManagedPosts).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({
+      queryKey: ["telegram-publication-schedules", "calendar", "dashboard"],
+    }));
   });
 
   it("shows exactly one error notice when deletion fails", async () => {

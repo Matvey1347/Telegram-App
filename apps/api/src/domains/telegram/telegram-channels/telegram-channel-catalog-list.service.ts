@@ -5,6 +5,7 @@ import {
 } from '../../../common/pagination/pagination.utils';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
+import { promotionAvatarThumbnails, promotionAvatarUrl } from '../../../common/avatar-thumbnails';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import {
   TelegramChannelListQueryDto,
@@ -249,6 +250,10 @@ export class TelegramChannelCatalogListService {
         ),
       ]);
 
+    const avatars = await promotionAvatarThumbnails(
+      [...publishingCapabilitiesByChannel.values()].map((value) => value.source?.avatarUrl),
+    );
+
     return channels
       .map((channel) => {
         const publishingCapabilities = publishingCapabilitiesByChannel.get(
@@ -282,7 +287,13 @@ export class TelegramChannelCatalogListService {
           currentSubscribersCount: channel.currentSubscribersCount ?? undefined,
           timePosts: timePostsByChannel.get(channel.id) ?? [],
           canPostMessages: Boolean(publishingCapabilities.source),
-          publishingCapabilities,
+          publishingCapabilities: {
+            ...publishingCapabilities,
+            source: publishingCapabilities.source ? {
+              ...publishingCapabilities.source,
+              avatarUrl: promotionAvatarUrl(avatars, publishingCapabilities.source.avatarUrl),
+            } : null,
+          },
         };
       })
       .filter((channel) =>
