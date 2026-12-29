@@ -216,6 +216,9 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
       telegram,
       dto,
       external,
+      /** Only the deal and its payment, as a crash before the job leaves them. */
+      reserve: (request: CreateTelegramAdSaleCheckoutDto) =>
+        checkout.create(user.id, request),
       attempt: () => checkout.findAttempt(workspaceId, key),
       admit: (request: CreateTelegramAdSaleCheckoutDto) =>
         admission.admit(user.id, request, key),
@@ -325,6 +328,21 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
         status: 'SUCCEEDED',
         payload: null,
       });
+      expect(await f.jobRows()).toHaveLength(1);
+      expect(await f.written()).toEqual([1, 1, 1, 1]);
+      expect(f.telegram.calls).toBe(1);
+    });
+
+    it('gives a deal recorded before a crash its job, and makes the post once', async () => {
+      const f = await fixture();
+      const { id } = await f.reserve(f.dto());
+      expect(await f.written()).toEqual([1, 1, 1, 0]);
+      expect(await f.jobRows()).toEqual([]);
+
+      const { sale } = await f.admit(f.dto());
+
+      expect(sale.id).toBe(id);
+      expect(await f.ended()).toMatchObject({ status: 'SUCCEEDED' });
       expect(await f.jobRows()).toHaveLength(1);
       expect(await f.written()).toEqual([1, 1, 1, 1]);
       expect(f.telegram.calls).toBe(1);

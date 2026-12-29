@@ -110,5 +110,11 @@ it('tells a page that is out of date to refresh, and saves nothing', () => {
   const controller = Object.create(
     TelegramAdSalesController.prototype,
   ) as TelegramAdSalesController;
-  expect(() => controller.retiredCheckoutStream()).toThrow(GoneException);
+  const refused = expect.objectContaining({
+    status: 410,
+    response: expect.objectContaining({
+      code: 'AD_SALE_CHECKOUT_STREAM_RETIRED',
+    }) as unknown,
+  }) as Error;
+  expect(() => controller.retiredCheckoutStream()).toThrow(refused);
 });
