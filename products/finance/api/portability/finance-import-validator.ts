@@ -24,6 +24,7 @@ import {
 } from '@consumer-finance/api/portability/finance-import-validation';
 import { validateFinanceImportLedger } from '@consumer-finance/api/portability/finance-import-ledger-validator';
 import { validateFinanceImportRefunds } from './finance-import-refund-validator';
+import { validateFinanceRecurringRevisions } from './finance-import-recurring-revisions';
 
 const FORMAT = 'telegram-system.consumer-finance';
 const MAX_TOTAL_ROWS = 5_000;
@@ -244,8 +245,12 @@ export function validateFinanceImportDocument(
     transactionRefs,
     transactionByRef,
   });
+  let recurringRevisionCount = 0;
   data.regularPayments.forEach((row, index) => {
     const path = `data.regularPayments[${index}]`;
+    recurringRevisionCount += validateFinanceRecurringRevisions(row, path);
+    if (recurringRevisionCount > MAX_TOTAL_ROWS)
+      fail('data.regularPayments', 'Too many regular payment revisions');
     requireRef(row.accountRef, `${path}.accountRef`, accountRefs);
     requireRef(row.categoryRef, `${path}.categoryRef`, categoryRefs, true);
     text(row.name, `${path}.name`, { max: 120 });
@@ -306,6 +311,7 @@ export function validateFinanceImportDocument(
       exactKeys(occurrence, occurrencePath, [
         'scheduledFor', 'scheduledAmount', 'paidAmount', 'currency',
         'advancesSchedule', 'confirmedAt', 'futureAmountAppliedAt',
+        'configVersion',
       ]);
       if (typeof row.recurringPaymentRef !== 'string')
         fail(occurrencePath, 'A recurring payment reference is required');
@@ -321,6 +327,8 @@ export function validateFinanceImportDocument(
       if (occurrence.futureAmountAppliedAt === undefined)
         fail(`${occurrencePath}.futureAmountAppliedAt`, 'Expected a date/time or null');
       instant(occurrence.futureAmountAppliedAt, `${occurrencePath}.futureAmountAppliedAt`, true);
+      if (occurrence.configVersion != null && (!Number.isInteger(occurrence.configVersion) || Number(occurrence.configVersion) < 1 || Number(occurrence.configVersion) > 2147483647))
+        fail(`${occurrencePath}.configVersion`, 'Expected a positive integer version');
     }
     requireRef(
       row.recurringPaymentRef,
