@@ -54,8 +54,8 @@ export type CrossPromotionScheduleJobPorts = {
           Awaited<
             ReturnType<CrossPromotionPlanPlacementStore['schedulingState']>
           >,
-          'dto'
-        > & { dto: CreateCrossPromotionPlanDto }
+          'dto' | 'deferredOwnOnly'
+        > & { dto: CreateCrossPromotionPlanDto; deferredOwnOnly?: boolean }
       >;
     };
   /** Rejects with an HTTP error when the plan can no longer be scheduled. */
@@ -214,6 +214,11 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
       });
     if (!state)
       return { status: 'FAILED', errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND' };
+    if (state.deferredOwnOnly === false)
+      return {
+        status: 'FAILED',
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+      };
     if (state.status === 'RESCHEDULING')
       throw new Error('Cross-promotion plan is temporarily being changed');
     if (!['DRAFT', 'SCHEDULED', 'ACTIVE'].includes(state.status))
@@ -226,8 +231,21 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
     try {
       const activated = await store.activateDebtOnly(job.workspaceId, planId);
       if (!activated) {
-        const current = await store.schedulingState(job.workspaceId, planId);
-        if (['RESCHEDULING', 'SCHEDULED', 'ACTIVE'].includes(current.status))
+        const current = await store
+          .schedulingState(job.workspaceId, planId)
+          .catch((error: unknown) => {
+            if (error instanceof NotFoundException) return null;
+            throw error;
+          });
+        if (!current)
+          return {
+            status: 'FAILED',
+            errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND',
+          };
+        if (
+          current.deferredOwnOnly !== false &&
+          ['RESCHEDULING', 'SCHEDULED', 'ACTIVE'].includes(current.status)
+        )
           throw new Error('Cross-promotion plan changed during activation');
       }
       return activated
@@ -237,11 +255,6 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
             errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
           };
     } catch (error) {
-      if (error instanceof NotFoundException)
-        return {
-          status: 'FAILED',
-          errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND',
-        };
       if (!(error instanceof HttpException) || error.getStatus() >= 500)
         throw error;
       const { code } = structuredErrorPayload(

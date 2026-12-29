@@ -215,3 +215,28 @@ it('reports a plan deleted between reads as not found', async () => {
     errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND',
   });
 });
+
+it('reports a missing channel during activation as invalid rather than a missing plan', async () => {
+  const { run, store } = setup();
+  store.activateDebtOnly.mockRejectedValue(
+    new NotFoundException('channel missing'),
+  );
+  await expect(run()).resolves.toEqual({
+    status: 'FAILED',
+    errorCode: 'CROSS_PROMOTION_PLAN_INVALID',
+  });
+});
+
+it('does not retry or occupy an ordinary started plan after a refused zero-step job', async () => {
+  const { run, store, posts } = setup('ACTIVE');
+  store.schedulingState.mockResolvedValueOnce({
+    status: 'ACTIVE',
+    deferredOwnOnly: false,
+  });
+  store.activateDebtOnly.mockResolvedValue(false);
+  await expect(run()).resolves.toEqual({
+    status: 'FAILED',
+    errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+  });
+  expect(posts.createManagedPost).not.toHaveBeenCalled();
+});
