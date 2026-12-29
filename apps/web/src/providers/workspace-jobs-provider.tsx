@@ -109,6 +109,17 @@ export function WorkspaceJobsProvider({ children }: PropsWithChildren) {
     queryFn: async ({ signal }) => {
       const jobs = await workspaceJobsApi.active(signal);
       jobs.forEach(adopt);
+      // Keep following restored jobs until their own outcome is handled: a
+      // different tab may acknowledge one before this list is read again.
+      setAdmitted((current) => ({
+        scope,
+        ids: [
+          ...new Set([
+            ...(current.scope === scope ? current.ids : []),
+            ...jobs.map((job) => job.id),
+          ]),
+        ],
+      }));
       return jobs.map((job) => job.id);
     },
     enabled: Boolean(scope) && visible,
