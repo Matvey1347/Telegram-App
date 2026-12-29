@@ -40,6 +40,8 @@ export type ResolvedStoredTelegramChannel = {
 };
 
 export type TelegramScheduledMessage = {
+  /** Telegram service events are not user-post publications. */
+  isService?: boolean;
   cancellationIdentity?: string;
   cancellationContentIdentity?: string;
   cancellationPayload?: string;
