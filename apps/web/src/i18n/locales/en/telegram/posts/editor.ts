@@ -144,7 +144,6 @@ const messages = {
   "telegram.posts.editor.restoreError": "Could not restore post backup.",
   "telegram.posts.editor.returnDraftError": "Could not return post to draft.",
   "telegram.posts.editor.deleted": '"{title}" deleted.',
-  "telegram.posts.editor.deletedCount": "{count} posts deleted.",
   "telegram.posts.editor.deleteResultShort":
     "{successful} deleted, {failed} failed.",
   "telegram.posts.editor.deleteError": "Could not delete posts.",

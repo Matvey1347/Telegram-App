@@ -36,7 +36,6 @@ const messages = {
   "telegram.posts.import.deleting": "Удаляем выбранные публикации и группы…",
   "telegram.posts.import.postsDeleted": "Публикации удалены. Удаляем группы…",
   "telegram.posts.import.deletingGroups": "Удаляем группы…",
-  "telegram.posts.import.deletedItems": "Удалено элементов: {count}.",
   "telegram.posts.import.deleteError": "Не удалось удалить содержимое канала.",
   "telegram.posts.import.unknownIds": "Неизвестные ID в этом канале: {ids}",
   "telegram.posts.import.postsToDelete": "Публикации для удаления · {count}",

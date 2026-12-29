@@ -1,9 +1,11 @@
 "use client";
 
+import { useLayoutEffect, useRef } from "react";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { type TelegramManagedPost, telegramChannelsApi } from "@/lib/api";
 import { telegramPostKeys } from "@/lib/query-keys";
 import { invalidateManagedPostScheduleReads } from "../managed-post-cache";
+import { usePostsDeleteJob } from "../use-posts-delete-job";
 import type { useTelegramWorkspaceView } from "./use-telegram-workspace-view";
 import type { TelegramPostWorkspaceProps } from "./telegram-post-workspace-model";
 import type { useTelegramPostEditorState } from "./use-telegram-post-editor-state";
@@ -23,7 +25,7 @@ type Input = Pick<
   > &
   Pick<
     ReturnType<typeof useTelegramPostEditorState>,
-    "editing" | "setSelectedPostIds"
+    "editing" | "selectedPostIds" | "setSelectedPostIds"
   > &
   Pick<ReturnType<typeof useTelegramPostSelection>, "reset">;
 
@@ -35,13 +37,39 @@ export function createTelegramPostDeletion(input: Input) {
     localizedApiError,
     channelId,
     channelPhotoUrl,
-    onPostSelect,
-    editing,
     setSelectedPostIds,
-    reset,
   } = input;
 
   const modalAction = useModalAction();
+  const deleteByJob = usePostsDeleteJob(channelId);
+  // A job ends minutes later: another post may be open and others selected.
+  const latest = useRef(input);
+  useLayoutEffect(() => {
+    latest.current = input;
+  });
+  const forget = (deleted: Set<string>) => {
+    const { editing, selectedPostIds, reset, onPostSelect } = latest.current;
+    if (editing?.id && deleted.has(editing.id)) {
+      reset();
+      onPostSelect(null);
+    }
+    // After `reset`, which clears the selection too.
+    setSelectedPostIds(selectedPostIds.filter((id) => !deleted.has(id)));
+  };
+
+  /** Several posts take minutes: the server goes on without the page. */
+  const deleteSeveral = async (postIds: string[]) => {
+    try {
+      await deleteByJob({ postIds }, forget);
+    } catch (error) {
+      pushToast(
+        localizedApiError(error, t("telegram.posts.editor.deleteError")),
+        "error",
+      );
+    }
+    // The shared job layer tells the outcome.
+    return false;
+  };
 
   /**
    * One-click delete (R268): the modal closes at once. Success and failure
@@ -54,6 +82,8 @@ export function createTelegramPostDeletion(input: Input) {
       pushToast(t("telegram.posts.editor.readOnlyDelete"), "info");
       return false;
     }
+    if (targetPosts.length > 1)
+      return await deleteSeveral(targetPosts.map((post) => post.id));
     return await modalAction.run(
       async () => {
         const result = await telegramChannelsApi.deleteManagedPosts(
@@ -72,13 +102,7 @@ export function createTelegramPostDeletion(input: Input) {
             .filter((item) => item.success)
             .map((item) => item.postId),
         );
-        if (editing?.id && deletedPostIds.has(editing.id)) {
-          reset();
-          onPostSelect(null);
-        }
-        setSelectedPostIds((current) =>
-          current.filter((id) => !deletedPostIds.has(id)),
-        );
+        forget(deletedPostIds);
         await Promise.all([
           queryClient.invalidateQueries({
             queryKey: telegramPostKeys.managedLists(channelId),
@@ -98,13 +122,9 @@ export function createTelegramPostDeletion(input: Input) {
                 successful: result.successCount,
                 failed: result.failedCount,
               })
-            : targetPosts.length === 1
-              ? t("telegram.posts.editor.deleted", {
-                  title: targetPosts[0].title,
-                })
-              : t("telegram.posts.editor.deletedCount", {
-                  count: result.successCount,
-                }),
+            : t("telegram.posts.editor.deleted", {
+                title: targetPosts[0].title,
+              }),
         errorMessage: (error) =>
           localizedApiError(error, t("telegram.posts.editor.deleteError")),
       },

@@ -135,7 +135,6 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         scoped(TelegramChannelsService, (a) => ({
           scheduleManagedPost: spy('schedule', () => a),
           scheduleManagedPostForUser: spy('schedule', () => a),
-          publishPostGroup: spy('publishAll', () => a),
         })),
         scoped(TelegramPostCalendarPlannerService, (a) => ({
           apply: spy('apply', () => a),
@@ -258,6 +257,9 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
     ['c1/managed-posts/schedule-batch-stream', 'SCHEDULE_BATCH'],
     ['post-groups/g1/schedule-sequence', 'SCHEDULE_SEQUENCE'],
     ['post-groups/g1/schedule-sequence-stream', 'SCHEDULE_SEQUENCE'],
+    ['post-groups/g1/publish-all', 'GROUP_ACTION'],
+    ['post-groups/g1/reset-drafts-stream', 'GROUP_ACTION'],
+    ['c1/managed-posts/delete-batch-stream', 'DELETE_STREAM'],
     ['c1/managed-posts/reschedule-all', 'RESCHEDULE'],
     ['c1/managed-posts/reschedule-all-stream', 'RESCHEDULE'],
   ])(
@@ -271,15 +273,6 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       expect(calls).toEqual([]);
     },
   );
-
-  it('publish-all requires posts.publish', async () => {
-    const url = '/telegram-channels/post-groups/g1/publish-all';
-    await post(url, 'scheduler').expect(403);
-    expect(calls).toEqual([]);
-    const res = await post(url, 'publisher');
-    expect(res.status).toBeLessThan(300);
-    expect(calls).toEqual(['publishAll']);
-  });
 
   it.each([
     ['post-groups/g1/publish-jobs', 'publisher', 'publishGroup'],
