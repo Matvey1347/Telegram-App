@@ -110,7 +110,7 @@ export async function cancelAdSaleNativePosts(
   const isPast = (post: CancellablePost) =>
     !!post.scheduledAt && post.scheduledAt.getTime() <= now();
   const deletedPast = new Set<string>();
-  // Reconcile past schedules first (read-only), so a blocked deletion cannot
+  // Reconcile past schedules first, so a blocked deletion cannot
   // leave other future placements already cancelled in Telegram.
   for (const post of selected.values()) {
     if (!isPast(post)) continue;
@@ -148,6 +148,12 @@ export async function cancelAdSaleNativePosts(
   for (const post of selected.values()) {
     if (deletedPast.has(post.id)) continue;
     try {
+      if (!isPast(post)) {
+        const previous = await publication
+          .settleNativeCancellation(workspaceId, post.id)
+          .catch(() => 'UNKNOWN' as const);
+        if (previous === 'DELETED') continue;
+      }
       let claim: string | void;
       try {
         claim = await publication.cancelScheduledManagedPost(workspaceId, post);
@@ -162,7 +168,7 @@ export async function cancelAdSaleNativePosts(
           )
           .catch(() => 'UNKNOWN' as const);
         if (outcome === 'DELETED') continue;
-        if (outcome !== 'REMOVED' && outcome !== 'STANDS') throw error;
+        if (outcome !== 'REMOVED') throw error;
         claim = await publication.cancelScheduledManagedPost(workspaceId, post);
       }
       if (claim) claims.set(post.id, claim);

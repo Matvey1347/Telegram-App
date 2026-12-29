@@ -1207,7 +1207,7 @@ describe('TelegramAdSalesService', () => {
     });
   });
 
-  it.each(['REMOVED', 'STANDS'] as const)('finishes an interrupted native cancellation when settlement says %s', async (outcome) => {
+  it.each(['REMOVED', 'STANDS'] as const)('handles a failed cancellation when settlement says %s', async (outcome) => {
     const { service, prisma, telegramChannelsService } = createFinancialReviewService();
     prisma.telegramAdSale.findFirst.mockResolvedValue(makeSale({
       advertiserId: null,
@@ -1224,9 +1224,15 @@ describe('TelegramAdSalesService', () => {
       .mockResolvedValueOnce('native-cancel-acked:fixture');
     telegramChannelsService.settleNativeCancellation.mockResolvedValue(outcome);
 
-    await expect(service.deleteSale('user-1', 'sale-1')).resolves.toMatchObject({ id: 'sale-1' });
+    if (outcome === 'REMOVED') {
+      await expect(service.deleteSale('user-1', 'sale-1')).resolves.toMatchObject({ id: 'sale-1' });
+      expect(prisma.telegramAdSale.delete).toHaveBeenCalled();
+    } else {
+      await expect(service.deleteSale('user-1', 'sale-1')).rejects.toMatchObject({ status: 409 });
+      expect(telegramChannelsService.cancelScheduledManagedPost).toHaveBeenCalledTimes(1);
+      expect(prisma.telegramAdSale.delete).not.toHaveBeenCalled();
+    }
     expect(telegramChannelsService.settleNativeCancellation).toHaveBeenCalledWith('ws-1', 'managed-post-1', undefined);
-    expect(prisma.telegramAdSale.delete).toHaveBeenCalled();
   });
 
   it('consumes the native cancellation acknowledgement before deleting a sale', async () => {

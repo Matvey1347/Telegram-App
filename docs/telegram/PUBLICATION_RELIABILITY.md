@@ -874,4 +874,4 @@ and `telegram-managed-post-cancellation-outcome.spec.ts`.
 Deleting a sale also settles an interrupted native cancellation before retrying it.
 An unconfirmed outcome keeps the sale and returns 409. An acknowledged cancellation
 can be consumed even after the scheduled time; an unacknowledged past schedule
-still requires the ordinary publication reconciliation.
+remains blocked until its outcome is established.

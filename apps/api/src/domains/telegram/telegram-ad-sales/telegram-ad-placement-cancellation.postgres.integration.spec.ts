@@ -528,6 +528,22 @@ integration('Cancelling a placement with PostgreSQL', () => {
     ).toBeNull();
   });
 
+  it('deletes a sale when Telegram removed the schedule but its reply was lost', async () => {
+    const post = await createPost();
+    const placement = await createPlacement(post.id);
+    const t = setup(post);
+    t.remote.deleteScheduledPost = async (params) => {
+      await t.remote.remove(params);
+      throw new Error('Lost reply');
+    };
+    await expect(
+      deleteSale(t.operations, userId, placement.telegramAdSaleId),
+    ).resolves.toMatchObject({ id: placement.telegramAdSaleId });
+    expect(
+      await db.telegramManagedPost.findUnique({ where: { id: post.id } }),
+    ).toBeNull();
+  });
+
   it('finishes a cancellation whose process died after the post was deleted', async () => {
     const post = await createPost();
     const placement = await createPlacement(post.id);
