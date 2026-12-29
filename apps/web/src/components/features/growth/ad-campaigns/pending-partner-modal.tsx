@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { AddCrossPromotionPendingPublicationPayload, CrossPromotionPendingPlacement, CrossPromotionPlan } from "@telegram-system/shared";
 import { hasPost } from "@/components/features/telegram/post-choice/post-value";
 import { Button, Modal, Select } from "@/components/ui/v2/primitives";
+import { channelOptionIcon } from "@/components/ui/option-icon";
 import { promosApi, type TelegramChannel } from "@/lib/api";
 import { useTelegramInviteLinkOptions } from "@/lib/features/telegram/use-telegram-invite-link-options";
 import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
@@ -48,7 +49,7 @@ export function PendingPartnerModal({ plan, pending, channels, onClose, onSubmit
     <p className="mb-3 text-sm text-neutral-300">{tx("Choose the promo and invite link the partner will publish.")}</p>
     {pending.targetChannelId ? <p className="mb-3 text-sm">{pending.channelTitles?.[channelId] ?? channels.find((item) => item.id === channelId)?.title ?? tx("Channel {id}", { id: channelId })}</p>
       : <Select aria-label={tx("Choose a channel")} value={channelId} onChange={(event) => { setChannelId(event.target.value); setPromoId(""); setLinkId(""); }}>
-        <option value="" hidden>{tx("Choose a channel")}</option>{channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.title}</option>)}
+        <option value="" hidden>{tx("Choose a channel")}</option>{channels.map((channel) => <option key={channel.id} value={channel.id} {...channelOptionIcon(channel)}>{channel.title}</option>)}
       </Select>}
     <div className="mt-3"><PromoPicker ariaLabel={tx("Choose a promo")} placeholder={tx("Choose a promo")} disabled={!channelId || choices.isLoading || choices.isPlaceholderData} value={promoId} onChange={setPromoId} promos={activePromos} /></div>
     <div className="mt-3"><Select aria-label={tx("Choose an invite link")} disabled={!channelId || links.loading} value={linkId} onChange={(event) => setLinkId(event.target.value)}>

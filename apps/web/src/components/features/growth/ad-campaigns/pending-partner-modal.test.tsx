@@ -108,11 +108,11 @@ it("does not offer another channel's cached promos while the selected channel is
   renderWithI18n(<QueryClientProvider client={client}><PendingPartnerModal plan={{ title: "VP" } as CrossPromotionPlan} pending={pending} channels={channels} onClose={vi.fn()} onSubmit={vi.fn()} /></QueryClientProvider>);
   try {
     await userEvent.click(screen.getByRole("button", { name: "Choose a channel" }));
-    await userEvent.click(screen.getByRole("option", { name: "First channel" }));
+    await userEvent.click(screen.getByRole("option", { name: /First channel/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Choose a promo" })).toBeEnabled());
     onlineManager.setOnline(false);
     await userEvent.click(screen.getByRole("button", { name: "Choose a channel" }));
-    await userEvent.click(screen.getByRole("option", { name: "Second channel" }));
+    await userEvent.click(screen.getByRole("option", { name: /Second channel/ }));
     expect(screen.getByRole("button", { name: "Choose a promo" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Choose an invite link" }));
     expect(screen.queryByRole("option", { name: /Tracking link/ })).not.toBeInTheDocument();
