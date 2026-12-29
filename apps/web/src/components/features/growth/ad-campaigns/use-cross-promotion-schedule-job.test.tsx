@@ -8,6 +8,7 @@ import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-pl
 import {
   useCrossPromotionRescheduleJob,
   useCrossPromotionPublishNowJob,
+  useCrossPromotionRemovalJob,
   useCrossPromotionResumeJob,
   useCrossPromotionScheduleJob,
 } from "./use-cross-promotion-schedule-job";
@@ -234,6 +235,21 @@ describe("useCrossPromotionResumeJob", () => {
     const [refusedKey, nextKey] = keys(resumeJob);
     expect(nextKey).not.toBe(refusedKey);
     expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-2" });
+  });
+});
+
+describe("useCrossPromotionRemovalJob", () => {
+  it("hands the deletion to the shared job layer", async () => {
+    track.mockReset();
+    const removeJob = vi
+      .spyOn(crossPromotionPlansApi, "removeJob")
+      .mockResolvedValue(admitted("job-9"));
+    const { result } = renderHook(() => useCrossPromotionRemovalJob());
+
+    await expect(result.current("plan-1")).resolves.toEqual({ id: "job-9" });
+
+    expect(removeJob).toHaveBeenCalledExactlyOnceWith("plan-1");
+    expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-9" });
   });
 });
 

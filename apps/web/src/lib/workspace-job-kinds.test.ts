@@ -25,6 +25,7 @@ describe("workspaceJobKinds", () => {
   it.each([
     "cross_promotion.reschedule",
     "cross_promotion.reschedule_publish_now",
+    "cross_promotion.remove",
   ] as const)("refreshes after %s what a scheduled promotion refreshes", (kind) => {
     const keys = workspaceJobKinds[kind]?.refresh({} as WorkspaceJob) ?? [];
     expect(keys).toEqual(

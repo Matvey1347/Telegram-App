@@ -15,6 +15,8 @@ import { CrossPromotionPublicationPostResolverService } from './cross-promotion-
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
 import { CrossPromotionPublicationUpdateJob } from './cross-promotion-publication-update-job';
+import { CrossPromotionRemovalAdmissionService } from './cross-promotion-removal-admission.service';
+import { CrossPromotionRemovalJob } from './cross-promotion-removal-job';
 import { CrossPromotionRescheduleJob } from './cross-promotion-reschedule-job';
 import { CrossPromotionScheduleJob } from './cross-promotion-schedule-job';
 import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-jobs.module';
@@ -44,6 +46,8 @@ import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-j
     CrossPromotionScheduleJob,
     CrossPromotionRescheduleJob,
     CrossPromotionPublicationUpdateJob,
+    CrossPromotionRemovalAdmissionService,
+    CrossPromotionRemovalJob,
   ],
   exports: [CrossPromotionPlanLifecycleService],
 })

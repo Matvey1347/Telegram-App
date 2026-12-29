@@ -20,13 +20,15 @@ import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-sche
 import { CrossPromotionPlansController } from './cross-promotion-plans.controller';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
+import { CrossPromotionRemovalAdmissionService } from './cross-promotion-removal-admission.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
 
 describe('VP scheduling HTTP permissions', () => {
   let app: INestApplication;
   let role: 'owner' | 'allowed' | 'restricted' | 'own' | 'scheduler' =
     'restricted';
-  let planOwner = 'user';
+  let planOwner: string | null = 'user';
+  const finishedRemoval = jest.fn().mockResolvedValue(null);
   const remove = jest.fn().mockResolvedValue({ removed: true });
   const folderCreate = jest.fn().mockResolvedValue({ id: 'folder' });
   const folderCancel = jest.fn().mockResolvedValue({ cancelled: true });
@@ -82,8 +84,11 @@ describe('VP scheduling HTTP permissions', () => {
           useValue: {
             workspaceMember: { findFirst },
             crossPromotionPlan: {
-              findFirst: jest.fn(() => ({ createdByUserId: planOwner })),
+              findFirst: jest.fn(
+                () => planOwner && { createdByUserId: planOwner },
+              ),
             },
+            workspaceJob: { findFirst: finishedRemoval },
             mutualPromotionFolder: {
               findFirst: jest.fn(() => ({ createdByUserId: planOwner })),
             },
@@ -91,7 +96,8 @@ describe('VP scheduling HTTP permissions', () => {
         },
         { provide: RequestContextService, useValue: { set: jest.fn() } },
         { provide: CrossPromotionPlansService, useValue: {} },
-        { provide: CrossPromotionPlanSchedulingService, useValue: { remove } },
+        { provide: CrossPromotionPlanSchedulingService, useValue: {} },
+        { provide: CrossPromotionRemovalAdmissionService, useValue: { remove } },
         { provide: StreamResponseService, useValue: {} },
         { provide: CrossPromotionPlanBotNotificationService, useValue: {} },
         { provide: CrossPromotionPlanDraftService, useValue: {} },
@@ -191,7 +197,7 @@ describe('VP scheduling HTTP permissions', () => {
     await http
       .delete('/cross-promotion-plans/plan-1')
       .set('x-workspace-id', 'w1')
-      .expect(200);
+      .expect(202);
     expect(remove).toHaveBeenCalledTimes(1);
     planOwner = 'another';
     await http
@@ -199,6 +205,27 @@ describe('VP scheduling HTTP permissions', () => {
       .set('x-workspace-id', 'w1')
       .expect(403);
     expect(remove).toHaveBeenCalledTimes(1);
+    planOwner = 'user';
+  });
+  it('lets the author repeat a finished removal, and nobody else', async () => {
+    role = 'own';
+    planOwner = null;
+    const repeat = () =>
+      request(app.getHttpServer() as Parameters<typeof request>[0])
+        .delete('/cross-promotion-plans/plan-1')
+        .set('x-workspace-id', 'w1');
+    await repeat().expect(403);
+    finishedRemoval.mockResolvedValueOnce({ id: 'job-1' });
+    await repeat().expect(202);
+    expect(finishedRemoval).toHaveBeenLastCalledWith({
+      where: expect.objectContaining({
+        workspaceId: 'w1',
+        actorUserId: 'user',
+        subjectId: 'plan-1',
+        status: 'SUCCEEDED',
+      }) as object,
+      select: { id: true },
+    });
     planOwner = 'user';
   });
   it('protects folder creation, activation and cancellation at the HTTP boundary', async () => {

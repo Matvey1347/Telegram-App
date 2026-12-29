@@ -201,10 +201,13 @@ export const crossPromotionPlansApi = {
   rename: async (id: string, title: string) =>
     (await api.patch<CrossPromotionPlan>(`${basePath}/${id}/title`, { title }))
       .data,
-  remove: async (id: string, silent = false): Promise<{ id: string }> =>
+  /** Starts the job that removes the posts from Telegram, then the plan. */
+  removeJob: async (id: string) =>
     (
-      await api.delete<{ id: string }>(`${basePath}/${id}`, {
-        feedback: silent ? { mode: "silent" } : undefined,
-      } as never)
+      await api.delete<WorkspaceJobAdmission>(
+        `${basePath}/${id}`,
+        // Accepted is not done: the job's toast reports the outcome.
+        withFeedback({ feedback: { mode: "silent" } }),
+      )
     ).data,
 };
