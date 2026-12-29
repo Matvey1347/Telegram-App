@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import type { WorkspaceJobAdmission } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
@@ -7,6 +7,7 @@ import type { TelegramUnifiedImportDto } from './telegram-unified-import.dto';
 import {
   importPayload,
   UNIFIED_IMPORT_KIND,
+  type UnifiedImportPayload,
   unifiedImportRows,
 } from './telegram-unified-import-job';
 import {
@@ -62,5 +63,29 @@ export class TelegramUnifiedImportAdmissionService {
       phase: 'SAVING',
       deadlineAt: times.length ? new Date(Math.min(...times)) : null,
     });
+  }
+
+  /** The file of a finished job, with the rows that are done marked in it. */
+  async outcome(
+    userId: string,
+    channelId: string,
+    jobId: string,
+  ): Promise<UnifiedImportPayload> {
+    const job = await this.prisma.workspaceJob.findFirst({
+      where: {
+        id: jobId,
+        workspaceId: await this.workspace.resolveWorkspaceIdForUser(userId),
+        kind: UNIFIED_IMPORT_KIND,
+        subjectId: channelId,
+        finishedAt: { not: null },
+      },
+      select: { result: true },
+    });
+    if (!job?.result)
+      throw new NotFoundException({
+        code: 'WORKSPACE_JOB_NOT_FOUND',
+        message: 'Job not found',
+      });
+    return job.result as unknown as UnifiedImportPayload;
   }
 }

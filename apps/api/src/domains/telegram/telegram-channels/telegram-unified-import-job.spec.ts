@@ -125,6 +125,22 @@ function setup() {
 }
 
 describe('TelegramUnifiedImportJob', () => {
+  it('leaves the file with the marks of its last run', async () => {
+    const register = jest.fn();
+    new TelegramUnifiedImportJob(
+      { register } as never,
+      {} as never,
+    ).onModuleInit();
+    const { result } = register.mock.calls[0][0] as {
+      result: (job: { payload: unknown }) => Promise<unknown>;
+    };
+    const h = setup();
+    await h.run();
+    expect(await result({ payload: h.row.payload })).toMatchObject({
+      manifest: { groups: [{ ref: 'g', imported: true }] },
+    });
+  });
+
   it('carries out every row and reports each one', async () => {
     const h = setup();
     expect(await h.run()).toEqual({ status: 'SUCCEEDED' });
@@ -182,6 +198,17 @@ describe('TelegramUnifiedImportJob', () => {
     expect(h.calls.remove).toHaveBeenCalledTimes(1);
   });
 
+  it('makes no post whose hypothesis was not created', async () => {
+    const h = setup();
+    h.calls.hypothesis.mockImplementationOnce(() =>
+      Promise.reject(new Error('refused')),
+    );
+    await h.run();
+    expect(h.calls.post.mock.calls.map(([, , dto]) => dto.title)).toEqual([
+      'Two',
+    ]);
+  });
+
   it('touches nothing when the author lost a right the file needs', async () => {
     const h = setup();
     const result = await h.run({
@@ -201,6 +228,7 @@ describe('TelegramUnifiedImportAdmissionService', () => {
       findReplay: jest.fn().mockResolvedValue(replay),
       admit: jest.fn().mockResolvedValue({ job: { id: 'j1' } }),
     };
+    const findFirst = jest.fn().mockResolvedValue(null);
     const imports = {
       prepare: jest.fn().mockResolvedValue({ manifest: manifest() }),
     };
@@ -209,12 +237,13 @@ describe('TelegramUnifiedImportAdmissionService', () => {
         telegramChannel: {
           findFirstOrThrow: () => Promise.resolve({ title: 'Channel' }),
         },
+        workspaceJob: { findFirst },
       } as never,
       { resolveWorkspaceIdForUser: () => Promise.resolve('w1') } as never,
       imports as never,
       jobs as never,
     );
-    return { service, jobs, imports };
+    return { service, jobs, imports, findFirst };
   };
 
   it('counts every row and names the nearest publication', async () => {
@@ -239,5 +268,26 @@ describe('TelegramUnifiedImportAdmissionService', () => {
     ).toBe(replay);
     expect(imports.prepare).not.toHaveBeenCalled();
     expect(jobs.admit).not.toHaveBeenCalled();
+  });
+
+  it('returns the marked file only of this channel and workspace', async () => {
+    const { service, findFirst } = make();
+    await expect(service.outcome('u1', 'c1', 'j1')).rejects.toThrow(
+      NotFoundException,
+    );
+    findFirst.mockResolvedValue({ result: { manifest: manifest() } });
+    expect(await service.outcome('u1', 'c1', 'j1')).toEqual({
+      manifest: manifest(),
+    });
+    expect(findFirst).toHaveBeenLastCalledWith({
+      where: {
+        id: 'j1',
+        workspaceId: 'w1',
+        kind: 'posts.unified_import',
+        subjectId: 'c1',
+        finishedAt: { not: null },
+      },
+      select: { result: true },
+    });
   });
 });

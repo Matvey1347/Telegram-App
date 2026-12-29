@@ -76,6 +76,10 @@ export class TelegramUnifiedImportJob implements OnModuleInit {
           job,
           action === 'view' ? 'posts.view' : 'posts.create',
         ),
+      // The file with its marks outlives the payload: a person corrects the
+      // rows that failed and imports the rest of the same file.
+      result: ({ payload }) =>
+        Promise.resolve(importPayload((payload as UnifiedImportPayload).manifest)),
       run: async (context) => {
         const { workspaceId, actorUserId } = context.job;
         // Request-scoped: injecting them would keep this job unregistered.

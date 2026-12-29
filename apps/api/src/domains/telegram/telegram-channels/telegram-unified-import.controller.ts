@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   Headers,
   HttpCode,
   Param,
@@ -53,6 +54,16 @@ export class TelegramUnifiedImportController {
     for (const permission of unifiedImportPermissions(dto))
       await this.authorization.require(user.sub, permission);
     return this.admission.admit(user.sub, channelId, dto, manifestHash, key);
+  }
+
+  @Get('results/:jobId')
+  async outcome(
+    @CurrentUser() user: JwtUser,
+    @Param('channelId') channelId: string,
+    @Param('jobId') jobId: string,
+  ) {
+    await this.authorization.require(user.sub, 'posts.view');
+    return this.admission.outcome(user.sub, channelId, jobId);
   }
 
   @Post('apply-stream')

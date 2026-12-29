@@ -367,7 +367,11 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
     let saved = false;
     if (status) {
       const failures = result?.failures ?? [];
-      const steps = await finalResult(this.registry, row, answered);
+      const steps = await finalResult(
+        this.registry,
+        { ...row, payload: session.payload },
+        answered,
+      );
       const finishedAt = new Date();
       saved = await session.release({
         status,
@@ -395,7 +399,11 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
           : // A planned stop of the process is not a failed attempt.
             { status: 'QUEUED', attemptCount: { decrement: 1 } },
       );
-      if (retryAt) await this.cancelWaiting(row);
+      if (retryAt)
+        await this.cancelWaiting({
+          ...row,
+          payload: session.payload as Prisma.JsonValue,
+        });
     }
     const outcome = saved ? (status ?? 'REQUEUED') : 'LEASE_LOST';
     this.logger.log(

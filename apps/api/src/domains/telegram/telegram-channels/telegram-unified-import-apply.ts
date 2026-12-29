@@ -262,15 +262,17 @@ export async function applyUnifiedImportRows(
   for (const row of manifest.posts ?? []) {
     const about = entity('posts', row, row.title ?? row.id ?? row.ref);
     if (row.imported) link(row);
-    const setHypotheses = () =>
-      hypotheses.setPostHypotheses(userId, channelId, row.id!, {
-        hypothesisIds: row.hypothesisRefs!.map((ref) =>
-          resolveRef(ref, 'Hypothesis'),
-        ),
-      });
     await step(row, about, async () => {
       if (row.action === 'DELETE')
         return remove(() => moves.deleteManagedPost(userId, channelId, row.id!));
+      // Resolved first: a missing one must not leave a post behind.
+      const hypothesisIds = row.hypothesisRefs?.map((ref) =>
+        resolveRef(ref, 'Hypothesis'),
+      );
+      const setHypotheses = () =>
+        hypotheses.setPostHypotheses(userId, channelId, row.id!, {
+          hypothesisIds: hypothesisIds!,
+        });
       const values = {
         icon: row.icon,
         text: row.text ?? undefined,
@@ -290,7 +292,7 @@ export async function applyUnifiedImportRows(
         );
         row.id = value.id;
         link(row);
-        if (row.hypothesisRefs?.length) await setHypotheses();
+        if (hypothesisIds?.length) await setHypotheses();
         return 'created';
       }
       await history.updateManagedPost(
@@ -303,7 +305,7 @@ export async function applyUnifiedImportRows(
           : []),
       );
       link(row);
-      if (row.hypothesisRefs) await setHypotheses();
+      if (hypothesisIds) await setHypotheses();
       return 'updated';
     });
   }

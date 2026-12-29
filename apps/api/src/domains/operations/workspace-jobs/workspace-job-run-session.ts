@@ -69,6 +69,11 @@ export class WorkspaceJobRunSession {
     return this.failed;
   }
 
+  /** The payload as the handler left it. */
+  get payload(): unknown {
+    return this.kept ? this.kept.payload : this.row.payload;
+  }
+
   /**
    * A checkpoint was passed and no progress reported since: a remote call
    * may have happened, with an outcome nobody recorded.
