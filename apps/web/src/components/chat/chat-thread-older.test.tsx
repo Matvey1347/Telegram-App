@@ -226,6 +226,8 @@ it("keeps the reader on the same message when a picture above it finishes loadin
   Object.assign(tops, { m2: 680, m3: 1230 });
   Object.defineProperty(history, "scrollHeight", { value: 1800, configurable: true });
   history.scrollTop = 1500;
+  // That cut may be reported as a scroll before the resize is.
+  fireEvent.scroll(history);
   resize(list);
   expect(history.scrollTop).toBe(1500);
 });

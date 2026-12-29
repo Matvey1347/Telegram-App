@@ -11,6 +11,8 @@ const UP_KEYS = ["ArrowUp", "PageUp", "Home"];
 const place = (element: HTMLElement, node: HTMLElement) =>
   node.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
 
+const atEnd = (element: HTMLElement) => element.scrollTop >= element.scrollHeight - element.clientHeight - 1;
+
 /**
  * Loads older messages when a person scrolls up to the beginning of the thread.
  *
@@ -71,16 +73,15 @@ export function useOlderOnScroll({ enabled, element: ref, nearBottom, hasOlder, 
   const first = useRef({ threadId, id: "", top: 0 });
   const added = useRef(0);
   const places = useRef<{ node: HTMLElement; top: number }[]>([]);
+  const height = useRef(0);
   /** Moves the thread by as much as the first message in view has moved since its place was saved. */
   const hold = useCallback((element: HTMLElement) => {
     // When the thread gets shorter at its end, the browser cuts the scroll before we look.
-    const cut = element.scrollTop >= element.scrollHeight - element.clientHeight - 1;
-    const from = cut ? Math.max(element.scrollTop, lastTop.current) : element.scrollTop;
+    const from = atEnd(element) ? Math.max(element.scrollTop, lastTop.current) : element.scrollTop;
     const saved = places.current.filter((item) => item.node.isConnected);
     const seen = saved.find((item) => item.top >= from) ?? saved.at(-1);
     const moved = seen ? place(element, seen.node) - seen.top : 0;
-    if (!moved) return;
-    element.scrollTop = from + moved;
+    if (moved) element.scrollTop = from + moved;
     lastTop.current = element.scrollTop;
   }, []);
   useLayoutEffect(() => {
@@ -98,7 +99,10 @@ export function useOlderOnScroll({ enabled, element: ref, nearBottom, hasOlder, 
     if (known && known === node) hold(element);
     lastTop.current = element.scrollTop;
     byPerson.current = false;
-    const savePlaces = () => { places.current = nodes.map((item) => ({ node: item, top: place(element, item) })); };
+    const savePlaces = () => {
+      places.current = nodes.map((item) => ({ node: item, top: place(element, item) }));
+      height.current = element.scrollHeight;
+    };
     savePlaces();
     const measure = () => setShort(element.scrollHeight <= element.clientHeight);
     measure();
@@ -119,7 +123,11 @@ export function useOlderOnScroll({ enabled, element: ref, nearBottom, hasOlder, 
 
   const handlers = {
     onScroll: () => {
-      const top = ref.current?.scrollTop ?? 0;
+      const element = ref.current;
+      if (!element) return;
+      const top = element.scrollTop;
+      // Cut by a thread that got shorter: the observer still needs the place from before that.
+      if (top < lastTop.current && element.scrollHeight < height.current && atEnd(element)) return;
       const up = top < lastTop.current;
       lastTop.current = top;
       if (up && byPerson.current) load();
