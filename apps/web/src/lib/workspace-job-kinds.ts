@@ -3,7 +3,12 @@ import type { WorkspaceJob, WorkspaceJobKind } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
 import { crossPromotionPlanKeys } from "@/lib/features/growth/cross-promotion-plans-api";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import {
+  accountKeys,
+  dashboardKeys,
+  networkKeys,
+  telegramAdSalesKeys as channelAdSaleKeys,
   telegramChannelKeys,
   telegramPostKeys,
   telegramPublicationScheduleKeys,
@@ -52,10 +57,32 @@ const adSaleCheckout: WorkspaceJobKindPresentation = {
   ],
 };
 
+/**
+ * A cancelled placement no longer counts as income, so the money changes with
+ * the job itself. The job does not name its channels: only what is on screen
+ * is read again, the rest when it is next opened.
+ */
+const adSaleCancellation: WorkspaceJobKindPresentation = {
+  title: "workspaceJobs.kind.ad_sale.cancel_publications",
+  refresh: (job) => [
+    ...adSaleCheckout.refresh(job),
+    ...(job.subject ? [channelAdSaleKeys.campaignTrackingRoot(job.subject.id)] : []),
+    dashboardKeys.summary(),
+    accountKeys.transactions(),
+    networkKeys.list(),
+    telegramChannelKeys.financialSummaries(),
+    telegramChannelKeys.analyticsRoot(),
+    telegramCrmKeys.purchasesRoot(),
+    telegramCrmKeys.contactLists(),
+    telegramCrmKeys.analytics(),
+  ],
+};
+
 export const workspaceJobKinds: Partial<
   Record<WorkspaceJobKind, WorkspaceJobKindPresentation>
 > = {
   "ad_sale.checkout": adSaleCheckout,
+  "ad_sale.cancel_publications": adSaleCancellation,
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,

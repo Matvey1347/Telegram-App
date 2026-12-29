@@ -1,6 +1,5 @@
 import { TelegramCrmLegacyAuthorizationService } from '../telegram-crm/telegram-crm-legacy-authorization.service';
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { type TelegramAdSalePublicationDeletionProgress } from '@telegram-system/shared';
 import {
   Prisma,
   TelegramAdPlacementStatus,
@@ -534,13 +533,6 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
   }
   cancelPlacement(userId: string, saleId: string, placementId: string, _dto: CancelPlacementDto) {
     return cancelPlacement(this.operations, userId, saleId, placementId);
-  }
-  cancelSalePublications(userId: string, saleId: string, onProgress?: (
-      item: TelegramAdSalePublicationDeletionProgress,
-      current: number,
-      total: number,
-    ) => void, signal?: AbortSignal) {
-    return publicationLifecycle.cancelSalePublications(this.operations, userId, saleId, onProgress, signal);
   }
   getPublications(userId: string, saleId: string) {
     return publicationCancellation.getSalePublications(this.operations, userId, saleId);

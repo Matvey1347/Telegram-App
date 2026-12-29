@@ -26,6 +26,7 @@ import { useDealText } from "../use-deal-text";
 import { hasLivePlacementPost } from "./ad-placement-lifecycle";
 import { savedBuyer } from "./ad-sale-buyer";
 import { SaleDetailsModal, SavedInPartError, SaveRefusedError } from "./ad-sales-sale-details-modal";
+import { useAdSaleCancelPublicationsJob } from "./use-ad-sale-cancel-publications-job";
 
 type PostEditorPlacement = { saleId: string; placementId: string };
 
@@ -78,7 +79,8 @@ export function AdSalesSaleDetailsDialog({
   ) => Promise<void>;
 }) {
   const { t } = useDealText();
-  const { startOperation, pushToast } = useAppToast();
+  const { pushToast } = useAppToast();
+  const cancelPublications = useAdSaleCancelPublicationsJob();
   const v2 = useIsV2();
   return (
     <SaleDetailsModal
@@ -326,44 +328,8 @@ export function AdSalesSaleDetailsDialog({
             await telegramAdSalesApi.cancelSale(sale.id);
           }
         } else if (action === "delete-publications") {
-          const operation = startOperation({
-            id: `delete-sale-publications-${sale.id}`,
-            title: t("dealCard.publications.title"),
-            message: t("dealCard.publications.preparing"),
-          });
-          try {
-            const result = await telegramAdSalesApi.cancelSalePublications(
-              sale.id,
-              (item, current, total) =>
-                operation.update({
-                  message: item.message,
-                  current,
-                  total,
-                  details: item.state === "FAILED" ? item.message : undefined,
-                }),
-            );
-            if (result.failed) {
-              operation.fail({
-                message: t("dealCard.publications.partial", { deleted: result.deleted, failed: result.failed }),
-                details: result.results
-                  .filter((item) => !item.success)
-                  .map((item) => item.message)
-                  .join("\n"),
-              });
-            } else {
-              operation.succeed({
-                message: t(result.deleted === 1 ? "dealCard.publications.doneOne" : "dealCard.publications.doneMany", { count: result.deleted }),
-              });
-            }
-          } catch (error) {
-            operation.fail({
-              message:
-                error instanceof Error
-                  ? error.message
-                  : t("dealCard.publications.error"),
-            });
-            throw error;
-          }
+          // The shared job layer shows how it goes and refreshes the deal at the end.
+          await cancelPublications(sale.id);
         } else if (action === "create-post" && placementId) {
           setPostEditorPlacement({ saleId: sale.id, placementId });
           setPostTitle(sale.title || sale.advertiserName);

@@ -492,6 +492,12 @@ describe("v2 deal: more actions", () => {
     await waitFor(() => expect(props.onAction).toHaveBeenCalledWith(many, "delete-publications", undefined));
   });
 
+  it("offers no deletion of the publications while a job works on the deal", () => {
+    const activeJob = { id: "job", kind: "ad_sale.cancel_publications", status: "RUNNING", progress: { phase: "DELETING", completed: 0, total: 2, failed: 0 } } as TelegramAdSale["activeJob"];
+    render(card({ ...many, activeJob }));
+    expect(screen.queryByRole("button", { name: /^Delete publications/ })).toBeNull();
+  });
+
   it("deletes the deal after the question, and says why it could not", async () => {
     const onDeleteSale = vi.fn().mockRejectedValueOnce(new Error("Telegram is busy")).mockResolvedValue(undefined);
     const { unmount } = render(card(many, { onDeleteSale }));
