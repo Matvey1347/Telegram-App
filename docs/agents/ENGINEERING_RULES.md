@@ -75,9 +75,13 @@ apply to every agent (Claude, Codex, others) and to humans.
   nothing but `tasks/` and `docs/` is exempt: Railway looks at all pushed commits,
   so an already merged code commit left in a task-card branch still restarts the API.
 - Web hosting: `www.nexeloq.com` and `groshly.nexeloq.com` run on Railway and
-  deploy from `main` by themselves. Vercel only keeps the `nexeloq.com` redirect;
-  its automatic deployments are off (`vercel.json`, hobby limit of 100 a day), so
-  do not turn them on. Lag check: `node tools/agents/web-lag.mjs` (the dispatcher
+  deploy from `main` by themselves. The apex `nexeloq.com` redirect remains on
+  Vercel until the Railway migration (nexeloq-tasks#230). Before changing DNS,
+  attach the domain on Railway, validate the DNS route and test the redirect
+  rule; preserve existing DNS records and a rollback plan. Verify HTTPS and the
+  redirect after the switch. Keep both `vercel.json` files disabling automatic
+  deployments while the projects exist; never delete the projects without the
+  owner’s approval. Lag check: `node tools/agents/web-lag.mjs` (the dispatcher
   runs it and messages the owner after 60 minutes, or when `git fetch` fails two
   passes in a row; the reasons are in `dispatch.log`). Urgent manual deploy: deploy
   the latest commit of the web service in Railway.

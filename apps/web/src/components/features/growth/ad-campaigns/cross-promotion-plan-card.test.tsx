@@ -116,6 +116,17 @@ const plan: CrossPromotionPlan = {
 };
 
 describe("CrossPromotionPlanCard", () => {
+  it("lets the user select the specific pending publication that is no longer needed", () => {
+    const pendingPlacements = [
+      { id: "first", side: "MINE" as const, placements: [{ telegramChannelId: "mine-1", scheduledAt: "2026-09-15T08:00:00.000Z" }], createdAt: plan.createdAt },
+      { id: "second", side: "PARTNER" as const, placements: [], targetChannelId: "promoted-1", createdAt: plan.createdAt },
+    ];
+    const onDismissPending = vi.fn();
+    render(<CrossPromotionPlanCard plan={{ ...plan, pendingPlacements }} onEdit={vi.fn()} onDelete={vi.fn()} onDismissPending={onDismissPending} v2 />);
+    expect(screen.getByText("The suggested time is not reserved.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /No longer needed.*Mentor/ }));
+    expect(onDismissPending).toHaveBeenCalledWith(pendingPlacements[1]);
+  });
   it("shows how many publications are still owed by each side", () => {
     const pendingPlacements = [
       { id: "mine", side: "MINE" as const, placements: [], createdAt: plan.createdAt },

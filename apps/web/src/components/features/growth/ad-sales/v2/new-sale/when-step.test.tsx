@@ -25,9 +25,9 @@ const onEdit = vi.fn();
 const times = () => screen.getByTestId("times").textContent;
 const turn = () => fireEvent.click(screen.getByText("turn"));
 
-function Steps({ date = day, saved }: { date?: string; saved?: string[] }) {
+function Steps({ date = day, saved, chosen }: { date?: string; saved?: string[]; chosen?: string }) {
   const [step, setStep] = useState<"when" | "settings">("when");
-  const [items, setItems] = useState([placement("c1"), placement("c2")].map((item, i) => ({ ...item, date, ...(saved ? { time: saved[i], autoTime: undefined } : {}) })));
+  const [items, setItems] = useState([placement("c1"), placement("c2")].map((item, i) => ({ ...item, date, ...(saved ? { time: saved[i], autoTime: undefined } : {}), ...(chosen ? { time: chosen, autoTime: null } : {}) })));
   const sale = { placements: items, setPlacements: setItems, dayChosen: true, setDayChosen: vi.fn(), placementDates: [date], effectiveChannelIds: ["c1", "c2"], commonFormats: products,
     productsByChannelId: { c1: products, c2: products }, networkPricing: { mode: "total" } } as unknown as NewSale;
   const free = useFreeTimes({ channelIds: ["c1", "c2"], dates: [date].filter(Boolean), timezone: "UTC", enabled: true });
@@ -139,4 +139,10 @@ it("asks for the time again when a placement with a suggested one moves to anoth
   }
   expect(screen.getByLabelText("Time: City, 2099-06-16")).toHaveValue("");
   expect(screen.getByLabelText("Time: News, 2099-06-16")).toHaveValue("09:30");
+});
+
+it("says that a chosen time is taken in one of the channels", async () => {
+  api.occurrencesByChannels.mockResolvedValue({ c1: [slot("18:00")], c2: [slot("18:00", "OCCUPIED")] });
+  show({ chosen: "18:00" });
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Already taken: News, [^;]* 18:00\./);
 });
