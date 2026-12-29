@@ -189,6 +189,7 @@ export function includeSaleRelations(_operations: unknown) {
             telegramMessageUrls: true,
             publishedAt: true,
             scheduledAt: true,
+            scheduleTargetAt: true,
             lastError: true,
           },
         },
