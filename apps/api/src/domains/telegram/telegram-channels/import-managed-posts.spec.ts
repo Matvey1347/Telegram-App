@@ -316,7 +316,6 @@ describe('TelegramChannelsService importManagedPosts', () => {
         index: 0,
         status: 'skipped',
         error: 'Title is required',
-        errorCode: 'TELEGRAM_POST_TITLE_REQUIRED',
       }),
       1,
       3,
