@@ -11,6 +11,8 @@ const workspaceJobs = {
   "workspaceJobs.kind.posts.schedule_batch": "Scheduling posts",
   "workspaceJobs.kind.posts.reschedule_channel": "Checking and rescheduling posts",
   "workspaceJobs.kind.posts.unified_import": "Importing groups and posts",
+  "workspaceJobs.kind.posts.import_posts": "Importing posts",
+  "workspaceJobs.kind.posts.import_groups": "Importing post groups",
   "workspaceJobs.kind.posts.publish_group": "Publishing the post group",
   "workspaceJobs.kind.posts.reset_group": "Returning the group to drafts",
   "workspaceJobs.kind.posts.delete_batch": "Deleting posts",

@@ -260,6 +260,12 @@ export type {
   TelegramPostPlannerApplyResult,
 } from "./telegram-post-planner";
 
+/** What a finished import of a file of posts or groups has done. */
+export type TelegramFileImportOutcome = {
+  /** Places of the finished rows in the file, from zero. */
+  done: number[];
+};
+
 export type TelegramManagedPostsImportProgressItem = {
   index: number;
   status:

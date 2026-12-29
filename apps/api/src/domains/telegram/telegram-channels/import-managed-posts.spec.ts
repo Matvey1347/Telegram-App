@@ -6,7 +6,10 @@ import {
 } from './__fixtures__/telegram-channels.test-harness';
 
 describe('TelegramChannelsService importManagedPosts', () => {
-  const setup = (options?: { groupFound?: boolean; realScheduling?: boolean }) => {
+  const setup = (options?: {
+    groupFound?: boolean;
+    realScheduling?: boolean;
+  }) => {
     const posts: Array<Record<string, unknown>> = [
       {
         id: 'existing',
@@ -121,12 +124,25 @@ describe('TelegramChannelsService importManagedPosts', () => {
         create,
         count,
         findMany,
-        findFirst: jest.fn().mockImplementation(({ where }) => Promise.resolve(posts.find((post) => post.id === where.id) ?? null)),
-        findUnique: jest.fn().mockImplementation(({ where }) => Promise.resolve(posts.find((post) => post.id === where.id) ?? null)),
+        findFirst: jest
+          .fn()
+          .mockImplementation(({ where }) =>
+            Promise.resolve(posts.find((post) => post.id === where.id) ?? null),
+          ),
+        findUnique: jest
+          .fn()
+          .mockImplementation(({ where }) =>
+            Promise.resolve(posts.find((post) => post.id === where.id) ?? null),
+          ),
         update,
       },
-      telegramChannel: { findFirst: jest.fn().mockResolvedValue({ id: 'channel' }) },
-      telegramManagedPostScheduleAdmission: { create: jest.fn(), deleteMany: jest.fn() },
+      telegramChannel: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'channel' }),
+      },
+      telegramManagedPostScheduleAdmission: {
+        create: jest.fn(),
+        deleteMany: jest.fn(),
+      },
       postGroup: {
         findFirst: jest
           .fn()
@@ -163,7 +179,15 @@ describe('TelegramChannelsService importManagedPosts', () => {
       { clearByPrefix: jest.fn() } as never,
       {} as never,
       {} as never,
-      { sourcesForChannel: jest.fn().mockResolvedValue([{ sourceId: 'bot', sourceType: 'BOT', permissions: { canPostMessages: true, canDeleteMessages: true } }]) } as never,
+      {
+        sourcesForChannel: jest.fn().mockResolvedValue([
+          {
+            sourceId: 'bot',
+            sourceType: 'BOT',
+            permissions: { canPostMessages: true, canDeleteMessages: true },
+          },
+        ]),
+      } as never,
       {} as never,
     );
     service['findOne'] = jest.fn().mockResolvedValue({
@@ -271,11 +295,18 @@ describe('TelegramChannelsService importManagedPosts', () => {
     expect(result.createdCount).toBe(1);
     expect(result.skippedCount).toBe(2);
     expect(result.rows).toEqual([
-      { index: 0, status: 'skipped', error: 'Title is required' },
+      {
+        index: 0,
+        status: 'skipped',
+        error: 'Title is required',
+        errorCode: 'TELEGRAM_POST_TITLE_REQUIRED',
+      },
       {
         index: 1,
         status: 'skipped',
         error: 'Image URLs must be strings',
+        errorCode: 'TELEGRAM_POST_IMPORT_ROW_INVALID',
+        errorParams: { row: 2 },
       },
       expect.objectContaining({ index: 2, status: 'created' }),
     ]);
@@ -445,6 +476,7 @@ describe('TelegramChannelsService importManagedPosts', () => {
       expect.objectContaining({
         status: 'scheduleFailed',
         error: 'Telegram rejected the image',
+        errorCode: 'TELEGRAM_POST_PUBLISH_FAILED',
       }),
     );
     expect(onProgress).toHaveBeenCalledWith(
@@ -467,17 +499,37 @@ describe('TelegramChannelsService importManagedPosts', () => {
 
   it('reports an unresolved scheduled row and imports the next row', async () => {
     const { service, posts } = setup({ realScheduling: true });
-    posts.push({ id: 'target', title: 'Target draft', status: 'DRAFT', workspaceId: 'workspace', telegramChannelId: 'channel' });
+    posts.push({
+      id: 'target',
+      title: 'Target draft',
+      status: 'DRAFT',
+      workspaceId: 'workspace',
+      telegramChannelId: 'channel',
+    });
     const result = await service.importManagedPosts('user', 'channel', {
       rows: [
-        { title: 'Linked', text: '[target](tg-post:target)', scheduledAt: '2099-08-22T09:55:00.000Z' },
-        { title: 'Next', text: 'Ready draft', scheduledAt: '2099-08-22T10:55:00.000Z' },
+        {
+          title: 'Linked',
+          text: '[target](tg-post:target)',
+          scheduledAt: '2099-08-22T09:55:00.000Z',
+        },
+        {
+          title: 'Next',
+          text: 'Ready draft',
+          scheduledAt: '2099-08-22T10:55:00.000Z',
+        },
       ],
     });
-    expect(result.rows[0]).toMatchObject({ status: 'scheduleFailed', error: expect.stringContaining('Target draft') });
+    expect(result.rows[0]).toMatchObject({
+      status: 'scheduleFailed',
+      error: expect.stringContaining('Target draft'),
+    });
     expect(result.rows[1]).toMatchObject({ status: 'scheduled' });
     expect(posts.find((post) => post.title === 'Linked')?.status).toBe('DRAFT');
-    expect(posts.find((post) => post.title === 'Next')).toMatchObject({ status: 'SCHEDULED', scheduleMode: 'LOCAL' });
+    expect(posts.find((post) => post.title === 'Next')).toMatchObject({
+      status: 'SCHEDULED',
+      scheduleMode: 'LOCAL',
+    });
   });
 
   it('stops before the next row when the import stream is aborted', async () => {

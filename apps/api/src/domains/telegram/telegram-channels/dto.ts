@@ -37,7 +37,9 @@ export {
 
 export {
   CreatePostGroupDto,
+  ImportPostGroupDto,
   ImportPostGroupsDto,
+  ImportPostGroupsJobDto,
   UpdatePostGroupDto,
   PostGroupsQueryDto,
   ReorderPostGroupDto,
@@ -202,6 +204,17 @@ export class ImportTelegramManagedPostsDto {
   @IsOptional() @IsString() postGroupId?: string | null;
   @IsOptional() @IsString() assignedMemberId?: string;
   @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ImportTelegramManagedPostRowDto)
+  rows!: ImportTelegramManagedPostRowDto[];
+}
+
+/** A job takes the whole file: the page does not cut it into requests. */
+export class ImportPostsJobDto {
+  @IsOptional() @IsString() postGroupId?: string | null;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(300)
   @ValidateNested({ each: true })
   @Type(() => ImportTelegramManagedPostRowDto)
   rows!: ImportTelegramManagedPostRowDto[];

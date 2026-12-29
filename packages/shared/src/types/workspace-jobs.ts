@@ -17,6 +17,8 @@ export type WorkspaceJobKind =
   | "posts.schedule_batch"
   | "posts.reschedule_channel"
   | "posts.unified_import"
+  | "posts.import_posts"
+  | "posts.import_groups"
   | "posts.publish_group"
   | "posts.reset_group"
   | "posts.delete_batch"
