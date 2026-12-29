@@ -141,6 +141,8 @@ const messages = {
   "telegram.posts.import.unifiedApplyError": "Could not apply the import",
   "telegram.posts.import.unifiedAccepted":
     "The import runs on the server. You may close the window and the page.",
+  "telegram.posts.import.unifiedUnread":
+    "The import was started, but its outcome could not be read. Press Import again to read it: nothing is imported twice.",
   "telegram.posts.import.unifiedStopped":
     "The import was stopped. The rows that are done are marked; the others can be imported again.",
   "telegram.posts.import.unifiedPartial":
