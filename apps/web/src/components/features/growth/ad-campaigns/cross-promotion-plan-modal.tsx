@@ -505,10 +505,6 @@ export function CrossPromotionPlanModal({
         onReplacePublicationAndPublishNow
       ) {
         await onReplacePublicationAndPublishNow(publicationId, payload);
-        if (confirmPublishNow === publicationId && onUpdateDetails) await onUpdateDetails({
-          title: payload.title, advertiserId: payload.advertiserId, partnerTelegramUsername: payload.partnerTelegramUsername,
-          ...(payload.kind === "DIRECT_MUTUAL" && JSON.stringify(initial?.targets) !== JSON.stringify(payload.targets) ? { targets: payload.targets } : {}),
-        });
       } else if (publicationId && onUpdatePublicationInTelegram) {
         await onUpdatePublicationInTelegram(publicationId, payload);
       } else if (replaceAndPublishNow && onReplaceAndPublishNow) {

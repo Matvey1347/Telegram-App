@@ -11,7 +11,6 @@ import { Test } from '@nestjs/testing';
 import type { Response } from 'express';
 import request from 'supertest';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
-import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import { ResponseCacheService } from '../../../common/response-cache.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -72,7 +71,6 @@ describe('CrossPromotionPlansController', () => {
       'POST :id/added-placements',
       'POST :id/merge',
       'POST :id/publications/:publicationId/channels/:channelId/replace-schedule',
-      'POST :id/publications/:publicationId/publish-now-stream',
     ]);
   });
 
@@ -88,6 +86,8 @@ describe('CrossPromotionPlansController', () => {
       // Admission of a job: refused by the job layer while the plan is held.
       'POST :id/publication-update-jobs',
       'POST :id/publications/:publicationId/publish-now-jobs',
+      // Retired: answers 410 and touches nothing.
+      'POST :id/publications/:publicationId/publish-now-stream',
       'POST :id/publish-now-jobs',
       // Retired: answers 410 and touches nothing.
       'POST :id/publish-now-stream',
@@ -146,9 +146,6 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
     createAndSchedule: jest.fn().mockResolvedValue({ admitted: 'new' }),
     resume: jest.fn().mockResolvedValue({ admitted: 'saved' }),
   };
-  const stream = {
-    stream: jest.fn((res: Response) => res.status(200).json({ stream: true })),
-  };
   const http = () =>
     request(app.getHttpServer() as Parameters<typeof request>[0]);
   const refusal = (jobId: string) => ({
@@ -180,7 +177,6 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       providers: [
         { provide: CrossPromotionPlansService, useValue: plans },
         { provide: CrossPromotionPlanSchedulingService, useValue: scheduling },
-        { provide: StreamResponseService, useValue: stream },
         { provide: CrossPromotionPlanBotNotificationService, useValue: {} },
         { provide: CrossPromotionPlanDraftService, useValue: {} },
         { provide: CrossPromotionPublicationTimeMoveService, useValue: {} },
@@ -275,26 +271,16 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
     expect(holds.rows).toEqual([]);
   });
 
-  it('answers a stream route with the refusal before any stream begins', async () => {
-    busy.set('plan-1', 'job-7');
-
-    await http()
-      .post('/cross-promotion-plans/plan-1/publications/p1/publish-now-stream')
-      .expect('Content-Type', /json/)
-      .expect(409, refusal('job-7'));
-    expect(stream.stream).not.toHaveBeenCalled();
-
-    await http()
-      .post('/cross-promotion-plans/plan-2/publications/p1/publish-now-stream')
-      .expect(200, { stream: true });
-  });
-
   it('answers the retired create, resume and reschedule streams with 410 and a refresh message, starting nothing', async () => {
     for (const [path, replacement] of [
       ['/cross-promotion-plans/schedule-stream', 'schedule-jobs'],
       ['/cross-promotion-plans/plan-1/resume-stream', ':id/resume-jobs'],
       ['/cross-promotion-plans/plan-1/schedule-stream', ':id/reschedule-jobs'],
       ['/cross-promotion-plans/plan-1/publish-now-stream', ':id/publish-now-jobs'],
+      [
+        '/cross-promotion-plans/plan-1/publications/p1/publish-now-stream',
+        ':id/publications/:publicationId/publish-now-jobs',
+      ],
     ]) {
       await http()
         .post(path)
@@ -307,7 +293,6 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
           expect(res.body.message).toMatch(/refresh/i);
         });
     }
-    expect(stream.stream).not.toHaveBeenCalled();
     expect(holds.rows).toEqual([]);
   });
 
