@@ -1,5 +1,8 @@
 import { ForbiddenException } from '@nestjs/common';
+import { WORKSPACE_ROLE_PRESETS } from '@telegram-system/shared';
+import { ChannelAvatarEmojiController } from './channel-avatar-emoji.controller';
 import { TelegramChannelAdAnalysesController } from './telegram-channel-ad-analyses.controller';
+import { TelegramChannelInviteLinkRegistrationController } from './telegram-channel-invite-link-registration.controller';
 import { TelegramChannelsController } from './telegram-channels.controller';
 
 /** Channel routes that write data must not be reachable with view permissions only. */
@@ -98,5 +101,60 @@ describe('TelegramChannelsController channel data write authorization', () => {
     expect(createAdAnalysis).not.toHaveBeenCalled();
     await create();
     expect(createAdAnalysis).toHaveBeenCalledWith('u1', 'c1', {});
+  });
+
+  it('lets a seller look up exact posts but not collect the whole channel', async () => {
+    const seller = WORKSPACE_ROLE_PRESETS.find(({ id }) => id === 'seller')!;
+    const syncPostsMetrics = jest.fn();
+    const can = (_userId: string, key: string) =>
+      Promise.resolve(seller.permissionKeys.includes(key));
+    const controller = new TelegramChannelsController(
+      { syncPostsMetrics } as never,
+      {} as never,
+      {} as never,
+      {
+        can,
+        require: async (userId: string, key: string) => {
+          if (!(await can(userId, key))) throw new ForbiddenException();
+        },
+      } as never,
+    );
+    const user = { sub: 'seller' } as never;
+    await controller.syncPostsMetrics(user, 'c1', { messageIds: ['7'] });
+    expect(syncPostsMetrics).toHaveBeenCalledTimes(1);
+    for (const dto of [
+      {},
+      { messageIds: [] },
+      { messageIds: ['7'], postLimit: 50 },
+    ])
+      await expect(
+        controller.syncPostsMetrics(user, 'c1', dto),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(syncPostsMetrics).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps channel settings writes behind channels.editAny', async () => {
+    const write = jest.fn();
+    const require = jest.fn().mockRejectedValue(new ForbiddenException());
+    const user = { sub: 'u1' } as never;
+    const emoji = new ChannelAvatarEmojiController(
+      { refresh: write, restore: write } as never,
+      { require } as never,
+    );
+    const links = new TelegramChannelInviteLinkRegistrationController(
+      {} as never,
+      { refreshInactive: write } as never,
+      { require } as never,
+    );
+    for (const call of [
+      () => emoji.refresh(user, 'c1'),
+      () => emoji.restore(user, 'c1'),
+      () => links.refreshInactive(user, 'c1', { mtprotoAccountId: 'a1' }),
+    ])
+      await expect(call()).rejects.toBeInstanceOf(ForbiddenException);
+    expect(require.mock.calls).toEqual(
+      Array(3).fill(['u1', 'channels.editAny']),
+    );
+    expect(write).not.toHaveBeenCalled();
   });
 });

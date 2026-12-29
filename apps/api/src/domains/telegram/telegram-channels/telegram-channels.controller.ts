@@ -649,7 +649,13 @@ export class TelegramChannelsController {
     @Param('id') id: string,
     @Body() dto: SyncPostsMetricsDto,
   ) {
-    await this.authorization.require(user.sub, 'channels.editAny');
+    // A seller registering a sale looks up the exact published post by its link.
+    const sellerLookup =
+      !!dto.messageIds?.length &&
+      dto.postLimit === undefined &&
+      (await this.authorization.can(user.sub, 'adSales.sales.create'));
+    if (!sellerLookup)
+      await this.authorization.require(user.sub, 'channels.editAny');
     return this.service.syncPostsMetrics(user.sub, id, dto);
   }
 

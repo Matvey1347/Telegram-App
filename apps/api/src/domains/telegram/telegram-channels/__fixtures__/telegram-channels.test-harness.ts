@@ -226,7 +226,10 @@ export function createTelegramChannelsTestHarness(
       },
     ],
     [WorkspaceService, workspaceService],
-    [WorkspaceAuthorizationService, { requireOwnOrAny: jest.fn().mockResolvedValue({}) }],
+    [
+      WorkspaceAuthorizationService,
+      { requireOwnOrAny: jest.fn().mockResolvedValue({}) },
+    ],
     [ResponseCacheService, responseCache],
     [TokenEncryptionService, encryptionService],
     [TelegramMtprotoClient, mtprotoClient],
