@@ -35,6 +35,7 @@ import { TelegramOverduePostAlertService } from './telegram-overdue-post-alert.s
 import { TelegramPublisherRightsPrecheckService } from './telegram-publisher-rights-precheck.service';
 import { TelegramPublisherRightsPrecheckState } from './telegram-publisher-rights-precheck.state';
 import { TelegramChannelPublicationCheckDueService } from './telegram-channel-publication-check-due.service';
+import { TelegramChannelAdAnalysesController } from './telegram-channel-ad-analyses.controller';
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
 import { TelegramChannelPublishersController } from './telegram-channel-publishers.controller';
@@ -193,6 +194,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     ChannelAvatarEmojiController,
     TelegramChannelPostGroupsController,
     TelegramChannelPublishersController,
+    TelegramChannelAdAnalysesController,
     TelegramChannelsController,
     TelegramAiPostingController,
     TelegramAiPostingAutopilotController,

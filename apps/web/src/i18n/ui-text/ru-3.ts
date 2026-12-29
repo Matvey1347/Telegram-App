@@ -106,7 +106,6 @@ const ru: Record<string, string> = {
   "CRM Send is off for the fixed Telegram account.": "Для закреплённого Telegram-аккаунта отправка из CRM выключена.",
   "Changed {changed} · Unchanged {unchanged} · Filtered {filtered}": "Изменено: {changed} · Без изменений: {unchanged} · Отфильтровано: {filtered}",
   "Created {created} · Existing {existing} · Errors {errors}": "Создано: {created} · Уже были: {existing} · Ошибок: {errors}",
-  "Ad sale created, {count} step(s) failed.": "Сделка создана, не выполнено шагов: {count}.",
   "{name}: sale created.": "{name}: сделка создана.",
   "Active payment allocations for placements in the selected period, summed across the selected channels.": "Оплаты, привязанные к размещениям выбранного периода, суммой по выбранным каналам.",
   "Agreed placement revenue minus active payment allocations, summed across the selected channels.": "Согласованная выручка размещений минус привязанные оплаты, суммой по выбранным каналам.",

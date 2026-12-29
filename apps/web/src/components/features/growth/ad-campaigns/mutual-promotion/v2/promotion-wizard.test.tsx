@@ -399,6 +399,7 @@ it("refuses a partner that cannot be saved and schedules a complete promotion wi
   expect(payload.publicationPost.partnerPlacements).toEqual([]);
   expect(payload.publicationPost.partnerPublications![0].placements).toEqual([]);
   expect(placement).toMatchObject({ telegramChannelId: "a", telegramAdProductId: "a-124" });
+  expect(payload.publicationPost.publisherPublications![0].id).toBe("publisher-1");
   expect(localDay(placement.scheduledAt)).toBe(localDay(Date.now() + 86_400_000));
   expect(Date.parse(placement.deleteAt!) - Date.parse(placement.scheduledAt)).toBe(86_400_000);
 });
@@ -437,6 +438,63 @@ it("schedules every publication with its own time, format and post, and names th
   const sent = onSubmit.mock.calls[0][0].publicationPost.publisherPublications!;
   expect(sent.map((item) => [item.post.text, item.placements[0].telegramAdProductId])).toEqual([["Text 1", "a-124"], ["Text 2", "a-148"]]);
   expect(sent[1].placements[0].scheduledAt).toBe(zonedDateTimeToUtc(localDay(Date.now() + 3 * 86_400_000), "09:15", "Europe/Warsaw").toISOString());
+});
+
+it("schedules a ready post and saves an explicitly deferred exit without scheduling it", async () => {
+  const takenAt = zonedDateTimeToUtc(localDay(Date.now() + 3 * 86_400_000), "09:15", "Europe/Warsaw").toISOString();
+  vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([{ ...last, status: "SCHEDULED", advertiser: { id: "crm", displayName: "Partner", telegramUsername: "@new_partner" }, publicationPost: { publisherPlacements: [{ telegramChannelId: "a", scheduledAt: takenAt }] } } as unknown as CrossPromotionPlan]);
+  const user = userEvent.setup(), { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await addPromo(user, "a");
+  await next(user);
+  await chooseMine(user, "a");
+  await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
+  await user.click(day(3));
+  const row = (number: number) => within(screen.getByRole("region", { name: `Publication ${number}` }));
+  await user.click(row(1).getByRole("button", { name: /^Add the post for this placement/ }));
+  await user.click(row(1).getByRole("radio", { name: /Write here/ }));
+  await user.type(row(1).getByPlaceholderText("Post text"), "Ready post");
+  await user.click(row(2).getByRole("button", { name: /^Add the post for this placement/ }));
+  await user.click(row(2).getByRole("radio", { name: /Add later/ }));
+  await openRow(user, 2);
+  await user.click(row(2).getByRole("button", { name: "1/48" }));
+  fireEvent.change(screen.getByLabelText("Time: Publication 2"), { target: { value: "09:15" } });
+  await next(user);
+  expect(screen.getByText(/time is not reserved/i)).toBeVisible();
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(onSaveDraft).not.toHaveBeenCalled();
+  const payload = onSubmit.mock.calls[0][0] as typeof onSubmit.mock.calls[0][0] & { pendingPlacements: Array<{ side: string; placements: Array<{ telegramChannelId: string; scheduledAt: string; telegramAdProductId?: string | null }> }> };
+  expect(payload.publicationPost.publisherPublications?.map((item) => item.post.text)).toEqual(["Ready post"]);
+  expect(payload.pendingPlacements).toHaveLength(1);
+  expect(payload.pendingPlacements[0]).toMatchObject({ side: "MINE", placements: [{ telegramChannelId: "a", telegramAdProductId: "a-148" }] });
+  expect(payload.pendingPlacements[0].placements[0].scheduledAt).toBe(zonedDateTimeToUtc(localDay(Date.now() + 3 * 86_400_000), "09:15", "Europe/Warsaw").toISOString());
+});
+
+it("keeps the first exit as a debt when a later exit has the ready post", async () => {
+  const user = userEvent.setup(), { onSubmit } = open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await addPromo(user, "a");
+  await next(user);
+  await chooseMine(user, "a");
+  await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
+  await user.click(day(3));
+  const row = (number: number) => within(screen.getByRole("region", { name: `Publication ${number}` }));
+  await user.click(row(1).getByRole("button", { name: /^Add the post for this placement/ }));
+  await user.click(row(1).getByRole("radio", { name: /Add later/ }));
+  await user.click(row(2).getByRole("button", { name: /^Add the post for this placement/ }));
+  await user.click(row(2).getByRole("radio", { name: /Write here/ }));
+  await user.type(row(2).getByPlaceholderText("Post text"), "Second post");
+  await next(user);
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  const payload = onSubmit.mock.calls[0][0] as typeof onSubmit.mock.calls[0][0] & { pendingPlacements: Array<{ clientId: string; side: string }> };
+  expect(payload.publicationPost.text).toBe("Second post");
+  expect(payload.publicationPost.publisherPublications?.map((item) => item.post.text)).toEqual(["Second post"]);
+  expect(payload.publicationPost.publisherPublications?.[0].id).toBe("publisher-1");
+  expect(payload.pendingPlacements).toEqual([expect.objectContaining({ side: "MINE" })]);
 });
 
 it("9995: a V2 save while channel formats are loading waits for them and keeps the delete time", async () => {

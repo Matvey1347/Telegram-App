@@ -56,7 +56,7 @@ import {
   requestErrorMessage,
   isOwnChannel,
 } from "./telegram-channels-workspace-utils";
-import { telegramChannelsPermissions } from "./telegram-channels-permissions";
+import { adAnalysisPermissions, telegramChannelsPermissions } from "./telegram-channels-permissions";
 import { useTelegramChannelsWorkspaceReads } from "./use-telegram-channels-workspace-reads";
 import { useTelegramChannelsWorkspaceMutations } from "./use-telegram-channels-workspace-mutations";
 import { type ChannelSort, DEFAULT_DIRECTION, type SortDirection } from "./v2/channel-figures";
@@ -92,7 +92,7 @@ function TelegramChannelsContent() {
   // Each field remembers its own direction for as long as the field itself is remembered.
   const [directions, setDirections] = useState<Partial<Record<ChannelSort, SortDirection>>>({});
   const direction = directions[sort] ?? DEFAULT_DIRECTION[sort];
-  const { workspace } = useAuth();
+  const { user, workspace } = useAuth();
   const access = workspace?.access;
   const canConnectAccount = !!access?.isOwner || !!access?.permissionKeys.some((key) => key === "mtproto.manageOwn" || key === "mtproto.manageAny");
   const can = telegramChannelsPermissions(access);
@@ -237,19 +237,25 @@ function TelegramChannelsContent() {
     setEditingNetwork(null);
     setNetworkFormOpen(true);
   };
+  const allowedNetworks = networks.map((network) => ({
+    ...network,
+    canEdit: network.canEdit && can.canEdit,
+    canDelete: network.canDelete && can.canDelete,
+  }));
   const cardActions = {
     currencySettings,
     onRestore: can.canEdit && !v2 ? (channelId: string) => restoreMutation.mutate(channelId) : undefined,
     onArchive: can.canEdit && !v2 ? (channelId: string) => archiveMutation.mutate(channelId) : undefined,
     onDelete: can.canDelete ? setDeleting : undefined,
-    onSync: (target: TelegramChannel) => {
+    onSync: can.canEdit ? (target: TelegramChannel) => {
       setSyncTargetChannel(target);
       setSyncSelection(syncSelectionFromChannel(target));
       setSyncPostLimit(target.postSyncLimit ?? 50);
-    },
+    } : undefined,
     onRefreshPublicData: can.canCreate
       ? (username: string) => importMutation.mutate({ input: `@${username}`, mode: "refresh" })
       : undefined,
+    analysisCan: adAnalysisPermissions(access, user?.id),
     onEditAnalysis: (target: TelegramChannel, analysis?: TelegramChannelAdAnalysis) =>
       setAnalysisEditor({ channel: target, analysis }),
     onDeleteAnalysis: (target: TelegramChannel, analysis: TelegramChannelAdAnalysis) =>
@@ -296,7 +302,7 @@ function TelegramChannelsContent() {
             canCreateChannels={can.canCreate}
             onCreateNetwork={openCreateNetwork}
             onConnectAccount={() => setMtprotoCreateOpen(true)}
-            onSyncAll={() => setWorkspaceSyncOpen(true)}
+            onSyncAll={can.canEdit ? () => setWorkspaceSyncOpen(true) : undefined}
             onExport={() => setExportOpen(true)}
             onImport={() => setImportOpen(true)}
           />
@@ -359,7 +365,7 @@ function TelegramChannelsContent() {
         </>
       ) : tab === "networks" && v2 ? (
         <NetworkListV2
-          networks={networks}
+          networks={allowedNetworks}
           loading={networksLoading}
           failed={Boolean(networksError)}
           openId={openNetworkId}
@@ -378,7 +384,7 @@ function TelegramChannelsContent() {
         />
       ) : tab === "networks" ? (
         <TelegramNetworksSection
-          networks={networks}
+          networks={allowedNetworks}
           loading={networksLoading}
           error={networksError}
           moneySettings={currencySettings}

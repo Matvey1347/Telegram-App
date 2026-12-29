@@ -67,13 +67,19 @@ it("has no settings in the card menu or on the channel page for a member who may
   unmount();
   await openPage("v2", ["channels.view"]);
   expect(await findSettings("v2")).toBeNull();
-  expect(screen.getByRole("button", { name: "Sync" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Sync" })).toBeNull();
 });
 
-it.each([["v2", ["channels.view", "channels.editAny"]], ["classic", ["channels.view"]]] as const)("opens the settings from the page: %s design, %j", async (design, keys) => {
+it.each([["v2", ["channels.view", "channels.editAny"]], ["classic", ["channels.view", "channels.editAny"]]] as const)("opens the settings from the page: %s design, %j", async (design, keys) => {
   await openPage(design, [...keys]);
   await userEvent.click((await findSettings(design))!);
   expect(await screen.findByText("settings window of 7")).toBeInTheDocument();
+});
+
+it("has no settings or sync on the classic channel page for a member who may not edit channels", async () => {
+  await openPage("classic", ["channels.view"]);
+  expect(await findSettings("classic")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Sync" })).toBeNull();
 });
 
 it("closes the open settings when the right to edit is taken away, and does not bring them back with it", async () => {

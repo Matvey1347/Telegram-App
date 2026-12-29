@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import { Skeleton } from "@/components/ui/primitives";
 import { ExitDialog } from "@/components/ui/v2/exit-dialog";
 import { Button, Modal } from "@/components/ui/v2/primitives";
+import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
 import type { AdSaleApplyAllChanges } from "../ad-sale-deal-placement-actions";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import type { PlacementEditorProps } from "../ad-sales-sale-detail-editors";
@@ -61,7 +62,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const { t } = useDealText();
   const access = useDealAccess(given.sale);
   const overview = allowedOverview(given, access);
-  const { sale, saving, error } = overview;
+  const { sale, activeJob, saving, error } = overview;
   // Something typed on this screen that leaving it would lose.
   const [pending, setPending] = useState(false);
   const [payingFrom, setPayingFrom] = useState<DealView>("card");
@@ -139,7 +140,8 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
     {t(payLeads ? "dealCard.pay.leads" : "dealCard.pay.record")}
   </Button>;
   const save = <Button className="w-full" loading={saving} onClick={() => void overview.onSave()}>{t("dealCard.save")}</Button>;
-  const missingPosts = access.edit ? placementsWithoutPost(sale, now) : [];
+  // While the job of the sale makes its posts, the server refuses to change the deal.
+  const missingPosts = access.edit && !activeJob ? placementsWithoutPost(sale, now) : [];
   const addPost = missingPosts.length > 0 && <Button className="w-full" variant="secondary" onClick={() => {
     if (missingPosts.length === 1) { onView("post"); overview.onPlacement(missingPosts[0].id); return; }
     setBotFrom("card"); onView("bot-post");
@@ -158,6 +160,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
         </div>
       </div> : (pay || addPost) && <div className="grid gap-2">{pay}{addPost}</div>)}>
       {heading && <h3 ref={title} tabIndex={-1} className="mb-3 mt-1 text-2xl font-[640] leading-tight tracking-[-.04em] outline-none">{heading}</h3>}
+      {root && activeJob && <WorkspaceJobProgress summary={activeJob} className="mb-3" />}
       {stale && !follow && <div role="status" className="mb-3 rounded-2xl bg-amber-950 p-3.5 text-sm text-amber-300">
         {t("dealCard.stale")}
         <button type="button" onClick={onReload} className="block min-h-11 text-left font-medium underline">{t("dealCard.reload")}</button>
