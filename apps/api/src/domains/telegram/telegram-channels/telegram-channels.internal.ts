@@ -11,7 +11,6 @@ import type {
   TelegramChannelSyncProgressItem,
   TelegramManagedPostOrigin,
   StructuredApiError,
-  TelegramManagedPostsImportProgressItem,
 } from '@telegram-system/shared';
 
 export type BulkProgressCallback = (
@@ -214,9 +213,3 @@ export type ManagedPostImportResultRow =
       errorCode?: string;
       errorParams?: StructuredApiError['params'];
     };
-
-export type ManagedPostImportProgressHandler = (
-  item: TelegramManagedPostsImportProgressItem,
-  current: number,
-  total: number,
-) => void;

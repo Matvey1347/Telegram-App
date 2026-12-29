@@ -6,21 +6,37 @@ import { renderWithI18n } from "@/test/render-with-i18n";
 import { PostGroupsImportModal } from "./post-groups-import-modal";
 
 const api = vi.hoisted(() => ({
-  importPostGroupsWithProgress: vi.fn(),
+  importPostGroupsJob: vi.fn(),
+  fileImportOutcome: vi.fn(),
   select: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
   telegramChannelsApi: {
-    importPostGroupsWithProgress: api.importPostGroupsWithProgress,
+    importPostGroupsJob: api.importPostGroupsJob,
+    fileImportOutcome: api.fileImportOutcome,
   },
   workspaceMembersApi: { select: api.select },
 }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJobs: () => ({ track: vi.fn(), retry: vi.fn() }),
+  useWorkspaceJob: () => ({ job: null }),
+}));
+
+const job = (changes: object = {}) => ({
+  id: "job",
+  status: "SUCCEEDED",
+  canRetry: false,
+  progress: { phase: "SAVING", completed: 1, total: 1, failed: 0 },
+  failures: [],
+  error: null,
+  ...changes,
+});
 
 describe("group import modal", () => {
   it("keeps data on failure, shows a body loader without a progress toast, and closes on success", async () => {
     let reject!: (error: Error) => void;
-    api.importPostGroupsWithProgress.mockReturnValueOnce(
+    api.importPostGroupsJob.mockReturnValueOnce(
       new Promise((_, fail) => {
         reject = fail;
       }),
@@ -56,43 +72,46 @@ describe("group import modal", () => {
     expect(onClose).not.toHaveBeenCalled();
     await act(async () => reject(new Error("Import unavailable")));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Import unavailable",
+      "nothing is imported twice",
     );
+    expect(screen.getByRole("textbox")).toHaveAttribute("readonly");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("textbox")).toHaveValue(json);
     expect(
       screen.queryByRole("status", { name: /processing/i }),
     ).not.toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
-    api.importPostGroupsWithProgress.mockResolvedValueOnce({
-      successCount: 0,
-      failedCount: 1,
-      results: [{ index: 0, success: false }],
+    api.importPostGroupsJob.mockResolvedValueOnce({
+      job: job({
+        status: "FAILED",
+        progress: { phase: "SAVING", completed: 0, total: 1, failed: 1 },
+        failures: [{ stepKey: "0", error: { code: "FAILED" } }],
+      }),
     });
+    api.fileImportOutcome.mockResolvedValueOnce({ done: [] });
     fireEvent.click(submit);
     await waitFor(() =>
-      expect(api.importPostGroupsWithProgress).toHaveBeenCalledTimes(2),
+      expect(api.importPostGroupsJob).toHaveBeenCalledTimes(2),
     );
     expect(await screen.findByText(/0.*1/)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole("textbox")).toHaveValue(json);
-    api.importPostGroupsWithProgress.mockResolvedValueOnce({
-      successCount: 1,
-      failedCount: 0,
-    });
+    expect(
+      (screen.getByRole("textbox") as HTMLTextAreaElement).value,
+    ).toContain("Books");
+    api.importPostGroupsJob.mockResolvedValueOnce({ job: job() });
     fireEvent.click(submit);
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
   it("keeps only unsuccessful groups for a safe retry after a partial import", async () => {
-    api.importPostGroupsWithProgress.mockResolvedValueOnce({
-      successCount: 1,
-      failedCount: 1,
-      results: [
-        { index: 0, success: true },
-        { index: 1, success: false },
-      ],
+    api.importPostGroupsJob.mockResolvedValueOnce({
+      job: job({
+        status: "PARTIAL",
+        progress: { phase: "SAVING", completed: 1, total: 2, failed: 1 },
+        failures: [{ stepKey: "1", error: { code: "FAILED" } }],
+      }),
     });
+    api.fileImportOutcome.mockResolvedValueOnce({ done: [0] });
     const onClose = vi.fn();
     renderWithI18n(
       <QueryClientProvider client={new QueryClient()}>
@@ -127,11 +146,7 @@ describe("group import modal", () => {
   });
 
   it("closes after a successful import even when refreshing the list fails", async () => {
-    api.importPostGroupsWithProgress.mockResolvedValueOnce({
-      successCount: 1,
-      failedCount: 0,
-      results: [],
-    });
+    api.importPostGroupsJob.mockResolvedValueOnce({ job: job() });
     const onClose = vi.fn();
     renderWithI18n(
       <QueryClientProvider client={new QueryClient()}>
@@ -152,6 +167,5 @@ describe("group import modal", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /import 1 groups/i }));
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(await screen.findByText(/Refresh the page/)).toBeInTheDocument();
   });
 });

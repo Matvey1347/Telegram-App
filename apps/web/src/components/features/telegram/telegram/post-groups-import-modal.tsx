@@ -1,25 +1,26 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ClipboardList, Upload } from "lucide-react";
 import { Button, Modal } from "@/components/ui/primitives";
 import { telegramChannelsApi, workspaceMembersApi } from "@/lib/api";
 import { memberKeys } from "@/lib/query-keys";
-import { useModalAction } from "@/hooks/use-modal-action";
 import { useAppToast } from "@/providers/toast-provider";
+import { telegramImportRowErrorText } from "@/lib/features/telegram/telegram-posts-i18n";
 import { useI18n } from "@/providers/i18n-provider";
+import { FileImportProgress } from "./file-import-progress";
+import { useFileImportJob } from "./use-file-import-job";
 import { ManagedPostsImportSource } from "./managed-posts-import-source";
 import {
   parsePostGroupImportContent,
   postGroupsGptPrompt,
+  type PostGroupImportRow,
 } from "./post-groups-import-model";
 import {
   ChannelImportNavigation,
   type ChannelImportMode,
 } from "./channel-import-navigation";
-
-class PartialImportError extends Error {}
 
 export function PostGroupsImportModal({
   open,
@@ -38,11 +39,27 @@ export function PostGroupsImportModal({
 }) {
   const { locale, t } = useI18n();
   const { pushToast } = useAppToast();
-  const action = useModalAction();
   const [content, setContent] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const importing = action.pending;
+  const {
+    run,
+    isUnread,
+    busy: importing,
+    asking,
+    running,
+    error: importError,
+    setError: setImportError,
+  } = useFileImportJob(
+    channelId,
+    (groups: PostGroupImportRow[], key) =>
+      telegramChannelsApi.importPostGroupsJob(channelId, groups, key),
+    "telegram.posts.import.groupsError",
+  );
+  const shown = useRef(open);
+  useEffect(() => {
+    shown.current = open;
+  }, [open]);
   const members = useQuery({
     queryKey: memberKeys.membersSelect(),
     queryFn: () => workspaceMembersApi.select(),
@@ -62,6 +79,11 @@ export function PostGroupsImportModal({
       };
     }
   }, [content, t]);
+  const locked = isUnread(parsed.rows);
+  // Also when the window comes back to a channel it left during an import.
+  const shownError =
+    importError ||
+    (locked && !importing ? t("telegram.posts.import.unifiedUnread") : "");
   const knownMemberIds = new Set(
     (members.data || []).map((member) => member.id),
   );
@@ -92,6 +114,40 @@ export function PostGroupsImportModal({
       setError(t("telegram.posts.support.fileReadError"));
     }
   };
+  const importGroups = async () => {
+    setError("");
+    const { rows } = parsed;
+    const end = await run(rows);
+    if (!end) return;
+    // The job layer refreshes the list too, so its failure stops nothing.
+    await onImported().catch(() => undefined);
+    if (end.status === "SUCCEEDED") {
+      reset();
+      // Another import window may be the open one by now.
+      if (shown.current) onClose();
+      return;
+    }
+    setContent(
+      JSON.stringify(
+        rows.filter((_, index) => !end.done.has(index)),
+        null,
+        2,
+      ),
+    );
+    setFileName(null);
+    const reason = end.failed[0]?.error ?? end.error;
+    setImportError(
+      [
+        t("telegram.posts.import.result", {
+          successful: end.done.size,
+          failed: end.failedCount,
+        }),
+        reason ? telegramImportRowErrorText(reason, locale, t) : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+  };
   const prompt = postGroupsGptPrompt(
     (members.data || []).map((member) => ({
       id: member.id,
@@ -105,7 +161,7 @@ export function PostGroupsImportModal({
       onClose={onClose}
       title={t("telegram.posts.support.channelImport")}
       size="xl"
-      loading={importing}
+      loading={asking}
       footer={
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs text-neutral-500">
@@ -114,76 +170,10 @@ export function PostGroupsImportModal({
           <Button
             type="button"
             loading={importing}
-            disabled={!parsed.rows.length || Boolean(validationError)}
-            onClick={async () => {
-              setError("");
-              try {
-                const outcome = await action.run(
-                  async () => {
-                    const result =
-                      await telegramChannelsApi.importPostGroupsWithProgress(
-                        parsed.rows.map((row) => ({
-                          telegramChannelId: channelId,
-                          ...row,
-                        })),
-                        () => {},
-                      );
-                    let refreshFailed = false;
-                    try {
-                      await onImported();
-                    } catch {
-                      refreshFailed = true;
-                    }
-                    let message = t("telegram.posts.import.result", {
-                      successful: result.successCount,
-                      failed: result.failedCount,
-                    });
-                    if (refreshFailed)
-                      message +=
-                        locale === "en"
-                          ? " Refresh the page to update the list."
-                          : " Обновите страницу, чтобы обновить список.";
-                    if (result.failedCount) {
-                      if (
-                        result.successCount &&
-                        result.results?.length === parsed.rows.length
-                      ) {
-                        const failed = new Set(
-                          result.results
-                            .filter((item) => !item.success)
-                            .map((item) => item.index),
-                        );
-                        setContent(
-                          JSON.stringify(
-                            parsed.rows.filter((_, index) => failed.has(index)),
-                            null,
-                            2,
-                          ),
-                        );
-                        setFileName(null);
-                      }
-                      throw new PartialImportError(message);
-                    }
-                    return message;
-                  },
-                  {
-                    successMessage: (message) => message,
-                    errorMessage: (importError) =>
-                      importError instanceof PartialImportError ||
-                      (locale === "en" && importError instanceof Error)
-                        ? importError.message
-                        : t("telegram.posts.import.groupsError"),
-                    rethrow: true,
-                  },
-                );
-                if (outcome.status === "success") {
-                  reset();
-                  onClose();
-                }
-              } catch {
-                // The action shows the error; keep the imported content for correction.
-              }
-            }}
+            disabled={
+              !locked && (!parsed.rows.length || Boolean(validationError))
+            }
+            onClick={() => void importGroups()}
           >
             <Upload size={15} />
             {t("telegram.posts.import.groupsButton", {
@@ -224,6 +214,7 @@ export function PostGroupsImportModal({
           content={content}
           fileName={fileName}
           disabled={importing}
+          locked={locked}
           onContent={(value) => {
             setContent(value);
             setFileName(null);
@@ -236,6 +227,15 @@ export function PostGroupsImportModal({
         {validationError ? (
           <p className="rounded-lg border border-rose-800/70 bg-rose-950/30 px-3 py-2 text-sm text-rose-200">
             {validationError}
+          </p>
+        ) : null}
+        <FileImportProgress job={running} />
+        {shownError ? (
+          <p
+            role="alert"
+            className="rounded-lg border border-rose-800/70 bg-rose-950/30 px-3 py-2 text-sm text-rose-200"
+          >
+            {shownError}
           </p>
         ) : null}
         {parsed.rows.length && !validationError ? (

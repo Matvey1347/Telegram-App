@@ -37,14 +37,6 @@ export class ImportPostGroupsJobDto {
   groups!: ImportPostGroupDto[];
 }
 
-export class ImportPostGroupsDto {
-  @IsArray()
-  @ArrayMaxSize(50)
-  @ValidateNested({ each: true })
-  @Type(() => CreatePostGroupDto)
-  groups!: CreatePostGroupDto[];
-}
-
 export class UpdatePostGroupDto {
   @IsOptional() @IsString() title?: string;
   @IsOptional() @IsString() description?: string | null;

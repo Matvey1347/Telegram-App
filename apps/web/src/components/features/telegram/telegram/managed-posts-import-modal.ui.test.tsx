@@ -6,12 +6,18 @@ import { renderWithI18n } from "@/test/render-with-i18n";
 import { ManagedPostsImportModal } from "./managed-posts-import-modal";
 
 const api = vi.hoisted(() => ({
-  importManagedPostsWithProgress: vi.fn(),
+  importManagedPostsJob: vi.fn(),
+  fileImportOutcome: vi.fn(),
+}));
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJobs: () => ({ track: vi.fn(), retry: vi.fn() }),
+  useWorkspaceJob: () => ({ job: null }),
 }));
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
   telegramChannelsApi: {
-    importManagedPostsWithProgress: api.importManagedPostsWithProgress,
+    importManagedPostsJob: api.importManagedPostsJob,
+    fileImportOutcome: api.fileImportOutcome,
     postGroupSummaries: vi.fn().mockResolvedValue([]),
     lookupManagedPosts: vi.fn().mockResolvedValue({ items: [] }),
   },
@@ -20,6 +26,15 @@ vi.mock("./managed-posts-import-workspace", () => ({
   ManagedPostsImportWorkspace: () => <div data-testid="rows" />,
 }));
 
+const job = (changes: object = {}) => ({
+  id: "job",
+  status: "SUCCEEDED",
+  canRetry: false,
+  progress: { phase: "SAVING", completed: 1, total: 1, failed: 0 },
+  failures: [],
+  error: null,
+  ...changes,
+});
 const json = '[{"title":"Post","text":"Body"}]';
 
 function renderModal(onClose = vi.fn()) {
@@ -45,7 +60,7 @@ function renderModal(onClose = vi.fn()) {
 describe("managed posts import modal feedback", () => {
   it("shows a body loader without a progress toast, keeps data on error, closes on success", async () => {
     let reject!: (error: Error) => void;
-    api.importManagedPostsWithProgress.mockReturnValueOnce(
+    api.importManagedPostsJob.mockReturnValueOnce(
       new Promise((_, fail) => {
         reject = fail;
       }),
@@ -71,27 +86,53 @@ describe("managed posts import modal feedback", () => {
     ).not.toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
 
-    api.importManagedPostsWithProgress.mockImplementationOnce(
-      async (_c, _p, onProgress) => {
-        onProgress({ index: 0, status: "failed", error: "bad" }, 1, 1);
-        return { createdCount: 0, skippedCount: 1, rows: [] };
-      },
-    );
+    api.importManagedPostsJob.mockResolvedValueOnce({
+      job: job({
+        status: "FAILED",
+        progress: { phase: "SAVING", completed: 0, total: 1, failed: 1 },
+        failures: [
+          {
+            stepKey: "0",
+            error: { code: "TELEGRAM_POST_SCHEDULE_IN_PAST" },
+          },
+        ],
+      }),
+      replayed: false,
+    });
+    api.fileImportOutcome.mockResolvedValueOnce({ done: [] });
     fireEvent.click(submit);
-    await waitFor(() =>
-      expect(api.importManagedPostsWithProgress).toHaveBeenCalledTimes(2),
-    );
-    await waitFor(() => expect(submit).not.toBeDisabled());
+    expect(
+      await screen.findByText(/Publication time must be in the future/),
+    ).toBeInTheDocument();
+    expect(submit).toBeEnabled();
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole("textbox")).toHaveValue(json);
+    expect(screen.getByRole("textbox")).not.toHaveValue("");
 
-    api.importManagedPostsWithProgress.mockImplementationOnce(
-      async (_c, _p, onProgress) => {
-        onProgress({ index: 0, status: "created" }, 1, 1);
-        return { createdCount: 1, skippedCount: 0, rows: [] };
-      },
-    );
+    api.importManagedPostsJob.mockResolvedValueOnce({
+      job: job(),
+      replayed: false,
+    });
     fireEvent.click(submit);
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(api.importManagedPostsJob).toHaveBeenLastCalledWith(
+      "channel",
+      {
+        postGroupId: null,
+        rows: [expect.objectContaining({ title: "Post", text: "Body" })],
+      },
+      expect.any(String),
+    );
+  });
+
+  it("may be closed as soon as the server has the file", async () => {
+    api.importManagedPostsJob.mockResolvedValueOnce({
+      job: job({ status: "RUNNING" }),
+      replayed: false,
+    });
+    const onClose = renderModal();
+    fireEvent.click(screen.getByRole("button", { name: /import posts/i }));
+    expect(await screen.findByText(/You may close the window/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });
