@@ -32,6 +32,7 @@ export function FinanceDebtSettlementModal({
   openDebts: availableDebts,
   command,
   pending,
+  pendingMessage,
 }: {
   debt: ConsumerFinanceDebt;
   botId: string;
@@ -41,6 +42,7 @@ export function FinanceDebtSettlementModal({
   openDebts: ConsumerFinanceDebt[];
   command: DebtSettlementCommand | null;
   pending: boolean;
+  pendingMessage?: string;
 }) {
   const t = financeDebtsCopy(locale);
   const formId = useId();
@@ -143,7 +145,7 @@ export function FinanceDebtSettlementModal({
     >
       {command ? (
         <div className="space-y-3">
-          <ErrorState text={t.pendingSettlement} />
+          <ErrorState text={pendingMessage ?? t.pendingSettlement} />
           <p className="text-sm text-neutral-300">
             {command.amount} · {command.settlementDate}
           </p>

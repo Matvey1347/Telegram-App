@@ -54,7 +54,7 @@ export async function lockFinanceWriterAgainstImport(
   await acquirePostgresTransactionLock(tx, profileLockKey(profileId));
 }
 
-export async function lockFinanceSettlementAgainstImport(
+async function lockFinanceSettlementAgainstImport(
   tx: Prisma.TransactionClient,
   profileId: string,
 ) {
