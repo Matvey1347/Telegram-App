@@ -225,6 +225,7 @@ describe('CrossPromotionRemovalJob', () => {
   it('lets a member cancel or retry only with the right to delete this plan', async () => {
     const { job, authorization } = setup([]);
     const target = {
+      id: 'j1',
       workspaceId: 'w1',
       subjectType: 'CROSS_PROMOTION_PLAN',
       subjectId: 'plan-1',

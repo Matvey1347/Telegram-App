@@ -7,6 +7,8 @@ import type {
 } from '@telegram-system/shared';
 
 export type WorkspaceJobAccessTarget = {
+  /** For a section whose rights depend on what the job holds. */
+  id: string;
   workspaceId: string;
   subjectType: string | null;
   subjectId: string | null;
@@ -23,7 +25,6 @@ export type WorkspaceJobResultTarget = Pick<
  * a resumed handler works out the remaining steps from domain records.
  */
 export type WorkspaceJobRunTarget = WorkspaceJobAccessTarget & {
-  id: string;
   actorUserId: string;
   payload: unknown;
   progressTotal: number;
