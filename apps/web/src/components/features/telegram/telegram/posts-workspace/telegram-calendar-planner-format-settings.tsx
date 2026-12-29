@@ -2,6 +2,7 @@
 
 import {
   Card,
+  Input,
   Button,
   FormField,
   IconButton,
@@ -18,7 +19,7 @@ import {
 import { type TelegramChannelTimePost, type PostGroup } from "@/lib/api";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { telegramPostGroupTitle } from "@/components/features/telegram/telegram/telegram-post-group-title";
-import { PlannerFormatNameField } from "./telegram-planner-format-controls";
+import { PlannerFormatEmojiPicker } from "./telegram-planner-format-controls";
 import { sameStringSet } from "./telegram-post-workspace-model";
 import { PostIcon } from "../managed-post-identity";
 import type { TelegramPostWorkspaceModel } from "./use-telegram-post-workspace";
@@ -31,6 +32,8 @@ type Model = Pick<
   | "newPlannerFormatIcon"
   | "autoPlannerBusy"
   | "setNewPlannerFormatIcon"
+  | "pushToast"
+  | "localizedApiError"
   | "newPlannerFormatName"
   | "setNewPlannerFormatName"
   | "createPlannerFormat"
@@ -71,6 +74,8 @@ export function TelegramCalendarPlannerFormatSettings({
     newPlannerFormatIcon,
     autoPlannerBusy,
     setNewPlannerFormatIcon,
+    pushToast,
+    localizedApiError,
     newPlannerFormatName,
     setNewPlannerFormatName,
     createPlannerFormat,
@@ -109,12 +114,24 @@ export function TelegramCalendarPlannerFormatSettings({
         ) : null}
       </div>
       <div className="flex gap-2">
-        <PlannerFormatNameField
-          icon={newPlannerFormatIcon}
-          name={newPlannerFormatName}
+        <PlannerFormatEmojiPicker
+          value={newPlannerFormatIcon}
           disabled={autoPlannerBusy}
-          onIcon={setNewPlannerFormatIcon}
-          onName={setNewPlannerFormatName}
+          onChange={(nextIcon) => setNewPlannerFormatIcon(nextIcon ?? "")}
+          onError={(error) =>
+            pushToast(
+              localizedApiError(
+                error,
+                t("telegram.posts.calendar.error.selectEmoji"),
+              ),
+              "error",
+            )
+          }
+        />
+        <Input
+          value={newPlannerFormatName}
+          onChange={(event) => setNewPlannerFormatName(event.target.value)}
+          placeholder={t("telegram.posts.calendar.formatName")}
         />
         <Button
           variant="secondary"
@@ -151,13 +168,36 @@ export function TelegramCalendarPlannerFormatSettings({
               <div className="flex items-center gap-3">
                 {formatEditing ? (
                   <>
-                    <PlannerFormatNameField
-                      compact
-                      icon={editableFormat.icon}
-                      name={editableFormat.name}
+                    <PlannerFormatEmojiPicker
+                      value={editableFormat.icon}
                       disabled={autoPlannerBusy}
-                      onIcon={(icon) => updatePlannerFormatDraft(format, { icon })}
-                      onName={(name) => updatePlannerFormatDraft(format, { name })}
+                      className="h-8 w-8"
+                      iconClassName="!h-4 !w-4 !bg-transparent"
+                      onChange={(nextIcon) =>
+                        updatePlannerFormatDraft(format, {
+                          icon: nextIcon ?? "",
+                        })
+                      }
+                      onError={(error) =>
+                        pushToast(
+                          localizedApiError(
+                            error,
+                            t("telegram.posts.calendar.error.updateEmoji"),
+                          ),
+                          "error",
+                        )
+                      }
+                    />
+                    <Input
+                      aria-label={t("telegram.posts.calendar.formatName")}
+                      value={editableFormat.name}
+                      disabled={autoPlannerBusy}
+                      onChange={(event) =>
+                        updatePlannerFormatDraft(format, {
+                          name: event.target.value,
+                        })
+                      }
+                      className="h-9 min-w-0 flex-1"
                     />
                     <Button
                       type="button"

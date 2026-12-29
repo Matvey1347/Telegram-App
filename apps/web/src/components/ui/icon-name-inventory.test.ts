@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 const root = resolve(__dirname, "../features");
 const AVATAR = "A picture of a person or a channel, not the emoji of a name.";
 const CLASSIC = "Only for the classic design, next to an IconNameField for the new one.";
+const CLASSIC_SCREEN = "Opened only from the classic design.";
 const UNUSED = "No screen opens this form.";
 
 /** Files that place the emoji button themselves. A form with an emoji and a name uses IconNameField instead. */
@@ -23,10 +24,13 @@ const OWN_PICKER: Record<string, string> = {
   "telegram/telegram/channel-avatar-emoji-control.tsx": AVATAR,
   "telegram/telegram/content-hypotheses-modal.tsx": UNUSED,
   "telegram/telegram/managed-post-group-form-modal.tsx": UNUSED,
+  "telegram/telegram/managed-posts-import-workspace.tsx": CLASSIC_SCREEN,
   "telegram/telegram/posts-workspace/telegram-draft-editor.tsx": CLASSIC,
+  "telegram/telegram/posts-workspace/telegram-planner-format-controls.tsx": CLASSIC_SCREEN,
   "telegram/telegram/telegram-channels-networks-panel.tsx": CLASSIC,
   "telegram/telegram/telegram-network-card.tsx": "The emoji of a saved card; its form uses IconNameField.",
   "telegram/telegram/telegram-time-posts-control.tsx": UNUSED,
+  "telegram/telegram/unified-import-entities-preview.tsx": CLASSIC_SCREEN,
   "workspace/account/account-workspace.tsx": AVATAR,
   "workspace/roles/role-editor.tsx": CLASSIC,
   "workspace/workspace-member-modal.tsx": AVATAR,

@@ -7,7 +7,7 @@ import type {
   TelegramUnifiedImportSectionResult,
 } from "@telegram-system/shared";
 import { Trash2 } from "lucide-react";
-import { IconNameField } from "@/components/ui/v2/icon-name-field";
+import { IconPicker } from "@/components/icons/icon-picker";
 import { FormField, Input, Select, Textarea } from "@/components/ui/primitives";
 import { useI18n } from "@/providers/i18n-provider";
 import {
@@ -70,17 +70,28 @@ export function UnifiedImportGroupsPreview({
               <UnifiedImportItemChanges
                 item={previewItems.find((item) => item.ref === group.ref)}
               />
-              <EmojiNameRow
-                label={t("telegram.posts.import.titleField")}
-                icon={group.icon}
-                name={group.title ?? ""}
-                disabled={disabled || group.action === "DELETE"}
-                onChange={(patch) => {
-                  const groups = [...(manifest.groups ?? [])];
-                  groups[index] = { ...group, ...("icon" in patch ? { icon: patch.icon } : { title: patch.name }) };
-                  onChange({ ...manifest, groups });
-                }}
-              />
+              <div className="mt-3 grid gap-2 sm:grid-cols-[36px_minmax(0,1fr)]">
+                <EmojiField
+                  value={group.icon}
+                  disabled={disabled || group.action === "DELETE"}
+                  onChange={(icon) => {
+                    const groups = [...(manifest.groups ?? [])];
+                    groups[index] = { ...group, icon };
+                    onChange({ ...manifest, groups });
+                  }}
+                />
+                <FormField label={t("telegram.posts.import.titleField")}>
+                  <Input
+                    value={group.title ?? ""}
+                    disabled={disabled || group.action === "DELETE"}
+                    onChange={(event) => {
+                      const groups = [...(manifest.groups ?? [])];
+                      groups[index] = { ...group, title: event.target.value };
+                      onChange({ ...manifest, groups });
+                    }}
+                  />
+                </FormField>
+              </div>
               {failures.find((failure) => failure.ref === group.ref)?.error ? (
                 <p className="mt-3 rounded-md border border-rose-900/70 bg-rose-950/30 px-3 py-2 text-xs text-rose-200">
                   {failures.find((failure) => failure.ref === group.ref)!.error}
@@ -169,18 +180,24 @@ export function UnifiedImportHypothesesPreview({
                     (item) => item.ref === hypothesis.ref,
                   )}
                 />
-                <EmojiNameRow
-                  label={t("telegram.posts.hypotheses.name")}
-                  icon={hypothesis.icon}
-                  name={hypothesis.value?.name ?? ""}
-                  disabled={locked}
-                  onChange={(patch) => {
-                    if (!("icon" in patch)) return update({ name: patch.name });
-                    const hypotheses = [...(manifest.hypotheses ?? [])];
-                    hypotheses[index] = { ...hypothesis, icon: patch.icon };
-                    onChange({ ...manifest, hypotheses });
-                  }}
-                />
+                <div className="mt-3 grid gap-2 sm:grid-cols-[36px_minmax(0,1fr)]">
+                  <EmojiField
+                    value={hypothesis.icon}
+                    disabled={locked}
+                    onChange={(icon) => {
+                      const hypotheses = [...(manifest.hypotheses ?? [])];
+                      hypotheses[index] = { ...hypothesis, icon };
+                      onChange({ ...manifest, hypotheses });
+                    }}
+                  />
+                  <FormField label={t("telegram.posts.hypotheses.name")}>
+                    <Input
+                      value={hypothesis.value?.name ?? ""}
+                      disabled={locked}
+                      onChange={(event) => update({ name: event.target.value })}
+                    />
+                  </FormField>
+                </div>
                 <div className="mt-3 space-y-3">
                   <FormField label={t("telegram.posts.hypotheses.description")}>
                     <Textarea
@@ -272,38 +289,33 @@ function RemoveImportItemButton({
   );
 }
 
-function EmojiNameRow({ label, icon, name, disabled, onChange }: {
-  label: string;
-  icon?: string | null;
-  name: string;
+function EmojiField({
+  value,
+  disabled,
+  onChange,
+}: {
+  value?: string | null;
   disabled: boolean;
-  onChange: (patch: { icon: string | null } | { name: string }) => void;
+  onChange: (icon: string | null) => void;
 }) {
   const { t } = useI18n();
-  const presentation = importIconPresentation(icon ?? "");
+  const presentation = importIconPresentation(value ?? "");
   return (
-    <div className="mt-3">
-      <IconNameField
-        label={label}
-        picker={{
-          compact: true, iconOnly: true, allowImages: false, disabled,
-          iconId: icon && !presentation ? icon : null,
-          icon: presentation,
-          onChange: (next) => onChange({ icon: next }),
-          onEmojiChange: (next) => onChange({ icon: next }),
-          buttonLabel: t("telegram.posts.icon.addEmoji"),
-          className: "!h-9 !w-9",
-          iconClassName: "!h-6 !w-6 !bg-transparent",
-        }}
-        input={{ value: name, disabled, onChange: (event) => onChange({ name: event.target.value }) }}
-        classic={(picker, input) => (
-          <div className="grid gap-2 sm:grid-cols-[36px_minmax(0,1fr)]">
-            <FormField label={t("telegram.posts.hypotheses.icon")}>{picker}</FormField>
-            <FormField label={label}>{input}</FormField>
-          </div>
-        )}
+    <FormField label={t("telegram.posts.hypotheses.icon")}>
+      <IconPicker
+        compact
+        allowImages={false}
+        disabled={disabled}
+        iconId={value && !presentation ? value : null}
+        icon={presentation}
+        onChange={(icon) => onChange(icon)}
+        onEmojiChange={(icon) => onChange(icon)}
+        buttonLabel={t("telegram.posts.icon.addEmoji")}
+        iconOnly
+        className="!h-9 !w-9"
+        iconClassName="!h-6 !w-6 !bg-transparent"
       />
-    </div>
+    </FormField>
   );
 }
 

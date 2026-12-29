@@ -119,6 +119,8 @@ const messages = {
   "telegram.posts.calendar.error.schedulePlan": "Could not schedule the plan.",
   "telegram.posts.calendar.error.scheduleDay": "Could not schedule posts for this day.",
   "telegram.posts.calendar.error.sidebarOrder": "Could not save the sidebar order.",
+  "telegram.posts.calendar.error.selectEmoji": "Could not select emoji.",
+  "telegram.posts.calendar.error.updateEmoji": "Could not update format emoji.",
   "telegram.posts.calendar.createdInTelegram": "Created in Telegram",
   "telegram.posts.calendar.noPostsDay": "No posts on this day",
   "telegram.posts.calendar.adPlacements": "Ad placements",
