@@ -138,6 +138,7 @@ describe('exportFinanceData', () => {
       id: 'payment-1', accountId: 'account-1', categoryId: null,
       name: 'Rent', amount: new Prisma.Decimal(100), recurrence: 'MONTHLY',
       intervalCount: 1, anchorDay: 31, anchorMonth: null,
+      emoji: null, version: 1, revisions: [],
       nextOccurrenceAt: new Date('2027-02-28T09:00:00.000Z'),
       scheduleTimezone: 'Europe/Kyiv', note: null, status: 'ACTIVE',
       necessity: 'UNSPECIFIED',
@@ -181,6 +182,7 @@ describe('exportFinanceData', () => {
           recurringPaymentId: true, scheduledFor: true, scheduledAmount: true,
           paidAmount: true, currency: true, advancesSchedule: true,
           confirmedAt: true, futureAmountAppliedAt: true,
+          configVersion: true,
         } },
       },
     });
@@ -217,11 +219,13 @@ describe('exportFinanceData', () => {
         recurringPaymentId: 'payment', scheduledFor: new Date('2026-09-01T00:00:00Z'),
         scheduledAmount: new Prisma.Decimal(5), paidAmount: new Prisma.Decimal(5), currency: 'UAH',
         advancesSchedule: true, confirmedAt: new Date('2026-09-01T00:00:00Z'), futureAmountAppliedAt: null,
+        configVersion: 1,
       },
     }] as never);
     models.financeRecurringPayment.findMany.mockResolvedValueOnce([{
       id: 'payment', accountId: 'new-account', categoryId: null, name: 'Payment', amount: new Prisma.Decimal(5),
       recurrence: 'MONTHLY', intervalCount: 1, nextOccurrenceAt: new Date('2026-10-01T00:00:00Z'),
+      emoji: null, version: 1, revisions: [],
       scheduleTimezone: 'UTC', note: null, status: 'ACTIVE', necessity: 'UNSPECIFIED',
     }] as never);
     if (withGrowth) models.financeDebtGrowth.findMany.mockResolvedValueOnce([{

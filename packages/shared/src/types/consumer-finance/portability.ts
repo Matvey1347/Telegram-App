@@ -123,6 +123,7 @@ export type ConsumerFinanceImportTransaction = RefRow & {
     advancesSchedule: boolean;
     confirmedAt: string;
     futureAmountAppliedAt: string | null;
+    configVersion?: number;
   };
   type: ConsumerFinanceTransactionType;
   amount: string;
@@ -194,6 +195,31 @@ export type ConsumerFinanceImportRegularPayment = RefRow & {
   accountRef: string;
   categoryRef?: string | null;
   name: string;
+  emoji?: string | null;
+  version?: number;
+  revisions?: Array<{
+    version: number;
+    kind: "CREATED" | "UPDATED" | "PAUSED" | "RESUMED" | "CANCELED" | "AMOUNT_APPLIED";
+    name: string;
+    amount: string;
+    currency: string;
+    accountId: string;
+    accountName: string;
+    accountEmoji: string | null;
+    categoryId: string | null;
+    categoryName: string | null;
+    categoryKey: string | null;
+    recurrence: ConsumerFinanceRegularPaymentRecurrence;
+    intervalCount: number;
+    anchorDay: number;
+    anchorMonth: number | null;
+    nextOccurrenceAt: string;
+    scheduleTimezone: string;
+    note: string | null;
+    necessity: ConsumerFinanceExpenseNecessity;
+    status: ConsumerFinanceRegularPaymentStatus;
+    effectiveAt: string;
+  }>;
   amount: string;
   recurrence: ConsumerFinanceRegularPaymentRecurrence;
   /** Number of recurrence units between payments. Defaults to 1. */
