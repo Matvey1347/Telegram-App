@@ -75,6 +75,13 @@ function renderEditorScreen(accountId: string) {
 beforeEach(() => vi.clearAllMocks());
 
 describe("FinanceAccountEditor", () => {
+  it("explains a temporary import conflict and preserves the account draft", async () => {
+    api.updateAccount.mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } } });
+    renderEditor({ creating: false, account });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Import is in progress. Please try again in a minute.")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Daily card")).toBeInTheDocument();
+  });
   it("resolves an existing deep link from the accounts collection only", async () => {
     api.accounts.mockResolvedValue([account]);
 

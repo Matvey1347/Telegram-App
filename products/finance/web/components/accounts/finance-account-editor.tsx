@@ -17,6 +17,8 @@ import {
   Select,
 } from "@consumer-finance/web/components/ui";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
+import { isFinanceImportInProgress } from "@consumer-finance/web/lib/api/finance-import-error";
+import { financeTransactionsCopy } from "@consumer-finance/web/components/i18n/transactions";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import { patchConsumerFinanceAccountCache } from "@consumer-finance/web/lib/cache/consumer-finance-cache";
 import { type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
@@ -256,7 +258,9 @@ export function FinanceAccountEditor({
           </Button>
           {mutation.isError ? (
             <p className="text-sm text-rose-300 sm:col-span-2">
-              {t.accountSaveError}
+              {isFinanceImportInProgress(mutation.error)
+                ? financeTransactionsCopy(locale).regularPaymentImportInProgress
+                : t.accountSaveError}
             </p>
           ) : null}
         </div>

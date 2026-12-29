@@ -295,42 +295,45 @@ export class FinanceCoreService {
     const opening = new Prisma.Decimal(dto.openingBalance || 0);
     if (!opening.isFinite())
       throw new BadRequestException("Opening balance is invalid");
-    const profile = await this.prisma.financeProfile.findUnique({
-      where: { id: profileId },
-      select: { defaultCurrency: true },
-    });
-    if (!profile) throw new NotFoundException("Finance profile not found");
-    return this.prisma.financeAccount
-      .create({
-        data: {
-          ...(id ? { id } : {}),
-          profileId,
-          name: dto.name.trim(),
-          emoji: dto.emoji || null,
-          type: dto.type,
-          currency: (dto.currency || profile.defaultCurrency).toUpperCase(),
-          openingBalance: opening,
-        },
-        select: {
-          id: true,
-          name: true,
-          emoji: true,
-          type: true,
-          currency: true,
-          openingBalance: true,
-          archivedAt: true,
-        },
-      })
-      .then((account) => {
-        const { emoji, ...rest } = account;
-        return {
-          ...rest,
-          iconPresentation: financeIconPresentation(
-            emoji,
-            financeAccountEmoji(account.type),
-          ),
-        };
+    return this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      const profile = await tx.financeProfile.findUnique({
+        where: { id: profileId },
+        select: { defaultCurrency: true },
       });
+      if (!profile) throw new NotFoundException("Finance profile not found");
+      return tx.financeAccount
+        .create({
+          data: {
+            ...(id ? { id } : {}),
+            profileId,
+            name: dto.name.trim(),
+            emoji: dto.emoji || null,
+            type: dto.type,
+            currency: (dto.currency || profile.defaultCurrency).toUpperCase(),
+            openingBalance: opening,
+          },
+          select: {
+            id: true,
+            name: true,
+            emoji: true,
+            type: true,
+            currency: true,
+            openingBalance: true,
+            archivedAt: true,
+          },
+        })
+        .then((account) => {
+          const { emoji, ...rest } = account;
+          return {
+            ...rest,
+            iconPresentation: financeIconPresentation(
+              emoji,
+              financeAccountEmoji(account.type),
+            ),
+          };
+        });
+    });
   }
   async updateAccount(
     profileId: string,
@@ -367,13 +370,13 @@ export class FinanceCoreService {
         select: { id: true },
       });
     };
-    // A settlement must not validate one account currency while a concurrent
-    // metadata update writes another. Share the existing account lock.
-    if (!currency) return apply(this.prisma);
     return this.prisma.$transaction(async (tx) => {
-      await acquirePostgresTransactionLock(
-        tx, financeAccountAllocationLockKey(profileId, id),
-      );
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      // Share the account lock with settlements when changing its currency.
+      if (currency)
+        await acquirePostgresTransactionLock(
+          tx, financeAccountAllocationLockKey(profileId, id),
+        );
       return apply(tx);
     });
   }
@@ -384,15 +387,18 @@ export class FinanceCoreService {
   }
 
   async restoreAccount(profileId: string, id: string) {
-    const account = await this.prisma.financeAccount.findFirst({
-      where: { id, profileId, archivedAt: { not: null } },
-      select: { id: true },
-    });
-    if (!account) throw new NotFoundException("Finance account not found");
-    return this.prisma.financeAccount.update({
-      where: { id: account.id },
-      data: { archivedAt: null },
-      select: { id: true },
+    return this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      const account = await tx.financeAccount.findFirst({
+        where: { id, profileId, archivedAt: { not: null } },
+        select: { id: true },
+      });
+      if (!account) throw new NotFoundException("Finance account not found");
+      return tx.financeAccount.update({
+        where: { id: account.id },
+        data: { archivedAt: null },
+        select: { id: true },
+      });
     });
   }
 

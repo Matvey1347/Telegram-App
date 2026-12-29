@@ -25,6 +25,7 @@ describe("FinanceCoreService consumer read models", () => {
       financeTransaction: { count: jest.fn().mockResolvedValue(0) },
       financeTransfer: { count: jest.fn().mockResolvedValue(0) },
       financeDebt: { count: jest.fn().mockResolvedValue(0) },
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
       $executeRaw: jest.fn(),
       $transaction: jest.fn((callback) => callback(prisma)),
     };
@@ -39,8 +40,8 @@ describe("FinanceCoreService consumer read models", () => {
       },
     );
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
-    expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(prisma.$executeRaw.mock.invocationCallOrder[1]).toBeLessThan(
       prisma.financeAccount.findFirst.mock.invocationCallOrder[0],
     );
     expect(update).toHaveBeenCalledWith(
@@ -60,6 +61,7 @@ describe("FinanceCoreService consumer read models", () => {
       financeTransaction: { count: jest.fn().mockResolvedValue(1) },
       financeTransfer: { count: jest.fn().mockResolvedValue(0) },
       financeDebt: { count: jest.fn().mockResolvedValue(0) },
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
       $executeRaw: jest.fn(),
       $transaction: jest.fn((callback) => callback(prisma)),
     };
@@ -80,6 +82,7 @@ describe("FinanceCoreService consumer read models", () => {
       financeTransaction: { count: jest.fn().mockResolvedValue(0) },
       financeTransfer: { count: jest.fn().mockResolvedValue(0) },
       financeDebt: { count: jest.fn().mockResolvedValue(1) },
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
       $executeRaw: jest.fn(),
       $transaction: jest.fn((callback) => callback(prisma)),
     };
