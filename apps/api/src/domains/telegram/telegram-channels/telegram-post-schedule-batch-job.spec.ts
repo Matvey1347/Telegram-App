@@ -54,7 +54,9 @@ function setup(
         beforePost: (postId: string) => Promise<boolean>,
       ) => {
         calls.push(dto.items.map(({ postId }) => postId));
-        const busy = dto.items.filter((item) => taken.includes(item.scheduledAt));
+        const busy = dto.items.filter((item) =>
+          taken.includes(item.scheduledAt),
+        );
         if (busy.length)
           throw new BadRequestException({
             code: 'TELEGRAM_POST_INVALID_SCHEDULE',
@@ -292,7 +294,9 @@ describe('TelegramPostScheduleBatchJob with the real batch', () => {
       );
     return { run, plan, time: (id: string) => post(id).scheduledAt };
   }
-  const codes = (result: Awaited<ReturnType<TelegramPostScheduleBatchJob['run']>>) =>
+  const codes = (
+    result: Awaited<ReturnType<TelegramPostScheduleBatchJob['run']>>,
+  ) =>
     Object.fromEntries(
       (result.failures ?? []).map((f) => [f.stepKey, f.error.code]),
     );
@@ -333,7 +337,7 @@ describe('TelegramPostScheduleBatchJob with the real batch', () => {
     expect(codes(result)).toEqual({ 'other-0': CHANGED, 'other-1': CHANGED });
   });
 
-  it('moves neighbours to each other\'s times although a third time is taken', async () => {
+  it("moves neighbours to each other's times although a third time is taken", async () => {
     const times = {
       target: day(4),
       source: day(5),

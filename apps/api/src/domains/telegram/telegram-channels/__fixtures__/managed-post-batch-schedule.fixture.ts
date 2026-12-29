@@ -80,7 +80,9 @@ export function setupBatchSchedule(failSource = false, extra = 0) {
             (row) =>
               row.status === 'SCHEDULED' &&
               !where.id.notIn.includes(row.id) &&
-              where.scheduledAt.in.some((time: Date) => +time === +row.scheduledAt),
+              where.scheduledAt.in.some(
+                (time: Date) => +time === +row.scheduledAt,
+              ),
           )
           .map((row) => ({ ...row })),
       );

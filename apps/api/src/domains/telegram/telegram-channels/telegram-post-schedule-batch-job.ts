@@ -100,7 +100,8 @@ function isDone(
   post: PostState | undefined,
 ) {
   const asked = Date.parse(item.scheduledAt);
-  if (post?.status === 'SCHEDULED') return post.scheduledAt?.getTime() === asked;
+  if (post?.status === 'SCHEDULED')
+    return post.scheduledAt?.getTime() === asked;
   // A published post keeps only the moment it went out.
   if (post?.status !== 'PUBLISHED' || !post.publishedAt) return false;
   const late = post.publishedAt.getTime() - asked;
@@ -187,7 +188,10 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
     const takenBack = new Set(
       copies.map(({ telegramManagedPostId }) => telegramManagedPostId),
     );
-    return posts.map((post) => ({ ...post, takenBack: takenBack.has(post.id) }));
+    return posts.map((post) => ({
+      ...post,
+      takenBack: takenBack.has(post.id),
+    }));
   }
 
   async run(
@@ -254,8 +258,10 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
     };
     /** Schedules the posts together and returns those whose time is taken. */
     const schedule = async (group: typeof left) => {
-      const taken: { item: (typeof left)[number]; error: StructuredApiError }[] =
-        [];
+      const taken: {
+        item: (typeof left)[number];
+        error: StructuredApiError;
+      }[] = [];
       while (group.length) {
         try {
           await bulk.scheduleManagedPostsBatch(
