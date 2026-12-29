@@ -108,6 +108,12 @@ it('returns a scheduled group post to draft in one guarded write', async () => {
     deliveryNextAttemptAt: null,
     telegramRemoteStatus: 'NONE',
     scheduledAt: null,
+    // A move asked for before the return must not outlive the schedule.
+    scheduleTargetAt: null,
+    scheduleCheckAt: null,
+    scheduleIntentError: null,
+    scheduleIntentTimes: [],
+    scheduleIntentRevision: { increment: 1 },
     scheduleMode: null,
     publicationSlotId: null,
     publishedAt: null,

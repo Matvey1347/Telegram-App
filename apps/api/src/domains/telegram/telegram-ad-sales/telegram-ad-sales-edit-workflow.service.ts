@@ -27,6 +27,22 @@ export type TelegramAdSaleEditProgress = {
   remaining: string[];
 };
 
+/**
+ * A price cut to 0 is refused while payment shares still cover the placement, so payments (which clear
+ * the shares) are saved first; a raise needs the old order, so any raise keeps placements first.
+ */
+export function savesPaymentsFirst(
+  edits: { id: string; agreedPrice: number }[],
+  saved: { id: string; agreedPrice: string }[],
+) {
+  const change = edits.map((edit) =>
+    decimal(edit.agreedPrice).comparedTo(
+      saved.find((item) => item.id === edit.id)!.agreedPrice,
+    ),
+  );
+  return change.includes(-1) && !change.includes(1);
+}
+
 @Injectable()
 export class TelegramAdSalesEditWorkflowService {
   constructor(
@@ -34,15 +50,11 @@ export class TelegramAdSalesEditWorkflowService {
     private readonly channels: TelegramChannelsService,
   ) {}
 
-  async save(
+  /** Everything that can be refused before the first write. Returns the sale it was checked against. */
+  async validate(
     userId: string,
     saleId: string,
     dto: TelegramAdSaleEditWorkflowDto,
-    onProgress: (
-      item: TelegramAdSaleEditProgress,
-      current: number,
-      total: number,
-    ) => void,
   ) {
     const currentSale = (await this.sales.getSale(
       userId,
@@ -68,7 +80,7 @@ export class TelegramAdSalesEditWorkflowService {
         new Date(current.scheduledAt).getTime() !==
           new Date(placement.scheduledAt).getTime() ||
         (current.managedPost?.status === 'SCHEDULED' &&
-          new Date(current.managedPost.scheduledAt ?? 0).getTime() !==
+          new Date(current.managedPost.scheduleTargetAt ?? current.managedPost.scheduledAt ?? 0).getTime() !==
             new Date(placement.scheduledAt).getTime());
       const formatChanged =
         placement.telegramAdProductId !== undefined &&
@@ -93,8 +105,6 @@ export class TelegramAdSalesEditWorkflowService {
         throw new ConflictException('Payment no longer belongs to the deal');
       assertExpectedEditVersion(current.updatedAt, payment.expectedUpdatedAt);
     }
-    // A price cut to 0 is refused while payment shares still cover the placement, so payments (which clear
-    // the shares) are saved first; a raise needs the old order, so any raise keeps placements first.
     // Money must change together or not at all: validate every payment account before the first write.
     if (dto.payments.some((payment) => payment.accountId !== undefined && !payment.accountId.trim())) {
       throw new BadRequestException('Choose an account for every payment');
@@ -105,9 +115,24 @@ export class TelegramAdSalesEditWorkflowService {
       dto.payments.map((payment) => payment.accountId ?? originalPayments.get(payment.id)!.accountId),
     );
     await this.sales.assertDealEditCanMoveRemoval(userId, saleId, dto.placements);
-    const paymentsFirst =
-      dto.placements.some((item) => decimal(item.agreedPrice).lt(originalPlacements.get(item.id)!.agreedPrice)) &&
-      !dto.placements.some((item) => decimal(item.agreedPrice).gt(originalPlacements.get(item.id)!.agreedPrice));
+    return currentSale;
+  }
+
+  async save(
+    userId: string,
+    saleId: string,
+    dto: TelegramAdSaleEditWorkflowDto,
+    onProgress: (
+      item: TelegramAdSaleEditProgress,
+      current: number,
+      total: number,
+    ) => void,
+  ) {
+    const currentSale = await this.validate(userId, saleId, dto);
+    const originalPlacements = new Map(
+      currentSale.placements.map((placement) => [placement.id, placement]),
+    );
+    const paymentsFirst = savesPaymentsFirst(dto.placements, currentSale.placements);
     const paymentSteps = dto.payments.map(() => ({
       operation: 'UPDATE_PAYMENT' as const,
       message: 'Update payment',

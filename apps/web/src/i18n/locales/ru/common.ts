@@ -589,6 +589,7 @@ const common = {
   "common.closeNotification": "Закрыть уведомление",
   "workspaceJobs.title": "Фоновое задание",
   "workspaceJobs.kind.ad_sale.checkout": "Планирование постов сделки",
+  "workspaceJobs.kind.ad_sale.edit": "Сохранение сделки",
   "workspaceJobs.kind.ad_sale.cancel_publications": "Отмена публикаций сделки",
   "workspaceJobs.kind.cross_promotion.schedule": "Планирование взаимопиара",
   "workspaceJobs.kind.cross_promotion.remove": "Удаление взаимопиара",
@@ -766,6 +767,14 @@ const common = {
     "Не удалось отменить публикации сделки. Откройте её и повторите.",
   "telegramPosts.errors.adSaleCancelPublicationsPublished":
     "Посты сделки уже опубликованы, отменять нечего.",
+  "telegramPosts.errors.adSaleEditFailed":
+    "Изменения сохранены не полностью. Откройте сделку, проверьте и сохраните ещё раз.",
+  "telegramPosts.errors.adSaleEditChanged":
+    "Сделку тем временем изменили. Откройте её заново и повторите правки.",
+  "telegramPosts.errors.adSaleEditTimePassed":
+    "Время публикации прошло. Выберите другое.",
+  "telegramPosts.errors.adSaleEditNeedsCheck":
+    "Проверьте пост, прежде чем отправлять снова: возможно, он уже в канале.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default common;

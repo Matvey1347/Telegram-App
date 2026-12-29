@@ -141,6 +141,7 @@ integration('Ad sale checkout attempts in PostgreSQL (#9854)', () => {
       none,
       none,
       none,
+      none,
       { sendScheduledOnce: () => Promise.resolve() } as never,
     );
     const checkout = new TelegramAdSalesCheckoutService(
