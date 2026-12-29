@@ -27,7 +27,7 @@ afterEach(() => vi.restoreAllMocks());
 function openClient(selectedSale: TelegramAdSale) {
   const search = vi.spyOn(telegramAdSalesApi, "searchAdvertisers").mockResolvedValue([ann] as never);
   vi.spyOn(telegramAdSalesApi, "listAdvertisers").mockResolvedValue({ items: [boris] } as never);
-  const save = vi.spyOn(telegramAdSalesApi, "saveSaleWorkflow").mockResolvedValue(selectedSale);
+  const save = vi.spyOn(telegramAdSalesApi, "saveSaleJob").mockResolvedValue({ job: { id: "job", status: "SUCCEEDED", failures: [] }, replayed: false } as never);
   const noop = vi.fn(), client = new QueryClient();
   render(<AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}><I18nProvider initialLocale="en"><QueryClientProvider client={client}><ToastProvider>
     <AdSalesSaleDetailsDialog selectedSale={selectedSale} selectedSaleId="deal" setSelectedSaleId={noop} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined}

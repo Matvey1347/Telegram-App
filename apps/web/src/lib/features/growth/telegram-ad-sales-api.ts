@@ -31,7 +31,6 @@ import type {
   TelegramAdSaleCheckoutRequest,
   TelegramAdSaleCheckoutResponse,
   TelegramAdSaleEditWorkflowRequest,
-  TelegramAdSaleEditWorkflowProgress,
   TelegramAdSaleDraft,
   TelegramAdQuotePreviewBatchRequest,
   TelegramAdQuotePreviewBatchResponse,
@@ -46,10 +45,7 @@ import { apiErrorMessage } from "../../http/api-client";
 import { ApiStreamError } from "../../http/api-progress";
 import { clearAdSaleCheckoutUncertainty, markAdSaleCheckoutUncertain } from "./ad-sale-checkout-attempt";
 
-export type DealPricing = { expectedAmount: number } & (
-  | { dealKind: "PLACEMENT" }
-  | { dealKind: "LEADS"; unitPrice: number; count: number }
-);
+export type DealPricing = NonNullable<TelegramAdSaleEditWorkflowRequest["pricing"]>;
 
 type TelegramAdSalesApiDeps = {
   api: AxiosInstance;
@@ -58,12 +54,6 @@ type TelegramAdSalesApiDeps = {
     params?: Record<string, unknown>,
   ) => Promise<PaginatedResponse<T>>;
   silentFeedbackConfig: AxiosRequestConfig;
-  streamProgressAction: <TResult, TItem>(
-    path: string,
-    payload: unknown,
-    onProgress: (item: TItem, current: number, total: number) => void,
-    options?: { signal?: AbortSignal; headers?: Record<string, string> },
-  ) => Promise<TResult>;
 };
 
 /** A refusal of the server with its code, or that no answer came and the sale may be there. */
@@ -83,7 +73,6 @@ export function createTelegramAdSalesApi({
   api,
   getPaginated,
   silentFeedbackConfig,
-  streamProgressAction,
 }: TelegramAdSalesApiDeps) {
   return {
     ...createTelegramAdCrmApi(api, getPaginated, silentFeedbackConfig),
@@ -217,20 +206,14 @@ export function createTelegramAdSalesApi({
           workspaceId === "default" ? silentFeedbackConfig : { ...silentFeedbackConfig, headers: { "X-Workspace-Id": workspaceId } },
         )
       ).data,
-    saveSaleWorkflow: async (
-      saleId: string,
-      payload: TelegramAdSaleEditWorkflowRequest,
-      onProgress: (
-        item: TelegramAdSaleEditWorkflowProgress,
-        current: number,
-        total: number,
-      ) => void,
-    ) =>
-      streamProgressAction<TelegramAdSale, TelegramAdSaleEditWorkflowProgress>(
-        `/telegram-ad-sales/${saleId}/edit-workflow`,
-        payload,
-        onProgress,
-      ),
+    /** Every edit of the deal card in one job; the server saves them one by one. */
+    saveSaleJob: async (saleId: string, edit: TelegramAdSaleEditWorkflowRequest, idempotencyKey: string) =>
+      (
+        await api.post<WorkspaceJobAdmission>(`/telegram-ad-sales/${saleId}/edit-jobs`, edit, {
+          ...silentFeedbackConfig,
+          headers: { "Idempotency-Key": idempotencyKey },
+        })
+      ).data,
     bulkCreate: async (
       payload: TelegramAdSalesBulkCreateRequest,
       silent = false,
@@ -498,8 +481,6 @@ export function createTelegramAdSalesApi({
         )
       ).data,
     /** One receipt per lead deal in a single DB transaction; all or nothing. */
-    convertDeal: async (id: string, payload: DealPricing) =>
-      (await api.patch(`/telegram-ad-sales/${id}/pricing`, payload)).data,
     payLeads: async (payload: {
       idempotencyKey?: string;
       accountId: string;
