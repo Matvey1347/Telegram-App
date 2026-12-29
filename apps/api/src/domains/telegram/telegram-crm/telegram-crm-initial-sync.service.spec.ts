@@ -91,7 +91,6 @@ describe('TelegramCrmInitialSyncService', () => {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
     );
 
     await expect(

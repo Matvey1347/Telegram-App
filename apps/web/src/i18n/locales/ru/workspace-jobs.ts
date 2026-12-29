@@ -19,6 +19,7 @@ const workspaceJobs = {
   "workspaceJobs.kind.channels.sync": "Синхронизация канала",
   "workspaceJobs.kind.channels.sync_all": "Синхронизация каналов",
   "workspaceJobs.kind.channels.import_account": "Добавление каналов аккаунта",
+  "workspaceJobs.kind.crm.follow_up_mailing": "Рассылка тем, кто не ответил",
   "workspaceJobs.queued": "Ждёт в очереди…",
   "workspaceJobs.stopping": "Останавливаю…",
   "workspaceJobs.phase.VALIDATING": "Проверяю данные",

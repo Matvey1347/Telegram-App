@@ -115,7 +115,6 @@ integration('local CRM send intent survives a restart', () => {
         {} as never,
         intents,
         {} as never,
-        {} as never,
       );
       const dto = { text: 'test message', clientIdempotencyKey: marker };
       const first = await controller.sendLocalChat(

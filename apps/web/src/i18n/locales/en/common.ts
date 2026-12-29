@@ -564,6 +564,7 @@ const common = {
   "telegramChannels.errors.importFailed": "The channel was not added.",
   "telegramChannels.errors.importNotFound": "The account no longer manages this channel.",
   "telegramChannels.errors.accountNotConnected": "The Telegram account is not connected. Connect it again.",
+  "workspaceJobs.errors.subjectBusy": "Another operation is still running here. Wait until it finishes.",
   "crmMailing.errors.workspaceChanged": "The workspace was changed in another tab. Reload the page.",
   "crmMailing.errors.noRecipients": "There is nobody to write to: every client has replied.",
   "crmMailing.errors.limited": "Telegram temporarily limits this account. Continue later.",
