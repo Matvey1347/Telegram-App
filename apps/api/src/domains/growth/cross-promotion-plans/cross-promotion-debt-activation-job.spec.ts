@@ -1,3 +1,8 @@
+import { NotFoundException } from '@nestjs/common';
+import {
+  WorkspaceJobRunSession,
+  WORKSPACE_JOB_LEASE_MS,
+} from '../../operations/workspace-jobs/workspace-job-run-session';
 import { planUnavailable } from './cross-promotion-plan-lock';
 import { CrossPromotionScheduleJob } from './cross-promotion-schedule-job';
 
@@ -73,7 +78,16 @@ function setup(status = 'DRAFT', post: object = emptyPost, total = 0) {
       mode,
     });
   const runFor = () => job.runFor(context, 'SCHEDULE', { store });
-  return { run, runFor, store, posts, notifyScheduled, checkpoint, moduleRef };
+  return {
+    job,
+    run,
+    runFor,
+    store,
+    posts,
+    notifyScheduled,
+    checkpoint,
+    moduleRef,
+  };
 }
 
 it('activates a zero-step job without creating, scheduling or notifying about a post', async () => {
@@ -143,4 +157,61 @@ it('retries if an addition claims the plan between reading and activating it', a
   });
   await expect(run()).rejects.toThrow();
   expect(posts.createManagedPost).not.toHaveBeenCalled();
+});
+
+it('leaves no uncertain step in a real job session when activation needs a retry', async () => {
+  const { job, store } = setup();
+  const session = new WorkspaceJobRunSession(
+    {} as never,
+    {
+      id: 'job',
+      workspaceId: 'w',
+      actorUserId: 'u',
+      subjectId: 'plan',
+      leaseToken: 'lease',
+      leaseUntil: new Date(Date.now() + WORKSPACE_JOB_LEASE_MS),
+      progressTotal: 0,
+      progressCompleted: 0,
+      failedCount: 0,
+      phase: 'SCHEDULING',
+    } as never,
+    () => false,
+  );
+  try {
+    await session.checkpoint();
+    store.activateDebtOnly.mockRejectedValue(
+      planUnavailable('plan', new Error('database unavailable')),
+    );
+    await expect(
+      job.runFor(session.context(), 'SCHEDULE', { store }),
+    ).rejects.toThrow();
+    expect(session.stepInFlight).toBe(false);
+  } finally {
+    session.close();
+  }
+});
+
+it.each(['SCHEDULED', 'ACTIVE'])(
+  'retries if a concurrent claim ends in %s before the second read',
+  async (status) => {
+    const { run, store, posts } = setup();
+    store.activateDebtOnly.mockImplementationOnce(() => {
+      store.schedulingState.mockResolvedValueOnce({ status });
+      return Promise.resolve(false);
+    });
+    await expect(run()).rejects.toThrow();
+    expect(posts.createManagedPost).not.toHaveBeenCalled();
+  },
+);
+
+it('reports a plan deleted between reads as not found', async () => {
+  const { run, store } = setup();
+  store.activateDebtOnly.mockImplementationOnce(() => {
+    store.schedulingState.mockRejectedValueOnce(new NotFoundException());
+    return Promise.resolve(false);
+  });
+  await expect(run()).resolves.toEqual({
+    status: 'FAILED',
+    errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND',
+  });
 });

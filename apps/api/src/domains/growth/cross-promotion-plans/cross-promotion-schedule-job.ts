@@ -193,10 +193,13 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
   }
 
   private async runDeferred(
-    { job, checkpoint }: WorkspaceJobRunContext,
+    { job, checkpoint, progress }: WorkspaceJobRunContext,
     store: CrossPromotionScheduleJobPorts['store'],
     mode: 'SCHEDULE' | 'PUBLISH_NOW',
   ): Promise<WorkspaceJobRunResult> {
+    // Any previous remote step is finished; this path performs only an
+    // idempotent database transaction and can be retried after interruption.
+    await progress({ phase: 'SCHEDULING', completed: 0 });
     if (mode !== 'SCHEDULE' || !store.activateDebtOnly)
       return {
         status: 'FAILED',
@@ -219,12 +222,13 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
         errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
       };
     await checkpoint();
+    await progress({ phase: 'SCHEDULING', completed: 0 });
     try {
       const activated = await store.activateDebtOnly(job.workspaceId, planId);
       if (!activated) {
         const current = await store.schedulingState(job.workspaceId, planId);
-        if (current.status === 'RESCHEDULING')
-          throw new Error('Cross-promotion plan is temporarily being changed');
+        if (['RESCHEDULING', 'SCHEDULED', 'ACTIVE'].includes(current.status))
+          throw new Error('Cross-promotion plan changed during activation');
       }
       return activated
         ? { status: 'SUCCEEDED' }
@@ -233,6 +237,11 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
             errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
           };
     } catch (error) {
+      if (error instanceof NotFoundException)
+        return {
+          status: 'FAILED',
+          errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND',
+        };
       if (!(error instanceof HttpException) || error.getStatus() >= 500)
         throw error;
       const { code } = structuredErrorPayload(
