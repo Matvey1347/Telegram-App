@@ -96,7 +96,7 @@ function setup() {
     saves?: boolean;
   } = {}) => {
     row.attemptCount += 1;
-    return new TelegramUnifiedImportJob(none, none).run(
+    return new TelegramUnifiedImportJob(none, none, none).run(
       {
         job: {
           id: 'job-1',
@@ -128,6 +128,7 @@ describe('TelegramUnifiedImportJob', () => {
   it('leaves the file with the marks of its last run', async () => {
     const register = jest.fn();
     new TelegramUnifiedImportJob(
+      {} as never,
       { register } as never,
       {} as never,
     ).onModuleInit();
@@ -175,6 +176,56 @@ describe('TelegramUnifiedImportJob', () => {
       h.made.posts.size,
     ]).toEqual([1, 1, 2]);
     expect(h.calls.schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it('remembers a lost mark when a person repeats the job', async () => {
+    const h = setup();
+    // The post is deleted, but the process dies before the row is marked.
+    await h.run({ saves: false });
+    const refused = () => Promise.reject(new ForbiddenException());
+    expect((await h.run({ authorize: refused })).status).toBe('FAILED');
+    h.row.attemptCount = 0;
+    expect(await h.run()).toEqual({ status: 'SUCCEEDED' });
+  });
+
+  it('may be repeated and stopped by whoever may do what the file does', async () => {
+    const register = jest.fn();
+    let rights: string[] = [];
+    const can = jest.fn((_user: string, right: string) =>
+      Promise.resolve(rights.includes(right)),
+    );
+    const findFirst = jest.fn();
+    new TelegramUnifiedImportJob(
+      { workspaceJob: { findFirst } } as never,
+      { register } as never,
+      {
+        registerRequestByContextId: jest.fn(),
+        resolve: () => Promise.resolve({ can }),
+      } as never,
+    ).onModuleInit();
+    const { authorize } = register.mock.calls[0][0];
+    const target = { id: 'j1', workspaceId: 'w1' };
+    const may = (list: string[], action: string) => {
+      rights = list;
+      return authorize('u2', target, action);
+    };
+    findFirst.mockResolvedValue({ payload: { manifest: manifest() } });
+    const some = ['posts.view', 'posts.create'];
+    expect(await may(some, 'view')).toBe(true);
+    // Reading the progress does not read the file.
+    expect(findFirst).not.toHaveBeenCalled();
+    expect(await may(some, 'manage')).toBe(false);
+    expect(
+      await may([...some, 'posts.schedule', 'posts.deleteAny'], 'manage'),
+    ).toBe(true);
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'j1', workspaceId: 'w1' } }),
+    );
+
+    findFirst.mockResolvedValue({
+      payload: { manifest: { version: 1, delete: { posts: [{ id: 'a' }] } } },
+    });
+    expect(await may(['posts.deleteAny'], 'manage')).toBe(true);
   });
 
   it('retries only what failed, with the rows that hang on it', async () => {
