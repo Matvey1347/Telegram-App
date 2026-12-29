@@ -43,7 +43,7 @@ describe('TelegramCrmInboxCommandService', () => {
   it.each([false, true])('creates a separate client for a different Telegram account (handle already linked: %s)', async (handleAlreadyLinked) => {
     const tx = {
       telegramCrmPeer: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'peer-2', contactId: null, username: 'other', firstName: 'Example', lastName: null, telegramUserId: '43' }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'peer-2', contactId: null, username: 'other', firstName: 'Example', lastName: null, telegramUserId: '43', createdAt: now, conversations: [] }),
         count: jest.fn().mockResolvedValue(1),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
@@ -74,7 +74,7 @@ describe('TelegramCrmInboxCommandService', () => {
     const available = { ...contact, id: 'contact-available' };
     const tx = {
       $executeRaw: jest.fn(), $queryRaw: jest.fn().mockResolvedValue([{ id: available.id }]),
-      telegramCrmPeer: { findFirst: jest.fn().mockResolvedValue({ id: 'peer-2', contactId: null, username: 'same', firstName: 'Example', lastName: null, telegramUserId: '43' }), count: jest.fn().mockResolvedValue(0), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      telegramCrmPeer: { findFirst: jest.fn().mockResolvedValue({ id: 'peer-2', contactId: null, username: 'same', firstName: 'Example', lastName: null, telegramUserId: '43', createdAt: now, conversations: [] }), count: jest.fn().mockResolvedValue(0), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       telegramAdvertiser: {
         findFirst: jest.fn().mockImplementation(({ where }) => Promise.resolve(where.crmPeers?.none ? available : contact)),
         findUniqueOrThrow: jest.fn().mockResolvedValue(available), create: jest.fn(),
@@ -101,6 +101,8 @@ describe('TelegramCrmInboxCommandService', () => {
           firstName: 'Alice',
           lastName: 'Example',
           telegramUserId: '42',
+          createdAt: now,
+          conversations: [{ mtprotoAccount: { assignedMember: { id: 'account-member', userId: 'account-user' } } }],
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         count: jest.fn().mockResolvedValue(0),
@@ -157,7 +159,11 @@ describe('TelegramCrmInboxCommandService', () => {
       expect(createContactCall).toMatchObject({
         data: {
           workspaceId: 'workspace-1',
-          ownerMemberId: 'member-1',
+          // The account's responsible member, not whoever opened the chat first.
+          ownerMemberId: 'account-member',
+          createdByUserId: 'user-1',
+          isAutoCreated: true,
+          createdAt: now,
           source: 'TELEGRAM_INBOX',
           lastContactAt: lastOutboundAt,
           lastInboundAt,
@@ -197,52 +203,29 @@ describe('TelegramCrmInboxCommandService', () => {
     );
   });
 
-  it('rejects the CAS loser before linking Conversations or emitting events', async () => {
+  it('returns the linked card again instead of failing or making a second one', async () => {
     const tx = {
       $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([]),
       telegramCrmPeer: {
         findFirst: jest.fn().mockResolvedValue({
-          id: 'peer-1',
-          contactId: null,
-          username: 'alice',
-          firstName: 'Alice',
-          lastName: 'Example',
-          telegramUserId: '42',
-        }),
-        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      },
-      telegramAdvertiser: {
-        findFirst: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockResolvedValue(contact),
-      },
-      telegramCrmConversation: {
-        aggregate: jest.fn().mockResolvedValue({
-          _max: {
-            lastMessageAt: null,
-            lastInboundAt: null,
-            lastOutboundAt: null,
-          },
+          id: 'peer-1', contactId: contact.id, username: 'alice', firstName: 'Alice', lastName: null,
+          telegramUserId: '42', createdAt: now, conversations: [],
         }),
         updateMany: jest.fn(),
       },
+      telegramAdvertiser: { findUniqueOrThrow: jest.fn().mockResolvedValue(contact), create: jest.fn() },
+      telegramCrmConversation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     };
-    const prisma = {
-      $transaction: jest.fn(
-        (operation: (value: typeof tx) => Promise<unknown>) => operation(tx),
-      ),
-    };
-    const events = { emit: jest.fn() };
-    const service = new TelegramCrmInboxCommandService(
-      prisma as never,
-      authorization as never,
-      events as never,
-    );
+    const prisma = { $transaction: jest.fn((operation: (value: typeof tx) => Promise<unknown>) => operation(tx)) };
+    const service = new TelegramCrmInboxCommandService(prisma as never, authorization as never, { emit: jest.fn() } as never);
 
-    await expect(
-      service.promote('user-1', 'peer-1', { stage: 'LEAD' }),
-    ).rejects.toBeInstanceOf(ConflictException);
-    expect(tx.telegramCrmConversation.updateMany).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    await expect(service.promote('user-1', 'peer-1', { stage: 'NEW' })).resolves.toMatchObject({
+      contact: { id: contact.id },
+      linkedConversationCount: 0,
+    });
+    expect(tx.telegramAdvertiser.create).not.toHaveBeenCalled();
+    expect(tx.telegramCrmPeer.updateMany).not.toHaveBeenCalled();
   });
 
   it('archives or restores the exact writable conversation and only emits on change', async () => {

@@ -118,12 +118,26 @@ export type CrmWorkspaceSettings = {
 export type CrmPeerSummary = {
   id: string;
   telegramUserId: string;
+  /** Unknown until the chat is synchronized again. */
+  isBot?: boolean | null;
   username: string | null;
   firstName: string | null;
   lastName: string | null;
   photoUrl: string | null;
   avatarPresentation?: ResolvedEmoji | null;
 };
+
+const TELEGRAM_SERVICE_IDS = new Set(["777000", "93372553", "429000"]);
+
+/** Bots and Telegram's own service chats get no client card. Only a bot username may end in "bot". */
+export function isCrmBotPeer(
+  peer: Pick<CrmPeerSummary, "telegramUserId" | "username" | "isBot">,
+) {
+  return (
+    peer.isBot ??
+    /bot$/i.test(peer.username ?? "")
+  ) || TELEGRAM_SERVICE_IDS.has(peer.telegramUserId);
+}
 
 export type CrmMessagePreview = {
   id: string;
