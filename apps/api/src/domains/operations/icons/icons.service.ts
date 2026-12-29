@@ -162,6 +162,32 @@ export class IconsService {
     });
   }
 
+  /** The same emoji for a view-only member: no saved icon is renamed or replaced. */
+  async pickEmoji(userId: string, dto: CreateEmojiIconDto) {
+    const workspaceId = await this.workspaceId(userId);
+    const emoji = dto.emoji.trim();
+    const name = dto.name.trim();
+    if (!emoji || !name) throw new BadRequestException('Emoji is required');
+    const saved = { workspaceId, type: 'emoji' as const };
+    const existing = await this.prisma.icon.findFirst({
+      where: { ...saved, emoji },
+      select: this.iconSelect,
+    });
+    if (existing) return existing;
+    const nameTaken = await this.prisma.icon.count({
+      where: { ...saved, name },
+    });
+    return this.prisma.icon.create({
+      data: {
+        ...saved,
+        name: nameTaken ? `${name} ${emoji}` : name,
+        emoji,
+        createdByUserId: userId,
+      },
+      select: this.iconSelect,
+    });
+  }
+
   async uploadImage(file: Express.Multer.File) {
     const { mime, extension } = assertImageUpload(file, MAX_ICON_BYTES);
     const keyId = this.configService.get<string>('B2_KEY_ID')?.trim();
