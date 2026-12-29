@@ -32,7 +32,7 @@ describe("bottom bar", () => {
   });
 
   it("returns to the last CRM chat for the active workspace, or the CRM list when none exists", () => {
-    const props = { access: { canViewAdmin: false }, createOpen: false, workspaceId: "one" };
+    const props = { access: { canViewAdmin: false }, createOpen: false, workspaceId: "one", userId: "user" };
     const { rerender } = render(<BottomBar {...props} pathname="/" />);
     expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales");
     navigation.search = "conversationId=chat-a";
@@ -41,6 +41,27 @@ describe("bottom bar", () => {
     rerender(<BottomBar {...props} pathname="/finance" />);
     expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales/inbox?conversationId=chat-a");
     rerender(<BottomBar {...props} workspaceId="two" pathname="/finance" />);
+    expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales");
+  });
+
+  it("does not save the previous workspace chat when the workspace changes on that page", () => {
+    const props = { access: { canViewAdmin: false }, createOpen: false, userId: "user" };
+    navigation.search = "conversationId=chat-a";
+    const { rerender } = render(<BottomBar {...props} workspaceId="one" pathname="/ad-sales/inbox" />);
+    rerender(<BottomBar {...props} workspaceId="two" pathname="/ad-sales/inbox" />);
+    navigation.search = "";
+    rerender(<BottomBar {...props} workspaceId="two" pathname="/finance" />);
+    expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales");
+  });
+
+  it("does not replay a create action or restore a chat after access is removed", () => {
+    const props = { access: { canViewAdmin: false }, createOpen: false, userId: "user", workspaceId: "one" };
+    navigation.search = "conversationId=chat-a&createDeal=1&contactId=client-a";
+    const { rerender } = render(<BottomBar {...props} pathname="/ad-sales/inbox" />);
+    navigation.search = "";
+    rerender(<BottomBar {...props} pathname="/finance" />);
+    expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales/inbox?conversationId=chat-a");
+    rerender(<BottomBar {...props} access={{ canViewAdmin: false, effectivePermissionKeys: [] }} pathname="/finance" />);
     expect(screen.getByRole("link", { name: "navigation.crm" })).toHaveAttribute("href", "/ad-sales");
   });
 });

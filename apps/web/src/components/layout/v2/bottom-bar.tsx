@@ -2,7 +2,7 @@
 
 import Link from "@/components/navigation/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Plus } from "lucide-react";
 import { crmTabFromPathname } from "@/lib/features/growth/crm-remembered-tab";
 import { useI18n } from "@/providers/i18n-provider";
@@ -27,9 +27,11 @@ export function bottomBarItems(access: NavigationAccess) {
   return PREFERRED.flatMap((href) => find(href) ?? spare.shift() ?? []);
 }
 
-export function BottomBar({ pathname, workspaceId, access, createOpen, onCreate }: {
+export function BottomBar({ pathname, workspaceId, userId, isOwner, access, createOpen, onCreate }: {
   pathname: string;
   workspaceId?: string | null;
+  userId?: string | null;
+  isOwner?: boolean;
   access: NavigationAccess;
   createOpen: boolean;
   /** Absent when the member may not create anything: the bar then has no "＋". */
@@ -37,15 +39,21 @@ export function BottomBar({ pathname, workspaceId, access, createOpen, onCreate 
 }) {
   const { t } = useI18n();
   const search = useSearchParams().toString();
-  const key = workspaceId ? `nexeloq-last-crm:${workspaceId}` : null;
+  const key = workspaceId && userId ? `nexeloq-last-crm:${encodeURIComponent(userId)}:${encodeURIComponent(workspaceId)}` : null;
+  const previousKey = useRef(key);
   const lastCrm = useSyncExternalStore(subscribeCrm, () => {
     try { return key ? localStorage.getItem(key) : null; } catch { return null; }
   }, () => null);
   useEffect(() => {
+    const changedWorkspace = previousKey.current && key && previousKey.current !== key;
+    if (key) previousKey.current = key;
+    if (changedWorkspace) return;
     if (!key || !crmTabFromPathname(pathname)) return;
     try {
       const params = new URLSearchParams(search);
       for (const name of [...params.keys()]) if (name.startsWith("create-")) params.delete(name);
+      if (params.has("createDeal")) { params.delete("createDeal"); params.delete("contactId"); }
+      params.delete("open"); params.delete("returnTo");
       const query = params.toString();
       localStorage.setItem(key, `${pathname}${query ? `?${query}` : ""}`);
       window.dispatchEvent(new Event(CRM_CHANGED));
@@ -55,8 +63,12 @@ export function BottomBar({ pathname, workspaceId, access, createOpen, onCreate 
   const middle = Math.ceil(items.length / 2);
   const renderItem = ({ href, label, icon: Icon }: (typeof items)[number]) => {
     const active = routeIsActive(pathname, href);
+    const tab = lastCrm ? crmTabFromPathname(lastCrm.split("?")[0]) : null;
+    const permissions = access.effectivePermissionKeys;
+    const allowed = !permissions || isOwner || (tab === "inbox" ? permissions.some((p) => p === "adSales.crm.viewOwn" || p === "adSales.crm.viewAny") : tab === "sales" ? permissions.includes("adSales.sales.view") : true);
+    const restore = (href === "/ad-sales" || href === "/ad-sales/leads") && tab && allowed && (href !== "/ad-sales/leads" || tab === "leads");
     return (
-      <Link key={href} href={href === "/ad-sales" && lastCrm && crmTabFromPathname(lastCrm.split("?")[0]) ? lastCrm : href} aria-current={active ? "page" : undefined} className={styles.item}>
+      <Link key={href} href={restore ? lastCrm! : href} aria-current={active ? "page" : undefined} className={styles.item}>
         <Icon size={22} strokeWidth={active ? 2.2 : 1.8} aria-hidden="true" />
         <span>{t(label)}</span>
       </Link>

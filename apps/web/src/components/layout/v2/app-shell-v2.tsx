@@ -169,7 +169,7 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
             </div>
           </main>
         </div>
-        <BottomBar pathname={pathname} workspaceId={activeWorkspaceId} access={access} createOpen={createOpen} onCreate={openCreate} />
+        <BottomBar pathname={pathname} workspaceId={activeWorkspaceId} userId={currentAccount?.id} isOwner={activeWorkspace?.access?.isOwner} access={access} createOpen={createOpen} onCreate={openCreate} />
         <CreateSheet open={createOpen} actions={createActions} onClose={() => setCreateOpen(false)} />
       </div>
       </CreateWindowHost>
