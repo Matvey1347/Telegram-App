@@ -447,7 +447,7 @@ describe('TelegramPostScheduleBatchJob with the real batch', () => {
 });
 
 describe('what the job reads about its posts', () => {
-  it('knows a draft that had a time since the request', async () => {
+  it('knows a draft that was planned or out since the request', async () => {
     const findMany = jest.fn().mockResolvedValue([
       { id: 'a', status: 'DRAFT', scheduledAt: null, publishedAt: null },
       { id: 'b', status: 'SCHEDULED', scheduledAt: day(1), publishedAt: null },
@@ -473,7 +473,8 @@ describe('what the job reads about its posts', () => {
         where: {
           telegramManagedPostId: { in: ['a'] },
           workspaceId: 'w1',
-          status: 'SCHEDULED',
+          // One that went out by itself is not sent again either.
+          status: { in: ['SCHEDULED', 'PUBLISHED'] },
           createdAt: { gte: day(0) },
         },
       }),

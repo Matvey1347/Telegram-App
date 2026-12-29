@@ -324,6 +324,9 @@ export class TelegramPostsActionJob implements OnModuleInit {
       groupItems.length ? await groups(groupItems.map(({ id }) => id)) : [],
     );
     for (const { id, title } of groupItems) {
+      // Only asks whether to stop.
+      await checkpoint();
+      await report();
       try {
         if (present.has(id)) await deleteGroup(id);
         completed += 1;
