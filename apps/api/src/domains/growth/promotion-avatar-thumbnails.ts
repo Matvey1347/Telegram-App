@@ -1,1 +1,4 @@
-export { promotionAvatarThumbnails, promotionAvatarUrl } from '../../common/avatar-thumbnails';
+export {
+  promotionAvatarThumbnails,
+  promotionAvatarUrl,
+} from '../../common/avatar-thumbnails';
