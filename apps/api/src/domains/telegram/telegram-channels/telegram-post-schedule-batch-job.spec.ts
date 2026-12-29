@@ -258,8 +258,13 @@ describe('TelegramPostScheduleBatchJob with the real batch', () => {
   });
 
   /** `asked` is the schedule at the request, `now` what became of it since. */
-  function real(asked: Schedule, now: Schedule = asked, takenBack = '') {
-    const h = setupBatchSchedule(false, 3);
+  function real(
+    asked: Schedule,
+    now: Schedule = asked,
+    takenBack = '',
+    extra = 3,
+  ) {
+    const h = setupBatchSchedule(false, extra);
     const post = (id: string) => h.rows.find((r) => r.id === id)!;
     const plan = (id: string, scheduledAt: Date | null) =>
       Object.assign(post(id), {
@@ -385,6 +390,21 @@ describe('TelegramPostScheduleBatchJob with the real batch', () => {
     ]);
     expect([h.time('target'), h.time('source')]).toEqual([day(12), day(13)]);
     expect(codes(result)).toEqual({ 'other-0': TAKEN });
+  });
+
+  it('shifts a group larger than one batch by one place', async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `other-${i}`);
+    const place = (i: number) => new Date(Date.UTC(2100, 1, 1 + i, 10));
+    const h = real(
+      Object.fromEntries(ids.map((id, i) => [id, place(i)])),
+      undefined,
+      '',
+      ids.length,
+    );
+    const result = await h.run(ids.map((id, i) => ask(id, place(i + 1))));
+    // The last of the first batch waits until its time is free.
+    expect(result).toEqual({ status: 'SUCCEEDED' });
+    expect(ids.map(h.time)).toEqual(ids.map((_, i) => place(i + 1)));
   });
 
   it('holds a post back only while its neighbour keeps the time', async () => {
