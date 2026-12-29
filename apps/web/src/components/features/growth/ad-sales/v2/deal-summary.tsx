@@ -119,8 +119,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       channel={channels.get(overlapped.telegramChannelId)?.title ?? d("dealCard.channelFallback")} onMove={onView && (() => { onView("when"); props.onPlacement(overlapped.id); })} />}
     <ReviewCard title={t("newSale.card.who")} action={edit} onOpen={opens("who")} rows={[
       [t("newSale.type"), withIcon(leads ? UserPlus : Megaphone, t(leads ? "newSale.card.lead" : sale.externalChannelOwner ? "newSale.externalChannels" : "newSale.ownChannels"))],
-      [t("newSale.client"), <div key="client" className="grid gap-1.5">{client ? <SummaryValue icon={<SummaryAvatar name={client} url={photo} />}>{client}</SummaryValue> : withIcon(UserRound, t("newSale.directSale"))}
-        {leads && (advertised.length ? <AdvertisedChannels channels={advertised} /> : <span>{d("dealCard.summary.channelUnknown")}</span>)}</div>],
+      [t("newSale.client"), client ? <SummaryValue key="client" icon={<SummaryAvatar name={client} url={photo} />}>{client}</SummaryValue> : withIcon(UserRound, t("newSale.directSale"))],
       ...(leads ? [] : [[t("newSale.originLabel"), <SummaryValue key="origin" icon={origin && <SummaryEmoji icon={origin} name="" />}>{t(`newSale.origin.${props.origin}`)}</SummaryValue>] as const]),
       [t("newSale.seller"), !seller ? withIcon(UserRound, t("newSale.noSeller")) : <SummaryValue key="seller" icon={member?.avatarPresentation
         ? <SummaryEmoji icon={member.avatarPresentation} name={seller} /> : <SummaryAvatar name={seller} />}>{seller}</SummaryValue>],

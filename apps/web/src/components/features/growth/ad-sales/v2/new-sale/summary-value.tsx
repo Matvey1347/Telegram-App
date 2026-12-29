@@ -5,8 +5,8 @@ import { StepAvatar } from "@/components/ui/v2/step-parts";
 import type { ResolvedEmoji } from "@/lib/api";
 
 /** One value of a review card with its picture. Blocks, not spans: the card styles its spans as caption and value. */
-export function SummaryValue({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
-  return <div className="flex items-center justify-end gap-2">{icon}<div className="min-w-0 wrap-anywhere">{children}</div></div>;
+export function SummaryValue({ icon, children, truncate = false }: { icon?: ReactNode; children: ReactNode; truncate?: boolean }) {
+  return <div className="flex min-w-0 items-center justify-end gap-2">{icon}<div className={truncate ? "min-w-0 truncate" : "min-w-0 wrap-anywhere"}>{children}</div></div>;
 }
 
 export function SummaryIcon({ Icon }: { Icon: LucideIcon }) {

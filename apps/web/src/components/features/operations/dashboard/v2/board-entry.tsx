@@ -77,6 +77,7 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   }
   const advertisedChannels = [...advertisedByTitle.values()];
   if (!advertisedChannels.length && advertised) advertisedChannels.push({ title: advertised, photoUrl: null });
+  const advertisedAvatar = advertisedChannels[0];
   const perRequest = leads?.unitPrice && Number(leads.unitPrice) > 0
     ? new Intl.NumberFormat(ru ? "ru-RU" : "en-US", { style: "currency", currency: leads.currency, currencyDisplay: "narrowSymbol", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(leads.unitPrice))
     : null;
@@ -103,17 +104,17 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
     views && `≈ ${shortCount(views, ru)} ${t("просм.", "views")}`, covers && t("перекрывает топ рекламы", "covers ad"),
   ].filter(Boolean).join(", ");
   const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
-  const small = kind === "CONTENT" || covers !== undefined;
+  const small = kind === "CONTENT" || (covers !== undefined && kind !== "AD");
   const props = {
     className: styles.entry, "data-tone": tone, "data-bad": bad, "data-tall": items.length > 1 || undefined,
     "aria-label": label,
   };
   const content = small ? <>
     {showTime && <small>{time}</small>}
-    <b>{kind === "AD" ? t("Рекл.", "Ad") : kindName}</b>
+    <b>{kindName}</b>
     {ad && shortFormat(ad, ru).map((text, index) => text && <small key={index} data-check={index ? check!.state : undefined}>{text}</small>)}
   </> : <>
-    {who && <span className={styles.face}><NameAvatar name={who.name} photoUrl={who.photoUrl} channel /></span>}
+    {(who || (kind === "AD" && advertisedAvatar)) && <span className={styles.face}><NameAvatar name={who?.name ?? name} photoUrl={who?.photoUrl} channel /></span>}
     <span className={styles.facts}>
       {showTime && <small>{time}</small>}
       <b>{kind === "VP" && !who ? kindName : name || kindName}</b>
@@ -129,6 +130,7 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
         </small>
       </> : ad && check?.state === "bad" && <small data-check="bad">{shortFormat(ad, ru)[1]}</small>}
     </span>
+    {advertisedAvatar && <span className={styles.advertisedAvatar} data-advertised-avatar><NameAvatar name={advertisedAvatar.title} photoUrl={advertisedAvatar.photoUrl} channel /></span>}
   </>;
 
   const body = ad?.paid != null && onOpenSale ? <button type="button" {...props} onClick={() => onOpenSale(ad.adSaleId)}>{content}</button>

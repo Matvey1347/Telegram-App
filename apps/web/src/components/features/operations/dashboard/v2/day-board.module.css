@@ -52,6 +52,13 @@
 .more { display: none; }
 .entry[data-tall] { align-content: center; gap: 4px; }
 .entry[data-tall] :is(.face, .more) { display: block; }
+.advertisedAvatar { position: absolute; top: 2px; left: 14px; }
+.advertisedAvatar > span { width: 12px; height: 12px; }
+.entry:not([data-tall]):has(.advertisedAvatar) { grid-template-columns: 20px minmax(0, 1fr); gap: 2px; }
+.entry:not([data-tall]):has(.advertisedAvatar) .face { display: block; }
+.entry:not([data-tall]):has(.advertisedAvatar) .face > span { width: 18px; height: 18px; }
+.entry[data-tall] .advertisedAvatar { position: static; }
+.entry[data-tall] .advertisedAvatar > span { width: 24px; height: 24px; }
 .entry[data-bad="true"] { padding-inline: 4px; }
 .facts > .closes { white-space: normal; text-align: center; }
 .facts > .closesFull, .verb { display: none; }

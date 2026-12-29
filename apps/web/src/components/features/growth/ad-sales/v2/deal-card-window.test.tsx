@@ -153,6 +153,7 @@ describe("v2 deal window", () => {
     const leads = { ...paid, dealKind: "LEADS", placements: [{ ...paid.placements[0], advertisedChannel: "Mirror" }] } as TelegramAdSale;
     render(card(leads));
     expect(screen.getByText("Advertises").parentElement).toHaveTextContent(/Mirror$/);
+    expect(screen.getByRole("region", { name: "Client" })).not.toHaveTextContent("Mirror");
   });
 
   it("shows the advertised channel beside the post, or says it is undetermined", () => {
@@ -189,6 +190,15 @@ describe("v2 deal window", () => {
       expect(row("Advertises")).toHaveTextContent("Mirror");
       expect(row("Advertises").querySelector("img")?.getAttribute("src")).toContain("m.jpg");
       expect(row("Advertises").querySelector(".lucide-megaphone")).toBeNull();
+    });
+
+    it("keeps long channel and post names with emoji on one truncating line", () => {
+      const channel = ("📣 " + "Very long advertised channel ".repeat(12)).trim();
+      const post = ("🔔 " + "Very long post title ".repeat(12)).trim();
+      render(card(sold([{ managedPostId: "m", managedPost: { title: post } }], {
+        advertisedChannels: [{ title: channel, photoUrl: "https://x.test/m.jpg", placementIds: ["p0"] }],
+      }), { channels }));
+      for (const name of [channel, post]) expect(screen.getByText(name)).toHaveClass("truncate");
     });
 
     it.each([
