@@ -21,6 +21,7 @@ import type { ExpectedAccount } from "./deal-expected-account";
 import { useDealText } from "../use-deal-text";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
+import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
 
 export function DealDetailsSkeleton() {
   const tx = useUiText();
@@ -150,6 +151,7 @@ export function DealOverview(props: DealOverviewProps) {
   const [addingPayment, setAddingPayment] = useState(false);
   return (
     <div className="min-w-0 space-y-5">
+      {props.sale.activeJob && <WorkspaceJobProgress summary={props.sale.activeJob} />}
       <section className="min-w-0 space-y-4 rounded-xl border border-neutral-800 bg-neutral-950/45 p-3 sm:p-4">
         <div>{props.kindSwitch}</div>
         <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-3 xl:items-end">

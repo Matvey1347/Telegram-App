@@ -2,20 +2,24 @@ import type { ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
-import { AdSalePostFailure } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { workspaceJobKeys } from "@/lib/query-keys";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { useAdSaleCheckout } from "./use-ad-sale-window";
 
-const { checkout, pushToast } = vi.hoisted(() => ({ checkout: vi.fn(), pushToast: vi.fn() }));
+const { checkout, pushToast, jobs } = vi.hoisted(() => ({ checkout: vi.fn(), pushToast: vi.fn(), jobs: { track: vi.fn(), retry: vi.fn() } }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJobs: () => jobs }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast }) }));
-vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: { checkoutSaleWorkflow: checkout } }));
+vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: { checkoutSaleJob: checkout } }));
 
 const payload = { advertiserName: "Client", origin: "DIRECT", financeSkipped: true, paymentCurrency: "UAH", placements: [] };
-const created = { sale: { id: "sale-1", placements: [] }, failures: [], summary: { successful: 1, failed: 0, skipped: 0 } };
+const job = (more: object = {}) => ({ id: "job-1", status: "QUEUED", canRetry: false, progress: { total: 2 }, ...more });
+const created = { sale: { id: "sale-1", placements: [] }, job: job(), result: null, replayed: false };
 
+let invalidate: ReturnType<typeof vi.spyOn>;
 /** Sends one sale from the window; answers with the error it was refused with, if any. */
 async function submit(design: "v2" | "classic", more: object = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  invalidate = vi.spyOn(client, "invalidateQueries");
   const { result } = renderHook(() => useAdSaleCheckout(null), { wrapper: ({ children }: { children: ReactNode }) =>
     <AppearanceProvider initialAppearance={{ design, theme: "light" }}><QueryClientProvider client={client}>{children}</QueryClientProvider></AppearanceProvider> });
   let refused: unknown;
@@ -23,7 +27,7 @@ async function submit(design: "v2" | "classic", more: object = {}) {
   return refused;
 }
 
-beforeEach(() => { checkout.mockReset(); pushToast.mockReset(); sessionStorage.clear(); localStorage.clear(); });
+beforeEach(() => { checkout.mockReset(); pushToast.mockReset(); jobs.track.mockReset(); jobs.retry.mockReset().mockResolvedValue({}); sessionStorage.clear(); localStorage.clear(); });
 
 it.each([true, undefined])("asks the server to refuse a repeat only when the window does (%s)", async rejectReplay => {
   checkout.mockResolvedValue(created);
@@ -32,12 +36,42 @@ it.each([true, undefined])("asks the server to refuse a repeat only when the win
   expect(checkout.mock.calls[0][0].rejectReplay).toBe(rejectReplay);
 });
 
-it("names the first failure of the post of a sale that is recorded", async () => {
-  checkout.mockResolvedValue({ ...created, summary: { successful: 1, failed: 2, skipped: 0 },
-    failures: [{ operation: "Post", message: "No right to post" }, { operation: "Link", message: "Second" }] });
-  const refused = await submit("v2");
-  expect(refused).toBeInstanceOf(AdSalePostFailure);
-  expect(refused).toMatchObject({ reason: "No right to post" });
+it("is done as soon as the sale is saved, and hands its posts to the job layer", async () => {
+  checkout.mockResolvedValue(created);
+  expect(await submit("v2")).toBeUndefined();
+  expect(jobs.track.mock.calls).toEqual([[created.job]]);
+  expect(jobs.retry).not.toHaveBeenCalled();
+  expect(pushToast.mock.calls).toEqual([["Client: sale created.", "success"]]);
+});
+
+it.each([["a sale without posts", job({ progress: { total: 0 } })], ["a sale older than the kept jobs", null]])("follows no job of %s", async (_, none) => {
+  checkout.mockResolvedValue({ ...created, job: none });
+  expect(await submit("v2")).toBeUndefined();
+  expect(jobs.track).not.toHaveBeenCalled();
+});
+
+it("does not follow a job in the workspace the seller has gone to", async () => {
+  checkout.mockImplementation(async () => { localStorage.setItem("selected-workspace-id", "workspace-b"); return created; });
+  expect(await submit("v2")).toBeUndefined();
+  expect(jobs.track).not.toHaveBeenCalled();
+});
+
+// #272: the answer was lost, the job failed, and the same sale is sent again to finish its posts.
+it("retries the failed job of a repeated sale, and shows it as it is when it cannot be retried", async () => {
+  const failed = job({ status: "PARTIAL", canRetry: true });
+  checkout.mockResolvedValue({ ...created, job: failed, replayed: true });
+  expect(await submit("v2")).toBeUndefined();
+  expect(jobs.retry.mock.calls).toEqual([["job-1"]]);
+  expect(jobs.track).not.toHaveBeenCalled();
+  jobs.retry.mockRejectedValue(new Error("Not retryable"));
+  expect(await submit("v2")).toBeUndefined();
+  expect(jobs.track.mock.calls).toEqual([[failed]]);
+});
+
+it("looks for the job of a sale whose answer was lost", async () => {
+  checkout.mockRejectedValue(new Error("Request timed out"));
+  await submit("v2");
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceJobKeys.active() });
 });
 
 it.each([["v2", []], ["classic", [["The slot is taken", "error"]]]] as const)("the %s window shows a refused sale in %j alerts", async (design, alerts) => {

@@ -21,13 +21,14 @@ import { useAdSaleCheckout } from "../../use-ad-sale-window";
 configure({ asyncUtilTimeout: 5_000 });
 vi.setConfig({ testTimeout: 20_000 });
 
-const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleWorkflow: vi.fn(), listAdvertiserLinks: vi.fn(async () => [] as object[]), listAdvertiserChannels: vi.fn(async (_id: string) => [] as object[]), getClientLeadPrice: vi.fn(async (_id: string) => ({ leadUnitPrice: null as string | null, leadCurrency: null as string | null })) }));
+const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleJob: vi.fn(), listAdvertiserLinks: vi.fn(async () => [] as object[]), listAdvertiserChannels: vi.fn(async (_id: string) => [] as object[]), getClientLeadPrice: vi.fn(async (_id: string) => ({ leadUnitPrice: null as string | null, leadCurrency: null as string | null })) }));
 const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
 const networkOptions = vi.hoisted(() => vi.fn(async () => [] as object[]));
 const bot = vi.hoisted(() => ({ startPostImport: vi.fn(), readPostImport: vi.fn(), cancelPostImport: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: "owner" } }) }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJobs: () => ({}) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, telegramPublicationSchedulesApi: schedule, telegramSystemBotApi: bot,
@@ -2027,13 +2028,13 @@ it("does not call a sale done while its post is not scheduled, and the next pres
 function realCheckout() {
   type Sent = { placements: { telegramPostId?: string | null }[]; payment: { idempotencyKey: string } };
   const deals = new Map<string, { id: string; post?: string | null }>(), server = { deals, loseAnswer: false, silent: false };
-  api.checkoutSaleWorkflow.mockImplementation(async ({ placements: [{ telegramPostId }], payment: { idempotencyKey: key } }: Sent) => {
+  api.checkoutSaleJob.mockImplementation(async ({ placements: [{ telegramPostId }], payment: { idempotencyKey: key } }: Sent) => {
     markAdSaleCheckoutUncertain();
     const deal = deals.get(key) ?? { id: `sale-${deals.size + 1}`, post: telegramPostId };
     deals.set(key, deal);
     if (server.loseAnswer) { server.silent = true; throw new Error("Failed to fetch"); }
     if (telegramPostId && deal.post !== telegramPostId) throw Object.assign(new Error("server text"), { code: "AD_SALE_SAVED_WITHOUT_THIS_POST" });
-    return { sale: { id: deal.id, placements: [] }, failures: [], summary: { successful: 1, failed: 0, skipped: 0 } };
+    return { sale: { id: deal.id, placements: [] }, job: null };
   });
   api.findCheckoutAttempt.mockImplementation(async (key: string) => {
     if (server.silent) throw new Error("Network Error");
@@ -2067,7 +2068,7 @@ it("says that the recorded deal has no such post when the answer was lost and th
   expect(props.onClose).not.toHaveBeenCalled();
   expect(push).not.toHaveBeenCalled();
   expect(screen.getByText("@newclient")).toBeVisible();
-  expect(api.checkoutSaleWorkflow).toHaveBeenCalledTimes(3);
+  expect(api.checkoutSaleJob).toHaveBeenCalledTimes(3);
   expect(server.deals.size).toBe(1);
 });
 
