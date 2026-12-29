@@ -49,7 +49,7 @@ beforeEach(() => {
 
 it("asks where the post is as everywhere, and keeps the text while the answer changes", async () => {
   render(form());
-  expect(sources()).toEqual(named("From the bot", "Write here", "Add later"));
+  expect(sources()).toEqual(named("From the bot", "Write here", "Add later", "No post"));
   fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "My promo" } });
   pick(/^Write here/);
   write("Hello");
@@ -59,6 +59,18 @@ it("asks where the post is as everywhere, and keeps the text while the answer ch
   expect(text()).toHaveValue("Hello");
   await submit(/^Create promo/);
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ title: "My promo", text: "Hello" }));
+});
+
+it("creates a promo without a post when explicitly selected", async () => {
+  render(form());
+  fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "My promo" } });
+  pick(/^Write here/);
+  write("Kept draft");
+  pick(/^No post/);
+  await submit(/^Create promo/);
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ title: "My promo", text: "" }));
+  pick(/^Write here/);
+  expect(text()).toHaveValue("Kept draft");
 });
 
 it("saves a promo without its post when it comes later", async () => {
