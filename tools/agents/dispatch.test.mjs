@@ -381,3 +381,10 @@ test("a started Issue gets no second executor in any lane while its label is sti
   const { launch } = plan({ tasks: withStarted(tasks, state), threads: [], state, now: 1000 + LIMITS.cooldownMs * 10, load: 1 });
   assert.deepEqual(launch.map((l) => `${l.lane}:${l.task.id}`).sort(), ["build:20002"]);
 });
+
+test("a verify brief covers a step production cannot show locally instead of leaving the task open", () => {
+  const full = brief("verify", { id: 6, title: "Публикация ВП по расписанию", body: "x", issue: 6, issueRef: "o/r#6" }, "abc");
+  assert.match(full, /на проде не воспроизвести/);
+  assert.match(full, /никогда не закрывают/);
+  assert.doesNotMatch(brief("build", { id: 6, title: "Публикация ВП", body: "x" }, "abc"), /на проде не воспроизвести/);
+});

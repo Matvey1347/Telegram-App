@@ -126,6 +126,14 @@ owner objects later, it is a new task or a revert. Nothing in this changes the
 prod-acceptance classes below, the publication rules or the secret/DB rules: the
 preview never touches the copy's database or production.
 
+**A step production cannot show** (owner 2026-12-29: review must not stall). The
+verifier first tries to create the data in `Test`. A step that stays impossible
+(injected failure or timeout, no Telegram client, more test channels than exist,
+missing external data) is covered locally on the deployed SHA, by the local stack
+or by tests of that behaviour; the task is then closed and the closing comment
+names every step checked only locally. A found bug, a failing test or a step with
+no test keeps the task open.
+
 **Prod acceptance stays mandatory (then `accepting` until an agent checks it on the
 `Test` workspace with test channels, as in "Production publication test cleanup")
 for tasks that touch:**
