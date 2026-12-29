@@ -68,6 +68,8 @@ export function AiPostingTaxonomyEditor({
   const [expanded, setExpanded] = useState<string[]>([]);
   const [editingSphereId, setEditingSphereId] = useState<string | null>(null);
   const [editingRubricId, setEditingRubricId] = useState<string | null>(null);
+  // These windows have no Save: closing one keeps the edits, so it waits for the chosen emoji.
+  const [iconPending, setIconPending] = useState(false);
   const roots = spheres.filter((sphere) => !sphere.parentId);
   const editingSphere =
     spheres.find((sphere) => sphere.id === editingSphereId) ?? null;
@@ -356,11 +358,11 @@ export function AiPostingTaxonomyEditor({
 
       <Modal
         open={Boolean(editingSphere)}
-        onClose={() =>
-          editingSphere && !editingSphere.name.trim()
-            ? deleteSphere(editingSphere.id)
-            : setEditingSphereId(null)
-        }
+        onClose={() => {
+          if (iconPending) return;
+          if (editingSphere && !editingSphere.name.trim()) deleteSphere(editingSphere.id);
+          else setEditingSphereId(null);
+        }}
         title={
           editingSphere?.parentId
             ? tx("Edit subarea")
@@ -380,6 +382,7 @@ export function AiPostingTaxonomyEditor({
             ) : null}
             <Button
               type="button"
+              disabled={iconPending}
               onClick={() =>
                 editingSphere && !editingSphere.name.trim()
                   ? deleteSphere(editingSphere.id)
@@ -402,6 +405,7 @@ export function AiPostingTaxonomyEditor({
                   emojiIconId: iconId ?? undefined,
                   emoji: icon?.type === "unicode" ? icon.value : editingSphere.emoji,
                 }),
+                onPendingChange: setIconPending,
                 buttonLabel: editingSphere.emoji || "✨",
                 ariaLabel: tx("Choose an emoji for the area"),
                 allowImages: true,
@@ -491,7 +495,7 @@ export function AiPostingTaxonomyEditor({
 
       <Modal
         open={Boolean(editingRubric)}
-        onClose={() => setEditingRubricId(null)}
+        onClose={() => { if (!iconPending) setEditingRubricId(null); }}
         title={tx("Edit rubric")}
         size="md"
         footer={
@@ -510,7 +514,7 @@ export function AiPostingTaxonomyEditor({
                 <Trash2 size={15} /> {" "}{tx("Delete rubric")}
               </Button>
             ) : null}
-            <Button type="button" onClick={() => setEditingRubricId(null)}>
+            <Button type="button" disabled={iconPending} onClick={() => setEditingRubricId(null)}>
               {tx("Done")}
             </Button>
           </div>
@@ -527,6 +531,7 @@ export function AiPostingTaxonomyEditor({
                   emojiIconId: iconId ?? undefined,
                   emoji: icon?.type === "unicode" ? icon.value : editingRubric.emoji,
                 }),
+                onPendingChange: setIconPending,
                 buttonLabel: editingRubric.emoji || "📝",
                 ariaLabel: tx("Rubric emoji"),
                 allowImages: true,

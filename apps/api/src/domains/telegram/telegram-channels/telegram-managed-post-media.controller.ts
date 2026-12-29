@@ -14,7 +14,7 @@ import {
   type JwtUser,
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
-import { TelegramChannelsSupportService } from './telegram-channels-support.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
   MAX_TELEGRAM_POST_MEDIA_BYTES,
   TelegramManagedPostMediaStorageService,
@@ -24,7 +24,7 @@ import {
 @Controller('telegram-post-media')
 export class TelegramManagedPostMediaController {
   constructor(
-    private readonly support: TelegramChannelsSupportService,
+    private readonly authorization: WorkspaceAuthorizationService,
     private readonly media: TelegramManagedPostMediaStorageService,
   ) {}
 
@@ -40,7 +40,7 @@ export class TelegramManagedPostMediaController {
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body('kind') requestedKind?: string,
   ) {
-    await this.support.workspace(user.sub);
+    await this.authorization.requireWriter(user.sub);
     if (!file) throw new BadRequestException('Media file is required');
     const kind =
       requestedKind === 'ANIMATION' || requestedKind === 'VIDEO'

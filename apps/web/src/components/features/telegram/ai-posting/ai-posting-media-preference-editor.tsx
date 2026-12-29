@@ -68,6 +68,7 @@ export function AiPostingMediaPreferenceEditor({
     "idle" | "pending" | "complete" | "failed"
   >("idle");
   const [uploading, setUploading] = useState(false);
+  const [iconPending, setIconPending] = useState(false);
   const request = useRef(0);
   const analyzing = analysisStatus === "pending";
   const open = (preference: AiPostingMediaPreference | null) => {
@@ -242,7 +243,7 @@ export function AiPostingMediaPreferenceEditor({
               </Button>
               <Button
                 type="button"
-                disabled={!draft.name.trim() || uploading || analyzing}
+                disabled={!draft.name.trim() || uploading || analyzing || iconPending}
                 onClick={save}
               >
                 {isEditing ? tx("Save") : tx("Add")}
@@ -261,6 +262,7 @@ export function AiPostingMediaPreferenceEditor({
                   emojiIconId: iconId ?? undefined,
                   emoji: icon?.type === "unicode" ? icon.value.slice(0, 16) : "🎨",
                 }),
+                onPendingChange: setIconPending,
                 buttonLabel: tx("Choose an emoji"),
                 ariaLabel: tx("Choose an emoji for the preference"),
               }}

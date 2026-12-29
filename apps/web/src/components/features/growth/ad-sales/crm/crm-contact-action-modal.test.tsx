@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { CrmContactDetail } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { iconsApi } from "@/lib/api";
 import { ToastProvider } from "@/providers/toast-provider";
 import {
   CrmContactActionModal,
@@ -179,6 +180,15 @@ describe("CrmContactActionModal", () => {
       },
     });
     mocks.listChannels.mockReset().mockResolvedValue([]);
+  });
+
+  it("saves the client only after the new avatar emoji", async () => {
+    vi.mocked(iconsApi.createEmoji).mockReturnValue(new Promise(() => {}));
+    renderModal();
+    const save = await screen.findByRole("button", { name: "Save changes" });
+    fireEvent.click(screen.getByRole("button", { name: "Contact avatar" }));
+    fireEvent.click(await screen.findByTitle("grinning face"));
+    await waitFor(() => expect(save).toBeDisabled());
   });
 
   it("opens Discovery acquisition evidence explicitly without a per-card fetch", async () => {

@@ -1,6 +1,7 @@
 import { type ExecutionContext, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { WorkspaceRole } from '@prisma/client';
+import { WORKSPACE_ROLE_PRESETS } from '@telegram-system/shared';
 import request from 'supertest';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { RequestContextService } from '../../../common/request-context/request-context.service';
@@ -25,8 +26,13 @@ import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedu
 
 describe('VP scheduling HTTP permissions', () => {
   let app: INestApplication;
-  let role: 'owner' | 'allowed' | 'restricted' | 'own' | 'scheduler' =
-    'restricted';
+  let role:
+    | 'owner'
+    | 'allowed'
+    | 'restricted'
+    | 'own'
+    | 'scheduler'
+    | 'seller' = 'restricted';
   let planOwner: string | null = 'user';
   const finishedRemoval = jest.fn().mockResolvedValue(null);
   const remove = jest.fn().mockResolvedValue({ removed: true });
@@ -56,9 +62,15 @@ describe('VP scheduling HTTP permissions', () => {
                 ? ['posts.schedule', 'advertising.editOwn'].map(
                     (permissionKey) => ({ permissionKey }),
                   )
-                : role === 'own'
-                  ? [{ permissionKey: 'advertising.deleteOwn' }]
-                  : [],
+                : role === 'seller'
+                  ? WORKSPACE_ROLE_PRESETS.find(
+                      ({ id }) => id === 'seller',
+                    )!.permissionKeys.map((permissionKey) => ({
+                      permissionKey,
+                    }))
+                  : role === 'own'
+                    ? [{ permissionKey: 'advertising.deleteOwn' }]
+                    : [],
         },
       };
     },
@@ -138,7 +150,7 @@ describe('VP scheduling HTTP permissions', () => {
       .set('x-workspace-id', workspace)
       .send({ title: 'VP' });
 
-  it.each(['owner', 'allowed'] as const)(
+  it.each(['owner', 'allowed', 'seller'] as const)(
     'accepts scheduling for %s',
     async (value) => {
       role = value;
