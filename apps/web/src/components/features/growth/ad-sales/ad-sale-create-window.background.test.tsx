@@ -16,6 +16,7 @@ vi.mock("@/lib/api", () => ({
   telegramSystemBotApi: { connection: ok() },
   telegramAdSalesApi: { listProductsByChannels: ok() },
 }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJobs: () => ({}) }));
 vi.mock("@/hooks/use-modal-action", () => ({ useModalAction: () => ({ pending: false, run: vi.fn() }) }));
 vi.mock("./ad-sale-modal", () => ({
   AdSaleModal: ({ open }: { open: boolean }) => open ? <input aria-label="Client" /> : null,

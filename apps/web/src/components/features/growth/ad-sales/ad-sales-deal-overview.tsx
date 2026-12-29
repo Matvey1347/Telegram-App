@@ -23,6 +23,7 @@ import { useDealAccess } from "./v2/use-deal-access";
 import { useDealText } from "../use-deal-text";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
+import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
 
 export function DealDetailsSkeleton() {
   const tx = useUiText();
@@ -93,6 +94,8 @@ export function DealDetailsSkeleton() {
 
 export type DealOverviewProps = {
   sale: TelegramAdSale;
+  /** The unfinished job of the deal, also while the shown deal is an older one with unsaved changes. */
+  activeJob?: TelegramAdSale["activeJob"];
   origin: TelegramAdSale["origin"];
   sellerMemberId: string;
   buyerContact: string;
@@ -156,6 +159,7 @@ export function DealOverview(given: DealOverviewProps) {
   const [addingPayment, setAddingPayment] = useState(false);
   return (
     <div className="min-w-0 space-y-5">
+      {props.activeJob && <WorkspaceJobProgress summary={props.activeJob} />}
       <section className="min-w-0 space-y-4 rounded-xl border border-neutral-800 bg-neutral-950/45 p-3 sm:p-4">
         {access.edit && <div>{props.kindSwitch}</div>}
         <fieldset disabled={!access.edit} className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-3 xl:items-end">

@@ -1,77 +1,57 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
+import { beforeEach, expect, it, vi } from "vitest";
+import { getAdSaleCheckoutAttempt, isAdSaleCheckoutUncertain, markAdSaleCheckoutUncertain } from "./ad-sale-checkout-attempt";
 import { createTelegramAdSalesApi } from "./telegram-ad-sales-api";
-import { getAdSaleCheckoutAttempt, isAdSaleCheckoutUncertain } from "./ad-sale-checkout-attempt";
-import { ApiStreamError } from "../../http/api-progress";
 
-afterEach(() => vi.useRealTimers());
+const post = vi.fn();
+const api = createTelegramAdSalesApi({ api: { post } as never, getPaginated: vi.fn() as never, silentFeedbackConfig: {}, streamProgressAction: vi.fn() as never });
+const failed = (status?: number, data: object = {}) => new AxiosError("Failed", undefined, {} as InternalAxiosRequestConfig, null,
+  status ? { status, data } as AxiosResponse : undefined);
 
-it("times out a stalled checkout and aborts its request", async () => {
-  vi.useFakeTimers();
-  sessionStorage.clear();
-  const key = getAdSaleCheckoutAttempt();
-  let signal: AbortSignal | undefined;
-  const streamProgressAction = vi.fn((_path, _payload, _progress, options) => {
-    signal = options?.signal;
-    return new Promise(() => {});
-  });
-  const api = createTelegramAdSalesApi({
-    api: {} as never,
-    getPaginated: vi.fn() as never,
-    silentFeedbackConfig: {},
-    streamProgressAction: streamProgressAction as never,
-  });
-  const checkout = api.checkoutSaleWorkflow({} as never, () => undefined);
-  const outcome = expect(checkout).rejects.toThrow("Request timed out");
-  await vi.advanceTimersByTimeAsync(60_000);
-  await outcome;
-  expect(signal?.aborted).toBe(true);
-  expect(isAdSaleCheckoutUncertain()).toBe(true);
-  expect(getAdSaleCheckoutAttempt()).toBe(key);
-  expect(streamProgressAction).toHaveBeenCalledOnce();
+beforeEach(() => { sessionStorage.clear(); localStorage.clear(); post.mockReset().mockResolvedValue({ data: { job: null } }); });
+
+it("sends the sale once, under the key of its attempt and within a minute", async () => {
+  const key = getAdSaleCheckoutAttempt("workspace-a");
+  await expect(api.checkoutSaleJob({} as never, "workspace-a")).resolves.toEqual({ job: null });
+  expect(post.mock.calls).toEqual([["/telegram-ad-sales/checkout-jobs", {}, { timeout: 60_000, headers: { "Idempotency-Key": key, "X-Workspace-Id": "workspace-a" } }]]);
 });
 
-it("keeps validation failures retryable", async () => {
-  sessionStorage.clear();
-  const api = createTelegramAdSalesApi({
-    api: {} as never,
-    getPaginated: vi.fn() as never,
-    silentFeedbackConfig: {},
-    streamProgressAction: vi.fn().mockRejectedValue(new ApiStreamError("Invalid", { status: 400 })) as never,
-  });
-  await expect(api.checkoutSaleWorkflow({} as never, () => undefined)).rejects.toThrow("Invalid");
+it("keeps the key of a sale whose answer did not come", async () => {
+  const key = getAdSaleCheckoutAttempt();
+  post.mockRejectedValue(failed());
+  await expect(api.checkoutSaleJob({} as never)).rejects.toThrow("The sale may have been created");
+  expect(isAdSaleCheckoutUncertain()).toBe(true);
+  expect(getAdSaleCheckoutAttempt()).toBe(key);
+});
+
+it("gives the reason of a refusal and lets the sale be changed", async () => {
+  post.mockRejectedValue(failed(400, { message: "The slot is taken", code: "BAD_REQUEST" }));
+  await expect(api.checkoutSaleJob({} as never)).rejects.toMatchObject({ message: "The slot is taken", status: 400, code: "BAD_REQUEST" });
   expect(isAdSaleCheckoutUncertain()).toBe(false);
 });
 
 it.each([
-  new ApiStreamError("Failed", { status: 500 }),
-  new ApiStreamError("Failed after creating the sale", { status: 400, afterProgress: true }),
-  new ApiStreamError("Key used", { status: 409, code: "AD_SALE_CHECKOUT_KEY_USED" }),
-])("keeps uncertain outcomes recoverable", async error => {
-  sessionStorage.clear();
-  const api = createTelegramAdSalesApi({ api: {} as never, getPaginated: vi.fn() as never,
-    silentFeedbackConfig: {}, streamProgressAction: vi.fn().mockRejectedValue(error) as never });
-  await expect(api.checkoutSaleWorkflow({} as never, () => undefined)).rejects.toThrow();
+  [500, undefined, undefined],
+  [409, "AD_SALE_CHECKOUT_KEY_USED", "AD_SALE_CHECKOUT_KEY_USED"],
+  [409, "AD_SALE_SAVED_WITHOUT_THIS_POST", "AD_SALE_SAVED_WITHOUT_THIS_POST"],
+  // The job of the key was asked for with other answers, so the deal is there.
+  [409, "WORKSPACE_JOB_IDEMPOTENCY_CONFLICT", "AD_SALE_CHECKOUT_KEY_USED"],
+])("keeps the attempt when a deal may be there: %s %s", async (status, code, told) => {
+  post.mockRejectedValue(failed(status, { message: "Refused", code }));
+  await expect(api.checkoutSaleJob({} as never)).rejects.toMatchObject({ status, code: told });
   expect(isAdSaleCheckoutUncertain()).toBe(true);
 });
 
-it("keeps the original workspace header and signal when the workspace changes", async () => {
-  sessionStorage.clear();
+it("a refusal in one workspace leaves the attempt of another as it was", async () => {
   localStorage.setItem("selected-workspace-id", "workspace-a");
   let reject!: (error: Error) => void;
-  const streamProgressAction = vi.fn((_path: string, _payload: unknown, _progress: unknown, _options: unknown) =>
-    new Promise((_, fail) => { reject = fail; }));
-  const api = createTelegramAdSalesApi({ api: {} as never, getPaginated: vi.fn() as never,
-    silentFeedbackConfig: {}, streamProgressAction: streamProgressAction as never });
-  const request = api.checkoutSaleWorkflow({} as never, () => undefined);
-  const options = streamProgressAction.mock.calls[0][3] as { headers: Record<string, string>; signal: AbortSignal };
-  expect(options.headers["X-Workspace-Id"]).toBe("workspace-a");
-  expect(options.signal).toBeInstanceOf(AbortSignal);
+  post.mockReturnValue(new Promise((_, fail) => { reject = fail; }));
+  const request = api.checkoutSaleJob({} as never);
+  expect(post.mock.calls[0][2].headers["X-Workspace-Id"]).toBe("workspace-a");
   localStorage.setItem("selected-workspace-id", "workspace-b");
-  getAdSaleCheckoutAttempt();
-  const { markAdSaleCheckoutUncertain } = await import("./ad-sale-checkout-attempt");
   markAdSaleCheckoutUncertain();
-  reject(new ApiStreamError("Invalid", { status: 400 }));
+  reject(failed(400, { message: "Invalid" }));
   await expect(request).rejects.toThrow("Invalid");
+  expect(isAdSaleCheckoutUncertain("workspace-a")).toBe(false);
   expect(isAdSaleCheckoutUncertain()).toBe(true);
-  localStorage.removeItem("selected-workspace-id");
 });

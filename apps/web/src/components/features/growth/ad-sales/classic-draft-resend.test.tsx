@@ -1,7 +1,9 @@
 import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, configure, fireEvent, screen, waitFor } from "@testing-library/react";
+import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { api } from "@/lib/http/api-client";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdSalesCheckoutDialogs } from "./ad-sales-checkout-dialogs";
@@ -19,6 +21,7 @@ const drafts = () => server.drafts as Draft[], deals = () => server.deals as Map
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: "owner" } }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
+vi.mock("@/providers/workspace-jobs-provider", () => ({ useWorkspaceJobs: () => ({}) }));
 vi.mock("@/lib/api", async original => {
   const real = await original<typeof import("@/lib/api")>();
   const now = "2026-06-15T10:00:00.000Z";
@@ -42,15 +45,19 @@ vi.mock("@/lib/api", async original => {
     } };
 });
 
+const answer = (config: InternalAxiosRequestConfig, status: number, data: object): AxiosResponse => ({ config, status, data, statusText: "", headers: {} });
+const refuse = (config: InternalAxiosRequestConfig, status: number, data: object): never => {
+  throw new AxiosError("Refused", undefined, config, null, answer(config, status, data));
+};
 /** Records the deal under its key first, as the API does, and only then answers or loses the answer. */
-const checkout = vi.fn(async (_url: unknown, options?: RequestInit) => {
-  const sent = JSON.parse(String(options?.body)) as Sent, key = sent.payment.idempotencyKey, known = deals().get(key);
-  if (server.refuse) return new Response(`${JSON.stringify({ type: "error", status: 400, code: "BAD_REQUEST", message: "The slot is taken" })}\n`);
-  if (known && sent.rejectReplay) return new Response(`${JSON.stringify({ type: "error", status: 409, code: "AD_SALE_CHECKOUT_KEY_USED", message: "Key used" })}\n`);
+const checkout = vi.fn(async (config: InternalAxiosRequestConfig) => {
+  const sent = JSON.parse(String(config.data)) as Sent, key = sent.payment.idempotencyKey, known = deals().get(key);
+  if (server.refuse) return refuse(config, 400, { code: "BAD_REQUEST", message: "The slot is taken" });
+  if (known && sent.rejectReplay) return refuse(config, 409, { code: "AD_SALE_CHECKOUT_KEY_USED", message: "Key used" });
   const deal = known ?? { id: `sale-${deals().size + 1}`, sent };
   deals().set(key, deal);
-  if (server.loseAnswers) throw new TypeError("Failed to fetch");
-  return new Response(`${JSON.stringify({ type: "complete", result: { sale: { id: deal.id, placements: [] }, failures: [], summary: { successful: 1, failed: 0, skipped: 0 } } })}\n`);
+  if (server.loseAnswers) throw new AxiosError("Network Error", AxiosError.ERR_NETWORK, config);
+  return answer(config, 202, { sale: { id: deal.id, placements: [] }, job: null });
 });
 
 const seed = { channelId: "channel-1", scheduledAt: "2026-06-16T14:00:00.000Z", time: "14:00" } as never;
@@ -76,13 +83,14 @@ const press = async (name: string | RegExp) => {
   vi.advanceTimersByTime(400);
 };
 
+const adapter = api.defaults.adapter;
 beforeEach(() => {
   localStorage.clear(); localStorage.setItem("selected-workspace-id", "workspace-1");
   server.drafts = []; server.deals.clear(); server.loseAnswers = false; server.refuse = false;
-  checkout.mockClear(); vi.stubGlobal("fetch", checkout);
+  checkout.mockClear(); api.defaults.adapter = checkout;
   vi.useFakeTimers({ toFake: ["Date", "performance"] }); vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"));
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); api.defaults.adapter = adapter; });
 
 const type = async (client: string) => { fireEvent.change(await screen.findByRole("textbox", { name: "Telegram username" }), { target: { value: client } }); };
 /** The server records the sale, and its answer does not come. */
@@ -278,7 +286,7 @@ it.each(["is lost", "is a refusal"])("keeps the key with the draft that was sent
   checkout.mockImplementationOnce(async (...request) => { await held; return answerNow(...request); });
   await press("Create sale");
   await waitFor(() => expect(checkout).toHaveBeenCalled());
-  const key = (JSON.parse(String(checkout.mock.calls[0][1]?.body)) as Sent).payment.idempotencyKey;
+  const key = (JSON.parse(String(checkout.mock.calls[0][0].data)) as Sent).payment.idempotencyKey;
   // The tab may be closed right now, so the draft has the key already.
   await waitFor(() => expect(local().map(draft => draft.form.checkoutKey)).toEqual([key]));
   fireEvent.click(screen.getByRole("button", { name: "Back to saved drafts" }));
