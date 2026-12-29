@@ -389,6 +389,7 @@ describe("ToastProvider", () => {
     const host = document.getElementById("app-notification-stack") as HTMLElement;
     expect(host.className).toContain("left-[max(0.75rem,env(safe-area-inset-left))]");
     expect(host.className).toContain("bottom-[calc(5rem+env(safe-area-inset-bottom))]");
+    expect(host.className).toContain("max-w-sm");
     expect(host.className).toContain("lg:bottom-4");
     expect(host.className).toContain("lg:right-4");
   });

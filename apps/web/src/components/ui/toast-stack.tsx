@@ -24,7 +24,7 @@ export type ToastItem = {
  * On phones the stack sits above the bottom navigation and respects safe areas.
  */
 export const TOAST_HOST_CLASS =
-  "fixed left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(5rem+env(safe-area-inset-bottom))] z-[200] flex flex-col gap-1.5 pointer-events-none lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-auto lg:w-full lg:max-w-sm";
+  "fixed left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(5rem+env(safe-area-inset-bottom))] z-[200] flex flex-col gap-1.5 pointer-events-none max-w-sm lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-auto lg:w-full lg:max-w-sm";
 
 export function ToastStack({
   items,
