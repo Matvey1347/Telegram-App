@@ -321,6 +321,13 @@ describe('TelegramMtprotoClient import resolution', () => {
         link: 'https://t.me/+legacy',
       }),
     );
+    const photo = jest.spyOn(client, 'getInviteAdminPhotoUrl');
+    await expect(client.getChannelInviteLink({
+      apiId: '1', apiHash: 'hash', session: 'session',
+      channel: { telegramChatId: '123456', telegramAccessHash: '7' },
+      inviteLink: 'https://t.me/+legacy', skipCreatorPhoto: true,
+    } as never)).resolves.toMatchObject({ creatorPhotoUrl: null, creatorPhotoObserved: false });
+    expect(photo).not.toHaveBeenCalled();
     await expect(client.getChannelInviteLink({
       apiId: '1', apiHash: 'hash', session: 'session',
       channel: { telegramChatId: '123456', telegramAccessHash: '7' },

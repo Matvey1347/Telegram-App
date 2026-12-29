@@ -485,8 +485,8 @@ export class TelegramMtprotoClient {
     return this.broadcastStatistics.getBroadcastStats(params);
   }
 
-  public async getInviteAdminPhotoUrl(client: TelegramClient, user: Api.User) {
-    return this.inviteAdminReader.getInviteAdminPhotoUrl(client, user);
+  public async getInviteAdminPhotoUrl(client: TelegramClient, user: Api.User, readPass?: import('./telegram-invite-read-stop').InviteReadPass) {
+    return this.inviteAdminReader.getInviteAdminPhotoUrl(client, user, readPass);
   }
 
   private async loadChannelInviteAdminsDirectory(

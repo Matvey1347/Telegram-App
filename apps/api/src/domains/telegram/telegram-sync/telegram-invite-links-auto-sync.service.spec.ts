@@ -212,6 +212,17 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     telegramChannelId,
   });
 
+  it('logs the timed-out request when no account completed the read', async () => {
+    const { mtproto, service } = setup([channel('channel-a')], []);
+    mtproto.getAllChannelInviteLinks.mockResolvedValueOnce({
+      ...remote([['seen']], 'PARTIAL_ADMINS'),
+      warnings: ['INVITE_READ_TIMEOUT: Telegram exported chat invites request timed out.'],
+    });
+    const warn = jest.spyOn((service as never as { logger: { warn: (message: string) => void } }).logger, 'warn').mockImplementation();
+    await service.syncWorkspace('workspace-1').catch(() => undefined);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Telegram exported chat invites request timed out'));
+  });
+
   it('keeps the request queue current and leaves it alone when Telegram did not return it', async () => {
     const { prisma, mtproto, service, support } = setup(
       [channel('channel-a')],

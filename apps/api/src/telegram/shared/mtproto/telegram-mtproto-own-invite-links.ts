@@ -128,7 +128,7 @@ export async function readOwnInviteLinks(
   let photoUrl: string | null = null;
   if (!stoppedAfterPending) {
     try {
-      photoUrl = await context.getInviteAdminPhotoUrl(client, selfUser);
+      photoUrl = await context.getInviteAdminPhotoUrl(client, selfUser, readPass);
     } catch (error) {
       const photoStop = readPass.record(error);
       if (!photoStop) throw error;

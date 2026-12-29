@@ -20,6 +20,7 @@ export type TelegramInviteLinksResult = {
     creatorFirstName: string | null;
     creatorLastName: string | null;
     creatorPhotoUrl: string | null;
+    creatorPhotoObserved?: boolean;
     createdAt: Date | null;
     startDate: Date | null;
     expireDate: Date | null;

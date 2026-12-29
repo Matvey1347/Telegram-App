@@ -65,6 +65,7 @@ export type InviteLinkLookup = {
   /** Background read: bounded, and silent while Telegram limits the account. */
   sharedInviteRead?: boolean;
   preferLivePending?: boolean;
+  skipCreatorPhoto?: boolean;
   knownInvite?: Omit<TelegramInviteLinksResult['links'][number], 'usage' | 'requested'>;
 };
 
@@ -201,7 +202,7 @@ export class TelegramMtprotoInviteLinks {
       if (adminUser) {
         let photoUrl: string | null;
         try {
-          photoUrl = await this.context.getInviteAdminPhotoUrl(client, adminUser);
+          photoUrl = await this.context.getInviteAdminPhotoUrl(client, adminUser, readPass);
         } catch (error) {
           if (!readPass.record(error)) throw error;
           partialPages = true;
@@ -715,6 +716,9 @@ export class TelegramMtprotoInviteLinks {
         : null;
       const requested = invite.requestNeeded && params.preferLivePending
         ? liveRequested?.value ?? null : liveRequested?.value ?? exportedPending ?? (invite.requestNeeded ? null : 0);
+      const creatorPhotoUrl = creator && !params.skipCreatorPhoto
+        ? await this.context.getInviteAdminPhotoUrl(client, creator, readPass)
+        : null;
 
       return {
         url: canonicalTelegramInviteLink(parsed.inviteHash),
@@ -728,9 +732,9 @@ export class TelegramMtprotoInviteLinks {
           : null,
         creatorFirstName: creator?.firstName || null,
         creatorLastName: creator?.lastName || null,
-        creatorPhotoUrl: creator
-          ? await this.context.getInviteAdminPhotoUrl(client, creator)
-          : null,
+        creatorPhotoUrl,
+        creatorPhotoObserved: Boolean(creator && !params.skipCreatorPhoto) &&
+          (creatorPhotoUrl != null || !readPass.photosUnavailable),
         createdAt: this.context.toTelegramDate(invite.date),
         startDate: this.context.toTelegramDate(invite.startDate),
         expireDate: this.context.toTelegramDate(invite.expireDate),
