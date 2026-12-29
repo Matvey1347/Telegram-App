@@ -67,6 +67,7 @@ function ContentHypothesisEditorModal({
   const [icon, setIcon] = useState<ResolvedEmoji | null>(
     item?.iconPresentation ?? null,
   );
+  const [iconPending, setIconPending] = useState(false);
   const [postIds, setPostIds] = useState(item?.postIds ?? []);
   const postOptions = useQuery({
     queryKey: telegramContentHypothesisKeys.postOptions(channelId),
@@ -106,7 +107,7 @@ function ContentHypothesisEditorModal({
       <Button
         type="button"
         loading={save.isPending}
-        disabled={!draft.name.trim() || save.isPending}
+        disabled={!draft.name.trim() || save.isPending || iconPending}
         onClick={() => save.mutate()}
       >
         {t("telegram.posts.hypotheses.save")}
@@ -135,6 +136,7 @@ function ContentHypothesisEditorModal({
             allowImages={false}
             buttonLabel={t("telegram.posts.icon.addEmoji")}
             iconOnly
+            onPendingChange={setIconPending}
             onChange={(iconId, presentation) => {
               setDraft((current) => ({ ...current, iconId }));
               setIcon(presentation ?? null);
