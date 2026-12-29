@@ -113,6 +113,8 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
             profileId: profile.id,
             accountId: newAccount.id,
             name: "Payment",
+            emoji: "![📆](tg://emoji?id=5368324170671202286)",
+            version: 2,
             amount: 5,
             currency: "USD",
             recurrence: "MONTHLY",
@@ -121,12 +123,20 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
             scheduleTimezone: "UTC",
           },
         });
+        await db.financeRecurringPaymentRevision.createMany({ data: [1, 2].map((version) => ({
+          recurringPaymentId: payment.id, version, kind: version === 1 ? "CREATED" as const : "UPDATED" as const,
+          name: version === 1 ? "Original" : "Payment", amount: version === 1 ? 7 : 5, currency: "USD",
+          accountId: version === 1 ? oldAccount.id : newAccount.id, accountName: version === 1 ? "Old" : "New", accountEmoji: "x".repeat(600),
+          recurrence: "MONTHLY" as const, anchorDay: 31, nextOccurrenceAt: new Date("2026-02-28T00:00:00.000Z"),
+          scheduleTimezone: "UTC", necessity: "UNSPECIFIED" as const, status: "ACTIVE" as const,
+          effectiveAt: new Date(`2026-01-0${version}T00:00:00.000Z`),
+        })) });
         await db.financeRecurringPaymentOccurrence.create({
           data: {
             profileId: profile.id,
             recurringPaymentId: payment.id,
             transactionId: paymentTransaction.id,
-            configVersion: 1,
+            configVersion: 2,
             scheduledFor: new Date("2026-01-31T00:00:00.000Z"),
             scheduledAmount: 7,
             paidAmount: 5,
@@ -356,6 +366,7 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
             row.scheduledAmount.toString(),
             row.paidAmount.toString(),
             row.currency,
+            row.configVersion,
             row.advancesSchedule,
             row.confirmedAt.toISOString(),
             row.futureAmountAppliedAt?.toISOString(),
@@ -368,7 +379,13 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
           const restoredIncome = await db.financeCategory.findFirstOrThrow({ where: { profileId: profile.id, name: "Income" } });
           return { mappingIsValid: mapping?.categoryId === restoredCategory.id, defaultIsValid: currentProfile.defaultExpenseCategoryId === restoredCategory.id, incomeDefaultIsValid: currentProfile.defaultIncomeCategoryId === restoredIncome.id };
         }
-        expect(await history()).toEqual([["Old", "New", "5", "2026-01-31T00:00:00.000Z", "7", "5", "USD", false, "2026-01-04T00:00:00.000Z", "2026-01-05T00:00:00.000Z"]]);
+        async function revisions() {
+          const current = await db.financeRecurringPayment.findFirstOrThrow({ where: { profileId: profile.id }, include: { revisions: { orderBy: { version: "asc" } } } });
+          const accounts = await db.financeAccount.findMany({ where: { profileId: profile.id } });
+          return [current.version, current.emoji, current.revisions.map((revision) => [revision.version, revision.kind, revision.name, revision.amount.toString(), revision.accountName, revision.effectiveAt.toISOString(), accounts.find((account) => account.id === revision.accountId)?.name, revision.accountEmoji])];
+        }
+        expect(await history()).toEqual([["Old", "New", "5", "2026-01-31T00:00:00.000Z", "7", "5", "USD", 2, false, "2026-01-04T00:00:00.000Z", "2026-01-05T00:00:00.000Z"]]);
+        expect(await revisions()).toEqual([2, "![📆](tg://emoji?id=5368324170671202286)", [[1, "CREATED", "Original", "7", "Old", "2026-01-01T00:00:00.000Z", "Old", "x".repeat(600)], [2, "UPDATED", "Payment", "5", "New", "2026-01-02T00:00:00.000Z", "New", "x".repeat(600)]]]);
         expect((await db.financeRecurringPayment.findFirstOrThrow({ where: { profileId: profile.id } })).anchorDay).toBe(31);
         expect(await categoryPreferences()).toEqual({ mappingIsValid: true, defaultIsValid: true, incomeDefaultIsValid: true });
         if (caseName === 'broken') {
@@ -394,7 +411,8 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
           await db.financeCategory.update({ where: { id: category.id }, data: { type: 'INCOME' } });
         }
         await importer.rollback(profile.id, applied.importId);
-        expect(await history()).toEqual([["Old", "New", "5", "2026-01-31T00:00:00.000Z", "7", "5", "USD", false, "2026-01-04T00:00:00.000Z", "2026-01-05T00:00:00.000Z"]]);
+        expect(await history()).toEqual([["Old", "New", "5", "2026-01-31T00:00:00.000Z", "7", "5", "USD", 2, false, "2026-01-04T00:00:00.000Z", "2026-01-05T00:00:00.000Z"]]);
+        expect(await revisions()).toEqual([2, "![📆](tg://emoji?id=5368324170671202286)", [[1, "CREATED", "Original", "7", "Old", "2026-01-01T00:00:00.000Z", "Old", "x".repeat(600)], [2, "UPDATED", "Payment", "5", "New", "2026-01-02T00:00:00.000Z", "New", "x".repeat(600)]]]);
         expect((await db.financeRecurringPayment.findFirstOrThrow({ where: { profileId: profile.id } })).anchorDay).toBe(31);
         expect(await categoryPreferences()).toEqual({ mappingIsValid: true, defaultIsValid: true, incomeDefaultIsValid: true });
       } finally {
