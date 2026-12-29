@@ -156,6 +156,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: node --test apps/web/src/components/features/telegram/publication-plan-calendar/v2/calendar-overflow.test.cjs
       - run: pnpm db:generate
       - run: pnpm db:deploy:safe
       - run: pnpm --filter api build

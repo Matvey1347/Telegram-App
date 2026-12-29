@@ -5,7 +5,9 @@ import { isAxiosError } from "axios";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { CrmTagSummary } from "@telegram-system/shared";
 import { IconPicker } from "@/components/icons/icon-picker";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import { Button, ConfirmDeleteModal, Input, Modal, FormField } from "@/components/ui/primitives";
+import { useAppearance } from "@/providers/appearance-provider";
 import { patchInboxTag } from "@/lib/features/growth/crm-inbox-cache";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { useOptionalAppToast } from "@/providers/toast-provider";
@@ -68,6 +70,7 @@ function CrmTagDeletion({ tag, onDeleted, onClose }: { tag: EditableTag; onDelet
 
 function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () => void }) {
   const tx = useUiText();
+  const v2 = useAppearance().appearance.design === "v2";
   const existing = request.edit;
   const initialName = existing ? crmTagDisplayName(existing, tx) : request.name ?? "";
   const [name, setName] = useState(initialName);
@@ -111,7 +114,11 @@ function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () =
       event.preventDefault();
       if (name.trim() && !create.isPending) create.mutate();
     }}>
-      <FormField as="label" label={tx("Name")}><Input value={name} onChange={(event) => setName(event.target.value)} maxLength={48} disabled={create.isPending} /></FormField>
+      {v2 ? <IconNameField label={tx("Name")}
+        picker={{ buttonLabel: tx("Choose emoji"), allowImages: false, disabled: create.isPending,
+          icon: emoji ? { type: "unicode", value: emoji } : null, onEmojiChange: setEmoji, onChange: () => undefined }}
+        input={{ value: name, onChange: (event) => setName(event.target.value), maxLength: 48, disabled: create.isPending }} /> :
+        <FormField as="label" label={tx("Name")}><Input value={name} onChange={(event) => setName(event.target.value)} maxLength={48} disabled={create.isPending} /></FormField>}
       <fieldset disabled={create.isPending}>
         <legend className="mb-2 text-sm">{tx("Color")}</legend>
         <div className="flex flex-wrap gap-2">
@@ -121,8 +128,8 @@ function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () =
             style={{ backgroundColor: value }} />)}
         </div>
       </fieldset>
-      <IconPicker buttonLabel={tx("Choose emoji")} allowImages={false} disabled={create.isPending}
-        icon={emoji ? { type: "unicode", value: emoji } : null} onEmojiChange={setEmoji} onChange={() => undefined} />
+      {!v2 && <IconPicker buttonLabel={tx("Choose emoji")} allowImages={false} disabled={create.isPending}
+        icon={emoji ? { type: "unicode", value: emoji } : null} onEmojiChange={setEmoji} onChange={() => undefined} />}
       {create.isError && <p role="alert" className="text-sm text-rose-300">{nameConflict
         ? tx("A tag with this name already exists in this workspace.")
         : tx("Could not save the tag. Try again.")}</p>}
