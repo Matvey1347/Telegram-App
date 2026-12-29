@@ -169,6 +169,8 @@ import { TelegramExpiredNativeDuplicateService } from './telegram-expired-native
 import { TelegramMissingNativeDuplicateService } from './telegram-missing-native-duplicate.service';
 import { TelegramLegacyWithdrawalService } from './telegram-legacy-withdrawal.service';
 import { TelegramManagedPostRecoveryController } from './telegram-managed-post-recovery.controller';
+import { TelegramMissingFutureRecoveryController } from './telegram-missing-future-recovery.controller';
+import { TelegramMissingFutureRecoveryService } from './telegram-missing-future-recovery';
 import { TelegramManagedPostScheduledResetService } from './telegram-managed-post-scheduled-reset.service';
 import { TelegramManagedPostReschedulerService } from './telegram-managed-post-rescheduler.service';
 import { TelegramManagedPostRecoverySnapshotService } from './telegram-managed-post-recovery-snapshot.service';
@@ -223,6 +225,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramContentHypothesesController,
     TelegramUnifiedImportController,
     TelegramManagedPostRecoveryController,
+    TelegramMissingFutureRecoveryController,
     TelegramLegacyWithdrawalController,
     TelegramPostCalendarPlannerController,
     TelegramChannelBoundedReadsController,
@@ -334,6 +337,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostScheduledResetService,
     TelegramManagedPostReschedulerService,
     TelegramManagedPostRecoverySnapshotService,
+    TelegramMissingFutureRecoveryService,
     TelegramLegacyWithdrawalService,
     TelegramExpiredNativeDuplicateService,
     TelegramMissingNativeDuplicateService,
