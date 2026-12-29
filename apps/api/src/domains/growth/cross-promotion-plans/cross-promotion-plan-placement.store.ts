@@ -228,8 +228,8 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
    * Takes a started plan for one new partner post; only one caller wins, so a
    * repeated request cannot schedule a second Telegram post for the same slot.
    */
-  async claimAddition(workspaceId: string, id: string) {
-    return claimAddition(this.prisma, workspaceId, id);
+  async claimAddition(workspaceId: string, id: string, pendingId?: string, preserveError = false) {
+    return claimAddition(this.prisma, workspaceId, id, pendingId, preserveError);
   }
 
   /** Gives the plan back after a failed addition, unless it changed since. */

@@ -132,6 +132,8 @@ export type CrossPromotionPlan = CreateCrossPromotionPlanPayload & {
   status: CrossPromotionPlanStatus;
   /** Addition timed out and needs Telegram reconciliation before retry. */
   additionInterrupted?: boolean;
+  /** The pending publication owning an interrupted addition, when known. */
+  recoveryPendingId?: string | null;
   lastError?: string | null;
   /** The job working on this plan now, for every member who can open it. */
   activeJob: WorkspaceJobSummary | null;

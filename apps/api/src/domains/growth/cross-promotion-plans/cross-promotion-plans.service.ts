@@ -441,8 +441,8 @@ export class CrossPromotionPlansService {
     );
   }
 
-  claimAddition(userId: string, id: string) {
-    return this.workspace(userId).then((ws) => this.placements.claimAddition(ws, id));
+  claimAddition(userId: string, id: string, pendingId?: string, preserveError = false) {
+    return this.workspace(userId).then((ws) => this.placements.claimAddition(ws, id, pendingId, preserveError));
   }
 
   releaseAddition(userId: string, id: string, claim: NonNullable<CompletedSaveAddition['claim']>) {

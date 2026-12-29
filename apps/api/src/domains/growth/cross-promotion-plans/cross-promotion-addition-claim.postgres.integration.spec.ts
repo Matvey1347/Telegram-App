@@ -179,4 +179,35 @@ integration('addition claim on PostgreSQL', () => {
       response: { code: 'CROSS_PROMOTION_PLAN_HELD' },
     });
   });
+
+  it('lets only the same pending publication recover its interrupted claim', async () => {
+    const old = await store.claimAddition(workspaceId, planId, 'debt-a');
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: { updatedAt: new Date(Date.now() - 6 * 60_000) },
+    });
+    await expect(
+      store.claimAddition(workspaceId, planId, 'debt-b'),
+    ).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_PLAN_HELD' },
+    });
+    await expect(
+      store.claimAddition(workspaceId, planId),
+    ).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_PLAN_HELD' },
+    });
+    const attempts = await Promise.allSettled([
+      store.claimAddition(workspaceId, planId, 'debt-a'),
+      store.claimAddition(workspaceId, planId, 'debt-a'),
+    ]);
+    const acquired = attempts.filter((result) => result.status === 'fulfilled');
+    expect(acquired).toHaveLength(1);
+    expect(
+      attempts.filter((result) => result.status === 'rejected'),
+    ).toHaveLength(1);
+    await store.releaseAddition(workspaceId, planId, old);
+    expect(
+      await db.crossPromotionPlan.findUniqueOrThrow({ where: { id: planId } }),
+    ).toMatchObject({ claimToken: acquired[0].value.token });
+  });
 });
