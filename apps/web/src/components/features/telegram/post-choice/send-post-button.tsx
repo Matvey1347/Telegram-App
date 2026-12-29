@@ -14,7 +14,7 @@ export function SendPostButton({ draft, connected }: { draft: TelegramSystemBotP
   if (!connected) return null;
   return <>
     <Button variant="secondary" className="w-full" loading={flow.sendStatus === "working"} onClick={() => void flow.send(draft)}>
-      {flow.sendStatus !== "working" && <Send size={18} aria-hidden />}{t(flow.sendStatus === "done" ? "postChoice.sent" : "postChoice.send")}</Button>
+      {flow.sendStatus !== "working" && <Send size={18} aria-hidden />}{t(flow.sendStatus === "working" ? "postChoice.sending" : flow.sendStatus === "done" ? "postChoice.sent" : "postChoice.send")}</Button>
     {flow.error && <p role="alert" className="mt-2 text-sm text-rose-300">{t("postChoice.sendFailed")}</p>}
   </>;
 }

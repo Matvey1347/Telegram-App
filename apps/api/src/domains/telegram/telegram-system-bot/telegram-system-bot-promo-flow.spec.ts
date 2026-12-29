@@ -1,3 +1,4 @@
+import { TelegramManagedPostPresentationService } from '../telegram-channels/telegram-managed-post-presentation.service';
 import { TelegramSystemBotHandlerService } from './telegram-system-bot-handler.service';
 import { TelegramSystemBotPromoFlowService } from './telegram-system-bot-promo-flow.service';
 
@@ -17,6 +18,7 @@ describe('promo creation through System Bot updates', () => {
       {} as any,
       {} as any,
       {} as any,
+      new TelegramManagedPostPresentationService({} as never),
     );
     const handler = new TelegramSystemBotHandlerService(
       { token: 'test' } as any,
@@ -131,6 +133,7 @@ describe('promo creation through System Bot updates', () => {
       store as any,
       content as any,
       prisma as any,
+      new TelegramManagedPostPresentationService({} as never),
     );
     const post = {
       isCallback: (value: string) => value.startsWith('sbp:'),

@@ -1,3 +1,4 @@
+import { TelegramManagedPostPresentationService } from '../telegram-channels/telegram-managed-post-presentation.service';
 import {
   TelegramSystemBotWorkflowKind,
   TelegramSystemBotWorkflowStatus,
@@ -101,6 +102,7 @@ function setup() {
     api as never,
     workflows as never,
     content as never,
+    new TelegramManagedPostPresentationService({} as never),
   );
   return { service, api, workflows, content };
 }
@@ -444,7 +446,7 @@ describe('TelegramSystemBotPostImportService', () => {
         chat_id: '42',
         photo: 'https://cdn.test/photo.jpg',
         caption: 'Formatted post',
-        parse_mode: 'HTML',
+        caption_entities: [],
       }),
     );
     expect(test.api.deleteMessage).toHaveBeenCalledWith('token', {

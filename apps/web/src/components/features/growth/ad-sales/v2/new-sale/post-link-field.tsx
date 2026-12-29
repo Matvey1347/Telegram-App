@@ -42,9 +42,9 @@ export function PostLinkField({ draft, client, onChange }: {
   return <StepGroup title={t("newSale.link.title")}>
     {links.isLoading ? <StepHint>{t("common.loading")}</StepHint> : links.isError ? <p role="alert">{t("newSale.link.failed")}</p> :
       <ClientLinkChoice links={list} selected={selected} choose={link => { if (!save.isPending) choose(link); }} />}
-    {selected ? <Button variant="secondary" onClick={() => onChange({ ...draft, openLink: { link: "", typed: "" } })}>
+    {selected ? <div className="pt-3"><Button variant="secondary" onClick={() => onChange({ ...draft, openLink: { link: "", typed: "" } })}>
       {t("newSale.enterOwnLink")}
-    </Button> : <StepField label={t("newSale.postLink")} hint={error && <span role="alert" className="text-rose-300">{t(error)}</span>}>
+    </Button></div> : <StepField label={t("newSale.postLink")} hint={error && <span role="alert" className="text-rose-300">{t(error)}</span>}>
       <input type="url" inputMode="url" placeholder="https://t.me/+…" value={typed ?? draft.creativeLink ?? ""} disabled={save.isPending}
         onChange={event => { save.reset(); onChange({ ...draft, openLink: { link: "", typed: event.target.value } }); }} />
     </StepField>}

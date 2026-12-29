@@ -106,6 +106,14 @@ it("shows channel photos and initials in the group headers", async () => {
   expect(screen.getByText("Other").closest("summary")).toHaveTextContent("O");
 });
 
+it("keeps space around the client-link section and its custom-link button", async () => {
+  renderWithI18n(<Step items={[placement("c1", "t.me/a")]} leads own={{}} />);
+  fireEvent.click(await screen.findByText(/last used.*10 Dec/i));
+  fireEvent.click(screen.getByRole("radio", { name: /paid/ }));
+  expect(screen.getByRole("button", { name: /enter.*link/i }).parentElement).toHaveClass("pt-3");
+  expect(screen.getByRole("region", { name: "Client's link" }).parentElement).toHaveClass("pt-3");
+});
+
 it("keeps per-placement choices separate when the next post is entered", async () => {
   renderWithI18n(<Step items={[placement("c1", "t.me/a"), placement("c2", "t.me/b")]} mode="individual" leads own={{}} />);
   fireEvent.click(screen.getByRole("button", { name: /City/ }));

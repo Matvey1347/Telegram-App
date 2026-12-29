@@ -1,12 +1,14 @@
 "use client";
 
+import { BotConnectionHint } from "./bot-connection-hint";
+
 import { Ban, Bot, Clock, FileText, LoaderCircle, PencilLine, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { normalizeTelegramPostMediaItems, telegramPostPhotoUrls, type TelegramPostMediaItem, type TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
 import { postEditorCopy } from "@/components/features/telegram/telegram/telegram-post-editor-copy";
 import { Button } from "@/components/ui/v2/primitives";
-import { StepChoice, StepHint } from "@/components/ui/v2/step-parts";
+import { StepChoice } from "@/components/ui/v2/step-parts";
 import { channelName } from "@/lib/channel-name";
 import { useI18n } from "@/providers/i18n-provider";
 import { CreativeSelect } from "./creative-select";
@@ -104,10 +106,7 @@ function BotState({ bot, owner, given }: { bot: PostChoiceBot; owner: string; gi
   const { t } = useI18n(), { state, failed, notListening } = bot.status(owner), { username } = bot;
   const link = username && `https://t.me/${encodeURIComponent(username)}`;
   if (bot.connected === null) return null;
-  if (!bot.connected) return <div className="pt-3">
-    <StepHint>{t("postChoice.botNotConnected")}</StepHint>
-    {link && <a href={`${link}?start=connect`} target="_blank" rel="noreferrer" className="nx-btn mt-2 w-full" data-variant="secondary">{t("postChoice.connectBot")}</a>}
-  </div>;
+  if (!bot.connected) return <BotConnectionHint username={username} />;
   return <div className="pt-3 empty:hidden">
     {state === "waiting" && <>
       <p role="status" className="mb-2 flex items-center gap-2 text-[15px]"><LoaderCircle size={18} aria-hidden className="shrink-0 animate-spin" />

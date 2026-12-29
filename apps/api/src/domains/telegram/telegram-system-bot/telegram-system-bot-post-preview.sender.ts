@@ -2,13 +2,15 @@ import { ConflictException } from '@nestjs/common';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { readLocalObject } from '@api/common/object-storage/local-object-storage';
+import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
+import { telegramHtmlToMtprotoHtml } from '@api/telegram/shared/markup/telegram-markup';
+import type { BotMessageEntity } from '../telegram-channels/telegram-channels.internal';
 import {
   normalizeTelegramPostButtonRows,
   normalizeTelegramButtonUrl,
   toTelegramBotInlineKeyboard,
 } from '@api/telegram/shared/markup/telegram-inline-keyboard';
-import { telegramMarkupToHtml } from '@api/telegram/shared/markup/telegram-markup';
-import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
+import type { TelegramManagedPostPresentationService } from '../telegram-channels/telegram-managed-post-presentation.service';
 import type {
   TelegramSystemBotPostFlowScope,
   TelegramSystemBotPostPreviewDraft,
@@ -21,15 +23,13 @@ export async function sendTelegramSystemBotPostPreview(input: {
   draft: TelegramSystemBotPostPreviewDraft;
   /** Config reader that locates the local object storage; absent means every media URL is sent as is. */
   storage?: { get(name: string): string | undefined };
+  presentation: Pick<
+    TelegramManagedPostPresentationService,
+    'renderManagedPostText' | 'toBotMessageEntity'
+  >;
 }) {
   const { api, token, scope, draft, storage } = input;
   const text = String(draft.text ?? '');
-  const formattedText = telegramMarkupToHtml(text);
-  // The editable source stores Custom Emoji as a descriptive Markdown token.
-  // Its URL is not part of the eventual Telegram caption, so using
-  // `text.length` split media and its caption even when the actual message
-  // comfortably fitted into Telegram's 1,024-character Bot API limit.
-  const [visibleCaptionText] = parseTelegramHtml(formattedText);
   const mediaItems = normalizeTelegramPostMediaItems(
     draft.mediaItems,
     draft.imageUrls,
@@ -62,7 +62,32 @@ export async function sendTelegramSystemBotPostPreview(input: {
     ),
   ) ?? { inline_keyboard: [] };
   const messageIds: number[] = [];
-  if (mediaItems.length === 1 && visibleCaptionText.length <= 1024) {
+  const rendered = input.presentation.renderManagedPostText(text, mediaItems);
+  const formatted = (html: string) => {
+    const [plain, entities] = parseTelegramHtml(
+      telegramHtmlToMtprotoHtml(html),
+    );
+    return {
+      text: plain,
+      entities: entities
+        .map((entity) => input.presentation.toBotMessageEntity(entity))
+        .filter((entity): entity is BotMessageEntity => Boolean(entity)),
+    };
+  };
+  if (rendered.richHtml) {
+    const sent = await api.call<{ message_id: number }>(
+      token,
+      'sendRichMessage',
+      {
+        chat_id: scope.chatId,
+        rich_message: { html: rendered.richHtml },
+        reply_markup: replyMarkup,
+      },
+    );
+    messageIds.push(sent.message_id);
+    return { status: 'SENT' as const, messageIds };
+  }
+  if (mediaItems.length === 1) {
     const media = mediaItems[0];
     const method =
       media.kind === 'VIDEO'
@@ -76,63 +101,63 @@ export async function sendTelegramSystemBotPostPreview(input: {
         : media.kind === 'ANIMATION'
           ? 'animation'
           : 'photo';
+    const caption = formatted(rendered.captionHtml);
     const commonBody = {
       chat_id: scope.chatId,
-      caption: formattedText || undefined,
-      parse_mode: 'HTML',
+      caption: caption.text,
+      caption_entities: caption.entities,
       reply_markup: replyMarkup,
     };
-    // The local stack stores media on localhost, which Telegram cannot fetch: upload those bytes instead of a URL.
-    const localPhoto = media.kind === 'PHOTO' && storage
-      ? readLocalObject(storage, media.url)
-      : null;
-    if (media.kind === 'PHOTO' && localPhoto) {
-      const sent = await api.sendPhotoFile(token, commonBody, localPhoto);
-      messageIds.push(sent.message_id);
-    } else if (media.kind === 'PHOTO') {
-      const sent = await api.sendPhoto(token, {
-        ...commonBody,
-        photo: media.url,
-      });
-      messageIds.push(sent.message_id);
-    } else {
-      const sent = await api.call<{ message_id: number }>(token, method, {
-        ...commonBody,
-        [field]: media.url,
-      });
-      messageIds.push(sent.message_id);
-    }
-  } else {
-    if (mediaItems.length) {
-      const captionFits = visibleCaptionText.length <= 1024;
-      const sent = await api.sendMediaGroup(token, {
-        chat_id: scope.chatId,
-        media: mediaItems.map((media, index) => ({
-          type: media.kind === 'VIDEO' ? 'video' : 'photo',
-          media: media.url,
-          ...(index === 0 && captionFits && formattedText
-            ? { caption: formattedText, parse_mode: 'HTML' }
-            : {}),
-        })),
-      });
-      messageIds.push(...sent.map((message) => message.message_id));
-    }
+    const localPhoto =
+      media.kind === 'PHOTO' && storage
+        ? readLocalObject(storage, media.url)
+        : null;
+    const sent =
+      media.kind === 'PHOTO' && localPhoto
+        ? await api.sendPhotoFile(token, commonBody, localPhoto)
+        : media.kind === 'PHOTO'
+          ? await api.sendPhoto(token, { ...commonBody, photo: media.url })
+          : await api.call<{ message_id: number }>(token, method, {
+              ...commonBody,
+              [field]: media.url,
+            });
+    messageIds.push(sent.message_id);
+  } else if (mediaItems.length) {
+    const caption = formatted(rendered.captionHtml);
+    const sent = await api.sendMediaGroup(token, {
+      chat_id: scope.chatId,
+      media: mediaItems.map((media, index) => ({
+        type: media.kind === 'VIDEO' ? 'video' : 'photo',
+        media: media.url,
+        ...(index === 0 && caption.text
+          ? { caption: caption.text, caption_entities: caption.entities }
+          : {}),
+      })),
+    });
+    messageIds.push(...sent.map((message) => message.message_id));
     if (
-      (text && (!mediaItems.length || visibleCaptionText.length > 1024)) ||
+      !rendered.followupHtmlParts.length &&
       replyMarkup.inline_keyboard.length
     ) {
-      // `call`, not `sendMessage`: the user's post text must reach Telegram as written.
-      const sent = await api.call<{ message_id: number }>(token, 'sendMessage', {
+      await api.call(token, 'editMessageReplyMarkup', {
         chat_id: scope.chatId,
-        text:
-          mediaItems.length && visibleCaptionText.length <= 1024
-            ? 'Post buttons'
-            : formattedText || 'Advertising post',
-        parse_mode: 'HTML',
+        message_id: messageIds[messageIds.length - 1],
         reply_markup: replyMarkup,
       });
-      messageIds.push(sent.message_id);
     }
+  }
+  const parts = mediaItems.length
+    ? rendered.followupHtmlParts
+    : rendered.textHtmlParts;
+  for (const [index, part] of parts.entries()) {
+    const sent = await api.call<{ message_id: number }>(token, 'sendMessage', {
+      chat_id: scope.chatId,
+      ...formatted(part),
+      ...(mediaItems.length !== 1 && index === parts.length - 1
+        ? { reply_markup: replyMarkup }
+        : {}),
+    });
+    messageIds.push(sent.message_id);
   }
   return { status: 'SENT' as const, messageIds };
 }
