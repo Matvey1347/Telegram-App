@@ -55,19 +55,21 @@ export class TelegramChannelPostGroupsController {
   }
 
   @Post('post-groups')
-  createPostGroup(
+  async createPostGroup(
     @CurrentUser() user: JwtUser,
     @Body() dto: CreatePostGroupDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     return this.service.createPostGroup(user.sub, dto);
   }
 
   @Post('post-groups/import-stream')
-  importPostGroupsStream(
+  async importPostGroupsStream(
     @CurrentUser() user: JwtUser,
     @Body() dto: ImportPostGroupsDto,
     @Res() res: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.create');
     return this.streamBulkAction(
       res,
       (onProgress) => this.service.importPostGroups(user.sub, dto, onProgress),
@@ -81,65 +83,72 @@ export class TelegramChannelPostGroupsController {
   }
 
   @Patch('post-groups/:groupId')
-  updatePostGroup(
+  async updatePostGroup(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
     @Body() dto: UpdatePostGroupDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.updatePostGroup(user.sub, groupId, dto);
   }
 
   @Delete('post-groups/:groupId')
-  deletePostGroup(
+  async deletePostGroup(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.deleteAny');
     return this.service.deletePostGroup(user.sub, groupId);
   }
 
   @Post('post-groups/:groupId/posts')
-  addPostsToGroup(
+  async addPostsToGroup(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
     @Body() dto: PostIdsDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.addPostsToGroup(user.sub, groupId, dto);
   }
 
   @Delete('post-groups/:groupId/posts/:postId')
-  removePostFromGroup(
+  async removePostFromGroup(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
     @Param('postId') postId: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.removePostFromGroup(user.sub, groupId, postId);
   }
 
   @Post('post-groups/:groupId/reorder')
-  reorderPostGroup(
+  async reorderPostGroup(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
     @Body() dto: ReorderPostGroupDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.reorderPostGroup(user.sub, groupId, dto);
   }
 
   @Post('post-groups/:groupId/move-channel')
-  movePostGroup(
+  async movePostGroup(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
     @Body() dto: MovePostChannelDto,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.movePostGroup(user.sub, groupId, dto);
   }
 
   @Post('post-groups/:groupId/move-channel-stream')
-  movePostGroupStream(
+  async movePostGroupStream(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
     @Body() dto: MovePostChannelDto,
     @Res() res: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.streamBulkAction(
       res,
       (onProgress) =>
@@ -175,19 +184,21 @@ export class TelegramChannelPostGroupsController {
   }
 
   @Post('post-groups/:groupId/reset-drafts')
-  resetPostGroupToDrafts(
+  async resetPostGroupToDrafts(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.service.resetPostGroupToDrafts(user.sub, groupId);
   }
 
   @Post('post-groups/:groupId/reset-drafts-stream')
-  resetPostGroupToDraftsStream(
+  async resetPostGroupToDraftsStream(
     @CurrentUser() user: JwtUser,
     @Param('groupId') groupId: string,
     @Res() res: Response,
   ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
     return this.streamBulkAction(
       res,
       (onProgress) =>
