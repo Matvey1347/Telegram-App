@@ -203,6 +203,7 @@ describe("the client's channels", () => {
     api.setAdvertiserChannelLeadPrice.mockResolvedValue(channel({ leadUnitPrice: "12.50", leadCurrency: "UAH" }));
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Edit price per lead" }));
+    expect(screen.getByText("Currency")).toBeVisible();
     type("Price per lead", "12.50");
     press("Save price");
     await waitFor(() => expect(api.setAdvertiserChannelLeadPrice).toHaveBeenCalledWith("client-1", "channel-1", "12.50", "UAH"));
