@@ -12,6 +12,7 @@ import { noScheduleIntent } from './managed-post-schedule-intent-reset';
 import { PublishPostGroupDto, SchedulePostGroupSequenceDto } from './dto';
 import {
   bulkActionCounts,
+  postActionErrorCode,
   publishGroupPostSkipReason,
   scheduleGroupPostSkipReason,
   scheduleSequenceDates,
@@ -46,11 +47,16 @@ export class TelegramManagedPostGroupBulkService {
     private readonly revisions: TelegramManagedPostRevisionStore,
   ) {}
 
+  /**
+   * `beforePost` runs right before a post is changed. Its error ends the
+   * action, and `false` leaves out this one post, without a result.
+   */
   async publishPostGroup(
     userId: string,
     groupId: string,
     dto: PublishPostGroupDto,
     onProgress?: BulkProgressCallback,
+    beforePost?: (postId: string) => Promise<boolean>,
   ): Promise<BulkActionResult> {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
@@ -96,7 +102,9 @@ export class TelegramManagedPostGroupBulkService {
         continue;
       }
 
+      if ((await beforePost?.(post.id)) === false) continue;
       const previousStatus = post.status;
+      let result: BulkActionResultItem;
       try {
         if (previousStatus === TelegramManagedPostStatus.SCHEDULED) {
           const cancellation =
@@ -146,22 +154,18 @@ export class TelegramManagedPostGroupBulkService {
               : 'IMAGES_THEN_TEXT',
             userId,
           );
-        await this.appendBulkResult(
-          results,
-          {
-            postId: post.id,
-            title: post.title,
-            index,
-            total,
-            previousStatus,
-            newStatus: published.status,
-            scheduledAt: null,
-            action: 'PUBLISHED',
-            success: true,
-            message: `Post ${index}/${total} published`,
-          },
-          onProgress,
-        );
+        result = {
+          postId: post.id,
+          title: post.title,
+          index,
+          total,
+          previousStatus,
+          newStatus: published.status,
+          scheduledAt: null,
+          action: 'PUBLISHED',
+          success: true,
+          message: `Post ${index}/${total} published`,
+        };
       } catch (error) {
         const message =
           error instanceof Error ? error.message : 'Could not publish post';
@@ -173,25 +177,23 @@ export class TelegramManagedPostGroupBulkService {
           },
           select: { status: true, scheduledAt: true },
         });
-        await this.appendBulkResult(
-          results,
-          {
-            postId: post.id,
-            title: post.title,
-            index,
-            total,
-            previousStatus,
-            newStatus: current?.status ?? previousStatus,
-            scheduledAt: current?.scheduledAt?.toISOString() ?? null,
-            action: 'FAILED',
-            success: false,
-            message: `Post ${index}/${total} failed: ${message}`,
-            error: message,
-            errorCode: 'TELEGRAM_POST_PUBLISH_FAILED',
-          },
-          onProgress,
-        );
+        result = {
+          postId: post.id,
+          title: post.title,
+          index,
+          total,
+          previousStatus,
+          newStatus: current?.status ?? previousStatus,
+          scheduledAt: current?.scheduledAt?.toISOString() ?? null,
+          action: 'FAILED',
+          success: false,
+          message: `Post ${index}/${total} failed: ${message}`,
+          error: message,
+          ...postActionErrorCode(error, 'TELEGRAM_POST_PUBLISH_FAILED'),
+        };
       }
+      // Outside the `try`: a job that has to stop is not a failed post.
+      await this.appendBulkResult(results, result, onProgress);
     }
     await this.prisma.$transaction((tx) =>
       this.telegramPostGroupsService.normalizePostGroupNumbering(tx, groupId),
@@ -204,10 +206,12 @@ export class TelegramManagedPostGroupBulkService {
     };
   }
 
+  /** `beforePost` works as in `publishPostGroup`. */
   async resetPostGroupToDrafts(
     userId: string,
     groupId: string,
     onProgress?: BulkProgressCallback,
+    beforePost?: (postId: string) => Promise<boolean>,
   ): Promise<BulkActionResult> {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
@@ -265,12 +269,15 @@ export class TelegramManagedPostGroupBulkService {
             index,
             total,
             `Scheduled posts link to this post: ${links.map(({ title, id }) => `"${title}" (${id})`).join(', ')}.`,
+            'TELEGRAM_POST_LINKED_BY_SCHEDULED',
           ),
           onProgress,
         );
         continue;
       }
+      if ((await beforePost?.(post.id)) === false) continue;
       let cancellationAcknowledged = false;
+      let result: BulkActionResultItem;
       try {
         await assertNoScheduledLinkDependants(
           this.prisma,
@@ -344,50 +351,46 @@ export class TelegramManagedPostGroupBulkService {
           });
         });
         completed.add(post.id);
-        await this.appendBulkResult(
-          results,
-          {
-            postId: post.id,
-            title: post.title,
-            index,
-            total,
-            previousStatus,
-            newStatus: TelegramManagedPostStatus.DRAFT,
-            scheduledAt: null,
-            action: warning ? 'FAILED' : 'CONVERTED_TO_DRAFT',
-            success: !warning,
-            message: warning
-              ? `Post ${index}/${total} returned to draft. ${warning}`
-              : `Post ${index}/${total} converted to draft`,
-            ...(warning && { error: warning }),
-          },
-          onProgress,
-        );
+        result = {
+          postId: post.id,
+          title: post.title,
+          index,
+          total,
+          previousStatus,
+          newStatus: TelegramManagedPostStatus.DRAFT,
+          scheduledAt: null,
+          action: warning ? 'FAILED' : 'CONVERTED_TO_DRAFT',
+          success: !warning,
+          message: warning
+            ? `Post ${index}/${total} returned to draft. ${warning}`
+            : `Post ${index}/${total} converted to draft`,
+          ...(warning && {
+            error: warning,
+            errorCode: 'TELEGRAM_POST_LINKED_BY_SCHEDULED',
+          }),
+        };
       } catch (error) {
         const detail =
           error instanceof Error ? error.message : 'Could not reset post';
         const message = cancellationAcknowledged
           ? `Telegram cancellation was acknowledged; reconcile the post before retrying. ${detail}`
           : detail;
-        await this.appendBulkResult(
-          results,
-          {
-            postId: post.id,
-            title: post.title,
-            index,
-            total,
-            previousStatus,
-            newStatus: previousStatus,
-            scheduledAt: post.scheduledAt?.toISOString() ?? null,
-            action: 'FAILED',
-            success: false,
-            message: `Post ${index}/${total} failed: ${message}`,
-            error: message,
-            errorCode: 'TELEGRAM_POST_PUBLISH_FAILED',
-          },
-          onProgress,
-        );
+        result = {
+          postId: post.id,
+          title: post.title,
+          index,
+          total,
+          previousStatus,
+          newStatus: previousStatus,
+          scheduledAt: post.scheduledAt?.toISOString() ?? null,
+          action: 'FAILED',
+          success: false,
+          message: `Post ${index}/${total} failed: ${message}`,
+          error: message,
+          ...postActionErrorCode(error),
+        };
       }
+      await this.appendBulkResult(results, result, onProgress);
     }
     await this.prisma.$transaction((tx) =>
       this.telegramPostGroupsService.normalizePostGroupNumbering(tx, groupId),
@@ -481,6 +484,7 @@ export class TelegramManagedPostGroupBulkService {
     index: number,
     total: number,
     reason: string,
+    errorCode = 'TELEGRAM_POST_NOT_EDITABLE',
   ): BulkActionResultItem {
     return {
       postId: post.id,
@@ -493,7 +497,7 @@ export class TelegramManagedPostGroupBulkService {
       action: 'SKIPPED',
       success: false,
       skipped: true,
-      errorCode: 'TELEGRAM_POST_NOT_EDITABLE',
+      errorCode,
       errorParams: { reason },
       message: `Post ${index}/${total} skipped: ${reason}`,
     };

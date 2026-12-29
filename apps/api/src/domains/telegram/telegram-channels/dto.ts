@@ -370,6 +370,11 @@ export class PostIdsDto {
   @IsArray() @IsString({ each: true }) postIds!: string[];
 }
 
+/** The groups go after the posts; what is left in a group stays without it. */
+export class DeletePostsDto extends PostIdsDto {
+  @IsOptional() @IsArray() @IsString({ each: true }) groupIds?: string[];
+}
+
 export class ReorderManagedPostSidebarDto {
   @IsArray() @IsString({ each: true }) orderedItems!: string[];
 }
