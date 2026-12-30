@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { normalizeTelegramInviteLink } from "@telegram-system/shared/telegram-invite-link";
+import { FormField } from "@/components/ui/primitives";
 import { CampaignMultiValueSelect } from "./campaign-multi-value-select";
 
 describe("CampaignMultiValueSelect trigger height", () => {
@@ -25,6 +26,16 @@ describe("CampaignMultiValueSelect trigger height", () => {
 });
 
 describe("CampaignMultiValueSelect", () => {
+  it("is read as its field with the chosen values, and its search keeps its own name", async () => {
+    render(<FormField label="Promos" required error="Choose a promo">
+      <CampaignMultiValueSelect value={["a"]} onChange={vi.fn()} options={[{ value: "a", label: "First promo" }]} placeholder="Select promos" />
+    </FormField>);
+    await userEvent.click(screen.getByRole("button", { name: "Promos: First promo" }));
+    const search = screen.getByRole("textbox", { name: "Search..." });
+    expect(search).toBeValid();
+    expect(search).not.toBeRequired();
+  });
+
   it("opens its options without updating a parent during render", async () => {
     function Parent() {
       const [requested, setRequested] = useState(false);

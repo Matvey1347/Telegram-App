@@ -125,6 +125,7 @@ export function MultiSelect({
   );
   const isAllSelected =
     options.length > 0 && selectedOptions.length === options.length;
+  const selectedCount = i18n?.locale === "ru" ? `${ui.optionsSelected}: ${selectedOptions.length}` : `${selectedOptions.length} ${ui.optionsSelected}`;
   const filteredOptions = options.filter((option) =>
     option.label
       .toLocaleLowerCase()
@@ -146,13 +147,18 @@ export function MultiSelect({
     );
   };
 
+  // The name says what the button shows, not every chosen option of a long list.
+  const summary = !selectedOptions.length ? (loading ? (loadingLabel ?? ui.loadingOptions) : resolvedPlaceholder)
+    : compactSelectedAfter != null && selectedOptions.length > compactSelectedAfter ? selectedCount
+      : isAllSelected && allSelectedLabel ? allSelectedLabel : selectedOptions.map((option) => option.label).join(", ");
+
   return (
     <div ref={rootRef} className={`relative min-w-0 max-w-full ${className}`}>
       <FrameLabel label={label} />
       <button
         ref={triggerRef}
         type="button"
-        aria-label={framedName(ariaLabel, label ?? field.name, selectedOptions.map((option) => option.label).join(", ") || resolvedPlaceholder)}
+        aria-label={framedName(ariaLabel, label ?? field.name, summary)}
         aria-describedby={field.errorId}
         disabled={disabled}
         onClick={() => {
@@ -176,7 +182,7 @@ export function MultiSelect({
             selectedOptions.length > compactSelectedAfter ? (
               <span
                 className="flex items-center -space-x-1"
-                aria-label={i18n?.locale === "ru" ? `${ui.optionsSelected}: ${selectedOptions.length}` : `${selectedOptions.length} ${ui.optionsSelected}`}
+                aria-label={selectedCount}
               >
                 {selectedOptions.slice(0, 8).map((option) => (
                   <span

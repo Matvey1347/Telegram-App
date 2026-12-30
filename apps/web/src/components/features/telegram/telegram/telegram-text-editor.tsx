@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/primitives";
 import { useI18n } from "@/providers/i18n-provider";
 import { useAppToast } from "@/providers/toast-provider";
 import { useWindowText } from "./use-window-text";
-import { useFieldScope } from "@/components/ui/field-frame";
+import { FieldLabelScope, useFieldAria } from "@/components/ui/field-frame";
 
 export type TelegramTextEditorProps = {
   value: string;
@@ -65,7 +65,7 @@ type EditorSnapshot = {
 export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramTextEditorProps>(function TelegramTextEditor({ value, onChange, placeholder, characterCountLabel, disabled, rows = 12, channelId, currentPostId, enableInternalPostLinks = false, internalLinkUsage = "publishNow", internalLinkScheduledAt, highlightInternalLinkTargetId, highlightRequestKey = 0, availableInternalPosts, buttonRows = [], onButtonRowsChange, canPublishInlineButtons = true, onCheckInlineButtonPublishingAccess, enableCustomEmoji = false, customEmojiPacks, onManageCustomEmojiPacks, singleRowToolbar = false, renderEmojiPicker }, ref) {
   const { t, ensureNamespaces } = useI18n();
   const { say } = useWindowText();
-  const { name: fieldName } = useFieldScope();
+  const fieldAria = useFieldAria({});
   const { pushToast } = useAppToast();
   useEffect(() => {
     void ensureNamespaces(["telegram/posts/editor"]);
@@ -550,6 +550,8 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
         onRetryPremium={() => void customEmojiPacksQuery.refetch()}
       />}
       <TelegramTextEditorShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      {/* The panels are not the field around the editor: its name, necessity and error stay with the text. */}
+      <FieldLabelScope>
       {pullQuoteAuthorOpen ? (
         <div className="absolute left-2 right-2 top-12 z-30 rounded-lg border border-neutral-700 bg-neutral-950 p-3 shadow-2xl">
           <p className="text-sm font-medium text-white">{t("telegram.posts.editorComponents.format.pullQuoteWithAuthor")}</p>
@@ -563,6 +565,7 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
                 if (event.key === "Enter") applyPullQuoteWithAuthor();
                 if (event.key === "Escape") setPullQuoteAuthorOpen(false);
               }}
+              aria-label={t("telegram.posts.editorComponents.pullQuote.authorPlaceholder")}
               placeholder={t("telegram.posts.editorComponents.pullQuote.authorPlaceholder")}
               className="min-w-0 flex-1"
             />
@@ -629,6 +632,7 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
                 onKeyDown={(event) => {
                   if (event.key === "Escape") setLinkEditorOpen(false);
                 }}
+                aria-label={t("telegram.posts.editorComponents.link.searchPosts")}
                 placeholder={t("telegram.posts.editorComponents.link.searchPosts")}
               />
               <div className="mt-2 max-h-64 space-y-1 overflow-y-auto">
@@ -655,9 +659,10 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
           )}
         </div>
       ) : null}
+      </FieldLabelScope>
       <textarea
         ref={textareaRef}
-        aria-label={fieldName}
+        {...fieldAria}
         rows={rows}
         value={value}
         disabled={disabled}

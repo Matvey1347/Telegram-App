@@ -163,6 +163,7 @@ export function TelegramImageUpload({
               <Input
                 value={imageUrl}
                 onChange={(event) => setImageUrl(event.target.value)}
+                aria-label={t("telegram.posts.editorComponents.images.addByUrl")}
                 placeholder="https://example.com/image.png"
                 disabled={disabledState}
                 onKeyDown={(event) => {

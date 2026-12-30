@@ -189,7 +189,7 @@ export function CustomSelect({
       <button
         ref={triggerRef}
         type="button"
-        aria-label={framedName(ariaLabel, label ?? field.name, [selected?.label ?? placeholder ?? ui.select, selected?.meta].filter(Boolean).join(" "))}
+        aria-label={framedName(ariaLabel, label ?? field.name, [selected?.label ?? (loading ? (loadingLabel ?? ui.loadingOptions) : (placeholder ?? ui.select)), selected?.meta].filter(Boolean).join(" "))}
         aria-describedby={field.errorId}
         disabled={disabled}
         onClick={() => {
