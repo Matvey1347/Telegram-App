@@ -333,9 +333,9 @@ function ScheduleOverview({
           {say("publicationSchedules.empty")}
         </Card>
       ) : null}
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className={`grid gap-3 md:grid-cols-2 xl:grid-cols-3 ${onCreate ? "" : "grid-cols-1"}`}>
         {schedules.map((schedule) => (
-          <Card key={schedule.id} className="space-y-3">
+          <Card key={schedule.id} className={`space-y-3 ${onCreate ? "" : "min-w-0"}`}>
             <div className="flex items-start gap-3">
               <IconAvatar
                 icon={schedule.iconPresentation}
