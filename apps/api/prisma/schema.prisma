@@ -6676,6 +6676,7 @@ model TelegramSystemBotUpdateLog {
   environment TelegramBotRuntimeEnvironment
   updateId    String
   updateType  String
+  /// PostgreSQL CHECK permits PROCESSING, PROCESSED, and FAILED.
   status      String                        @default("PROCESSING")
   error       String?
   attempts    Int                           @default(1)
