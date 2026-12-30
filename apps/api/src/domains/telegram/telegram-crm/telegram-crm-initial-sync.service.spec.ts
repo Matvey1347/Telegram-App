@@ -51,6 +51,141 @@ const noHistoryCandidates = () => ({
 });
 
 describe('TelegramCrmInitialSyncService', () => {
+  it('continues automatic reimport through all bounded passes before clearing its marker', async () => {
+    const accountRead = jest
+      .fn()
+      .mockResolvedValueOnce({
+        assignedMember: { id: 'member-1', userId: 'user-1' },
+      })
+      .mockResolvedValueOnce({ crmSyncState: null })
+      .mockResolvedValueOnce({
+        crmSyncState: {
+          initialImportStatus: 'IN_PROGRESS',
+          initialImportCursor: 'next',
+        },
+      });
+    const state = {
+      upsert: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    };
+    const list = jest
+      .fn()
+      .mockResolvedValueOnce({
+        dialogs: [],
+        scanned: 2000,
+        nextCursor: 'next',
+        exhausted: false,
+      })
+      .mockResolvedValueOnce({
+        dialogs: [],
+        scanned: 0,
+        nextCursor: null,
+        exhausted: true,
+      });
+    const service = new TelegramCrmInitialSyncService(
+      {
+        ...noHistoryCandidates(),
+        telegramUserAccountIntegration: { findFirst: accountRead },
+        telegramCrmAccountSyncState: state,
+      } as never,
+      {} as never,
+      {
+        withAccountHandle: jest.fn((_w, _a, _p, operation: HandleOperation) =>
+          operation({ listPrivateDialogs: list }),
+        ),
+        wakeAccount: jest.fn(),
+      } as never,
+      {
+        importDialogs: jest
+          .fn()
+          .mockResolvedValue({
+            importedPeers: 0,
+            importedConversations: 0,
+            importedMessages: 0,
+          }),
+      } as never,
+    );
+    await service.runAutomatic('workspace-1', 'account-1');
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(state.updateMany).toHaveBeenCalledWith({
+      where: {
+        mtprotoAccountId: 'account-1',
+        workspaceId: 'workspace-1',
+        recoveryCheckpoint: { startsWith: 'DIFFERENCE_TOO_LONG' },
+      },
+      data: { recoveryCheckpoint: null },
+    });
+  });
+
+  it('waits for a pre-existing sync and runs the marked reimport itself', async () => {
+    let finish!: (value: object) => void;
+    const first = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const list = jest
+      .fn()
+      .mockReturnValueOnce(first)
+      .mockResolvedValueOnce({
+        dialogs: [],
+        scanned: 0,
+        nextCursor: null,
+        exhausted: true,
+      });
+    const accountRead = jest
+      .fn()
+      .mockResolvedValueOnce({ crmSyncState: null })
+      .mockResolvedValueOnce({ assignedMember: { id: 'm', userId: 'u' } })
+      .mockResolvedValueOnce({
+        crmSyncState: {
+          initialImportStatus: 'NOT_STARTED',
+          recoveryCheckpoint: 'DIFFERENCE_TOO_LONG:100',
+        },
+      });
+    const state = {
+      upsert: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    };
+    const service = new TelegramCrmInitialSyncService(
+      {
+        ...noHistoryCandidates(),
+        telegramUserAccountIntegration: { findFirst: accountRead },
+        telegramCrmAccountSyncState: state,
+      } as never,
+      {
+        require: jest
+          .fn()
+          .mockResolvedValue({ workspaceId: 'workspace-1', memberId: 'm' }),
+      } as never,
+      {
+        withAccountHandle: jest.fn((_w, _a, _p, operation: HandleOperation) =>
+          operation({ listPrivateDialogs: list }),
+        ),
+        wakeAccount: jest.fn(),
+      } as never,
+      {
+        importDialogs: jest
+          .fn()
+          .mockResolvedValue({
+            importedPeers: 0,
+            importedConversations: 0,
+            importedMessages: 0,
+          }),
+      } as never,
+    );
+    const manual = service.run('u', 'account-1');
+    await new Promise((resolve) => setImmediate(resolve));
+    const automatic = service.runAutomatic('workspace-1', 'account-1');
+    expect(list).toHaveBeenCalledTimes(1);
+    finish({ dialogs: [], scanned: 0, nextCursor: null, exhausted: true });
+    await Promise.all([manual, automatic]);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(state.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { recoveryCheckpoint: null } }),
+    );
+  });
+
   it('rejects initial-sync for another workspace before writing or contacting Telegram', async () => {
     const foreign = { id: 'account-2', workspaceId: 'workspace-2' };
     const state = {
@@ -156,9 +291,9 @@ describe('TelegramCrmInitialSyncService', () => {
     expect(
       callArgument(prisma.telegramCrmAccountSyncState.upsert),
     ).toMatchObject({ where });
-    expect(
-      callArgument(prisma.telegramCrmAccountSyncState.update),
-    ).toMatchObject({ where });
+    expect(prisma.telegramCrmAccountSyncState.updateMany.mock.calls.at(-1)?.[0]).toMatchObject({
+      where: { mtprotoAccountId: 'account-1', workspaceId: 'workspace-1', recoveryCheckpoint: null },
+    });
     expect(events.emit.mock.calls.map(([event]) => event.phase)).toEqual([
       'STARTED',
       'RUNNING',
@@ -461,9 +596,7 @@ describe('TelegramCrmInitialSyncService', () => {
       batchStore.importDialogs.mock.calls.at(-1)?.[0].dialogs,
     ).toHaveLength(50);
     expect(runtime.wakeAccount).not.toHaveBeenCalled();
-    const progressUpdate = callArgument(
-      prisma.telegramCrmAccountSyncState.update,
-    );
+    const progressUpdate = prisma.telegramCrmAccountSyncState.updateMany.mock.calls.at(-1)?.[0];
     expect(progressUpdate).toMatchObject({
       data: { initialImportStatus: 'IN_PROGRESS' },
     });
@@ -524,9 +657,7 @@ describe('TelegramCrmInitialSyncService', () => {
       'account-1',
       'workspace-1',
     );
-    const completedUpdate = callArgument(
-      prisma.telegramCrmAccountSyncState.update,
-    );
+    const completedUpdate = prisma.telegramCrmAccountSyncState.updateMany.mock.calls.at(-1)?.[0];
     expect(completedUpdate).toMatchObject({
       data: { initialImportStatus: 'COMPLETED' },
     });
