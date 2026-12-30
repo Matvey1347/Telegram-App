@@ -55,13 +55,21 @@ export async function preservedFinanceCategoryIds(
   document: ConsumerFinanceImportDocument,
   saved?: FinanceCategoryPreferences,
 ): Promise<Map<string, string>> {
-  // Such a file says itself which preferences the profile gets.
-  if (!saved && carriesFinanceCategoryPreferences(document)) return new Map();
-  const profile = saved ?? await readFinanceCategoryPreferences(tx, profileId);
+  if (saved) {
+    // A rollback restores its own snapshot exactly, with whatever was odd in it.
+    const refs = new Set((document.data.categories ?? []).map((row) => row.ref));
+    const saves = [saved.defaultExpenseCategoryId, saved.defaultIncomeCategoryId, ...saved.mappings.map((row) => row.categoryId)];
+    return new Map(saves.flatMap((id) => (id && refs.has(id) ? [[id, id] as const] : [])));
+  }
+  const profile = await readFinanceCategoryPreferences(tx, profileId);
+  // What the file states itself does not have to be matched with the profile.
+  const carried = carriedFinanceCategoryPreferences(document);
+  const defaultExpenseCategoryId = carried.defaults ? null : profile.defaultExpenseCategoryId;
+  const defaultIncomeCategoryId = carried.defaults ? null : profile.defaultIncomeCategoryId;
   const ids = new Set([
-    ...profile.mappings.map((row) => row.categoryId),
-    ...(profile.defaultExpenseCategoryId ? [profile.defaultExpenseCategoryId] : []),
-    ...(profile.defaultIncomeCategoryId ? [profile.defaultIncomeCategoryId] : []),
+    ...(carried.merchants ? [] : profile.mappings.map((row) => row.categoryId)),
+    ...(defaultExpenseCategoryId ? [defaultExpenseCategoryId] : []),
+    ...(defaultIncomeCategoryId ? [defaultIncomeCategoryId] : []),
   ]);
   if (!ids.size) return new Map();
   const existing = await tx.financeCategory.findMany({
@@ -81,19 +89,14 @@ export async function preservedFinanceCategoryIds(
     });
   };
   for (const id of ids) {
-    // A snapshot may have captured an already-dangling preference. Restore it
-    // exactly; there is no category in that snapshot to match or recreate.
-    if (saved && !incoming.has(id)) continue;
-    const previous = saved
-      ? incoming.get(id) ?? current.get(id)
-      : current.get(id) ?? incoming.get(id);
+    const previous = current.get(id) ?? incoming.get(id);
     if (!previous) {
       // The category was lost earlier, so there is nothing left to keep.
       await forgetFinanceCategory(tx, profileId, id);
       continue;
     }
-    if (id === profile.defaultExpenseCategoryId && previous.type !== 'EXPENSE') return reject();
-    if (id === profile.defaultIncomeCategoryId && previous.type !== 'INCOME') return reject();
+    if (id === defaultExpenseCategoryId && previous.type !== 'EXPENSE') return reject();
+    if (id === defaultIncomeCategoryId && previous.type !== 'INCOME') return reject();
     const direct = incoming.get(id);
     if (direct && direct.type !== previous.type) return reject();
     let matches = direct && direct.type === previous.type ? [direct] : [];
@@ -108,7 +111,7 @@ export async function preservedFinanceCategoryIds(
     }
     if (matches.length !== 1 || resolved.has(matches[0].id)) return reject();
     const source = document.data.categories?.find((row) => row.ref === matches[0].id);
-    if (source?.archivedAt && (id === profile.defaultExpenseCategoryId || id === profile.defaultIncomeCategoryId)) return reject();
+    if (source?.archivedAt && (id === defaultExpenseCategoryId || id === defaultIncomeCategoryId)) return reject();
     resolved.set(matches[0].id, id);
   }
   return resolved;
@@ -130,11 +133,13 @@ async function forgetFinanceCategory(
   });
 }
 
-/** Files made before these fields existed, or written by hand, say nothing about preferences. */
-export function carriesFinanceCategoryPreferences(document: ConsumerFinanceImportDocument) {
-  return (document.data.categories ?? []).some(
-    (row) => row.merchants !== undefined || row.isDefault !== undefined,
-  );
+/** Files made before these fields existed, or written by hand, may say nothing about preferences. */
+function carriedFinanceCategoryPreferences(document: ConsumerFinanceImportDocument) {
+  const rows = document.data.categories ?? [];
+  return {
+    merchants: rows.some((row) => row.merchants !== undefined),
+    defaults: rows.some((row) => row.isDefault !== undefined),
+  };
 }
 
 export function validateFinanceImportCategoryPreferences(rows: AnyRow[]) {
@@ -168,32 +173,49 @@ export async function importFinanceCategoryPreferences(
   document: ConsumerFinanceImportDocument,
   categoryIds: ReadonlyMap<string, string>,
 ) {
-  if (!carriesFinanceCategoryPreferences(document)) return;
+  const carried = carriedFinanceCategoryPreferences(document);
+  if (!carried.merchants && !carried.defaults) return;
   const rows = document.data.categories ?? [];
-  if (document.mode === 'REPLACE') await tx.financeMerchantMapping.deleteMany({ where: { profileId } });
-  await tx.financeMerchantMapping.createMany({
-    data: rows.flatMap((row) =>
-      (row.merchants ?? []).map((merchant) => ({
-        profileId,
-        merchantNormalized: normalizeFinanceMerchant(merchant),
-        categoryId: categoryIds.get(row.ref)!,
-      })),
-    ),
-    skipDuplicates: true,
+  const categories = await tx.financeCategory.findMany({
+    where: { profileId },
+    select: { id: true, archivedAt: true },
   });
-  const current = document.mode === 'ADD' ? await tx.financeProfile.findUniqueOrThrow({
+  const byId = new Map(categories.map((row) => [row.id, row]));
+  if (carried.merchants) {
+    await tx.financeMerchantMapping.deleteMany({
+      where: {
+        profileId,
+        ...(document.mode === 'ADD' ? { categoryId: { notIn: [...byId.keys()] } } : {}),
+      },
+    });
+    await tx.financeMerchantMapping.createMany({
+      data: rows.flatMap((row) =>
+        (row.merchants ?? []).map((merchant) => ({
+          profileId,
+          merchantNormalized: normalizeFinanceMerchant(merchant),
+          categoryId: categoryIds.get(row.ref)!,
+        })),
+      ),
+      skipDuplicates: true,
+    });
+  }
+  if (!carried.defaults) return;
+  const profile = await tx.financeProfile.findUniqueOrThrow({
     where: { id: profileId },
     select: { defaultExpenseCategoryId: true, defaultIncomeCategoryId: true },
-  }) : null;
-  const chosen = (type: 'EXPENSE' | 'INCOME') => {
+  });
+  const choose = (type: 'EXPENSE' | 'INCOME', chosen: string | null) => {
+    if (document.mode === 'ADD' && chosen && byId.has(chosen)) return chosen;
     const row = rows.find((item) => item.isDefault && item.type === type);
-    return row ? categoryIds.get(row.ref)! : null;
+    const id = row && categoryIds.get(row.ref);
+    // Adding can reuse a category that the profile has archived.
+    return id && !byId.get(id)?.archivedAt ? id : null;
   };
   await tx.financeProfile.update({
     where: { id: profileId },
     data: {
-      defaultExpenseCategoryId: current?.defaultExpenseCategoryId ?? chosen('EXPENSE'),
-      defaultIncomeCategoryId: current?.defaultIncomeCategoryId ?? chosen('INCOME'),
+      defaultExpenseCategoryId: choose('EXPENSE', profile.defaultExpenseCategoryId),
+      defaultIncomeCategoryId: choose('INCOME', profile.defaultIncomeCategoryId),
     },
   });
 }
