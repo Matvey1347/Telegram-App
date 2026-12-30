@@ -355,6 +355,22 @@ describe("conversation list scale and navigation", () => {
     expect(scroll.scrollTop).toBe(800);
   });
 
+  it("keeps virtual rows aligned below a scrolling header for End and Home", async () => {
+    const items = Array.from({ length: 100 }, (_, index) => ({ id: String(index), title: `Client ${index}`, unreadCount: 0 }));
+    const { container } = render(<ConversationList items={items} onSelect={vi.fn()} header={<button>Archive</button>} />);
+    const scroll = container.firstElementChild as HTMLDivElement;
+    Object.defineProperty(scroll, "clientHeight", { value: 300 });
+    Object.defineProperty(screen.getByText("Archive").parentElement, "offsetHeight", { value: 56 });
+    const list = screen.getByRole("listbox");
+    list.focus();
+    await userEvent.keyboard("{End}");
+    expect(scroll.scrollTop).toBe(8556);
+    expect(screen.getByRole("option", { name: /Client 99/ })).toBeInTheDocument();
+    await userEvent.keyboard("{Home}");
+    expect(scroll.scrollTop).toBe(0);
+    expect(screen.getByRole("option", { name: /Client 0/ })).toBeInTheDocument();
+  });
+
   it("keeps a smaller replacement result visible after scrolling a large list", () => {
     const items = Array.from({ length: 100 }, (_, index) => ({ id: String(index), title: `Client ${index}`, unreadCount: 0 }));
     const { container, rerender } = render(<ConversationList items={items} onSelect={vi.fn()} />);

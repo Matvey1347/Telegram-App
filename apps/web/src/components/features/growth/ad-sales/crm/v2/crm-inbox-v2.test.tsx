@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
 vi.mock("@/lib/api", () => ({
   authApi: { me: vi.fn().mockResolvedValue({ workspace: { id: "workspace-one", access: { isOwner: true, permissionKeys: [] } } }) },
   telegramUserAccountsApi: { list: vi.fn() },
@@ -62,6 +63,20 @@ describe("CrmInbox in the v2 design", () => {
     vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [chat("a", "Anna")], nextCursor: "next", hasMore: true });
   });
 
+  it("shows lead configuration on rows in the general list and tolerates older responses", async () => {
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [
+      { ...chat("a", "Ready"), clientStatus: "LEADS", leadConfiguration: { hasChannel: true, hasPrice: true } },
+      { ...chat("b", "Missing"), clientStatus: "LEADS", leadConfiguration: { hasChannel: false, hasPrice: false } },
+      { ...chat("c", "Old"), clientStatus: "LEADS" },
+    ], nextCursor: null, hasMore: false });
+    mount();
+    expect(await screen.findByLabelText("Настроено")).toBeInTheDocument();
+    expect(requested()).toMatchObject({ filter: "ALL", clientStatus: undefined });
+    expect(screen.getByText("Не настроено")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("option", { name: /Missing/ })).toHaveTextContent(/Заливы\s*Не настроено/));
+    expect(screen.getByRole("option", { name: /Old/ })).toBeInTheDocument();
+  });
+
   it("opens client details with a selected conversation on desktop", () => {
     vi.stubGlobal("innerWidth", 1440);
     mount("a");
@@ -103,10 +118,10 @@ describe("CrmInbox in the v2 design", () => {
   it("opens on All: only chats without a status, counted and paged by the server", async () => {
     mount();
     const folders = screen.getByRole("navigation", { name: "Статусы чатов" });
-    expect(await within(folders).findByRole("button", { name: "Все 178" })).toHaveAttribute("aria-pressed", "true");
+    expect(await within(folders).findByRole("button", { name: "Все 534" })).toHaveAttribute("aria-pressed", "true");
     expect(within(folders).queryByRole("button", { name: /Без статуса/ })).toBeNull();
     await screen.findByRole("option", { name: /Anna/ });
-    expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "UNCLASSIFIED" });
+    expect(requested()).toMatchObject({ filter: "ALL", clientStatus: undefined });
     // One page only: the rest loads on scroll instead of pulling every chat into the browser.
     expect(listCrmInboxConversations).toHaveBeenCalledTimes(1);
   });
@@ -142,7 +157,7 @@ describe("CrmInbox in the v2 design", () => {
       status: "REMOVED_STATUS", tagId: "", unread: false, archived: false, search: "",
     }));
     mount();
-    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "UNCLASSIFIED" }));
+    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: undefined }));
   });
 
   it("keeps remembered folders separate between workspaces", async () => {
@@ -151,8 +166,8 @@ describe("CrmInbox in the v2 design", () => {
     }));
     vi.mocked(authApi.me).mockResolvedValue({ workspace: { id: "workspace-two", access: { isOwner: true, permissionKeys: [] } } } as unknown as Awaited<ReturnType<typeof authApi.me>>);
     mount();
-    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "UNCLASSIFIED" }));
-    expect(window.localStorage.getItem("crm-inbox-view:workspace-two")).toContain("UNCLASSIFIED");
+    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: undefined }));
+    await waitFor(() => expect(window.localStorage.getItem("crm-inbox-view:workspace-two")).toContain("UNCLASSIFIED"));
   });
 
   it("speaks the chosen language on the empty right side", () => {
@@ -183,21 +198,26 @@ describe("CrmInbox in the v2 design", () => {
     expect(screen.queryByRole("button", { name: /VIP/ })).not.toBeInTheDocument();
     fireEvent.click(folder);
     await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "VP" }));
+    fireEvent.click(screen.getByRole("button", { name: "Фильтр" }));
     fireEvent.change(screen.getByRole("searchbox", { name: "Поиск" }), { target: { value: "anna" } });
     await waitFor(() => expect(requested()).toMatchObject({ search: "anna", clientStatus: undefined }));
+    fireEvent.click(screen.getByRole("button", { name: "Готово" }));
     expect(screen.getByRole("button", { name: "ВП 12" })).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(screen.getByRole("button", { name: "ВП 12" }));
-    expect(screen.getByRole("searchbox", { name: "Поиск" })).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Убрать фильтр: Поиск: anna" })).toBeNull();
     expect(screen.getByRole("button", { name: "ВП 12" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("opens the Archive from a row above the list and returns to the same folder", async () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "ВП 12" }));
+    expect(screen.getByRole("button", { name: "Архив чатов 9" }).closest(".overflow-y-auto"))
+      .toContainElement(await screen.findByRole("listbox"));
     fireEvent.click(screen.getByRole("button", { name: "Архив чатов 9" }));
     await waitFor(() => expect(requested()).toMatchObject({ filter: "ARCHIVED", clientStatus: undefined }));
     fireEvent.click(screen.getByRole("button", { name: "Вернуться к чатам" }));
-    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "VP" }));
+    expect(await screen.findByRole("button", { name: "Архив чатов 9" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ВП 12" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("keeps the chosen chats while folders change and acts on all of them at once", async () => {

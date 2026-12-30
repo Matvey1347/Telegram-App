@@ -136,6 +136,32 @@ function setup(rows: ReturnType<typeof row>[] = [], own = false) {
 }
 
 describe('TelegramCrmInboxConversationsService', () => {
+  it('returns lead configuration for linked and unlinked lead chats in one list read', async () => {
+    const configured = row('configured');
+    Object.assign(configured.contact!, {
+      manualSalesStatus: 'LEADS', leadUnitPrice: '5',
+      _count: { channels: 1 }, channels: [],
+    });
+    const missingPrice = row('missing');
+    Object.assign(missingPrice.contact!, {
+      manualSalesStatus: 'LEADS', leadUnitPrice: null,
+      _count: { channels: 1 }, channels: [],
+    });
+    const channelPrice = row('channel-price');
+    Object.assign(channelPrice.contact!, {
+      manualSalesStatus: 'LEADS', leadUnitPrice: null,
+      _count: { channels: 1 }, channels: [{ id: 'channel' }],
+    });
+    const unlinked = row('unlinked', time, false);
+    Object.assign(unlinked, { manualSalesStatus: 'LEADS' });
+    const { service, findMany } = setup([configured, missingPrice, channelPrice, unlinked]);
+    const result = await service.list('user', { presentation: 'crm' });
+    expect(result.items.map(item => item.leadConfiguration)).toEqual([
+      { hasChannel: true, hasPrice: true }, { hasChannel: true, hasPrice: false },
+      { hasChannel: true, hasPrice: true }, { hasChannel: false, hasPrice: false },
+    ]);
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
   it('uses workspace owner scope and local tags without requiring a presentation parameter', async () => {
     const scheduled = row('client');
     Object.assign(scheduled.contact!, { _count: { crmConversations: 1 } });

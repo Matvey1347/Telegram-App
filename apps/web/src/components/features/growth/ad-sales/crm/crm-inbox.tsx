@@ -42,8 +42,7 @@ import { CrmSuccessNotice } from "./crm-success-notice";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { CRM_UNSORTED_STATUS, CrmInboxFoldersV2, crmInboxFolders } from "./v2/crm-inbox-folders-v2";
-import { CrmInboxHeaderV2, crmHeadIconButton } from "./v2/crm-inbox-header-v2";
-import { useHideOnScroll } from "./use-hide-on-scroll";
+import { CrmInboxArchiveV2, CrmInboxHeaderV2, crmHeadIconButton } from "./v2/crm-inbox-header-v2";
 import styles from "./crm-inbox.module.css";
 import { useUiText } from "@/i18n/ui-text";
 import { resolveCrmInboxView } from "./crm-inbox-view";
@@ -115,12 +114,11 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   const params = useMemo(() => ({
     filter: archived ? "ARCHIVED" as const : unread ? "UNREAD" as const : "ALL" as const,
     search: debouncedSearch || undefined,
-    // v2: a folder is a status and "All" holds the unsorted chats; Archive, Unread and search look across every status.
-    clientStatus: !v2 ? status : archived || unread || debouncedSearch ? undefined : status ?? CRM_UNSORTED_STATUS,
+    // Archive, Unread, search and All look across every status.
+    clientStatus: !v2 ? status : archived || unread || debouncedSearch || !status || status === CRM_UNSORTED_STATUS ? undefined : status,
     tagId: tagId || undefined,
     limit: 100,
   }), [v2, status, tagId, debouncedSearch, unread, archived]);
-  const head = useHideOnScroll(JSON.stringify(params));
   const me = useQuery({ queryKey: authKeys.me(), queryFn: authApi.me, staleTime: 5 * 60_000 });
   const workspaceId = me.data?.workspace.id;
   const [viewLoaded, setViewLoaded] = useState(false);
@@ -290,12 +288,11 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
       <div className={v2 ? styles.v2List : styles.listContent}>
       {v2 ? <>
         <CrmInboxHeaderV2 selecting={selection.active} onToggleSelect={selection.active ? selection.exit : selection.enter} saved={<CrmSavedMessages className={crmHeadIconButton} />}
-          search={search} onSearch={setSearch} collapsed={head.hidden && !search}
-          archived={archived} archivedCount={facets.data?.archived} onArchived={toggleArchived}
+          search={search} onSearch={setSearch}
           unread={unread} unreadCount={facets.data?.unread} onUnread={() => { setArchived(false); setUnread((active) => !active); }}
           tagName={tagName} onClearTag={() => setTagId("")} tagFilter={tagSelect} />
-        <CrmInboxFoldersV2 label={t("crmInbox.folders.label")} folders={crmInboxFolders(t("crmInbox.folders.all"), facets.data?.statuses)}
-          active={params.clientStatus}
+        <CrmInboxFoldersV2 label={t("crmInbox.folders.label")} folders={crmInboxFolders(t("crmInbox.folders.all"), facets.data?.statuses, facets.data?.total)}
+          active={archived || unread || debouncedSearch ? undefined : status ?? CRM_UNSORTED_STATUS}
           onSelect={(key) => { setStatus(key as CrmBoardStatus); setUnread(false); setArchived(false); setSearch(""); setDebouncedSearch(""); }} />
       </> : <>
       <div className={styles.listToolbar}>
@@ -316,9 +313,10 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
         onClick={selection.active ? selection.exit : selection.enter}>{t(selection.active ? "crmInbox.select.done" : "crmInbox.select.edit")}</button>}
       </div>
       </>}
-      <div className={styles.listBody} onScrollCapture={v2 ? head.onScrollCapture : undefined}>
+      <div className={styles.listBody}>
       {selection.active && <p role="status" className="px-4 pb-1 text-xs text-neutral-400">{t("crmInbox.select.count", { count: selection.ids.size })}</p>}
       <ConversationList key={JSON.stringify(params)} items={chatItems} selectedId={conversationId} onSelect={select}
+        header={v2 ? <CrmInboxArchiveV2 archived={archived} archivedCount={facets.data?.archived} onArchived={toggleArchived} /> : undefined}
         onContextMenu={(id, point) => {
           const snapshot = items.find((item) => item.id === id);
           if (snapshot) setMenu({ id, ...point, snapshot });

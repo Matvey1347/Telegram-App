@@ -14,6 +14,7 @@ const ru: Record<string, string> = {
   "Connected": "Подключено",
   "Needs attention": "Требует внимания",
   "Not configured": "Не настроено",
+  "Configured": "Настроено",
   "Stripe": "Stripe",
   "Card payments and recurring subscriptions": "Оплата картой и подписки",
   "Test mode": "Тестовый режим",

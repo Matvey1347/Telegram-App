@@ -13,19 +13,15 @@ export const crmHeadIconButton = `${headButton} !w-11 !min-w-0 !p-0 lg:!w-8`;
 
 /**
  * v2 head of the chat list, as in Telegram: "Edit", saved messages and the filter
- * stay; the search field and the Archive row slide away while the list scrolls down.
+ * stay; search is available in the filter surface.
  */
-export function CrmInboxHeaderV2({ selecting, onToggleSelect, saved, search, onSearch, collapsed, archived, archivedCount, onArchived,
+export function CrmInboxHeaderV2({ selecting, onToggleSelect, saved, search, onSearch,
   unread, unreadCount, onUnread, tagName, onClearTag, tagFilter }: {
   selecting: boolean;
   onToggleSelect: () => void;
   saved: ReactNode;
   search: string;
   onSearch: (value: string) => void;
-  collapsed: boolean;
-  archived: boolean;
-  archivedCount?: number;
-  onArchived: () => void;
   unread: boolean;
   unreadCount?: number;
   onUnread: () => void;
@@ -38,6 +34,7 @@ export function CrmInboxHeaderV2({ selecting, onToggleSelect, saved, search, onS
   const active = [
     ...(unread ? [{ key: "unread", label: t("crmInbox.filter.unread"), clear: onUnread }] : []),
     ...(tagName ? [{ key: "tag", label: tagName, clear: onClearTag }] : []),
+    ...(search ? [{ key: "search", label: `${t("crmInbox.search")}: ${search}`, clear: () => onSearch("") }] : []),
   ];
   return <div className={styles.v2Top}>
     <div className={styles.v2Head}>
@@ -47,30 +44,20 @@ export function CrmInboxHeaderV2({ selecting, onToggleSelect, saved, search, onS
       </button>
       <span className="flex-1" />
       {saved}
-      <FilterButton presentation={filters} label={t("crmInbox.filter")} />
+      <FilterButton presentation={filters} label={t("crmInbox.filter")} active={Boolean(search)} />
     </div>
     {active.length > 0 && <div className={`nx-chips ${styles.v2Chips}`}>
       {active.map((filter) => <button key={filter.key} type="button" aria-label={t("crmClients.filters.remove", { name: filter.label })} onClick={filter.clear}>
         {filter.label}<X size={16} aria-hidden />
       </button>)}
     </div>}
-    <div className={styles.v2Collapsible} data-collapsed={collapsed} aria-hidden={collapsed}>
-      <div>
+    <FilterSurface presentation={filters} label={t("crmInbox.filter")}>
+      <div className="flex flex-col gap-3 pt-1">
         <div className="relative">
           <Search size={16} className="pointer-events-none absolute left-3 top-3 text-neutral-500" />
           <Input className="pl-9 max-lg:!text-base" type="search" aria-label={t("crmInbox.search")} placeholder={t("crmInbox.search")}
             maxLength={100} value={search} onChange={(event) => onSearch(event.target.value)} />
         </div>
-        <button type="button" className={styles.archiveRow} aria-expanded={archived} onClick={onArchived}>
-          {archived ? <ChevronLeft size={16} aria-hidden /> : <Archive size={16} aria-hidden />}
-          {t(archived ? "crmInbox.archive.back" : "crmInbox.archive.open")}
-          {!archived && archivedCount !== undefined && <span className="text-xs tabular-nums text-neutral-400">{archivedCount}</span>}
-          {!archived && <ChevronRight size={15} aria-hidden />}
-        </button>
-      </div>
-    </div>
-    <FilterSurface presentation={filters} label={t("crmInbox.filter")}>
-      <div className="flex flex-col gap-3 pt-1">
         <div className="nx-chips">
           <button type="button" aria-pressed={unread} onClick={onUnread}>
             {unreadCount === undefined ? t("crmInbox.filter.unread") : `${t("crmInbox.filter.unread")} · ${unreadCount}`}
@@ -80,4 +67,14 @@ export function CrmInboxHeaderV2({ selecting, onToggleSelect, saved, search, onS
       </div>
     </FilterSurface>
   </div>;
+}
+
+export function CrmInboxArchiveV2({ archived, archivedCount, onArchived }: { archived: boolean; archivedCount?: number; onArchived: () => void }) {
+  const t = useCrmSalesCopy();
+  return <div className="px-3 py-2"><button type="button" className={`${styles.archiveRow} w-full`} aria-expanded={archived} onClick={onArchived}>
+    {archived ? <ChevronLeft size={16} aria-hidden /> : <Archive size={16} aria-hidden />}
+    {t(archived ? "crmInbox.archive.back" : "crmInbox.archive.open")}
+    {!archived && archivedCount !== undefined && <span className="text-xs tabular-nums text-neutral-400">{archivedCount}</span>}
+    {!archived && <ChevronRight size={15} aria-hidden />}
+  </button></div>;
 }

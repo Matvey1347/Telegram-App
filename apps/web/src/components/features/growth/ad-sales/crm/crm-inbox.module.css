@@ -35,12 +35,6 @@
 .v2List > .listBody { grid-area: 2 / 2; }
 .v2Head { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; }
 .v2Chips { padding: 0 0.75rem 0.5rem; }
-.v2Collapsible { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.18s ease, visibility 0.18s; }
-.v2Collapsible[data-collapsed="true"] { grid-template-rows: 0fr; visibility: hidden; }
-.v2Collapsible > div { display: grid; gap: 0.5rem; min-height: 0; overflow: hidden; padding: 0 0.75rem; }
-.v2Collapsible > div > :last-child { margin-bottom: 0.5rem; }
-/* The label of the search stands over its border. */
-.v2Collapsible > div > :first-child { margin-top: 0.5rem; }
 .archiveRow {
   display: flex;
   align-items: center;
