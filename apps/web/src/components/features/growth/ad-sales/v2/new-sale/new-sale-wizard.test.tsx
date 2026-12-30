@@ -1,5 +1,6 @@
 import "@/components/ui/v2/dialog-test";
 import type { ComponentProps } from "react";
+import type { TelegramAdvertiser } from "@telegram-system/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, configure, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -21,7 +22,7 @@ import { useAdSaleCheckout } from "../../use-ad-sale-window";
 configure({ asyncUtilTimeout: 5_000 });
 vi.setConfig({ testTimeout: 20_000 });
 
-const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleJob: vi.fn(), listAdvertiserLinks: vi.fn(async () => [] as object[]), listAdvertiserChannels: vi.fn(async (_id: string) => [] as object[]), getClientLeadPrice: vi.fn(async (_id: string) => ({ leadUnitPrice: null as string | null, leadCurrency: null as string | null })) }));
+const api = vi.hoisted(() => ({ listLeadRotation: vi.fn(), listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleJob: vi.fn(), listAdvertiserLinks: vi.fn(async () => [] as object[]), listAdvertiserChannels: vi.fn(async (_id: string) => [] as object[]), getClientLeadPrice: vi.fn(async (_id: string) => ({ leadUnitPrice: null as string | null, leadCurrency: null as string | null })) }));
 const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
 const networkOptions = vi.hoisted(() => vi.fn(async () => [] as object[]));
@@ -59,6 +60,10 @@ function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "
     }) })) as never,
     onSearchAdvertisers: vi.fn().mockResolvedValue([]), onSubmit: vi.fn().mockResolvedValue({ sale: {} }), ...overrides,
   };
+  api.listLeadRotation.mockImplementation(async (query?: string) => (query ? await props.onSearchAdvertisers(query) : (await api.listAdvertisers()).items).map((client: TelegramAdvertiser) => ({
+    id: client.id, displayName: client.displayName, telegramUsername: client.telegramUsername, photoUrl: client.photoUrl ?? null,
+    totalSalesCount: client.totalSalesCount, leadConfiguration: { hasChannel: false, hasPrice: false }, channels: [],
+  })));
   const client = clientOverride ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = (more: Partial<Props> = {}) => <AppearanceProvider initialAppearance={{ design, theme: "light" }}><NewDesignNavigation active={newAddress}><QueryClientProvider client={client}><AdSaleModal {...props} {...more} /></QueryClientProvider></NewDesignNavigation></AppearanceProvider>;
   const view = renderWithI18n(tree());
@@ -428,7 +433,7 @@ it("updates the automatic price on review when the client is changed there", asy
   await next(); await question("Review");
   await user.click(button("Edit Client"));
   vi.advanceTimersByTime(400);
-  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Older/ }));
+  await user.click(await screen.findByRole("button", { name: /Older/ }));
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Client" })).toHaveValue("Older"));
   await next("Done"); await question("Review");
   await next("Record the sale");
@@ -455,7 +460,7 @@ it("does not submit the previous client's price while the next client's channels
   await user.click(screen.getByRole("radio", { name: /Add later/ }));
   await next(); await question("Review");
   await user.click(button("Edit Client")); vi.advanceTimersByTime(400);
-  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Older/ }));
+  await user.click(await screen.findByRole("button", { name: /Older/ }));
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Client" })).toHaveValue("Older"));
   await next("Done"); await question("Review");
   await next("Record the sale");
@@ -3071,4 +3076,32 @@ it("does not keep the lead-deal channels after switching back to a regular sale"
   await user.click(button("Regular"));
   await next(); await question("In which channels?");
   expect(screen.getByRole("checkbox", { name: /News/ })).not.toBeChecked();
+});
+
+it("selects a known username entered on the leads tab", async () => {
+  const onSearchAdvertisers = vi.fn().mockResolvedValue([buyer("regular", "Regular", "2026-06-01")]);
+  renderSale({ onSearchAdvertisers });
+  fireEvent.click(button("Leads"));
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@regular" } });
+  await waitFor(() => expect(screen.getByRole("textbox", { name: /Client/ })).toHaveValue("Regular"));
+  await waitFor(() => expect(screen.getByRole("button", { name: /Regular/, pressed: true })).toBeVisible());
+});
+
+it("keeps the first-step channel price after choosing a post link", async () => {
+  api.getClientLeadPrice.mockResolvedValueOnce({ leadUnitPrice: "30", leadCurrency: "UAH" });
+  api.listAdvertiserChannels.mockResolvedValue([
+    { id: "a", leadUnitPrice: "50", leadCurrency: "UAH", links: [{ id: "a-link" }] },
+    { id: "b", leadUnitPrice: "80", leadCurrency: "UAH", links: [{ id: "b-link" }] },
+  ]);
+  api.listAdvertiserLinks.mockResolvedValue([{ id: "b-link", channelName: "Destination", url: "t.me/+new" }]);
+  renderSale({ ...withBot, savedDrafts: savedSale({ leads: true, leadPrice: "", leadCount: "20", selectedAdvertiserId: "older", selectedChannelIds: ["channel-1"],
+    clientLink: { advertiserId: "older", channelId: "a", linkId: "a-link", label: "First", own: {} },
+    postMode: "shared", placements: [savedPlacement("channel-1", "a-24", "Join https://t.me/+own")] }) });
+  await openSaved(); await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("50"));
+  await next(); await question("Where is the post?");
+  fireEvent.click(await screen.findByText("Destination"));
+  fireEvent.click(await screen.findByRole("radio", { name: /new/ }));
+  await next("Back"); await question("How much per lead?");
+  expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("50");
 });

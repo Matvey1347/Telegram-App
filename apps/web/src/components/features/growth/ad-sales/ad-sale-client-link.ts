@@ -6,6 +6,8 @@ import { postLeadsTo } from "./v2/new-sale/post-link";
 export type AdSaleClientLink = {
   advertiserId: string;
   linkId: string;
+  /** Client channel selected before a link exists. */
+  channelId?: string;
   /** Destinations chosen on the post step follow the placement across post sources. */
   urls?: Record<string, string>;
   /** Before the buyer has a CRM ID, bind manual URLs to the entered contact. */
@@ -73,7 +75,7 @@ export function followOwnLinks(
 
 /** What was really chosen: "no link" is the same as not having looked at the links at all. */
 export const chosenLink = (choice: AdSaleClientLink | null | undefined) =>
-  choice && (choice.manualFor !== undefined || choice.linkId || Object.keys(choice.own).length) ? choice : null;
+  choice && (choice.manualFor !== undefined || choice.linkId || choice.channelId || Object.keys(choice.own).length) ? choice : null;
 
 /** How many of the current publications have a link of their own. */
 export function ownLinkCount(choice: AdSaleClientLink, placementKeys: string[]) {

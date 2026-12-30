@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { TelegramAdvertiser } from "@telegram-system/shared";
+import type { TelegramAdvertiser, TelegramLeadRotationClient } from "@telegram-system/shared";
 import { advertiserContact, canonicalTelegramUsername } from "../../../crm/crm-client-field";
+import { telegramAdSalesKeys } from "@/lib/query-keys";
 import type { NewSale } from "./shared";
 
 /** How long a finished sale waits for the client search, in ms. */
@@ -11,12 +12,12 @@ const MAX_WAIT = 3_000;
  * The client of the sale: typed, found in the base or picked from a list. It lives in the window, not in the
  * first question, so a client found after "Next" is still that client and not a duplicate.
  */
-export function useClientSearch({ sale, onSearch, originTouchedRef, enabled, initial, frozen }: {
-  sale: NewSale; onSearch: (query: string) => Promise<TelegramAdvertiser[]>; originTouchedRef: RefObject<boolean>; enabled: boolean;
+export function useClientSearch({ sale, onSearch, originTouchedRef, enabled, initial, frozen, workspaceId }: {
+  sale: NewSale; onSearch: (query: string) => Promise<(TelegramAdvertiser | TelegramLeadRotationClient)[]>; originTouchedRef: RefObject<boolean>; enabled: boolean;
   /** The client the window was opened for. */
   initial?: TelegramAdvertiser | null;
   /** The sale is being sent: a late answer changes nothing in it. */
-  frozen: boolean;
+  frozen: boolean; workspaceId?: string;
 }) {
   const { advertiserContact: contact, selectedAdvertiserId } = sale;
   const typed = contact.trim().replace(/^@+/, "");
@@ -27,23 +28,23 @@ export function useClientSearch({ sale, onSearch, originTouchedRef, enabled, ini
   }, [typed]);
   const searching = !selectedAdvertiserId && typed.length >= 2;
   const found = useQuery({
-    queryKey: ["telegram-ad-sales", "new-sale-clients", query],
+    queryKey: sale.leads ? telegramAdSalesKeys.leadRotation(workspaceId, query) : ["telegram-ad-sales", "new-sale-clients", query],
     queryFn: () => onSearch(query),
     enabled: enabled && searching && query.length >= 2,
     staleTime: 30_000,
   });
   const settled = searching && query === typed && found.isSuccess;
 
-  const select = (client: TelegramAdvertiser) => {
+  const select = (client: TelegramAdvertiser | TelegramLeadRotationClient) => {
     sale.setSelectedAdvertiser(client);
     sale.setSelectedAdvertiserId(client.id);
     sale.setAdvertiserMatches([]);
-    sale.setAdvertiserContact(advertiserContact(client));
+    sale.setAdvertiserContact("email" in client ? advertiserContact(client) : client.telegramUsername ?? client.displayName);
     sale.setAdvertiserTelegram(canonicalTelegramUsername(client.telegramUsername ?? ""));
     if (!originTouchedRef.current) sale.setSaleOrigin(client.totalSalesCount > 0 ? "REPEAT" : "DIRECT");
   };
   /** Another client: what was chosen for the previous one does not carry over. */
-  const pick = (client: TelegramAdvertiser) => {
+  const pick = (client: TelegramAdvertiser | TelegramLeadRotationClient) => {
     if (client.id === selectedAdvertiserId) return;
     originTouchedRef.current = false;
     select(client);
@@ -82,5 +83,5 @@ export function useClientSearch({ sale, onSearch, originTouchedRef, enabled, ini
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening; a hand-made choice is kept by the ref
   }, [preset?.id]);
   const loading = enabled && searching && !settled && !failed;
-  return { searching, settled, failed, loading, found: query === typed ? found.data ?? [] : [], pick, type, settle };
+  return { searching, query, settled, failed, loading, found: query === typed ? found.data ?? [] : [], pick, type, settle };
 }

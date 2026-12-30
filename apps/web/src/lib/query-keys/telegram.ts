@@ -1,4 +1,5 @@
 export const telegramAdSalesKeys = {
+  leadRotation: (workspaceId: string | undefined, query: string, selectedId?: string | null) => ["telegram-ad-sales", "lead-rotation", workspaceId ?? "", query, selectedId ?? ""] as const,
   workspaceSettings: () => ["telegram-ad-sales", "workspace-settings"] as const,
   campaignTrackingRoot: (saleId: string) => ["telegram-ad-sales", "campaign-tracking", saleId] as const,
   campaignTracking: (saleId: string, workspaceId: string | undefined) =>

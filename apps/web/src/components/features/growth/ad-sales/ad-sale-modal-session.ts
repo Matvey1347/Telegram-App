@@ -10,6 +10,7 @@ import {
 import type {
   TelegramAdSaleOrigin,
   TelegramAdvertiser,
+  TelegramLeadRotationClient,
 } from "@telegram-system/shared";
 import type { Account } from "@/lib/api";
 import type { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
@@ -96,7 +97,7 @@ export function useAdSaleModalSession(
   const [advertiserTelegram, setAdvertiserTelegram] = useState("");
   const [advertiserContact, setAdvertiserContact] = useState("");
   const [selectedAdvertiser, setSelectedAdvertiser] =
-    useState<TelegramAdvertiser | null>(null);
+    useState<TelegramAdvertiser | TelegramLeadRotationClient | null>(null);
   const [selectedAdvertiserId, setSelectedAdvertiserId] = useState<
     string | null
   >(null);
