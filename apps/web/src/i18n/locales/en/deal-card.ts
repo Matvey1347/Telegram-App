@@ -85,6 +85,7 @@ const dealCard = {
   "dealCard.pay.after": "Left after this payment: {amount}.",
   "dealCard.pay.afterPaid": "The deal is then paid in full.",
   "dealCard.more.title": "More actions",
+  "dealCard.more.edit": "Edit deal",
   "dealCard.more.all": "Date, time or format for all",
   "dealCard.more.confirm": "Confirmation to the bot",
   "dealCard.more.confirmHint": "the deal comes to you in Telegram",

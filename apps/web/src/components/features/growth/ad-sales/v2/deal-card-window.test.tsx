@@ -402,6 +402,8 @@ describe("v2 deal: rights", () => {
     render(card(deal, { onPayLeads: vi.fn(), onDeleteSale: vi.fn() }));
     expect(screen.getByRole("region", { name: "Payment" })).toHaveTextContent("10 USD");
     expect(names()).toEqual(["Close"]);
+    fireEvent.click(screen.getByText("More actions"));
+    expect(screen.queryByRole("button", { name: "Edit deal" })).toBeNull();
     expect(screen.getByRole("link", { name: /campaign/i })).toBeInTheDocument();
   });
 
@@ -464,6 +466,18 @@ describe("v2 deal: money in two currencies", () => {
 });
 
 describe("v2 deal: more actions", () => {
+  it("opens the deal editor from more actions and returns to it from a section", () => {
+    render(card());
+    fireEvent.click(screen.getByText("More actions"));
+    fireEvent.click(button("Edit deal"));
+    expect(screens()).toEqual(["Edit deal"]);
+    fireEvent.click(button("Client"));
+    expect(screens()).toEqual(["Who bought it?"]);
+    fireEvent.click(button("Back"));
+    expect(screens()).toEqual(["Edit deal"]);
+    fireEvent.click(button("Back"));
+    expect(screens()).toEqual(["Deal"]);
+  });
   const later = (id: string, extra = {}) => ({ ...deal.placements[0], id, telegramChannelId: `c-${id}`, ...extra });
   const format = (channel: string, name: string) => ({ id: `${channel}-${name}`, name });
   const many = { ...deal, status: "RESERVED", placements: [later("p"), later("q"),

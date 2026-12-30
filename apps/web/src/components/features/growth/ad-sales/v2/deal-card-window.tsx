@@ -1,11 +1,12 @@
 "use client";
 
-import { X } from "lucide-react";
+import { CalendarClock, FileText, MapPin, UserRound, Wallet, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { ExitDialog } from "@/components/ui/v2/exit-dialog";
 import { ModalContent } from "@/components/ui/v2/modal";
 import { Button } from "@/components/ui/v2/primitives";
+import { StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
 import type { AdSaleApplyAllChanges } from "../ad-sale-deal-placement-actions";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
@@ -69,11 +70,13 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const [pending, setPending] = useState(false);
   const [payingFrom, setPayingFrom] = useState<DealView>("card");
   const [botFrom, setBotFrom] = useState<DealView>("post");
+  const [fromEditor, setFromEditor] = useState(false);
   const now = useMinuteClock(sale);
   const figures = dealFigures(overview);
   const overlaps = useDealOverlaps(sale, overview.drafts, overview.productsByChannelId);
   const single = sale.placements.length === 1 ? sale.placements[0].id : null;
   const open = (next: DealView) => {
+    setFromEditor(next === "edit");
     onView(next);
     // With one placement there is nothing to choose from.
     if (single && isPart(next) && next !== "price") overview.onPlacement(single);
@@ -83,7 +86,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const payment = overview.payments.find((item) => view === `payment:${item.id}`);
   const root = !inside && view === "card";
   const { t: say } = useI18n();
-  const heading = sharedPost ? t("dealCard.sharedPostTitle") : view === "who" || isPart(view) ? say(`newSale.question.${view}`)
+  const heading = sharedPost ? t("dealCard.sharedPostTitle") : view === "edit" ? t("dealCard.more.edit") : view === "who" || isPart(view) ? say(`newSale.question.${view}`)
     : view === "bot-post" ? say("newSale.question.post") : view === "for-all" ? t("dealCard.all.title")
       : view === "payment-new" ? t("dealCard.pay.newTitle") : payment && t("dealCard.pay.title");
   // Nothing is typed on the first screen, so it follows the server without asking. A payment typed halfway stays.
@@ -128,9 +131,15 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
     setAsking("");
     setPostTypedAt("");
     onLeaveSubview();
-    if (!sharedPost) onView(placement && (view === "price" || !single) && isPart(view) ? view : view === "payment-new" ? payingFrom : view === "bot-post" ? botFrom : parentOf(view));
+    if (!sharedPost) {
+      const parent = placement && (view === "price" || !single) && isPart(view) ? view : view === "payment-new" ? payingFrom : view === "bot-post" ? botFrom : parentOf(view);
+      const next = fromEditor && parent === "card" && view !== "edit" ? "edit" : parent;
+      if (next === "card") setFromEditor(false);
+      onView(next);
+    }
   };
   const newPayment = () => {
+    if (root) setFromEditor(false);
     if (!overview.paymentOpen) overview.onTogglePayment();
     setPayingFrom(view);
     onView("payment-new");
@@ -146,6 +155,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   // While the job of the sale makes its posts, the server refuses to change the deal.
   const missingPosts = access.edit && !activeJob ? placementsWithoutPost(sale, now) : [];
   const addPost = missingPosts.length > 0 && <Button className="w-full" variant="secondary" onClick={() => {
+    setFromEditor(false);
     if (missingPosts.length === 1) { onView("post"); overview.onPlacement(missingPosts[0].id); return; }
     setBotFrom("card"); onView("bot-post");
   }}>
@@ -174,6 +184,11 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
         {!inside && view === "bot-post" && <DealBotPostView overview={overview} bot={bot} onSave={onSavePost} onPending={setPending} />}
       </div>
       {!inside && view === "who" && <DealClientStep key={sale.id} {...overview} />}
+      {!inside && view === "edit" && ([ ["who", UserRound], ["where", MapPin], ["when", CalendarClock], ["price", Wallet], ["post", FileText] ] as const).map(([part, Icon]) =>
+        <StepRow key={part} avatar={<StepIcon Icon={Icon} />} title={say(`newSale.card.${part}`)} onClick={() => {
+          onView(part);
+          if (single && isPart(part) && part !== "price") overview.onPlacement(single);
+        }} />)}
       {!inside && view === "price" && <MoneyStep overview={overview} canPay={access.pay} dirty={dirty} onView={onView} onNewPayment={canRecord ? newPayment : undefined} />}
       {!inside && isPart(view) && view !== "price" && <PlacementsStep overview={overview} part={view} onView={(next) => { if (next === "bot-post") setBotFrom("post"); onView(next); }} />}
       {!inside && view === "for-all" && <ApplyAllView overview={overview} onSave={onSaveAll} onPending={setPending} />}
