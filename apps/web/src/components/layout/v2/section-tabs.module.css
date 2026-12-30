@@ -13,6 +13,11 @@
 .action { display: flex; flex: none; }
 .trailing { flex: none; max-width: 100%; }
 .barSpace { position: fixed; inset: auto 0 0; z-index: -1; height: calc(var(--v2-bar) + env(safe-area-inset-bottom)); visibility: hidden; pointer-events: none; }
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) and (max-width: 1023px) {
+    .barSpace { height: calc(var(--v2-bar) + max(5px, env(safe-area-inset-bottom) - 20px)); }
+  }
+}
 @keyframes grow { from { transform: scaleX(.4); opacity: 0; } }
 @media (max-width: 1023px) { .trailing { flex: 1 1 100%; } }
 @media (min-width: 1024px) { .barSpace { display: none; } }
