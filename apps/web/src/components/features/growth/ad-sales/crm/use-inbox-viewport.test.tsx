@@ -34,10 +34,27 @@ it("leaves room for a section strip lifted above the v2 bottom bar", () => {
   vi.stubGlobal("visualViewport", Object.assign(new EventTarget(), { height: 844, offsetTop: 0, scale: 1 }));
   vi.stubGlobal("innerWidth", 390);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    return { top: 0, height: this.hasAttribute("data-crm-inbox-navigation") ? 60 : 0 } as DOMRect;
+    return { top: this.hasAttribute("data-crm-inbox-navigation") ? 717 : 0, height: this.hasAttribute("data-crm-inbox-navigation") ? 60 : 0 } as DOMRect;
   });
   render(<div><Inbox selected={false} /><nav data-crm-inbox-navigation style={{ bottom: "67px" }} /></div>);
   // The strip is rendered after the inbox, so it is measured on the next viewport event.
   act(() => { window.dispatchEvent(new Event("resize")); });
   expect(screen.getByTestId("inbox").style.getPropertyValue("--inbox-height")).toBe("717px");
+});
+
+it("fills the visible viewport when the keyboard covers the bottom navigation", () => {
+  const viewport = Object.assign(new EventTarget(), { height: 844, offsetTop: 0, scale: 1 });
+  vi.stubGlobal("visualViewport", viewport);
+  vi.stubGlobal("innerWidth", 390);
+  vi.stubGlobal("innerHeight", 844);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return { top: this.hasAttribute("data-crm-inbox-navigation") ? 743 : 100, height: 101 } as DOMRect;
+  });
+  render(<div><Inbox selected={false} /><nav data-crm-inbox-navigation /></div>);
+  act(() => { window.dispatchEvent(new Event("resize")); });
+  expect(screen.getByTestId("inbox").style.getPropertyValue("--inbox-height")).toBe("643px");
+  act(() => { screen.getByLabelText("Message").focus(); viewport.height = 500; viewport.dispatchEvent(new Event("resize")); });
+  expect(screen.getByTestId("inbox").style.getPropertyValue("--inbox-height")).toBe("400px");
+  act(() => { viewport.height = 844; viewport.dispatchEvent(new Event("resize")); });
+  expect(screen.getByTestId("inbox").style.getPropertyValue("--inbox-height")).toBe("643px");
 });
