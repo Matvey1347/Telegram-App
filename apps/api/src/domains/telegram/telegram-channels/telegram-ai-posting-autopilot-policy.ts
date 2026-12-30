@@ -51,10 +51,10 @@ export function readAutopilotCoverageDays(configuration: unknown): number {
 }
 
 export function usesAutopilotStockOnly(configuration: unknown): boolean {
-  return configuration !== null &&
-    typeof configuration === 'object' &&
-    !Array.isArray(configuration) &&
-    (configuration as { autopilotStockOnly?: unknown }).autopilotStockOnly === true;
+  if (!configuration || typeof configuration !== 'object' || Array.isArray(configuration)) return false;
+  const { autopilotStockOnly, autopilotSharedBatch } = configuration as Record<string, unknown>;
+  // A shared batch has a $0 generation limit; an unreadable one must not spend either.
+  return autopilotStockOnly === true || Boolean(autopilotSharedBatch);
 }
 
 export function usesAutopilotBotApi(configuration: unknown): boolean {

@@ -12,6 +12,7 @@ import {
   needsOwnerNow,
   TOP_UP_REPORT_MAX_WAIT_MS,
 } from './telegram-ai-posting-autopilot-report-rollup';
+import { SHARED_BATCH_STAGE } from './telegram-ai-posting-autopilot-shared-batch';
 import { hasKilledRunWork, readRunSummary } from './telegram-ai-posting-autopilot-run-progress';
 
 /** How long finished channels wait for a slow one before their report goes out. */
@@ -83,7 +84,12 @@ export class AutopilotReportOutbox {
 
   async nextAttemptAt() {
     const row = await this.prisma.telegramAiPostingAutopilotStage.findFirst({
-      where: { stage: REPORT_STAGE, status: 'PENDING' },
+      where: {
+        OR: [
+          { stage: REPORT_STAGE, status: 'PENDING' },
+          { stage: SHARED_BATCH_STAGE, status: { in: ['PENDING', 'SENDING'] } },
+        ],
+      },
       orderBy: { startedAt: 'asc' },
       select: { startedAt: true },
     });
