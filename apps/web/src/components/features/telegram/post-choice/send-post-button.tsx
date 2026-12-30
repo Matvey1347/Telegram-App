@@ -2,13 +2,16 @@
 
 import { Send } from "lucide-react";
 import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
-import { Button } from "@/components/ui/v2/primitives";
+import { Button as ClassicButton } from "@/components/ui/primitives";
+import { Button as V2Button } from "@/components/ui/v2/primitives";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import { useI18n } from "@/providers/i18n-provider";
 
 /** Sends the post to the user's own chat with the bot, to see it as Telegram shows it. */
 export function SendPostButton({ draft, connected, disabled = false, className = "w-full" }: { draft: TelegramSystemBotPostDraft; connected: boolean; disabled?: boolean; className?: string }) {
   const { t } = useI18n();
+  const Button = useIsV2() ? V2Button : ClassicButton;
   // Without an owner of its own the flow neither sees nor touches the import of the window.
   const flow = useTelegramSystemBotPostFlow({ mode: "single", ownImport: true, enabled: false });
   if (!connected) return null;

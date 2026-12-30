@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { TelegramAdSale } from "@telegram-system/shared";
+import { telegramPostPhotoUrls, type TelegramAdSale } from "@telegram-system/shared";
 import { Button } from "@/components/ui/primitives";
 import { SendPostButton } from "@/components/features/telegram/post-choice/send-post-button";
 import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
@@ -41,6 +41,7 @@ export function AdSaleSharedPostEditor({
   }));
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [recreating, setRecreating] = useState(false);
   const [error, setError] = useState("");
 
@@ -69,7 +70,7 @@ export function AdSaleSharedPostEditor({
           {t("dealCard.shared.hint", { count: sale.placements.length })}
         </p>
       </div>
-      <Button type="button" variant="secondary" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+      <Button type="button" variant="secondary" aria-expanded={editing} disabled={uploading} onClick={() => setEditing(!editing)}>
         {t(editing ? "dealCard.shared.editDone" : "dealCard.shared.edit")}
       </Button>
       <TelegramPostDraftEditor
@@ -82,6 +83,8 @@ export function AdSaleSharedPostEditor({
         copy={postEditorCopy(t)}
         textPlaceholder={t("dealCard.post.textPlaceholder")}
         buttonEditing={hasMtprotoPost ? "disabled" : "enabled"}
+        onMediaUploading={setUploading}
+        onMediaChange={(mediaItems) => setDraft((current) => ({ ...current, mediaItems, imageUrls: telegramPostPhotoUrls(mediaItems) }))}
         onChange={setDraft}
       />
       {hasMtprotoPost ? (
@@ -115,11 +118,11 @@ export function AdSaleSharedPostEditor({
       ) : null}
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
       <div className="flex flex-col gap-2 border-t border-neutral-800 pt-4 sm:flex-row sm:justify-end">
-        <SendPostButton connected draft={draft} className="w-full sm:w-auto" disabled={saving || !hasPlacementPostContent(draft)} />
+        <div className="w-full sm:w-auto"><SendPostButton connected draft={draft} disabled={saving || uploading || !hasPlacementPostContent(draft)} /></div>
         <Button
           onClick={() => void save()}
           loading={saving}
-          disabled={!draft.title.trim()}
+          disabled={uploading || !draft.title.trim()}
           className="w-full sm:w-auto"
         >
           {t("dealCard.shared.save")}
