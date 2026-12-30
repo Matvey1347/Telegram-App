@@ -15,20 +15,30 @@ export class TelegramCrmRuntimeLeaseService {
   private readonly ownerId = randomUUID();
   private renewalTimer?: NodeJS.Timeout;
   private ownsLease = false;
+  private acquiring?: Promise<boolean>;
 
   constructor(private readonly locks: ScheduledTaskLockService) {}
 
   async acquire() {
     if (this.ownsLease) return true;
-    const acquired = await this.locks.acquire({
-      lockKey: LEASE_KEY,
-      taskKey: LEASE_KEY,
-      workspaceId: null,
-      ownerId: this.ownerId,
-      ttlMs: CRM_RUNTIME_LEASE_TTL_MS,
-    });
-    this.ownsLease = acquired;
-    return acquired;
+    if (!this.acquiring) {
+      this.acquiring = this.locks
+        .acquire({
+          lockKey: LEASE_KEY,
+          taskKey: LEASE_KEY,
+          workspaceId: null,
+          ownerId: this.ownerId,
+          ttlMs: CRM_RUNTIME_LEASE_TTL_MS,
+        })
+        .then((acquired) => {
+          this.ownsLease = acquired;
+          return acquired;
+        })
+        .finally(() => {
+          this.acquiring = undefined;
+        });
+    }
+    return this.acquiring;
   }
 
   startRenewing(onLost: () => void) {
@@ -39,9 +49,14 @@ export class TelegramCrmRuntimeLeaseService {
     this.renewalTimer.unref?.();
   }
 
-  async release() {
+  stopRenewing() {
     if (this.renewalTimer) clearInterval(this.renewalTimer);
     this.renewalTimer = undefined;
+  }
+
+  async release() {
+    await this.acquiring?.catch(() => false);
+    this.stopRenewing();
     if (!this.ownsLease) return;
     this.ownsLease = false;
     await this.locks.release(LEASE_KEY, this.ownerId);

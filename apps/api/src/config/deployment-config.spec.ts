@@ -1,6 +1,7 @@
 import {
   apiPort,
   crmRuntimeEnabled,
+  crmRuntimeDiagnosticFlags,
   crmLocalReactionAssetsEnabled,
   crmLocalWorkspaceExportEnabled,
   crmRuntimeProxyOrigin,
@@ -10,6 +11,13 @@ import {
 } from './deployment-config';
 
 describe('deployment config', () => {
+  it('reports only boolean CRM runtime ownership diagnostics', () => {
+    expect(crmRuntimeDiagnosticFlags({ CRM_RUNTIME_PROXY_URL: 'https://example.test', CRM_RUNTIME_OWNER_API_PORT: '4100', PORT: '4200' }))
+      .toEqual({ proxyConfigured: true, ownerPortConfigured: true, ownerPortMatches: false });
+    expect(crmRuntimeDiagnosticFlags({ CRM_RUNTIME_OWNER_API_PORT: '4100', PORT: '4100' }))
+      .toEqual({ proxyConfigured: false, ownerPortConfigured: true, ownerPortMatches: true });
+  });
+
   it('routes CRM only to an explicitly trusted origin and disables a relay host runtime', () => {
     const relay = { CRM_RUNTIME_PROXY_URL: 'https://api.example/' };
     expect(crmRuntimeProxyOrigin(relay)).toBe('https://api.example');
