@@ -24,7 +24,7 @@ describe('workspace lead type catalog', () => {
             },
           },
         ]),
-        create: jest.fn().mockResolvedValue({ id: 'type-1' }),
+        upsert: jest.fn().mockResolvedValue({ id: 'type-1' }),
       },
     };
     return db;
@@ -56,13 +56,20 @@ describe('workspace lead type catalog', () => {
       name: '  Путешествия  ',
       iconId: null,
     });
-    expect(db.promoLeadType.create).toHaveBeenCalledWith({
-      data: {
+    expect(db.promoLeadType.upsert).toHaveBeenCalledWith({
+      where: {
+        workspaceId_nameKey: {
+          workspaceId: 'workspace-b',
+          nameKey: 'путешествия',
+        },
+      },
+      create: {
         workspaceId: 'workspace-b',
         name: 'Путешествия',
         nameKey: 'путешествия',
         iconId: null,
       },
+      update: { nameKey: 'путешествия' },
     });
   });
 
@@ -74,14 +81,49 @@ describe('workspace lead type catalog', () => {
     ]);
   });
 
-  it('rejects empty names and legacy duplicates regardless of case', async () => {
+  it('rejects empty names', async () => {
     const db = setup();
     await expect(
       createLeadType(db as never, 'workspace-a', { name: ' ' }),
     ).rejects.toBeInstanceOf(BadRequestException);
+    expect(db.promoLeadType.upsert).not.toHaveBeenCalled();
+  });
+
+  it('persists the selected icon for a legacy type using its original spelling', async () => {
+    const db = setup();
+    db.promoLeadType.upsert.mockResolvedValue({
+      id: 'legacy',
+      name: 'Старый',
+      iconId: 'icon-2',
+    });
     await expect(
-      createLeadType(db as never, 'workspace-a', { name: 'СТАРЫЙ' }),
-    ).rejects.toBeInstanceOf(BadRequestException);
-    expect(db.promoLeadType.create).not.toHaveBeenCalled();
+      createLeadType(db as never, 'workspace-a', {
+        name: '  СТАРЫЙ  ',
+        iconId: 'icon-2',
+      }),
+    ).resolves.toMatchObject({ name: 'Старый', iconId: 'icon-2' });
+    expect(db.promoLeadType.upsert).toHaveBeenCalledWith({
+      where: {
+        workspaceId_nameKey: { workspaceId: 'workspace-a', nameKey: 'старый' },
+      },
+      create: {
+        workspaceId: 'workspace-a',
+        name: 'Старый',
+        nameKey: 'старый',
+        iconId: 'icon-2',
+      },
+      update: { iconId: 'icon-2' },
+    });
+  });
+
+  it('keeps an existing icon when no new icon was selected', async () => {
+    const db = setup();
+    await createLeadType(db as never, 'workspace-a', {
+      name: 'СПОРТ',
+      iconId: null,
+    });
+    expect(db.promoLeadType.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ update: { nameKey: 'спорт' } }),
+    );
   });
 });
