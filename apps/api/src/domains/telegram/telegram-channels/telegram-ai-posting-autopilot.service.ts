@@ -182,8 +182,10 @@ export class TelegramAiPostingAutopilotService {
       let run: { id: string } | null = null;
       try {
         if (batch) {
+          // No ordinary run follows soon, so a held ordinary report must not wait for one.
+          await this.reports.release(row.workspaceId, row.telegramChannelId);
           progress = await readSharedBatchProgress(this.prisma, row, batch.key);
-          if (progress.finished || progress.exhaustedStageId) {
+          if (batch.end <= now || progress.finished || progress.exhaustedStageId) {
             await this.leaveSharedBatch(row.id, owner, batch.nextStart, progress);
             return;
           }
@@ -348,12 +350,7 @@ export class TelegramAiPostingAutopilotService {
         totals.failed++;
         const errorType = classifyAutopilotError(error);
         await Promise.allSettled([
-          batch
-            ? this.prisma.telegramAiPostingAutopilotStage.updateMany({
-                where: { runId: run.id, stage: SHARED_BATCH_STAGE },
-                data: { status: progress?.lastRun ? 'PENDING' : 'RETRY', startedAt: new Date() },
-              })
-            : this.skipReport(run.id),
+          ...(batch ? [] : [this.skipReport(run.id)]),
           this.prisma.telegramAiPostingAutopilotRun.update({
             where: { id: run.id },
             data: {
@@ -375,23 +372,31 @@ export class TelegramAiPostingAutopilotService {
               errorMessage: errorType,
             },
           }),
-          this.prisma.telegramAiPostingSettings.updateMany({
-            where: {
-              id: row.id,
-              autopilotLeaseOwner: owner,
-              autopilotEnabled: true,
-            },
-            data: {
-              autopilotNextRunAt: batch && progress?.lastRun
-                ? batch.nextStart
-                : new Date(Date.now() + (batch ? SHARED_BATCH_RETRY_HOURS : 1) * 60 * 60_000),
-              autopilotLeaseOwner: null,
-              autopilotLeaseExpiresAt: null,
-              autopilotLastRunAt: new Date(),
-              autopilotLastStatus: 'FAILED',
-              autopilotLastError: errorType,
-              autopilotRetryOfRunId: null,
-            },
+          // One transaction: a sleeping channel always leaves its batch row finished.
+          this.prisma.$transaction(async (tx) => {
+            if (batch)
+              await tx.telegramAiPostingAutopilotStage.updateMany({
+                where: { runId: run.id, stage: SHARED_BATCH_STAGE },
+                data: { status: progress?.lastRun ? 'PENDING' : 'RETRY', startedAt: new Date() },
+              });
+            await tx.telegramAiPostingSettings.updateMany({
+              where: {
+                id: row.id,
+                autopilotLeaseOwner: owner,
+                autopilotEnabled: true,
+              },
+              data: {
+                autopilotNextRunAt: batch && progress?.lastRun
+                  ? batch.nextStart
+                  : new Date(Date.now() + (batch ? SHARED_BATCH_RETRY_HOURS : 1) * 60 * 60_000),
+                autopilotLeaseOwner: null,
+                autopilotLeaseExpiresAt: null,
+                autopilotLastRunAt: new Date(),
+                autopilotLastStatus: 'FAILED',
+                autopilotLastError: errorType,
+                autopilotRetryOfRunId: null,
+              },
+            });
           }),
         ]);
         // The batch report names a failed channel itself.

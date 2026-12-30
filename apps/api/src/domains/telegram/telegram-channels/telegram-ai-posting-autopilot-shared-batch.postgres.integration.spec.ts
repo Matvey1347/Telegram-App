@@ -295,4 +295,149 @@ function connect() {
       await db.$disconnect();
     }
   });
+
+  /** One workspace whose channel runs are stubbed; `tick` starts a new service each time. */
+  async function stubbed(titles: string[], run: (channelId: string) => Promise<unknown>) {
+    const db = connect();
+    jest.useFakeTimers({
+      now: new Date('2027-01-08T05:00:00Z'),
+      doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate',
+        'clearImmediate', 'nextTick', 'queueMicrotask', 'performance', 'hrtime'],
+    });
+    const { id: workspaceId } = await db.workspace.create({ data: { name: `shared-batch-${randomUUID()}` } });
+    const ids: string[] = [];
+    for (const title of titles) {
+      const { id } = await db.telegramChannel.create({ data: { workspaceId, title } });
+      await db.telegramAiPostingSettings.create({
+        data: {
+          workspaceId, telegramChannelId: id, autopilotEnabled: true, mode: 'AUTOPILOT', autopilotNextRunAt: new Date(),
+          configuration: { autopilotSharedBatch: { firstRunOn: '2027-01-08', firstThrough: '2027-01-30' } },
+        },
+      });
+      ids.push(id);
+    }
+    const notify = jest.fn();
+    const modules = {
+      registerRequestByContextId: jest.fn(),
+      resolve: async (token: unknown) => token === TelegramAiPostingAutopilotChannelService
+        ? { run: (_workspaceId: string, channelId: string) => run(channelId) }
+        : { notify, retryDueDeliveries: async () => ({ delivered: 0, failed: 0 }) },
+    };
+    const tick = (prisma: unknown = db) => new TelegramAiPostingAutopilotService(
+      prisma as never, modules as never, {} as never,
+      new TelegramAiPostingAutopilotNotificationService(db as never, modules as never),
+    ).processDueBatch();
+    const close = async () => {
+      await db.workspace.delete({ where: { id: workspaceId } });
+      await db.$disconnect();
+    };
+    return { db, workspaceId, ids, notify, tick, close };
+  }
+  const done = {
+    status: 'COMPLETED', generated: 0, scheduled: 2, readyDrafts: 1, coverageDays: 23, errors: [],
+    coveredThrough: '2027-01-30', openSlots: 0, scheduleMode: 'LOCAL', nextCheckHours: 24, costs: {},
+  };
+
+  it('never puts a channel to sleep with an unfinished batch row when a write is lost', async () => {
+    const box = await stubbed(['Healthy', 'Broken'], async (id) => {
+      if (id === box.ids[1]) throw new Error('boom');
+      return done;
+    });
+    try {
+      // Every write that closes the batch row after a failed run is refused.
+      const refuse = box.db.$extends({
+        query: {
+          telegramAiPostingAutopilotStage: {
+            async updateMany({ args, query }) {
+              const where = args.where as { stage?: unknown; runId?: unknown } | undefined;
+              if (where?.runId && where.stage === 'SHARED_BATCH_REPORT' &&
+                  (args.data as { status?: string }).status === 'PENDING' &&
+                  await box.db.telegramAiPostingAutopilotRun.count({
+                    where: { id: where.runId as string, telegramChannelId: box.ids[1] },
+                  }))
+                throw new Error('connection lost');
+              return query(args);
+            },
+          },
+        },
+      });
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await box.tick(refuse);
+        jest.setSystemTime(Date.now() + 16 * MINUTE);
+      }
+      const broken = await box.db.telegramAiPostingSettings.findUniqueOrThrow({
+        where: { telegramChannelId: box.ids[1] },
+      });
+      expect(+broken.autopilotNextRunAt!).toBeLessThan(Date.now());
+      expect(box.notify).not.toHaveBeenCalled();
+      // The lease of the lost run ends, the channel is closed and the report goes out.
+      jest.setSystemTime(Date.now() + 61 * MINUTE);
+      await box.tick();
+      expect(box.notify).toHaveBeenCalledTimes(1);
+      expect(box.notify.mock.calls[0][0].body).toContain('Broken');
+    } finally {
+      await box.close();
+    }
+  });
+
+  it('stops waiting for a channel that never finished once the next batch starts', async () => {
+    const box = await stubbed(['Healthy', 'Asleep'], async () => done);
+    try {
+      await box.db.telegramAiPostingSettings.update({
+        where: { telegramChannelId: box.ids[1] }, data: { autopilotNextRunAt: new Date('2028-01-01T00:00:00Z') },
+      });
+      await box.tick();
+      expect(box.notify).not.toHaveBeenCalled();
+      await box.db.telegramAiPostingSettings.updateMany({
+        where: { workspaceId: box.workspaceId }, data: { autopilotNextRunAt: new Date('2028-01-01T00:00:00Z') },
+      });
+      jest.setSystemTime(new Date('2027-01-27T22:00:00Z'));
+      await box.tick();
+      expect(box.notify).toHaveBeenCalledTimes(1);
+    } finally {
+      await box.close();
+    }
+  });
+
+  it('sends the held ordinary report of a channel that enters a batch', async () => {
+    const box = await stubbed(['Paid'], async () => done);
+    try {
+      await box.db.telegramAiPostingAutopilotRun.create({
+        data: {
+          workspaceId: box.workspaceId, telegramChannelId: box.ids[0], settingsVersion: 1, trigger: 'WEEKLY_DUE',
+          status: 'STOPPED', summary: { ...done, generated: 7, topUpPending: true, costs: { text: '1.25' } },
+          stages: { create: { stage: 'REPORT', status: 'DEFERRED', metadata: { batchId: 'old' } } },
+        },
+      });
+      await box.tick();
+      jest.setSystemTime(Date.now() + MINUTE);
+      await box.tick();
+      const bodies = box.notify.mock.calls.map(([{ body }]) => body as string);
+      expect(bodies).toHaveLength(2);
+      expect(bodies.filter((body) => body.includes('$1.25') && body.includes('· 7'))).toHaveLength(1);
+    } finally {
+      await box.close();
+    }
+  });
+
+  it('lets a channel paused during the batch finish it after it is enabled again', async () => {
+    let refused = true;
+    const box = await stubbed(['Healthy', 'Paused'], async (id) =>
+      id === box.ids[1] && refused ? { ...done, scheduled: 1, schedulingErrorCount: 1, errors: ['PLANNING_FAILED'] } : done);
+    try {
+      await box.tick();
+      const paused = { where: { telegramChannelId: box.ids[1] } };
+      await box.db.telegramAiPostingSettings.update({ ...paused, data: { autopilotEnabled: false } });
+      jest.setSystemTime(Date.now() + 16 * MINUTE);
+      await box.tick();
+      expect(box.notify).toHaveBeenCalledTimes(1);
+      refused = false;
+      await box.db.telegramAiPostingSettings.update({ ...paused, data: { autopilotEnabled: true, autopilotNextRunAt: new Date() } });
+      await box.tick();
+      expect(box.notify).toHaveBeenCalledTimes(2);
+      expect(box.notify.mock.calls[1][0].body).toContain('+2');
+    } finally {
+      await box.close();
+    }
+  });
 });

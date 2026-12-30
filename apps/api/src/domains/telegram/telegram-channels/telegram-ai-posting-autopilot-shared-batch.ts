@@ -15,6 +15,8 @@ export const SHARED_BATCH_RETRY_HOURS = 0.25;
 const MAX_CHANNEL_RUNS = 5;
 /** The channel is done with the batch; its report waits, is being sent or was sent. */
 const FINISHED = ['PENDING', 'SENDING', 'COMPLETED'];
+/** An unfinished run already added up in a report: a re-enabled channel may still plan this batch. */
+const REPORTED = 'REPORTED';
 const DAY_MS = 86_400_000;
 const CADENCE_DAYS = 20;
 const TIMEZONE = 'Europe/Kyiv';
@@ -89,9 +91,11 @@ export function sharedBatchCoveredThrough(run: SharedBatchRun, firstGapAt?: stri
     : run.through;
 }
 
-export const sharedBatchStage = ({ key, batch }: SharedBatchWindow) => ({
+export const sharedBatchStage = ({ key, batch, end, nextStart }: SharedBatchWindow) => ({
   stages: {
-    create: { stage: SHARED_BATCH_STAGE, status: 'WAITING', metadata: { sendId: key, batch } },
+    create: { stage: SHARED_BATCH_STAGE, status: 'WAITING', metadata: {
+      sendId: key, batch, waitUntil: new Date(Math.min(+end, +nextStart)).toISOString(),
+    } },
   },
 });
 
@@ -126,7 +130,8 @@ export async function readSharedBatchProgress(
   };
 }
 
-type BatchMeta = { sendId: string; batch: AutopilotSharedBatch };
+/** After `waitUntil` no channel can join the batch any more, so its report waits for nobody. */
+type BatchMeta = { sendId: string; batch: AutopilotSharedBatch; waitUntil: string };
 
 /** One report per batch key, sent once every channel of the batch has finished. */
 export class AutopilotSharedBatchReports {
@@ -156,7 +161,7 @@ export class AutopilotSharedBatchReports {
     for (const batch of batches.values()) await this.deliver(batch);
   }
 
-  private async deliver({ sendId, batch, workspaceId }: BatchMeta & { workspaceId: string }) {
+  private async deliver({ sendId, batch, waitUntil, workspaceId }: BatchMeta & { workspaceId: string }) {
     const rows = await this.prisma.telegramAiPostingAutopilotStage.findMany({
       where: { ...ofBatch(sendId), run: { workspaceId } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -165,9 +170,11 @@ export class AutopilotSharedBatchReports {
         run: { select: { telegramChannelId: true, summary: true, failureType: true } },
       },
     });
-    const open = rows.filter(({ status }) => status !== 'COMPLETED');
+    const open = rows.filter(({ status }) => status !== 'COMPLETED' && status !== REPORTED);
+    const ready = open.filter(({ status }) => FINISHED.includes(status));
+    if (!ready.length) return;
     if (open.some(({ status, startedAt }) => status === 'SENDING' && +startedAt > Date.now())) return;
-    const missing = await this.prisma.telegramAiPostingSettings.findFirst({
+    const missing = Date.now() < Date.parse(waitUntil) && await this.prisma.telegramAiPostingSettings.findFirst({
       where: {
         workspaceId,
         telegramChannelId: {
@@ -185,7 +192,7 @@ export class AutopilotSharedBatchReports {
       },
       select: { id: true },
     });
-    const ids = open.map(({ id }) => id);
+    const ids = ready.map(({ id }) => id);
     if (missing) {
       await this.prisma.telegramAiPostingAutopilotStage.updateMany({
         where: { id: { in: ids }, status: 'PENDING', startedAt: { lte: new Date() } },
@@ -197,7 +204,7 @@ export class AutopilotSharedBatchReports {
     const claimed = await this.prisma.telegramAiPostingAutopilotStage.updateMany({
       where: {
         id: { in: ids },
-        OR: [{ status: { not: 'SENDING' } }, { status: 'SENDING', startedAt: { lte: new Date() } }],
+        OR: [{ status: 'PENDING' }, { status: 'SENDING', startedAt: { lte: new Date() } }],
       },
       data: { status: 'SENDING', startedAt: new Date(Date.now() + CLAIM_MS) },
     });
@@ -225,6 +232,11 @@ export class AutopilotSharedBatchReports {
             startedAt: new Date(Date.now() + Math.min(MAX_BACKOFF_MS, 60_000 * 2 ** (attempt - 1))),
           },
     });
+    if (sent)
+      await this.prisma.telegramAiPostingAutopilotStage.updateMany({
+        where: { id: { in: open.map(({ id }) => id).filter((id) => !ids.includes(id)) } },
+        data: { status: REPORTED, completedAt: new Date() },
+      });
   }
 
   private async channelResult(

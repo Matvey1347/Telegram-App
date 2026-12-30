@@ -320,7 +320,10 @@ publication already scheduled.
   inclusive, at most 31 days apart) plan together and repeat every 20 days with
   both dates moved. Set it through the settings import like
   `autopilotCoverageDays`; `null` removes it, omitting the key keeps it. New
-  dates wake the channel at once.
+  dates wake the channel at once. Set all channels before the first date:
+  channels set one by one after it may report separately. Slots between a
+  `firstThrough` that is less than 20 days away and the next batch stay empty
+  until the dates are changed.
   - The generation limit of a batch is $0: such a channel is stock-only, also
     when the saved value is unreadable. Paid gap filling needs its own approved
     limit and is not implemented.
