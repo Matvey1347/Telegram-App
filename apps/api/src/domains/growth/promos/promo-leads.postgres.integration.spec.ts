@@ -105,10 +105,10 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     ]);
     await expect(
       service.createLeadType(user, { name: 'КАТАЛОГ БЕЗ КРЕАТИВА' }),
-    ).rejects.toThrow('Type already exists');
+    ).resolves.toMatchObject({ name: 'Каталог без креатива' });
   });
 
-  it('rejects icons belonging to another workspace and duplicate concurrent creates', async () => {
+  it('rejects foreign icons and accepts duplicate concurrent creates', async () => {
     const icon = await db.icon.create({
       data: {
         workspaceId: otherWorkspaceId,
@@ -125,11 +125,41 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
       service.createLeadType(user, { name: 'ПАРАЛЛЕЛЬНЫЙ' }),
     ]);
     expect(results.filter((item) => item.status === 'fulfilled')).toHaveLength(
-      1,
+      2,
     );
     expect(results.filter((item) => item.status === 'rejected')).toHaveLength(
-      1,
+      0,
     );
+  });
+
+  it('saves the chosen icon for a legacy type and returns it on repeat', async () => {
+    const promo = await create('Legacy icon fixture', {
+      leadTypes: ['Старый значок'],
+    });
+    const icon = await db.icon.create({
+      data: {
+        workspaceId,
+        type: 'emoji',
+        name: 'legacy-icon',
+        emoji: '🚀',
+      },
+    });
+    const first = await service.createLeadType(user, {
+      name: ' СТАРЫЙ ЗНАЧОК ',
+      iconId: icon.id,
+    });
+    const second = await service.createLeadType(user, {
+      name: 'старый значок',
+    });
+    expect(second.id).toBe(first.id);
+    expect(await listLeadCatalog(db, workspaceId)).toContainEqual({
+      name: 'Старый значок',
+      iconId: icon.id,
+      iconPresentation: { type: 'unicode', value: '🚀', name: 'legacy-icon' },
+    });
+    await db.promo.delete({ where: { id: promo.id } });
+    await db.promoLeadType.delete({ where: { id: first.id } });
+    await db.icon.delete({ where: { id: icon.id } });
   });
 
   it('is never also a client promo', async () => {
@@ -196,17 +226,33 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
   });
 
   it('filters a paginated library by exact client or lead type', async () => {
-    await service.create(user, { title: 'Client Dima', isClient: true, advertiserId: dima });
-    await service.create(user, { title: 'Client Olya', isClient: true, advertiserId: olya });
+    await service.create(user, {
+      title: 'Client Dima',
+      isClient: true,
+      advertiserId: dima,
+    });
+    await service.create(user, {
+      title: 'Client Olya',
+      isClient: true,
+      advertiserId: olya,
+    });
     await create('Leads sports', { leadTypes: ['Спорт', 'Юмор'] });
     await create('Leads cooking', { leadTypes: ['Кулинария'] });
     const exactClient = await service.findAll(user, {
-      isClient: 'true', advertiserId: dima, search: 'Client', pageSize: 1,
+      isClient: 'true',
+      advertiserId: dima,
+      search: 'Client',
+      pageSize: 1,
     });
-    expect(exactClient.items.map((item) => item.title)).toEqual(['Client Dima']);
+    expect(exactClient.items.map((item) => item.title)).toEqual([
+      'Client Dima',
+    ]);
     expect(exactClient.pagination.totalItems).toBe(1);
     const exactType = await service.findAll(user, {
-      isLeads: 'true', leadType: 'Юмор', search: 'Leads', pageSize: 1,
+      isLeads: 'true',
+      leadType: 'Юмор',
+      search: 'Leads',
+      pageSize: 1,
     });
     expect(exactType.items.map((item) => item.title)).toEqual(['Leads sports']);
     expect(exactType.pagination.totalItems).toBe(1);

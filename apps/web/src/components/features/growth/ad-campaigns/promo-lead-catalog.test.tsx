@@ -10,6 +10,8 @@ import { renderWithI18n as render } from "@/test/render-with-i18n";
 
 const api = vi.hoisted(() => ({ catalog: vi.fn(), create: vi.fn(), leadTypes: vi.fn() }));
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: {} } }) }));
+vi.mock("@/lib/features/workspace/workspace-can", () => ({ workspaceCan: () => true }));
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
   promosApi: { leadTypeCatalog: api.catalog, createLeadType: api.create, leadTypes: api.leadTypes },
@@ -39,7 +41,7 @@ it("creates a named type with an emoji and makes it selectable for a promo", asy
   }
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Screen /></QueryClientProvider>);
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Create type" }));
+  await user.click(screen.getAllByRole("button", { name: "Create type" })[0]);
   const nameField = screen.getByRole("textbox", { name: "Name" });
   const row = nameField.closest(".nx-icon-name-field");
   expect(row).not.toBeNull();
@@ -76,4 +78,21 @@ it("does not create a type while its emoji is still being saved", async () => {
 it("does not offer type creation without advertising create access", () => {
   render(<PromoLibraryTabs value="leads" canCreateType={false} onChange={() => {}} />);
   expect(screen.queryByRole("button", { name: "Create type" })).not.toBeInTheDocument();
+});
+
+it("selects a returned existing type immediately when created from the promo form", async () => {
+  api.catalog.mockResolvedValue([{ name: "Travel", iconId: null, iconPresentation: null }]);
+  api.leadTypes.mockResolvedValue(["Travel"]);
+  api.create.mockResolvedValue({ name: "Travel", iconId: "icon-1" });
+  function Form() {
+    const [types, setTypes] = useState<string[]>([]);
+    return <PromoLeadTypesField value={types} onChange={setTypes} />;
+  }
+  render(<QueryClientProvider client={new QueryClient()}><Form /></QueryClientProvider>);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Create type" }));
+  await user.type(screen.getByRole("textbox", { name: "Name" }), "travel");
+  await user.click(screen.getByRole("button", { name: "Choose emoji" }));
+  await user.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Travel" })).toHaveAttribute("aria-pressed", "true"));
 });

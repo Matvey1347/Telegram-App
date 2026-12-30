@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { Prisma, PrismaClient } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 import { listLegacyLeadTypes } from './promo-leads';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 
@@ -53,22 +53,17 @@ export async function createLeadType(
   if (!name || name.length > 40)
     throw new BadRequestException('Type name must contain 1–40 characters');
   const nameKey = typeKey(name);
-  if (
-    (await listLeadCatalog(db, workspaceId)).some(
-      (item) => typeKey(item.name) === nameKey,
-    )
-  )
-    throw new BadRequestException('Type already exists');
-  try {
-    return await db.promoLeadType.create({
-      data: { workspaceId, name, nameKey, iconId: input.iconId ?? null },
-    });
-  } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === 'P2002'
-    )
-      throw new BadRequestException('Type already exists');
-    throw error;
-  }
+  const existing = (await listLeadCatalog(db, workspaceId)).find(
+    (item) => typeKey(item.name) === nameKey,
+  );
+  return db.promoLeadType.upsert({
+    where: { workspaceId_nameKey: { workspaceId, nameKey } },
+    create: {
+      workspaceId,
+      name: existing?.name ?? name,
+      nameKey,
+      iconId: input.iconId ?? null,
+    },
+    update: input.iconId ? { iconId: input.iconId } : { nameKey },
+  });
 }
