@@ -3104,6 +3104,7 @@ model TelegramAdvertiserLink {
 
   advertiser TelegramAdvertiser         @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   channel    TelegramAdvertiserChannel? @relation(fields: [advertiserChannelId], references: [id], onDelete: SetNull)
+  primaryFor TelegramAdvertiserChannel[] @relation("AdvertiserChannelPrimaryLink")
   placements TelegramAdSalePlacement[]
 
   @@unique([workspaceId, advertiserId, normalizedUrl])
@@ -3117,6 +3118,8 @@ model TelegramAdvertiserChannel {
   workspaceId       String
   advertiserId      String
   title             String    @db.VarChar(160)
+  /// Preferred live link; if unavailable the earliest remaining link is used.
+  primaryLinkId     String?
   leadUnitPrice     Decimal?  @db.Decimal(24, 8)
   leadCurrency      String?   @db.VarChar(3)
   photoUrl          String?
@@ -3132,6 +3135,7 @@ model TelegramAdvertiserChannel {
   advertiser      TelegramAdvertiser       @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   telegramChannel TelegramChannel?         @relation(fields: [telegramChannelId], references: [id], onDelete: SetNull)
   links           TelegramAdvertiserLink[]
+  primaryLink     TelegramAdvertiserLink?  @relation("AdvertiserChannelPrimaryLink", fields: [primaryLinkId], references: [id], onDelete: SetNull)
 
   @@unique([workspaceId, advertiserId, telegramChatId])
   @@index([advertiserId, workspaceId])

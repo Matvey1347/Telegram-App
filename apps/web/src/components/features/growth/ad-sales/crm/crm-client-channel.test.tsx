@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   restoreAdvertiserChannel: vi.fn(),
   deleteAdvertiserChannel: vi.fn(),
   deleteAdvertiserLink: vi.fn(),
+  setPrimaryAdvertiserLink: vi.fn(),
   listAdvertiserChannelPages: vi.fn(),
   getClientLeadPrice: vi.fn(),
   setClientLeadPrice: vi.fn(),
@@ -56,6 +57,27 @@ describe("the client's channels", () => {
     api.listAdvertiserChannels.mockResolvedValue([channel()]);
     api.listAdvertiserChannelPages.mockResolvedValue([]);
     api.getClientLeadPrice.mockResolvedValue({ leadUnitPrice: null, leadCurrency: null });
+  });
+
+  it("shows the primary link and lets an editor choose another", async () => {
+    api.listAdvertiserChannels.mockResolvedValue([channel({ links: [
+      link({ id: "first", name: "Kyiv", isPrimary: true }),
+      link({ id: "second", name: "Kharkiv", isPrimary: false, url: "t.me/+two" }),
+    ] })]);
+    api.setPrimaryAdvertiserLink.mockResolvedValue(link({ id: "second", isPrimary: true }));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Links: 2" }));
+    expect(screen.getByText("Primary")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Make primary: Kharkiv" }));
+    await waitFor(() => expect(api.setPrimaryAdvertiserLink).toHaveBeenCalledWith("client-1", "second"));
+  });
+
+  it("opens the regional paste form from a channel", async () => {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Links: 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add multiple links" }));
+    expect(screen.getByLabelText("Regional links")).toBeInTheDocument();
+    expect(screen.getByText(/One per line/)).toBeInTheDocument();
   });
 
   it("shows the channels and their actions without an explanatory heading", async () => {

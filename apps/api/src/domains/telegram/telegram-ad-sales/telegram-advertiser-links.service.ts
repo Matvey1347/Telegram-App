@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TelegramAdvertiserLinkInput } from '@telegram-system/shared';
@@ -23,13 +24,21 @@ import {
 
 import { saleCardIds } from './telegram-advertiser-link-rules';
 import { addInviteHistory } from './telegram-advertiser-history-link';
+import { TelegramInvitePreviewService } from '@api/telegram/shared/invites/telegram-invite-preview.service';
+import { verifyRegionalLink } from './telegram-regional-link-verification';
+import { pageLeadOf } from './telegram-advertiser-own-channel';
 
 /** The links a client gave us; the caller has already checked CRM access. */
 @Injectable()
 export class TelegramAdvertiserLinksService {
+  private readonly regionalIdentities = new Map<
+    string,
+    { id: string | null; until: number }
+  >();
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
+    @Optional() private readonly invitePreview?: TelegramInvitePreviewService,
   ) {}
 
   async list(
@@ -57,7 +66,12 @@ export class TelegramAdvertiserLinksService {
       },
       select: {
         ...linkSelect,
-        channel: { select: { title: true, photoUrl: Boolean(saleScope) } },
+        channel: {
+          select: {
+            ...linkSelect.channel.select,
+            photoUrl: Boolean(saleScope),
+          },
+        },
       },
       orderBy: [{ addedOn: 'desc' }, { id: 'desc' }],
     });
@@ -75,6 +89,62 @@ export class TelegramAdvertiserLinksService {
         ...presentLink(row, now),
         ...(row.channel?.photoUrl && { channelPhotoUrl: row.channel.photoUrl }),
       }));
+  }
+
+  async createRegional(
+    userId: string,
+    advertiserId: string,
+    input: TelegramAdvertiserLinkInput,
+  ) {
+    const workspaceId = await this.client(userId, advertiserId);
+    if (!input.channelId || !input.name?.trim())
+      throw new BadRequestException('Channel and region name are required');
+    const channel = await this.prisma.telegramAdvertiserChannel.findFirst({
+      where: {
+        id: input.channelId,
+        workspaceId,
+        advertiserId,
+        archivedAt: null,
+      },
+      select: {
+        telegramChatId: true,
+        links: {
+          where: { archivedAt: null },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: 1,
+          select: { id: true, url: true, updatedAt: true },
+        },
+      },
+    });
+    if (!channel) throw new NotFoundException('Channel not found');
+    let channelId = channel.telegramChatId;
+    const first = channel.links[0];
+    const lead = first && pageLeadOf(first.url);
+    if (!channelId && first && lead && this.invitePreview) {
+      const key = `${workspaceId}:${input.channelId}:${first.id}:${first.updatedAt.toISOString()}`;
+      const cached = this.regionalIdentities.get(key);
+      if (cached && cached.until > Date.now()) channelId = cached.id;
+      else {
+        const identity = await this.invitePreview.identify(lead, workspaceId);
+        if (identity.state === 'flood') return identity;
+        channelId = identity.state === 'known' ? identity.channelId : null;
+        if (this.regionalIdentities.size >= 1000)
+          this.regionalIdentities.clear();
+        this.regionalIdentities.set(key, {
+          id: channelId,
+          until: Date.now() + 600_000,
+        });
+      }
+    }
+    const result = await verifyRegionalLink(
+      this.invitePreview,
+      channelId,
+      input.url,
+      workspaceId,
+    );
+    if (result.state === 'mismatch' || result.state === 'flood') return result;
+    const link = await this.create(userId, advertiserId, input);
+    return { state: 'added' as const, verification: result.state, link };
   }
 
   /** Adding a link the client had before brings it back with its history. */
@@ -138,6 +208,23 @@ export class TelegramAdvertiserLinksService {
         where: { workspaceId, advertiserId, links: { some: { id: linkId } } },
         data: { archivedAt: null },
       });
+    return this.one(workspaceId, advertiserId, linkId);
+  }
+
+  async setPrimary(userId: string, advertiserId: string, linkId: string) {
+    const workspaceId = await this.client(userId, advertiserId);
+    const { count } = await this.prisma.telegramAdvertiserChannel.updateMany({
+      where: {
+        workspaceId,
+        advertiserId,
+        archivedAt: null,
+        links: {
+          some: { id: linkId, workspaceId, advertiserId, archivedAt: null },
+        },
+      },
+      data: { primaryLinkId: linkId },
+    });
+    if (!count) throw new NotFoundException('Live channel link not found');
     return this.one(workspaceId, advertiserId, linkId);
   }
 

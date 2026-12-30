@@ -120,6 +120,12 @@ export function createTelegramAdCrmApi(
           payload,
         )
       ).data,
+    createRegionalLink: async (id: string, payload: TelegramAdvertiserLinkInput) =>
+      (await api.post<
+        | { state: "added"; verification: "match" | "unknown"; link: TelegramAdvertiserLink }
+        | { state: "mismatch" }
+        | { state: "flood"; retryAfterSeconds: number }
+      >(`/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/regional`, payload)).data,
     updateAdvertiserLink: async (
       id: string,
       linkId: string,
@@ -137,6 +143,10 @@ export function createTelegramAdCrmApi(
           `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${linkId}/archive`,
         )
       ).data,
+    setPrimaryAdvertiserLink: async (id: string, linkId: string) =>
+      (await api.post<TelegramAdvertiserLink>(
+        `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${encodeURIComponent(linkId)}/primary`,
+      )).data,
     restoreAdvertiserLink: async (id: string, linkId: string) =>
       (
         await api.post<TelegramAdvertiserLink>(

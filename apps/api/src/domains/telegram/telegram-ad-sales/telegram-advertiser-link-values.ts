@@ -21,7 +21,21 @@ export const linkSelect = {
   addedOn: true,
   url: true,
   archivedAt: true,
-  channel: { select: { title: true } },
+  channel: {
+    select: {
+      title: true,
+      primaryLinkId: true,
+      primaryLink: {
+        select: { id: true, archivedAt: true, advertiserChannelId: true },
+      },
+      links: {
+        where: { archivedAt: null },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: 1,
+        select: { id: true },
+      },
+    },
+  },
   placements: {
     select: {
       status: true,
@@ -50,6 +64,16 @@ export function presentLink(row: LinkRow, now: Date): TelegramAdvertiserLink {
     channelName: row.channel?.title ?? row.channelName,
     channelId: row.advertiserChannelId,
     name: row.name,
+    isPrimary: Boolean(
+      !row.archivedAt &&
+      row.channel &&
+      row.id ===
+        (row.channel.primaryLink &&
+        !row.channel.primaryLink.archivedAt &&
+        row.channel.primaryLink.advertiserChannelId === row.advertiserChannelId
+          ? row.channel.primaryLink.id
+          : row.channel.links[0]?.id),
+    ),
     addedOn: row.addedOn.toISOString().slice(0, 10),
     url: row.url,
     archivedAt: row.archivedAt?.toISOString() ?? null,

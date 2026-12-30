@@ -95,6 +95,159 @@ const placed = (...ids: Array<string | null>) =>
     await db?.$disconnect();
   });
 
+  it('uses the first channel link as primary and promotes the next when it is removed', async () => {
+    const advertiserId = await client();
+    const channel = await db.telegramAdvertiserChannel.create({
+      data: { workspaceId, advertiserId, title: 'Regions' },
+    });
+    const first = await service.create('user', advertiserId, {
+      channelId: channel.id,
+      name: 'Kyiv',
+      url: 't.me/+primary-test-1',
+    });
+    const second = await service.create('user', advertiserId, {
+      channelId: channel.id,
+      name: 'Kharkiv',
+      url: 't.me/+primary-test-2',
+    });
+    const before = await service.list('user', advertiserId);
+    expect(before.find((link) => link.id === first.id)).toMatchObject({
+      isPrimary: true,
+    });
+    expect(before.find((link) => link.id === second.id)).toMatchObject({
+      isPrimary: false,
+    });
+    await service.remove('user', advertiserId, first.id);
+    const after = await service.list('user', advertiserId);
+    expect(after.find((link) => link.id === second.id)).toMatchObject({
+      isPrimary: true,
+    });
+  });
+
+  it('lets the client choose another live link as primary', async () => {
+    const advertiserId = await client();
+    const channel = await db.telegramAdvertiserChannel.create({
+      data: { workspaceId, advertiserId, title: 'Regions' },
+    });
+    const first = await service.create('user', advertiserId, {
+      channelId: channel.id,
+      name: 'Kyiv',
+      url: 't.me/+primary-choice-1',
+    });
+    const second = await service.create('user', advertiserId, {
+      channelId: channel.id,
+      name: 'Kharkiv',
+      url: 't.me/+primary-choice-2',
+    });
+    await service.setPrimary('user', advertiserId, second.id);
+    const links = await service.list('user', advertiserId);
+    expect(links.find((link) => link.id === first.id)).toMatchObject({
+      isPrimary: false,
+    });
+    expect(links.find((link) => link.id === second.id)).toMatchObject({
+      isPrimary: true,
+    });
+    await service.setArchived('user', advertiserId, second.id, true);
+    const after = await service.list('user', advertiserId);
+    expect(after.find((link) => link.id === first.id)).toMatchObject({
+      isPrimary: true,
+    });
+  });
+
+  it('does not save a regional link Telegram identifies as another channel', async () => {
+    const advertiserId = await client();
+    const channel = await db.telegramAdvertiserChannel.create({
+      data: {
+        workspaceId,
+        advertiserId,
+        title: 'Regions',
+        telegramChatId: '44',
+      },
+    });
+    const checked = new TelegramAdvertiserLinksService(
+      db as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+      } as never,
+      {
+        identify: () => Promise.resolve({ state: 'known', channelId: '45' }),
+      } as never,
+    );
+    await expect(
+      checked.createRegional('user', advertiserId, {
+        channelId: channel.id,
+        name: 'Kyiv',
+        url: 't.me/+SyntheticHash1',
+      }),
+    ).resolves.toEqual({ state: 'mismatch' });
+    expect(await service.list('user', advertiserId)).toEqual([]);
+  });
+
+  it('resolves the existing channel link before checking another invite', async () => {
+    const advertiserId = await client();
+    const channel = await db.telegramAdvertiserChannel.create({
+      data: { workspaceId, advertiserId, title: 'Regions' },
+    });
+    await service.create('user', advertiserId, {
+      channelId: channel.id,
+      url: 't.me/+OriginalHash1',
+    });
+    const identify = jest
+      .fn()
+      .mockResolvedValueOnce({ state: 'known', channelId: '44' })
+      .mockResolvedValueOnce({ state: 'known', channelId: '45' });
+    const checked = new TelegramAdvertiserLinksService(
+      db as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+      } as never,
+      { identify } as never,
+    );
+    await expect(
+      checked.createRegional('user', advertiserId, {
+        channelId: channel.id,
+        name: 'Kyiv',
+        url: 't.me/+SyntheticHash1',
+      }),
+    ).resolves.toEqual({ state: 'mismatch' });
+    expect(identify).toHaveBeenCalledTimes(2);
+  });
+
+  it('pauses without saving on flood and labels an uncheckable link', async () => {
+    const advertiserId = await client();
+    const channel = await db.telegramAdvertiserChannel.create({
+      data: {
+        workspaceId,
+        advertiserId,
+        title: 'Regions',
+        telegramChatId: '44',
+      },
+    });
+    const identify = jest
+      .fn()
+      .mockResolvedValueOnce({ state: 'flood', retryAfterSeconds: 30 })
+      .mockResolvedValueOnce({ state: 'unknown' });
+    const checked = new TelegramAdvertiserLinksService(
+      db as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+      } as never,
+      { identify } as never,
+    );
+    const input = {
+      channelId: channel.id,
+      name: 'Kyiv',
+      url: 't.me/+SyntheticHash2',
+    };
+    await expect(
+      checked.createRegional('user', advertiserId, input),
+    ).resolves.toEqual({ state: 'flood', retryAfterSeconds: 30 });
+    expect(await service.list('user', advertiserId)).toEqual([]);
+    await expect(
+      checked.createRegional('user', advertiserId, input),
+    ).resolves.toMatchObject({ state: 'added', verification: 'unknown' });
+  });
+
   it('finds links on the Telegram peer card only for this sale and workspace', async () => {
     const buyer = await client(),
       peer = await client(),
@@ -131,12 +284,8 @@ const placed = (...ids: Array<string | null>) =>
     ).toEqual([]);
     await assertClientLinks(db, workspaceId, buyer, placed(saved.id));
     await expect(
-      assertClientLinks(
-        db,
-        workspaceId,
-        buyer,
-        placed(saved.id),
-        () => Promise.resolve('another'),
+      assertClientLinks(db, workspaceId, buyer, placed(saved.id), () =>
+        Promise.resolve('another'),
       ),
     ).rejects.toThrow();
     await db.telegramAdvertiserContact.updateMany({

@@ -16,6 +16,7 @@ import { ClientChannelPrice } from "./crm-client-channel-price";
 import { AddLinkForm, LinkError, LinkRow, LinkUsage } from "./crm-client-link-row";
 import { clientChannelsKey, clientLinksKey, linkErrorKey, nameNeeded, useClientChange, useLinkText } from "./crm-client-link-text";
 import { DeleteButton } from "./crm-client-row-button";
+import { RegionalLinksForm } from "./regional-links-form";
 
 const emptyChannel = () => ({ url: "", title: "", unknown: false });
 
@@ -95,14 +96,15 @@ function ChannelAccess({ channel: { access, telegramChannelId } }: { channel: Te
 }
 
 /** `page` is what Telegram shows right now: null when it showed nothing, undefined while nobody has asked. */
-export function ClientChannelCard({ channel, page, canEdit, archived }: {
-  channel: TelegramAdvertiserChannel; page?: TelegramAdvertiserChannelPage | null; canEdit: boolean; archived: boolean;
+export function ClientChannelCard({ channel, page, canEdit, archived, existingUrls }: {
+  channel: TelegramAdvertiserChannel; page?: TelegramAdvertiserChannelPage | null; canEdit: boolean; archived: boolean; existingUrls: string[];
 }) {
   const { t, count, compactCount } = useLinkText();
   const { id, advertiserId } = channel;
   const change = useClientChange(advertiserId);
   const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [addingMultiple, setAddingMultiple] = useState(false);
   const [editing, setEditing] = useState(false);
   const name = channelName(channel.title);
   const editable = canEdit && !archived;
@@ -167,6 +169,10 @@ export function ClientChannelCard({ channel, page, canEdit, archived }: {
             <Button type="button" variant="secondary" onClick={() => setAdding(true)}>
               <Plus size={14} aria-hidden /> {t("crmClients.links.add")}
             </Button>)}
+          {editable && <Button type="button" variant="secondary" onClick={() => setAddingMultiple(!addingMultiple)}>
+            <Plus size={14} aria-hidden /> {t("crmClients.links.addMultiple")}
+          </Button>}
+          {editable && addingMultiple && <RegionalLinksForm advertiserId={advertiserId} channelId={id} existingUrls={existingUrls} />}
         </div>}
       </div>
     </li>

@@ -79,7 +79,8 @@ function ClientLinks({ advertiserId, canEdit, compact = false }: Props) {
       {channels.data?.length ? (
         <ul className="space-y-2">
           {channels.data.map((channel) => (
-            <ClientChannelCard key={channel.id} channel={channel} page={pageOf(channel.id)} canEdit={canEdit} archived={archived} />
+            <ClientChannelCard key={channel.id} channel={channel} page={pageOf(channel.id)} canEdit={canEdit} archived={archived}
+              existingUrls={links.data?.map(link => link.url) ?? []} />
           ))}
         </ul>
       ) : null}

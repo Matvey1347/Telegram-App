@@ -96,10 +96,17 @@ export function LinkRow({ link, canEdit, archived, inChannel = false }: {
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         {title ? <p className="break-words text-sm text-neutral-200">{title}</p> : null}
+        {inChannel && link.isPrimary ? <span className="block text-xs text-neutral-400">{t("crmClients.links.primary")}</span> : null}
         <a className="break-all text-sm text-sky-300 hover:underline" href={clientLinkHref(link.url)} target="_blank" rel="noreferrer">
           {link.url}
         </a>
         <LinkUsage {...link} />
+        {inChannel && link.isPrimary === false && canEdit && !archived ? (
+          <button type="button" className="min-h-11 text-xs text-blue-300" disabled={change.isPending}
+            onClick={() => change.mutate(() => telegramAdSalesApi.setPrimaryAdvertiserLink(link.advertiserId, link.id))}>
+            {t("crmClients.links.makePrimary", { name })}
+          </button>
+        ) : null}
         <LinkError errorKey={change.errorKey} />
       </div>
       {canEdit && !archived ? (

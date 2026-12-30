@@ -59,6 +59,16 @@ export class TelegramAdvertiserLinksController {
     return this.links.create(user.sub, id, dto);
   }
 
+  @Post('regional')
+  async createRegional(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Body() dto: CreateTelegramAdvertiserLinkDto,
+  ) {
+    await this.authorization.requireEditContact(user.sub, id);
+    return this.links.createRegional(user.sub, id, dto);
+  }
+
   @Patch(':linkId')
   async update(
     @CurrentUser() user: JwtUser,
@@ -78,6 +88,16 @@ export class TelegramAdvertiserLinksController {
   ) {
     await this.authorization.requireEditContact(user.sub, id);
     return this.links.setArchived(user.sub, id, linkId, true);
+  }
+
+  @Post(':linkId/primary')
+  async primary(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('linkId') linkId: string,
+  ) {
+    await this.authorization.requireEditContact(user.sub, id);
+    return this.links.setPrimary(user.sub, id, linkId);
   }
 
   @Post(':linkId/restore')
