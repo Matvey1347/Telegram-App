@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { REPORT_STAGE } from './telegram-ai-posting-autopilot-report-outbox';
+import { SHARED_BATCH_STAGE } from './telegram-ai-posting-autopilot-shared-batch';
 
 const RETENTION_MS = 90 * 24 * 60 * 60_000;
 const BATCH = 500;
@@ -29,7 +30,7 @@ export class TelegramAiPostingAutopilotRetentionService {
       // A report not sent yet: held for a later run, being sent or resent.
       stages: {
         none: {
-          stage: REPORT_STAGE,
+          stage: { in: [REPORT_STAGE, SHARED_BATCH_STAGE] },
           status: { in: ['PENDING', 'ATTACHED', 'DEFERRED'] },
         },
       },

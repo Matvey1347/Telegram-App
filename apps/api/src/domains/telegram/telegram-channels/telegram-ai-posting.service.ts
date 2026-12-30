@@ -1,3 +1,4 @@
+import { isAutopilotSharedBatch } from './telegram-ai-posting-autopilot-shared-batch';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
@@ -126,7 +127,7 @@ export class TelegramAiPostingService {
       'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia',
       'channelAvatarWatermarkSize', 'channelAvatarWatermarkOpacity', 'channelAvatarWatermarkGlass', 'channelAvatarWatermarkLook',
       'channelAvatarWatermarkX', 'channelAvatarWatermarkY', 'style', 'visualStyle', 'visualVariety', 'sphereWeights',
-      'autopilotDraftsSince', 'slotLengthOrder',
+      'autopilotDraftsSince', 'autopilotSharedBatch', 'slotLengthOrder',
     ];
     const { defaultInviteLink, publicInviteLink, ...channelData } = channel;
     return {
@@ -296,7 +297,7 @@ export class TelegramAiPostingService {
     const current = await this.get(userId, channelId);
     const imported = value.configuration as Record<string, unknown>;
     const supportedFields = new Set([
-      'autopilotStockTarget', 'autopilotCoverageDays', 'slotLengthOrder',
+      'autopilotStockTarget', 'autopilotCoverageDays', 'autopilotSharedBatch', 'slotLengthOrder',
       'audience', 'topic', 'language', 'historyMode', 'historyFrom',
       'editorialRotation',
       'variedLength', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'singleSourceFooter', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
@@ -335,7 +336,7 @@ export class TelegramAiPostingService {
       expectedConfigurationVersion: current.configurationVersion,
     });
     const sections = [
-      { id: 'autopilot', label: 'Автопилот', keys: ['autopilotStockTarget', 'autopilotCoverageDays', 'autopilotScheduleViaBot', 'autopilotStockOnly', 'slotLengthOrder'] },
+      { id: 'autopilot', label: 'Автопилот', keys: ['autopilotStockTarget', 'autopilotCoverageDays', 'autopilotScheduleViaBot', 'autopilotStockOnly', 'autopilotSharedBatch', 'slotLengthOrder'] },
       { id: 'idea', label: 'Идея канала', keys: ['audience', 'topic', 'language'] },
       { id: 'writing', label: 'Как писать', keys: ['historyMode', 'historyFrom', 'variedLength', 'editorialRotation', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'style'] },
       { id: 'media', label: 'Медиа', keys: ['imageMode', 'hybridSearchPercent', 'imageSearchSources', 'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia', 'visualStyle', 'visualVariety'] },
@@ -383,6 +384,10 @@ export class TelegramAiPostingService {
     if (draftsSince !== undefined && draftsSince !== null &&
         (!isAutopilotDraftsSince(draftsSince) || Date.parse(draftsSince) > Date.now()))
       throw new BadRequestException('AI_POSTING_AUTOPILOT_DRAFTS_SINCE_INVALID');
+    // Same rule as the cut-off: omitted keeps the saved batch, null leaves it.
+    const sharedBatch = configuration.autopilotSharedBatch;
+    if (sharedBatch !== undefined && sharedBatch !== null && !isAutopilotSharedBatch(sharedBatch))
+      throw new BadRequestException('AI_POSTING_AUTOPILOT_SHARED_BATCH_INVALID');
     const stockTarget = configuration.autopilotStockTarget;
     const coverageDays = configuration.autopilotCoverageDays;
     if (coverageDays !== undefined && readAutopilotCoverageDays(configuration) !== coverageDays)
@@ -509,6 +514,7 @@ export class TelegramAiPostingService {
         autopilotScheduleViaBot: boolean | null;
         autopilotStockOnly: unknown;
         autopilotDraftsSince: string | null;
+        autopilotSharedBatch: unknown;
         slotLengthOrder: unknown;
       }>>`
           select "configurationVersion",
@@ -516,6 +522,7 @@ export class TelegramAiPostingService {
                  ("configuration"->'autopilotScheduleViaBot' = 'true'::jsonb) as "autopilotScheduleViaBot",
                  "configuration"->'autopilotStockOnly' as "autopilotStockOnly",
                  "configuration"->>'autopilotDraftsSince' as "autopilotDraftsSince",
+                 "configuration"->'autopilotSharedBatch' as "autopilotSharedBatch",
                  "configuration"->'slotLengthOrder' as "slotLengthOrder"
           from "TelegramAiPostingSettings"
           where "workspaceId" = ${workspaceId} and "telegramChannelId" = ${channelId}
@@ -525,9 +532,14 @@ export class TelegramAiPostingService {
         throw new ConflictException('AI_POSTING_SETTINGS_CHANGED');
       const savedStockOnly = stockOnly ?? current?.autopilotStockOnly;
       const savedDraftsSince = draftsSince === undefined ? current?.autopilotDraftsSince : draftsSince;
+      const savedSharedBatch = sharedBatch === undefined ? current?.autopilotSharedBatch : sharedBatch;
+      const batchDates = (value: unknown) =>
+        isAutopilotSharedBatch(value) ? `${value.firstRunOn}:${value.firstThrough}` : '';
       const savedConfiguration = {
         ...configurationToSave,
         ...(typeof savedDraftsSince === 'string' ? { autopilotDraftsSince: savedDraftsSince } : {}),
+        // An unreadable stored value is kept: it holds paid generation off.
+        ...(savedSharedBatch ? { autopilotSharedBatch: savedSharedBatch } : {}),
         ...(typeof savedStockOnly === 'boolean' ? { autopilotStockOnly: savedStockOnly } : {}),
         boldHeading: typeof configuration.boldHeading === 'boolean'
           ? configuration.boldHeading
@@ -544,7 +556,9 @@ export class TelegramAiPostingService {
       });
       await this.contentModel.replace(tx, workspaceId, channelId, configurationToSave);
       // A paused run waits a day; leaving "stock only" must let the autopilot continue now.
-      const resumed = current?.autopilotStockOnly === true && savedStockOnly === false;
+      // New batch dates count from now too, not from the start of the batch they replace.
+      const resumed = (current?.autopilotStockOnly === true && savedStockOnly === false) ||
+        batchDates(current?.autopilotSharedBatch) !== batchDates(savedSharedBatch);
       if (resumed)
         await tx.telegramAiPostingSettings.updateMany({
           where: { workspaceId, telegramChannelId: channelId, autopilotEnabled: true },

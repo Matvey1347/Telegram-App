@@ -92,6 +92,7 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, preferredA
     !payment.paidDate ||
     !payment.paidTime;
   const newReceipt = (): RegisterPaymentPayload | undefined => {
+    if (!payment.accountId) return;
     const paidAt = resolvePaymentTime(payment.paidDate, payment.paidTime, paymentTimezone);
     if (!paidAt) {
       setError(t("dealCard.payment.invalidTime"));

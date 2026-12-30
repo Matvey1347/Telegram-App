@@ -240,7 +240,7 @@ export type TelegramAdSalePayment = {
   id: string;
   workspaceId: string;
   telegramAdSaleId: string;
-  accountId: string;
+  accountId?: string;
   transactionId: string | null;
   amount: string;
   currency: string;
