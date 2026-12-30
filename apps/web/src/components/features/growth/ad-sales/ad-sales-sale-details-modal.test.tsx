@@ -55,6 +55,12 @@ vi.mock("./placement-post/placement-post-composer", () => ({
   ),
 }));
 
+vi.mock("@/components/features/telegram/telegram/telegram-post-draft-editor", () => ({
+  TelegramPostDraftEditor: ({ draft, titleField, onChange }: { draft: { title: string }; titleField: string; onChange: (draft: { title: string }) => void }) =>
+    titleField === "visible" ? <label>Title<input aria-label="Title" value={draft.title} onChange={event => onChange({ ...draft, title: event.target.value })} /></label> : <div>Post preview</div>,
+}));
+vi.mock("@/components/features/telegram/post-choice/send-post-button", () => ({ SendPostButton: () => <button>Send to bot</button> }));
+
 vi.mock("./ad-sale-placement-bot-actions", () => ({
   AdSalePlacementBotActions: ({
     onImported,
@@ -874,9 +880,15 @@ describe("SaleDetailsModal", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit shared post" }));
     expect(screen.getByText("Edit shared post")).toBeTruthy();
+    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
     const title = screen.getByLabelText("Title");
     await user.clear(title);
     await user.type(title, "Updated campaign");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("Title")).toHaveValue("Updated campaign");
     const save = screen.getByRole("button", { name: "Update in all channels" });
     await user.click(save);
     expect(onClose).not.toHaveBeenCalled();

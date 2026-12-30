@@ -214,6 +214,8 @@ const dealCard = {
   "dealCard.shared.botError": "Could not send the shared post to the System Bot.",
   "dealCard.shared.send": "Send post to bot",
   "dealCard.shared.save": "Update in all channels",
+  "dealCard.shared.edit": "Edit",
+  "dealCard.shared.editDone": "Done",
   "dealCard.all.format": "Format for all",
   "dealCard.all.formatLabel": "Format for all placements",
   "dealCard.all.date": "Date for all",

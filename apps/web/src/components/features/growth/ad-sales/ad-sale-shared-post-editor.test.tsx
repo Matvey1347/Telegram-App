@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramSystemBotApi } from "@/lib/api";
 import { AdSaleSharedPostEditor } from "./ad-sale-shared-post-editor";
+import { I18nProvider } from "@/providers/i18n-provider";
 
 vi.mock("@/lib/api", () => ({
   telegramSystemBotApi: {
@@ -9,8 +10,9 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
-vi.mock("./placement-post/placement-post-composer", () => ({
-  PlacementPostComposer: () => <div>Post editor</div>,
+vi.mock("@/components/features/telegram/telegram/telegram-post-draft-editor", () => ({
+  TelegramPostDraftEditor: ({ draft, titleField, onChange }: { draft: { text: string }; titleField: string; onChange: (draft: { text: string }) => void }) =>
+    titleField === "visible" ? <input aria-label="Post text" value={draft.text} onChange={event => onChange({ ...draft, text: event.target.value })} /> : <div>Post preview</div>,
 }));
 
 describe("AdSaleSharedPostEditor", () => {
@@ -34,18 +36,20 @@ describe("AdSaleSharedPostEditor", () => {
     } as never;
 
     render(
-      <AdSaleSharedPostEditor
+      <I18nProvider initialLocale="en"><AdSaleSharedPostEditor
         sale={sale}
         channelTitle="Advertising post"
         onSave={vi.fn()}
-      />,
+      /></I18nProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Send post to bot" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Post text"), { target: { value: "Unsaved changes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to bot" }));
 
-    expect(await screen.findByText("✅ Sent to bot")).toBeInTheDocument();
+    expect(await screen.findByText("Sent to the bot")).toBeInTheDocument();
     expect(telegramSystemBotApi.sendPostPreview).toHaveBeenCalledWith(
-      expect.objectContaining(draft),
+      expect.objectContaining({ ...draft, text: "Unsaved changes" }),
     );
   });
 });
