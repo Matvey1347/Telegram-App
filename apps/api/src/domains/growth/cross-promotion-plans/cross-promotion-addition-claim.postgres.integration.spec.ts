@@ -86,6 +86,23 @@ integration('addition claim on PostgreSQL', () => {
     });
   });
 
+  it('keeps a channel reschedule claim out of full-plan cleanup', async () => {
+    const token = await store.claimChannelRescheduling(workspaceId, planId);
+    const state = await store.cleanupState(workspaceId, planId);
+    expect(state?.claimType).toBe('CHANNEL_RESCHEDULING');
+    await expect(
+      store.finishCleanup(workspaceId, planId, state!.revision),
+    ).resolves.toBe(false);
+    const row = await db.crossPromotionPlan.findUniqueOrThrow({
+      where: { id: planId },
+    });
+    expect(row).toMatchObject({
+      status: 'RESCHEDULING',
+      claimType: 'CHANNEL_RESCHEDULING',
+      claimToken: token,
+    });
+  });
+
   it('lets exactly one simultaneous addition take a free plan', async () => {
     winner(await race());
   });

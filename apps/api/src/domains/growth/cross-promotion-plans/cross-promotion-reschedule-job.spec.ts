@@ -254,3 +254,14 @@ describe('a reschedule retry while a publication addition owns the plan', () => 
     expect(calls).toEqual([]);
   });
 });
+
+it('never removes linked posts belonging to a channel-only reschedule claim', async () => {
+  const { ports, calls, run } = setup();
+  const state = await ports.store.cleanupState('ws-1', 'plan-1');
+  (ports.store.cleanupState as jest.Mock).mockResolvedValue({
+    ...state,
+    claimType: 'CHANNEL_RESCHEDULING',
+  });
+  await expect(run()).resolves.toMatchObject({ status: 'FAILED' });
+  expect(calls).toEqual([]);
+});

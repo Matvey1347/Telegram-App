@@ -394,7 +394,11 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
                   status: 'RESCHEDULING' as const,
                   AND: [
                     {
-                      OR: [{ claimType: null }, { claimType: 'RESCHEDULING' }],
+                      OR: [
+                        { claimType: null },
+                        { claimType: 'RESCHEDULING' },
+                        { claimType: 'CHANNEL_RESCHEDULING' },
+                      ],
                     },
                   ],
                   OR: [
@@ -468,7 +472,7 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
       },
       data: {
         status: 'RESCHEDULING',
-        claimType: 'RESCHEDULING',
+        claimType: 'CHANNEL_RESCHEDULING',
         claimToken,
         claimPreviousStatus: null,
         scheduledBotConfirmationSentAt: null,
