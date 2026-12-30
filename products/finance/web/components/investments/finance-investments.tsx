@@ -25,6 +25,7 @@ import {
 } from "@consumer-finance/web/components/ui";
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeInvestmentsCopy } from "@consumer-finance/web/components/i18n/investments";
+import { financeSaveErrorText } from "@consumer-finance/web/lib/api/finance-import-error";
 import { consumerFinanceInvestmentsApi } from "@consumer-finance/web/lib/api/consumer-finance-investments-api";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
@@ -134,7 +135,7 @@ export function FinanceInvestments({
       setEditing(null);
       pushToast(t.saved, "success");
     },
-    onError: () => pushToast(t.saveError, "error"),
+    onError: (error) => pushToast(financeSaveErrorText(error, locale, t.saveError), "error"),
   });
   const contribute = useMutation({
     mutationFn: (values: InvestmentActionValues) => {
@@ -166,7 +167,7 @@ export function FinanceInvestments({
       setContributing(null);
       pushToast(t.saved, "success");
     },
-    onError: () => pushToast(t.actionError, "error"),
+    onError: (error) => pushToast(financeSaveErrorText(error, locale, t.actionError), "error"),
   });
   const archive = useMutation({
     mutationFn: (investment: ConsumerFinanceInvestment) =>

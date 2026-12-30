@@ -69,6 +69,8 @@ export function useFinanceImport({
       pushToast(
         reason?.code === "FINANCE_IMPORT_CATEGORY_PREFERENCES_UNMATCHED"
           ? `${copy.importError}: ${copy.importCategoryPreferencesError}`
+          : reason?.code === "FINANCE_ROLLBACK_SNAPSHOT_NOT_RESTORABLE"
+            ? `${copy.importError}: ${copy.importBackupError}`
           : reason && reason.code !== "FINANCE_IMPORT_FAILED"
             ? `${copy.importError}: ${reason.path ? `${reason.path}: ` : ""}${reason.message}`
             : copy.importError,

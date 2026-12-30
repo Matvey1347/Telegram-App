@@ -428,38 +428,28 @@ export function validateFinanceImportDocument(
         );
     }
   });
-  const allocatedByGoal = new Map(
-    data.savingsGoals.map((row) => [row.ref, new Prisma.Decimal(0)]),
-  );
-  const orderedMovements = data.savingsMovements
-    .map((row, index) => ({ row, index }))
-    .sort(
-      (left, right) =>
-        Date.parse(String(left.row.occurredAt)) -
-          Date.parse(String(right.row.occurredAt)) || left.index - right.index,
-    );
-  for (const { row, index } of orderedMovements) {
+  // The app dates these actions by day and accepts a release dated before its
+  // allocation, so only the total of a goal is a rule, not every moment of it.
+  const allocatedByGoal = new Map<string, Prisma.Decimal>();
+  const allocate = (ref: unknown, amount: Prisma.Decimal) => {
+    if (typeof ref === 'string')
+      allocatedByGoal.set(ref, amount.plus(allocatedByGoal.get(ref) ?? 0));
+  };
+  for (const row of data.savingsMovements) {
     const amount = new Prisma.Decimal(String(row.amount));
-    if (typeof row.fromGoalRef === 'string') {
-      const ref = row.fromGoalRef;
-      const remaining = (
-        allocatedByGoal.get(ref) ?? new Prisma.Decimal(0)
-      ).minus(amount);
-      if (remaining.isNegative())
-        fail(
-          `data.savingsMovements[${index}].amount`,
-          'Savings movements cannot release more than the goal has accumulated at that time',
-        );
-      allocatedByGoal.set(ref, remaining);
-    }
-    if (typeof row.toGoalRef === 'string') {
-      const ref = row.toGoalRef;
-      allocatedByGoal.set(
-        ref,
-        (allocatedByGoal.get(ref) ?? new Prisma.Decimal(0)).plus(amount),
-      );
-    }
+    allocate(row.fromGoalRef, amount.neg());
+    allocate(row.toGoalRef, amount);
   }
+  const overdrawn = data.savingsMovements.findLastIndex(
+    (row) =>
+      typeof row.fromGoalRef === 'string' &&
+      allocatedByGoal.get(row.fromGoalRef)!.isNegative(),
+  );
+  if (overdrawn >= 0)
+    fail(
+      `data.savingsMovements[${overdrawn}].amount`,
+      'Savings movements cannot release more than the goal has accumulated',
+    );
   const investmentByRef = new Map(
     data.investments.map((row) => [row.ref, row]),
   );
@@ -470,6 +460,8 @@ export function validateFinanceImportDocument(
       optional: true,
       max: 2000,
     });
+    text(row.customTypeName, `${path}.customTypeName`, { optional: true, max: 80 });
+    text(row.customTypeEmoji, `${path}.customTypeEmoji`, { optional: true, max: 2048 });
     currency(row.currency, `${path}.currency`);
     oneOf(row.type, `${path}.type`, [
       'BUSINESS',

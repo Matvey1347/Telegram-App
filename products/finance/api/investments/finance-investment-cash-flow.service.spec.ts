@@ -46,6 +46,8 @@ function setup(
   const transaction = rawTransaction(kind);
   const created = flowRow(kind);
   const tx = {
+    $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
+    $executeRaw: jest.fn(),
     financeInvestmentValuation: { findFirst: jest.fn().mockResolvedValue(null) },
     financeTransaction: { groupBy: jest.fn().mockResolvedValue([]) },
     financeInvestmentCashFlow: {

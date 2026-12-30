@@ -25,6 +25,7 @@ import {
   financeInvestmentCashFlowView,
 } from '@consumer-finance/api/investments/finance-investment-view';
 import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
+import { lockFinancePreferencesAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 
 @Injectable()
 export class FinanceInvestmentCashFlowService {
@@ -62,6 +63,7 @@ export class FinanceInvestmentCashFlowService {
     }
     const prepared = await this.prepare(profileId, investmentId, input);
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       await this.valuation.lock(tx, profileId, investmentId);
       const concurrentDuplicate = await tx.financeInvestmentCashFlow.findUnique(
         {

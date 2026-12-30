@@ -9,7 +9,14 @@ describe('FinanceInvestmentService', () => {
       investment: jest.fn().mockResolvedValue({ id: 'investment-1' }),
     };
     const service = new FinanceInvestmentService(
-      { financeInvestment: { create } } as never,
+      {
+        $transaction: (work: (tx: object) => unknown) =>
+          work({
+            $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
+            $executeRaw: jest.fn(),
+            financeInvestment: { create },
+          }),
+      } as never,
       {} as never,
       reads as never,
       {} as never,
@@ -68,6 +75,8 @@ describe('FinanceInvestmentService', () => {
       createdAt: now,
     };
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
+      $executeRaw: jest.fn(),
       financeInvestmentValuation: {
         findUnique: jest.fn().mockResolvedValue(null),
       },

@@ -29,6 +29,7 @@ import {
 import { FinanceInvestmentValuationService } from '@consumer-finance/api/investments/finance-investment-valuation.service';
 import { FinanceInvestmentCashFlowService } from '@consumer-finance/api/investments/finance-investment-cash-flow.service';
 import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
+import { lockFinancePreferencesAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 
 type InvestmentWriteRow = {
   currency: string;
@@ -70,17 +71,20 @@ export class FinanceInvestmentService {
 
   async create(profileId: string, input: FinanceInvestmentInputDto) {
     const customType = this.customType(input);
-    const row = await this.prisma.financeInvestment.create({
-      data: {
-        profileId,
-        name: input.name.trim(),
-        description: this.note(input.description),
-        type: input.type,
-        ...customType,
-        currency: input.currency.toUpperCase(),
-        startedAt: new Date(input.startedAt),
-      },
-      select: { id: true },
+    const row = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      return tx.financeInvestment.create({
+        data: {
+          profileId,
+          name: input.name.trim(),
+          description: this.note(input.description),
+          type: input.type,
+          ...customType,
+          currency: input.currency.toUpperCase(),
+          startedAt: new Date(input.startedAt),
+        },
+        select: { id: true },
+      });
     });
     return this.reads.investment(profileId, row.id);
   }
@@ -93,6 +97,7 @@ export class FinanceInvestmentService {
     const startedAt = new Date(input.startedAt);
     const customType = this.customType(input);
     await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       await this.valuationWriter.lock(tx, profileId, id);
       const [existing, firstCashFlow, firstValuation] = await Promise.all([
         tx.financeInvestment.findFirst({
@@ -245,6 +250,7 @@ export class FinanceInvestmentService {
       ? await this.cashFlowWriter.prepare(profileId, investmentId, finalInput)
       : null;
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       await this.valuationWriter.lock(tx, profileId, investmentId);
       const concurrentDuplicate =
         await tx.financeInvestmentValuation.findUnique({
@@ -363,13 +369,18 @@ export class FinanceInvestmentService {
       return this.reads.investment(profileId, investmentId);
     if (investment.status !== 'CLOSED')
       throw new ConflictException('Close the investment before archiving it');
-    await this.prisma.financeInvestment.update({
-      where: { id: investmentId },
-      data: {
-        status: 'ARCHIVED',
-        archivedAt: new Date(),
-        version: { increment: 1 },
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      const changed = await tx.financeInvestment.updateMany({
+        where: { id: investmentId, profileId, status: 'CLOSED' },
+        data: {
+          status: 'ARCHIVED',
+          archivedAt: new Date(),
+          version: { increment: 1 },
+        },
+      });
+      if (changed.count !== 1)
+        throw new ConflictException('Investment changed concurrently');
     });
     return this.reads.investment(profileId, investmentId);
   }

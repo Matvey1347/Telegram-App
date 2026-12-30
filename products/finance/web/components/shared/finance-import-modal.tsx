@@ -9,7 +9,6 @@ import { Button, Modal } from "@consumer-finance/web/components/ui";
 import { useFinanceImport } from "@consumer-finance/web/components/hooks/use-finance-import";
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeSettingsCopy } from "@consumer-finance/web/components/i18n/settings";
-import { FINANCE_REPLACEMENT_PAUSED } from "@consumer-finance/web/components/portability/finance-replacement-pause";
 import { financeImportInstructions } from "@consumer-finance/web/components/shared/finance-import-instructions";
 
 export function FinanceImportModal({
@@ -245,9 +244,7 @@ export function FinanceImportModal({
                       type="button"
                       role="radio"
                       aria-checked={active}
-                      disabled={
-                        importing || (destructive && FINANCE_REPLACEMENT_PAUSED)
-                      }
+                      disabled={importing}
                       onClick={() => {
                         setMode(value);
                         setConfirmed(false);
@@ -268,11 +265,6 @@ export function FinanceImportModal({
                   ? copy.importModeReplaceHelp
                   : copy.importModeAddHelp}
               </p>
-              {FINANCE_REPLACEMENT_PAUSED ? (
-                <p className="mt-2 text-xs leading-5 text-amber-300">
-                  {copy.replacementPaused}
-                </p>
-              ) : null}
             </fieldset>
 
             <label

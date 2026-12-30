@@ -24,7 +24,6 @@ import {
   uploadedFileName,
 } from '@consumer-finance/api/portability/finance-import-upload';
 import { FinanceImportService } from '@consumer-finance/api/portability/finance-import.service';
-import { assertFinanceReplacementAvailable } from '@consumer-finance/api/portability/finance-replacement-pause';
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 
@@ -134,7 +133,6 @@ export class FinanceImportController {
     if (confirmation !== 'ROLLBACK FINANCE IMPORT') {
       throw new BadRequestException('Invalid rollback confirmation');
     }
-    assertFinanceReplacementAvailable();
     return this.imports.rollback(
       request.financeConsumerSession.profileId,
       importId,

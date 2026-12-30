@@ -664,7 +664,9 @@ describe("FinanceCoreService consumer read models", () => {
         upsert: jest.fn().mockResolvedValue({ id: "limit-1" }),
         findMany: jest.fn().mockResolvedValue([stored]),
       },
-      $queryRaw: jest.fn().mockResolvedValue([
+      $transaction: jest.fn((work) => work(prisma)),
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValueOnce([{ locked: true }]).mockResolvedValue([
         {
           categoryId: "food",
           currency: "EUR",

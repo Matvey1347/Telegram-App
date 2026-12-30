@@ -644,37 +644,41 @@ export class FinanceCoreService {
   }
 
   async upsertLimit(profileId: string, dto: UpsertFinanceLimitDto) {
-    const category = await this.prisma.financeCategory.findFirst({
-      where: {
-        id: dto.categoryId,
-        profileId,
-        type: "EXPENSE",
-        archivedAt: null,
-      },
-      select: { id: true },
-    });
-    if (!category) throw new NotFoundException("Expense category not found");
     const amount = new Prisma.Decimal(dto.amount);
     if (!amount.isFinite() || amount.lte(0))
       throw new BadRequestException("Limit amount must be positive");
-    await this.prisma.financeSpendingLimit.upsert({
-      where: {
-        profileId_categoryId_period: {
+    const categoryId = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      const category = await tx.financeCategory.findFirst({
+        where: {
+          id: dto.categoryId,
+          profileId,
+          type: "EXPENSE",
+          archivedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!category) throw new NotFoundException("Expense category not found");
+      await tx.financeSpendingLimit.upsert({
+        where: {
+          profileId_categoryId_period: {
+            profileId,
+            categoryId: category.id,
+            period: "MONTH",
+          },
+        },
+        update: { amount, currency: dto.currency.toUpperCase() },
+        create: {
           profileId,
           categoryId: category.id,
-          period: "MONTH",
+          amount,
+          currency: dto.currency.toUpperCase(),
         },
-      },
-      update: { amount, currency: dto.currency.toUpperCase() },
-      create: {
-        profileId,
-        categoryId: category.id,
-        amount,
-        currency: dto.currency.toUpperCase(),
-      },
-      select: { id: true },
+        select: { id: true },
+      });
+      return category.id;
     });
-    const [limit] = await this.limits(profileId, category.id);
+    const [limit] = await this.limits(profileId, categoryId);
     if (!limit) throw new NotFoundException("Finance limit not found");
     return limit;
   }
@@ -693,16 +697,19 @@ export class FinanceCoreService {
     });
     if (!profile) throw new NotFoundException("Finance profile not found");
     const nextOccurrenceAt = this.nextMonthly(dto.dayOfMonth, profile.timezone);
-    return this.prisma.financeReminder.create({
-      data: {
-        profileId,
-        name: dto.name.trim(),
-        amount: new Prisma.Decimal(dto.amount),
-        currency: dto.currency.toUpperCase(),
-        dayOfMonth: dto.dayOfMonth,
-        reminderOffsetMinutes: dto.reminderOffsetMinutes,
-        nextOccurrenceAt,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      return tx.financeReminder.create({
+        data: {
+          profileId,
+          name: dto.name.trim(),
+          amount: new Prisma.Decimal(dto.amount),
+          currency: dto.currency.toUpperCase(),
+          dayOfMonth: dto.dayOfMonth,
+          reminderOffsetMinutes: dto.reminderOffsetMinutes,
+          nextOccurrenceAt,
+        },
+      });
     });
   }
 
