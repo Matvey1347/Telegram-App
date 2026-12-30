@@ -206,7 +206,7 @@ export type TelegramPostWorkspaceProps = {
   channelTelegramChatId?: string | null;
   channelTimePosts: TelegramChannelTimePost[];
   channelPublishingCapabilities?: {
-    source: { sourceId: string } | null;
+    source: { sourceId: string; sourceType?: "BOT" | "MTPROTO" } | null;
     captionLengthMax: number;
     messageLengthMax: number;
     canPublishInlineButtons: boolean;

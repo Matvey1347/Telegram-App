@@ -84,7 +84,7 @@ it("takes the post from the bot, but not after another answer", async () => {
   press("Get the post from the bot");
   await waitFor(() => expect(api.readPostImport).toHaveBeenCalled(), { timeout: 3_000 });
   await act(async () => come("In time"));
-  press("Send to my bot chat");
+  press("Send to bot");
   await waitFor(() => expect(api.sendPostPreview).toHaveBeenCalledWith(expect.objectContaining({ text: "In time" })));
   await save();
   expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ text: "In time" }));

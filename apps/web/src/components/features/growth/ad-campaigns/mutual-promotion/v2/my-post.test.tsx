@@ -90,7 +90,7 @@ it("asks for no post title, names the post by its first line and keeps the bot b
   const user = userEvent.setup(), spies = show("Old text");
   await user.click(row(1).getByRole("button", { name: /^The partner post/ }));
   expect(screen.queryByText("Post title")).toBeNull();
-  const send = screen.getByRole("button", { name: "Send to my bot chat" }), text = screen.getByText("Post text");
+  const send = screen.getByRole("button", { name: "Send to bot" }), text = screen.getByText("Post text");
   expect(send.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.change(screen.getByPlaceholderText("Post text"), { target: { value: "\nFirst line\nSecond line" } });
   expect(spies.applied().post).toMatchObject({ title: "First line", text: "\nFirst line\nSecond line" });

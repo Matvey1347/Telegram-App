@@ -3,7 +3,10 @@
 import { FileText } from "lucide-react";
 import { useState } from "react";
 import { PostChoice } from "@/components/features/telegram/post-choice/post-choice";
+import { SendPostButton } from "@/components/features/telegram/post-choice/send-post-button";
+import { BotConnectionHint } from "@/components/features/telegram/post-choice/bot-connection-hint";
 import { hasPost, titledPost, type PostSource, type PostValue } from "@/components/features/telegram/post-choice/post-value";
+import { telegramPreviewPlainText } from "@/components/features/telegram/telegram/telegram-post-preview-markup";
 import type { PostChoiceBot } from "@/components/features/telegram/post-choice/use-post-choice-bot";
 import { Button } from "@/components/ui/v2/primitives";
 import { StepAvatar, StepGroup, StepHint, StepIcon, StepRow, StepSwitch } from "@/components/ui/v2/step-parts";
@@ -13,6 +16,7 @@ import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/tel
 import { useI18n } from "@/providers/i18n-provider";
 import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-template";
 import { creativeClient } from "../../ad-sale-client-link";
+import { renderAdSaleBotPreview } from "../../ad-sale-invite-template";
 import type { SalePlacementDraft } from "../../ad-sale-types";
 import { CreativePost } from "./creative-post";
 import { updatePlacement } from "./placement-settings";
@@ -30,6 +34,7 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
   const i18n = useI18n(), { t } = i18n;
   const { placements, setPlacements, postMode, setPostMode, leads } = sale;
   const [opened, setOpened] = useState<string | null>(null);
+  const [uploading, setUploading] = useState<Set<string>>(() => new Set());
   const separate = postMode === "individual", attached = placements.some(item => item.telegramPostId);
   // A post cannot go out in the past: only one that is already in the sale is shown.
   const past = placements.length > 0 && placements.every(item => `${item.date} ${item.time}` <
@@ -40,8 +45,17 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
     const { draft } = value;
     const client = creativeClient(sale.clientLink, sale.selectedAdvertiserId ?? null, items.map(item => item.key), placements.length, sale.advertiserContact);
     const typed = draft && openPostLink(draft)?.typed?.trim();
-    return <PostChoice preview={draft && typed && isPostLink(typed) ? withAllPostLinks(draft, linkAddress(typed)) : undefined} key={owner} owner={owner} bot={bot} sources={leads ? LEAD_SOURCES : SOURCES} value={value} channel={channel ?? {}} workspaceId={workspaceId}
+    const preview = draft && typed && isPostLink(typed) ? withAllPostLinks(draft, linkAddress(typed)) : draft;
+    const mayDiffer = preview && (preview.mediaItems?.length || preview.imageUrls.length) && telegramPreviewPlainText(preview.text).length > 1024;
+    const botDraft = preview && { ...renderAdSaleBotPreview(preview, items[0]?.inviteLinkUrl), openLink: undefined };
+    return <PostChoice preview={preview ?? undefined} key={owner} owner={owner} bot={bot} sources={leads ? LEAD_SOURCES : SOURCES} value={value} channel={channel ?? {}} workspaceId={workspaceId}
       onChange={update => { onEdit(); change(current => linkedPost(update(current), client)); }}
+      onMediaUploading={active => setUploading(current => { const next = new Set(current); if (active) next.add(owner); else next.delete(owner); return next; })}
+      underPreview={preview && hasPost(preview) && <div className="pt-3">
+        {mayDiffer ? <p className="mb-2 text-sm text-amber-600">{t("newSale.previewPremiumCaption")}</p> : null}
+        {bot.connected && botDraft ? <SendPostButton connected draft={botDraft} disabled={uploading.has(owner)} />
+          : bot.connected === false && value.source !== "bot" ? <BotConnectionHint username={bot.username} /> : null}
+      </div>}
       hints={leads ? { creative: t("newSale.postCreativeHint") } : undefined}
       creatives={leads ? <CreativePost workspaceId={workspaceId} draft={draft}
         client={client}

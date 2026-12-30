@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import type { TelegramAdSale } from "@telegram-system/shared";
+import { telegramPostPhotoUrls, type TelegramAdSale } from "@telegram-system/shared";
 import { Button } from "@/components/ui/primitives";
-import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
+import { SendPostButton } from "@/components/features/telegram/post-choice/send-post-button";
+import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
+import { postEditorCopy } from "@/components/features/telegram/telegram/telegram-post-editor-copy";
 import { useDealText } from "../use-deal-text";
 import {
-  PlacementPostComposer,
   type PlacementManagedPostDraft,
 } from "./placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
@@ -39,17 +40,10 @@ export function AdSaleSharedPostEditor({
     buttonRows: source?.buttonRows ?? [],
   }));
   const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [recreating, setRecreating] = useState(false);
   const [error, setError] = useState("");
-  const botFlow = useTelegramSystemBotPostFlow({
-    mode: "single",
-    recoveryKey: `ad-sale-shared-post-${sale.id}`,
-    importContext: "Shared ad sale post",
-    previewDraft: draft,
-    errorCopy: {
-      preview: t("dealCard.shared.botError"),
-    },
-  });
 
   const save = async () => {
     setSaving(true);
@@ -69,27 +63,29 @@ export function AdSaleSharedPostEditor({
 
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <div className="rounded-xl border border-blue-900/60 bg-blue-950/20 p-4">
         <h4 className="font-semibold text-white">{t("dealCard.shared.title")}</h4>
         <p className="mt-1 text-sm text-neutral-400">
           {t("dealCard.shared.hint", { count: sale.placements.length })}
         </p>
       </div>
-      <PlacementPostComposer
+      <Button type="button" variant="secondary" aria-expanded={editing} disabled={uploading} onClick={() => setEditing(!editing)}>
+        {t(editing ? "dealCard.shared.editDone" : "dealCard.shared.edit")}
+      </Button>
+      <TelegramPostDraftEditor
+        stacked
         channelTitle={channelTitle}
         channelPhotoUrl={channelPhotoUrl}
         draft={draft}
-        publishedPosts={[]}
-        postsLoading={false}
-        canCreate
-        autoCreate={false}
-        lockToDraft
-        allowInlineButtonEditing={!hasMtprotoPost}
-        onLoadPublishedPosts={() => undefined}
-        onChange={(next) => {
-          if (next.draft) setDraft(next.draft);
-        }}
+        titleField={editing ? "visible" : "hidden"}
+        parts={{ text: editing, media: editing }}
+        copy={postEditorCopy(t)}
+        textPlaceholder={t("dealCard.post.textPlaceholder")}
+        buttonEditing={hasMtprotoPost ? "disabled" : "enabled"}
+        onMediaUploading={setUploading}
+        onMediaChange={(mediaItems) => setDraft((current) => ({ ...current, mediaItems, imageUrls: telegramPostPhotoUrls(mediaItems) }))}
+        onChange={setDraft}
       />
       {hasMtprotoPost ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-800/60 bg-amber-950/20 px-3 py-2 text-sm text-amber-200">
@@ -120,24 +116,14 @@ export function AdSaleSharedPostEditor({
           </Button>
         </div>
       ) : null}
-      {error || botFlow.error ? <p className="text-sm text-rose-300">{error || botFlow.error}</p> : null}
-      <div className="flex flex-wrap justify-end gap-2 border-t border-neutral-800 pt-4">
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={saving || botFlow.sendStatus === "working" || !hasPlacementPostContent(draft)}
-          onClick={() => void botFlow.send(draft)}
-        >
-          {botFlow.sendStatus === "working"
-            ? t("dealCard.bot.sending")
-            : botFlow.sendStatus === "done"
-              ? t("dealCard.bot.sent")
-              : t("dealCard.shared.send")}
-        </Button>
+      {error ? <p className="text-sm text-rose-300">{error}</p> : null}
+      <div className="flex flex-col gap-2 border-t border-neutral-800 pt-4 sm:flex-row sm:justify-end">
+        <div className="w-full sm:w-auto"><SendPostButton connected draft={draft} disabled={saving || uploading || !hasPlacementPostContent(draft)} /></div>
         <Button
           onClick={() => void save()}
           loading={saving}
-          disabled={!draft.title.trim()}
+          disabled={uploading || !draft.title.trim()}
+          className="w-full sm:w-auto"
         >
           {t("dealCard.shared.save")}
         </Button>

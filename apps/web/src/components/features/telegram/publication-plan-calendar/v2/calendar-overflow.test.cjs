@@ -23,3 +23,33 @@ test('unpaid deals do not widen the page while the week remains scrollable', asy
     assert.deepEqual(result.labels, ['не оплачено', 'не оплачено']);
   } finally { await browser.close(); }
 });
+
+test('a long VP network name stays inside each day card', async () => {
+  const css = readFileSync(`${__dirname}/calendar-views.module.css`, 'utf8');
+  const cardCss = readFileSync(`${__dirname}/calendar-card.module.css`, 'utf8');
+  const browser = await chromium.launch({ executablePath: process.env.QA_CHROMIUM_EXECUTABLE || chromium.executablePath(), headless: true });
+  try {
+    for (const width of [390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const cards = Array.from({ length: 4 }, (_, i) => `<section class="date"><div class="rest"><button class="event" data-kind="VP"><span class="line">Partner</span><span class="facts" data-kind="VP"><span class="who"><span>A</span></span><span class="metrics">VP</span><span class="places" data-vp-network="true" title="Сеть новостей Украины с очень длинным названием"><span>N</span><span class="networkName">Сеть новостей Украины с очень длинным названием</span></span></span></button></div></section>`).join('');
+      await page.setContent(`<!doctype html><style>body{margin:0}button{box-sizing:border-box}${css}${cardCss}</style><div class="scroller"><div class="week">${cards}</div></div>`);
+      const dimensions = await page.evaluate(() => ({
+        pageWidth: document.documentElement.scrollWidth,
+        cards: [...document.querySelectorAll('.event')].map(card => {
+          const box = card.getBoundingClientRect();
+          const name = card.querySelector('.networkName');
+          const label = name.getBoundingClientRect();
+          return { cardRight: box.right, labelRight: label.right, labelWidth: label.width, clipped: name.scrollWidth > name.clientWidth };
+        }),
+      }));
+      assert.equal(dimensions.pageWidth, width);
+      assert.equal(dimensions.cards.length, 4);
+      for (const card of dimensions.cards) {
+        assert.ok(card.labelRight <= card.cardRight, 'network name must not overflow its card');
+        assert.ok(card.labelWidth > 40, 'the name keeps the free width, not an avatar box');
+        assert.ok(card.clipped, 'the long name must be truncated');
+      }
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
