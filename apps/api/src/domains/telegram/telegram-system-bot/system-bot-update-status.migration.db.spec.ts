@@ -34,6 +34,18 @@ integration('System Bot update status migration', () => {
       'utf8',
     );
     await db.query(migration);
+    const pending = await db.query(
+      `SELECT convalidated FROM pg_constraint WHERE conname = 'TelegramSystemBotUpdateLog_status_check' AND conrelid = '"TelegramSystemBotUpdateLog"'::regclass`,
+    );
+    expect(pending.rows).toEqual([{ convalidated: false }]);
+    const validation = readFileSync(
+      join(
+        __dirname,
+        '../../../../prisma/migrations/20261230210001_validate_system_bot_update_status/migration.sql',
+      ),
+      'utf8',
+    );
+    await db.query(validation);
   });
 
   afterAll(async () => {
