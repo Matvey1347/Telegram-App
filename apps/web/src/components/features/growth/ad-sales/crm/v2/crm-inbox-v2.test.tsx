@@ -27,6 +27,7 @@ vi.mock("@/lib/features/growth/crm-inbox-api", () => ({
 }));
 vi.mock("../crm-message-thread", () => ({ CrmMessageThread: () => null }));
 vi.mock("../crm-inbox-conversation", () => ({ CrmInboxConversation: ({ onOpenDetails }: { onOpenDetails: () => void }) => <button onClick={onOpenDetails}>Профиль</button> }));
+vi.mock("../crm-client-links", () => ({ CrmClientLinks: ({ advertiserId }: { advertiserId: string }) => <div>Настройки клиента {advertiserId}</div> }));
 
 const chat = (id: string, title: string) => ({
   id, workspaceId: "workspace-one", contact: { id: `client-${id}`, displayName: title, stage: "LEAD", nextContactAt: null },
@@ -190,6 +191,14 @@ describe("CrmInbox in the v2 design", () => {
     fireEvent.contextMenu(await screen.findByRole("option", { name: /Anna/ }));
     expect(await screen.findByRole("menuitem", { name: "Отметить прочитанным" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Предпросмотр" })).toBeNull();
+  });
+
+  it("opens the selected client's channels and price from the chat menu", async () => {
+    mount();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: /Anna/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Каналы и цена за заявку" }));
+    expect(await screen.findByRole("dialog", { name: /Каналы и цена за заявку/ })).toHaveTextContent("Настройки клиента client-a");
+    expect(new URLSearchParams(window.location.search).has("conversationId")).toBe(false);
   });
 
   it("switches the list with a folder and searches across every status", async () => {

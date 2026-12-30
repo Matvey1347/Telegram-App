@@ -23,6 +23,7 @@ export function useChatLongPress() {
       if (start.current && Math.hypot(event.clientX - start.current.x, event.clientY - start.current.y) > 10) cancel();
     },
     cancel,
+    triggered() { return fired.current; },
     consume() {
       const result = fired.current;
       fired.current = false;

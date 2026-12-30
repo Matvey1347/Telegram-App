@@ -9,10 +9,11 @@ import { ChatShell } from "@/components/chat/chat-shell";
 import { ChatDetailsPanel } from "@/components/chat/chat-details-panel";
 import { useChatDetailsMobile } from "@/components/chat/use-chat-details-mobile";
 import { ConversationList } from "@/components/chat/conversation-list";
-import { CustomSelect, ErrorState, Input, Tooltip } from "@/components/ui/primitives";
+import { CustomSelect, ErrorState, Input, Modal, Tooltip } from "@/components/ui/primitives";
 import Link from "@/components/navigation/link";
 import { CrmDeleteConversationDialog } from "./crm-delete-conversation-dialog";
 import { CrmConversationMenu } from "./crm-conversation-menu";
+import { CrmClientLinks } from "./crm-client-links";
 import { useCrmConversationArchive } from "./use-crm-conversation-archive";
 import { authApi } from "@/lib/api";
 import { authKeys } from "@/lib/query-keys";
@@ -70,6 +71,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   const [status, setStatus] = useState<CrmBoardStatus | undefined>();
   const [tagId, setTagId] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; snapshot: CrmInboxConversationItem; submenu?: "status" } | null>(null);
+  const [channelTarget, setChannelTarget] = useState<{ id: string; name: string } | null>(null);
   const archive = useCrmConversationArchive();
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
   const [deletionNotice, setDeletionNotice] = useState<number | null>(null);
@@ -321,7 +323,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
           const snapshot = items.find((item) => item.id === id);
           if (snapshot) setMenu({ id, ...point, snapshot });
         }} onPreview={setPreviewId} swipeActions={swipeActions} compact dividers
-        selection={{ active: selection.active, selectedIds: selection.ids, onToggle: choose(selection.toggle), onLongPress: choose(selection.longPress) }}
+        selection={{ active: selection.active, selectedIds: selection.ids, onToggle: choose(selection.toggle) }}
         loading={list.isLoading} error={list.isError} onRetry={() => {
           if (list.isFetchNextPageError) void list.fetchNextPage({ cancelRefetch: false });
           else void list.refetch();
@@ -346,7 +348,11 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
       </ChatDetailsPanel> : undefined} />
     {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.manualSalesStatus ?? menuItem.contact?.manualSalesStatus} tags={menuItem.tags} archived={menuItem.state === "ARCHIVED"} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canEditMenu} initialSubmenu={menu.submenu}
       onDelete={canEditMenu && canSendManual ? () => setDeleteTarget({ id: menu.id, title: crmConversationTitle(menuItem) }) : undefined}
+      onChannels={v2 && canEditMenu && menuItem.contact?.id ? () => setChannelTarget({ id: menuItem.contact!.id, name: crmConversationTitle(menuItem) }) : undefined}
       onPreview={v2 ? undefined : () => setPreviewId(menu.id)} point={menu} onDismiss={() => setMenu(null)} />}
+    {channelTarget && <Modal open size="sm" title={`${t("crmDetails.channelsAndPrice")} · ${channelTarget.name}`} onClose={() => setChannelTarget(null)}>
+      <div className="[&>section]:border-0 [&>section]:pt-0"><CrmClientLinks advertiserId={channelTarget.id} canEdit compact /></div>
+    </Modal>}
     {bulkChats && <CrmBulkDeleteDialog chats={bulkChats}
       onClose={() => setBulkChats(null)} onFinished={(confirmed) => {
         if (conversationId && confirmed.includes(conversationId)) { navigated.current = false; detailNavigated.current = false; window.history.replaceState(null, "", keepDesign("/ad-sales/inbox")); }

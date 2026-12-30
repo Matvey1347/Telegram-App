@@ -278,6 +278,7 @@ const common = {
   "crmDetails.status": "Status",
   "crmDetails.tags": "Tags",
   "crmDetails.channels": "Channels",
+  "crmDetails.channelsAndPrice": "Channels and price per lead",
   "crmDetails.noTags": "None",
   "crmDetails.noChannels": "Not added",
   "crmDetails.loading": "Loading…",

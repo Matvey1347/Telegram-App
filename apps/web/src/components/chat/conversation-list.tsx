@@ -46,7 +46,7 @@ export type ConversationSelection = {
   selectedIds: ReadonlySet<string>;
   onToggle: (id: string) => void;
   /** Touch long press on a row while not selecting; replaces the context menu. */
-  onLongPress: (id: string) => void;
+  onLongPress?: (id: string) => void;
 };
 
 /** A bounded DOM window keeps long server-paginated lists cheap to render. */
@@ -254,7 +254,7 @@ export function ConversationList({
                     if (selecting) return;
                     const point = { x: event.clientX, y: event.clientY };
                     longPress.begin(event, () => {
-                      if (selection) {
+                      if (selection?.onLongPress) {
                         setFocusedId(item.id);
                         selection.onLongPress(item.id);
                       } else if (onContextMenu) {
@@ -271,7 +271,7 @@ export function ConversationList({
                     setFocusedId(item.id);
                     if (selecting) selection!.onToggle(item.id); else onSelect(item.id);
                   }}
-                  onContextMenu={onContextMenu && !selecting ? (event) => { event.preventDefault(); if (!longPress.consume()) { setFocusedId(item.id); onContextMenu(item.id, { x: event.clientX, y: event.clientY }); } } : undefined}
+                  onContextMenu={onContextMenu && !selecting ? (event) => { event.preventDefault(); if (!longPress.triggered()) { setFocusedId(item.id); onContextMenu(item.id, { x: event.clientX, y: event.clientY }); } } : undefined}
                   style={{ height: rowHeight }}
                   className={`relative flex w-full min-w-0 select-none items-center gap-3 [-webkit-touch-callout:none] rounded-xl border border-transparent px-3 text-left transition-colors hover:bg-neutral-800/70 ${item.id === selectedId ? "border-blue-400/35 bg-blue-500/20" : ""} ${focusedId === item.id ? "ring-1 ring-inset ring-blue-500/60" : ""} ${dividers && item.id !== selectedId && index < items.length - 1 ? "after:pointer-events-none after:absolute after:inset-s-[61px] after:inset-e-3 after:bottom-0 after:border-b after:border-neutral-700/45" : ""}`}
                 >
