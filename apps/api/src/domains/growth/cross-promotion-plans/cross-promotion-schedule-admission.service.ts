@@ -127,23 +127,44 @@ export class CrossPromotionScheduleAdmissionService {
     } as const;
     const replay = await this.jobs.findReplay(request);
     if (replay) return replay;
-    // Refused as the stream it replaces refuses: a plan that is not a draft,
-    // or one with a post that failed in Telegram and waits for a check.
-    const { dto } = await this.plans.resumeSchedulingContext(userId, id);
-    const steps = crossPromotionScheduleSteps(dto);
-    if (!steps.length) {
-      throw badRequest(
-        'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
-        'This promotion has no posts to schedule',
-      );
+    try {
+      // Refused as the stream it replaces refuses: a plan that is not a draft,
+      // or one with a post that failed in Telegram and waits for a check.
+      const { dto } = await this.plans.resumeSchedulingContext(userId, id);
+      const steps = crossPromotionScheduleSteps(dto);
+      if (!steps.length) {
+        throw badRequest(
+          'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+          'This promotion has no posts to schedule',
+        );
+      }
+      const resumeClaimToken = randomUUID();
+      return await this.jobs.admit({
+        ...request,
+        payload: { resumeClaimToken },
+        subject: { type: SUBJECT, id, title: dto.title },
+        total: steps.length,
+        phase: 'VALIDATING',
+        deadlineAt: this.nearest(steps),
+        prepare: async (db) => {
+          const { count } = await (
+            db as Prisma.TransactionClient
+          ).crossPromotionPlan.updateMany({
+            where: { id, workspaceId, status: 'DRAFT' },
+            data: { claimToken: resumeClaimToken, claimType: null },
+          });
+          if (!count)
+            throw badRequest(
+              'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+              'Only an incomplete promotion can resume',
+            );
+        },
+      });
+    } catch (error) {
+      const raced = await this.jobs.findReplay(request);
+      if (raced) return raced;
+      throw error;
     }
-    return this.jobs.admit({
-      ...request,
-      subject: { type: SUBJECT, id, title: dto.title },
-      total: steps.length,
-      phase: 'VALIDATING',
-      deadlineAt: this.nearest(steps),
-    });
   }
 
   /**
