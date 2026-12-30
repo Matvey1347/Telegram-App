@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CrmBoardStatus, CrmManualSalesStatus, CrmInboxTag, CrmTagSummary } from "@telegram-system/shared";
-import { Archive, ArchiveRestore, Bell, BellOff, CheckCheck, Clock3, Eye, Tag, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Bell, BellOff, CheckCheck, Clock3, Eye, Radio, Tag, Trash2 } from "lucide-react";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
 import { ActionSubmenu } from "@/components/ui/action-submenu";
 import { getCrmChatNotifications, setCrmChatNotifications } from "@/lib/features/growth/crm-inbox-api";
@@ -26,7 +26,7 @@ const muteOptions = [
   { seconds: 2_147_483_647, label: "Forever" },
 ];
 
-export function CrmConversationMenu({ id, contactId, status, effectiveStatus, muteUntil, archived, tags, canEdit, initialSubmenu, onDelete, onPreview, point, onDismiss }: {
+export function CrmConversationMenu({ id, contactId, status, effectiveStatus, muteUntil, archived, tags, canEdit, initialSubmenu, onDelete, onPreview, onChannels, point, onDismiss }: {
   id: string;
   contactId?: string;
   status?: CrmManualSalesStatus | null;
@@ -38,6 +38,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
   tags?: CrmInboxTag[];
   /** Classic only: the new design has no preview. */
   onPreview?: () => void;
+  onChannels?: () => void;
   onDelete?: () => void;
   point: { x: number; y: number };
   onDismiss: () => void;
@@ -107,6 +108,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
         {canEdit && <ActionMenuItem icon={archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
           disabled={archive.isPending} onClick={() => archive.mutate({ id, archived: Boolean(archived) }, { onSuccess: onDismiss })}>{archived ? tx("Unarchive") : tx("Archive chat")}</ActionMenuItem>}
         {canEdit && <>
+          {onChannels && <ActionMenuItem icon={<Radio size={16} />} onClick={() => { onDismiss(); onChannels(); }}>{t("crmDetails.channelsAndPrice")}</ActionMenuItem>}
           <ActionSubmenu label={tx("Assign tags")} icon={<Tag size={16} />} open={submenu === "tags"} onOpenChange={(open) => setSubmenu(open ? "tags" : null)}>
             <div className="px-2 py-1">{!contactId ? <CrmContactTagsEditor contact={{ id, tags: dialogTags }} conversationId={id} canEdit inline />
               : contact.isError ? <p role="alert" className="py-2 text-xs text-neutral-400">{tx("Tags are unavailable")}</p>

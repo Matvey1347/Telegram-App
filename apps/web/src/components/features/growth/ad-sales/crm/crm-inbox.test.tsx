@@ -384,16 +384,16 @@ describe("CrmInbox", () => {
       for (const name of ["Status", "Tag", "Archive"]) expect(screen.queryByRole("button", { name })).toBeNull();
     });
 
-    it("enters on a touch long press with that chat checked and a haptic tick", async () => {
+    it("opens the actions menu on a touch long press without selecting or opening the chat", async () => {
       two();
-      const vibrate = vi.fn(() => true);
-      Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
       renderInbox(null, null);
       const row = await screen.findByRole("option", { name: /Second chat/ });
       fireEvent(row, Object.assign(new Event("pointerdown", { bubbles: true }), { pointerType: "touch", isPrimary: true, clientX: 4, clientY: 4 }));
-      await waitFor(() => expect(screen.getByRole("checkbox", { name: /Second chat/ })).toHaveAttribute("aria-checked", "true"), { timeout: 1500 });
-      expect(screen.getByRole("checkbox", { name: /First chat/ })).toHaveAttribute("aria-checked", "false");
-      expect(vibrate).toHaveBeenCalledWith(10);
+      await waitFor(() => expect(screen.getByText("Mark as read")).toBeInTheDocument(), { timeout: 1500 });
+      fireEvent.pointerUp(row);
+      fireEvent.click(row);
+      expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+      expect(window.history.pushState).not.toHaveBeenCalled();
     });
 
     it("deletes every selected chat through the API, keeps going after a failure and reports it", async () => {

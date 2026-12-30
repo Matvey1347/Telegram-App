@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CLIENT_CHANNEL_NAME_REQUIRED, CLIENT_CHANNEL_TAKEN, CLIENT_INVITE_LINK_EXPIRED, CLIENT_LINK_USED } from "@telegram-system/shared";
 import en from "@/i18n/locales/en/crm-clients";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 
 export type LinkTextKey = Extract<
   keyof typeof en,
@@ -45,7 +46,7 @@ export const failureOf = (error: unknown) => (error as Failure | null)?.response
 export const nameNeeded = (error: unknown) => failureOf(error)?.data?.code === CLIENT_CHANNEL_NAME_REQUIRED;
 
 /** One change of the client's channels or links; both lists are read again after it. */
-export function useClientChange(advertiserId: string) {
+export function useClientChange(advertiserId: string, affectsChannels = false) {
   const queryClient = useQueryClient();
   const change = useMutation({
     mutationFn: (run: () => Promise<unknown>) => run(),
@@ -54,6 +55,7 @@ export function useClientChange(advertiserId: string) {
         queryClient.invalidateQueries({ queryKey: clientLinksKey(advertiserId) }),
         queryClient.invalidateQueries({ queryKey: clientChannelsKey(advertiserId) }),
         queryClient.invalidateQueries({ queryKey: clientLeadPriceKey(advertiserId) }),
+        ...(affectsChannels ? [queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() })] : []),
       ]),
   });
   return { ...change, errorKey: linkErrorKey(change.error) };

@@ -12,6 +12,7 @@ import { Button, IconButton, Input } from "@/components/ui/primitives";
 import { StepAvatar, StepField } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { ClientChannelPrice } from "./crm-client-channel-price";
 import { AddLinkForm, LinkError, LinkRow, LinkUsage } from "./crm-client-link-row";
 import { clientChannelsKey, clientLinksKey, linkErrorKey, nameNeeded, useClientChange, useLinkText } from "./crm-client-link-text";
@@ -43,6 +44,7 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
       void client.invalidateQueries({ queryKey: [...key, true] });
       void client.invalidateQueries({ queryKey: [...key, "pages"] });
       void client.invalidateQueries({ queryKey: clientLinksKey(advertiserId) });
+      void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() });
       drafts.clearCurrentDraft();
       setOpen(false);
     },
@@ -100,7 +102,7 @@ export function ClientChannelCard({ channel, page, canEdit, archived }: {
 }) {
   const { t, count, compactCount } = useLinkText();
   const { id, advertiserId } = channel;
-  const change = useClientChange(advertiserId);
+  const change = useClientChange(advertiserId, true);
   const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);

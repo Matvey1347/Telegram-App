@@ -7,7 +7,7 @@ import { useUiText } from "@/i18n/ui-text";
 
 export type CrmInboxFolder = { key: string; label: string; count?: number; Icon: LucideIcon; iconClass?: string };
 
-/** The status holding chats nobody has sorted yet; the list calls it "All". */
+/** Persisted sentinel for the All folder, retained for saved inbox views. */
 export const CRM_UNSORTED_STATUS = "UNCLASSIFIED";
 
 /**
@@ -15,7 +15,7 @@ export const CRM_UNSORTED_STATUS = "UNCLASSIFIED";
  * counts, so a status added there shows up without a change here. «Заливы» waits
  * for them: an API that does not count it refuses it as a filter.
  */
-export function crmInboxFolders(allLabel: string, counts?: Record<string, number>): CrmInboxFolder[] {
+export function crmInboxFolders(allLabel: string, counts?: Record<string, number>, total?: number): CrmInboxFolder[] {
   const known = crmStatusColumns.filter(({ key }) => key !== CRM_UNSORTED_STATUS && (counts ? key in counts : key !== "LEADS"));
   const extra = Object.keys(counts ?? {}).filter((key) =>
     key !== CRM_UNSORTED_STATUS &&
@@ -27,7 +27,7 @@ export function crmInboxFolders(allLabel: string, counts?: Record<string, number
     ...known.map(({ key, label, Icon, iconClass }) => ({ key, label, Icon, iconClass })),
     // An older API still keeps these chats in a separate VIP folder.
     ...extra.map((key) => ({ key, label: key, Icon: key === "VIP" ? Star : Folder })),
-  ].map((folder) => ({ ...folder, count: counts?.[folder.key] }));
+  ].map((folder) => ({ ...folder, count: folder.key === CRM_UNSORTED_STATUS ? total ?? counts?.[folder.key] : counts?.[folder.key] }));
 }
 
 /** v2: a narrow column beside the list on a wide screen, one scrolling row above it on a phone. */
