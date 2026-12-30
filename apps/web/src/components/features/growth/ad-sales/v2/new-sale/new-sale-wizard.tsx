@@ -102,7 +102,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const draftKey = sale.currentDraft.checkoutKey;
   const sentContact = attempt.sentContact(draftIds, draftKey, workspaceId), locked = sending || sentContact !== undefined;
   const search = useClientSearch({ sale, onSearch: props.onSearchAdvertisers, originTouchedRef, enabled: open && !sale.pendingDrafts.length, initial: props.initialAdvertiser,
-    frozen: sending || sentContact === sale.advertiserContact });
+    frozen: sending || sentContact === sale.advertiserContact, skipSearch: sale.leads });
   const suggests = open && !sale.externalSale && !sale.pendingDrafts.length;
   const clientChannels = useQuery({
     queryKey: [...clientChannelsKey(sale.selectedAdvertiserId ?? ""), false],
@@ -281,7 +281,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     step("who", <>
       {stored.length > 0 && !savedDraftId && <StepRow avatar={<StepIcon Icon={FileClock} />} title={t("newSale.savedDrafts", { count: stored.length })}
         onClick={() => { setViewingSaved(true); sale.showDraftPicker(); }} />}
-      <WhoStep sale={sale} search={search} originTouchedRef={originTouchedRef} onEdit={onEdit}
+      <WhoStep timezone={timezone} workspaceId={workspaceId ?? selectedWorkspace()} sale={sale} search={search} originTouchedRef={originTouchedRef} onEdit={onEdit}
         onSeller={id => { const self = id === SELF_MEMBER; setSellerChosen(!self); onEdit(); setAssignedMemberId(self ? "" : id); }} />
     </>),
     ...(sale.externalSale ? [step("owner", <StepField label={t("newSale.owner")} invalid={!sale.externalChannelOwner.trim()}>

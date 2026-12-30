@@ -1,6 +1,21 @@
 import type en from "@/i18n/locales/en/new-sale";
 
 const newSale = {
+  "newSale.rotation.day.one": "{count} день",
+  "newSale.rotation.day.few": "{count} дня",
+  "newSale.rotation.day.other": "{count} дней",
+  "newSale.rotation.title": "Клиенты на заливах",
+  "newSale.rotation.recommended": "Лучше поставить сейчас",
+  "newSale.rotation.never": "Ещё не ставили",
+  "newSale.rotation.used": "Ставили {days} назад · {date}",
+  "newSale.rotation.planned": "Запланирован на {date}",
+  "newSale.rotation.more": "Ещё {count}",
+  "newSale.rotation.less": "Свернуть",
+  "newSale.rotation.unconfigured": "Не настроено",
+  "newSale.rotation.noChannel": "Нет канала",
+  "newSale.rotation.noPrice": "Нет цены за заявку",
+  "newSale.rotation.empty": "Клиенты не найдены",
+  "newSale.rotation.error": "Не удалось загрузить клиентов",
   "newSale.title": "Продажа рекламы",
   "newSale.dealType": "Тип сделки",
   "newSale.regular": "Обычная",
