@@ -54,6 +54,8 @@ import { DEFAULT_TELEGRAM_AI_POSTING_SEARCH_PERCENT, telegramAiPostingImageSourc
 import type { TelegramChannelSelectOption } from "@/lib/api-types/telegram/telegram-channels";
 import { useUiText } from "@/i18n/ui-text";
 
+const BOT_PREVIEW_MESSAGE_LIMIT = 4_096;
+
 type Config = {
   language: string;
   topic: string;
@@ -177,14 +179,16 @@ export function AiPostingPage({
   viewNavigation,
   channelId,
   channelTitle: selectedChannelTitle,
-  captionLengthMax,
-  messageLengthMax,
+  publishingCapabilities,
 }: {
   viewNavigation?: ReactNode;
   channelId: string;
   channelTitle: string;
-  captionLengthMax?: number;
-  messageLengthMax?: number;
+  publishingCapabilities?: {
+    source: { sourceType?: "BOT" | "MTPROTO" } | null;
+    captionLengthMax: number;
+    messageLengthMax: number;
+  } | null;
 }) {
   const tx = useUiText();
   const client = useQueryClient();
@@ -323,6 +327,11 @@ export function AiPostingPage({
     Boolean(settings.data) &&
     !isAiPostingConfigDirty(effectiveConfig, settings.data?.configuration) &&
     !save.isPending;
+  const previewsViaBot = settings.data?.configuration.autopilotScheduleViaBot === true ||
+    publishingCapabilities?.source?.sourceType === "BOT";
+  const previewLimits = previewsViaBot
+    ? { captionLengthMax: BOT_PREVIEW_MESSAGE_LIMIT, messageLengthMax: BOT_PREVIEW_MESSAGE_LIMIT }
+    : publishingCapabilities;
   const section = "space-y-4 bg-neutral-900/60";
   return (
     <div className="@container min-w-0 space-y-4">
@@ -360,8 +369,8 @@ export function AiPostingPage({
                 key={channelId}
                 channelId={channelId}
                 channelTitle={channelTitle}
-                captionLengthMax={captionLengthMax}
-                messageLengthMax={messageLengthMax}
+                captionLengthMax={previewLimits?.captionLengthMax}
+                messageLengthMax={previewLimits?.messageLengthMax}
                 channelPhotoUrl={settings.data?.channel?.photoUrl ?? cachedChannelPhotoUrl}
                 watermarkPreview={{
                   enabled: config.useChannelAvatarInMedia,
