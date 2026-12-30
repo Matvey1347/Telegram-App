@@ -16,6 +16,7 @@ import {
 } from "@consumer-finance/web/components/ui";
 import { consumerFinanceInsightsApi } from "@consumer-finance/web/lib/api/consumer-finance-insights-api";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
+import { financeSaveErrorText } from "@consumer-finance/web/lib/api/finance-import-error";
 import { consumerFinancePlanningApi } from "@consumer-finance/web/lib/api/consumer-finance-planning-api";
 import { formatMoney } from "@consumer-finance/web/lib/formatters/consumer-finance-money";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
@@ -86,7 +87,7 @@ export function FinanceBudget({
       setEditorOpen(false);
       pushToast(t.savedToast, "success");
     },
-    onError: () => pushToast(t.budgetSaveError, "error"),
+    onError: (error) => pushToast(financeSaveErrorText(error, locale, t.budgetSaveError), "error"),
   });
   const remove = useMutation({
     mutationFn: (id: string) =>

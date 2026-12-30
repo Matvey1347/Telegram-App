@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import { CurrencyConversionService } from '@api/common/currency-conversion.service';
 import { PrismaService } from '@api/prisma/prisma.service';
 import { financeAnalyticsDateRange } from '@consumer-finance/api/ledger/finance-history-date-range';
+import { lockFinancePreferencesAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 import { financeLimitView } from '@consumer-finance/api/planning/finance-limit-view';
 
 type LimitSpendRow = {
@@ -125,8 +126,9 @@ export class FinanceLimitService {
   }
 
   async delete(profileId: string, id: string) {
-    const result = await this.prisma.financeSpendingLimit.deleteMany({
-      where: { id, profileId },
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      return tx.financeSpendingLimit.deleteMany({ where: { id, profileId } });
     });
     if (!result.count) throw new NotFoundException('Finance limit not found');
     return { deleted: true as const };

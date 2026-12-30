@@ -285,6 +285,8 @@ export type ConsumerFinanceImportInvestment = RefRow & {
   name: string;
   description?: string | null;
   type: ConsumerFinanceInvestmentType;
+  customTypeName?: string | null;
+  customTypeEmoji?: string | null;
   currency: string;
   status?: ConsumerFinanceInvestmentStatus;
   startedAt: string;

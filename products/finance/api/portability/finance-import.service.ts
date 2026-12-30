@@ -50,6 +50,7 @@ async function captureFinanceRollback(
   tx: Prisma.TransactionClient,
   profileId: string,
   protectsCurrentDebtHistory: boolean,
+  replacesData = false,
 ) {
   const document = await financeDataSnapshot(tx, profileId);
   const hasSettlementHistory =
@@ -60,7 +61,8 @@ async function captureFinanceRollback(
       'Replacing debt settlement history requires a version 2 import or a history-aware rollback snapshot',
     );
   }
-  if (document.version === 2) {
+  // Replacing deletes the current data, so its backup has to be restorable first.
+  if (document.version === 2 || replacesData) {
     try {
       validateFinanceImportDocument(document, { allowHistoricalAmountMismatch: true });
     } catch (cause) {
@@ -171,6 +173,7 @@ export class FinanceImportService {
           tx,
           profileId,
           document.mode === 'ADD' || document.version === 2,
+          document.mode === 'REPLACE',
         );
         return writeFinanceImport({
           tx,

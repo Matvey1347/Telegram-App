@@ -28,6 +28,7 @@ describe('FinanceInvestmentValuationService', () => {
     };
     const tx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
       financeInvestmentCashFlow: { groupBy: jest.fn().mockResolvedValue([]) },
       financeTransaction: { groupBy: jest.fn().mockResolvedValue([]) },
       financeInvestmentValuation: {
@@ -101,6 +102,7 @@ describe('FinanceInvestmentValuationService', () => {
     const corrected = valuation('correction', 95, currentDate);
     const tx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
       financeInvestmentCashFlow: { groupBy: jest.fn().mockResolvedValue([]) },
       financeTransaction: { groupBy: jest.fn().mockResolvedValue([]) },
       financeInvestmentValuation: {

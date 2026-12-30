@@ -20,6 +20,7 @@ import {
   financeInvestmentValuationSelect,
   financeInvestmentValuationView,
 } from '@consumer-finance/api/investments/finance-investment-view';
+import { lockFinancePreferencesAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 
 @Injectable()
 export class FinanceInvestmentValuationService {
@@ -90,6 +91,7 @@ export class FinanceInvestmentValuationService {
       },
     );
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       await this.lock(tx, profileId, investmentId);
       const lockedInvestment = await tx.financeInvestment.findFirst({
         where: { id: investmentId, profileId, status: 'ACTIVE' },

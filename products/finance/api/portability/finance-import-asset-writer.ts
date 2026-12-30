@@ -214,6 +214,8 @@ export async function writeFinanceAssetImport(input: {
         name: row.name.trim(),
         description: row.description?.trim() || null,
         type: row.type,
+        customTypeName: row.customTypeName?.trim() || null,
+        customTypeEmoji: row.customTypeEmoji?.trim() || null,
         currency: row.currency,
         status: row.status ?? 'ACTIVE',
         startedAt: new Date(row.startedAt),

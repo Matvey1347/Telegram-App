@@ -249,7 +249,7 @@ describe("FinanceInvestmentDetailScreen histories", () => {
 
   it("reuses the valuation idempotency key when a failed submit is retried", async () => {
     api.addValuation
-      .mockRejectedValueOnce(new Error("temporary"))
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } } })
       .mockResolvedValueOnce({
         investment,
         valuation,
@@ -278,7 +278,7 @@ describe("FinanceInvestmentDetailScreen histories", () => {
     fireEvent.change(amount!, { target: { value: "12" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Valuation" }));
     expect(
-      await screen.findByText("The investment action could not be completed."),
+      await screen.findByText("Import is in progress. Please try again in a minute."),
     ).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Valuation" }));
     await waitFor(() => expect(api.addValuation).toHaveBeenCalledTimes(2));

@@ -137,6 +137,8 @@ export const sectionFields: Record<ImportSection, readonly string[]> = {
     'name',
     'description',
     'type',
+    'customTypeName',
+    'customTypeEmoji',
     'currency',
     'status',
     'startedAt',

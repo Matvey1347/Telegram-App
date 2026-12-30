@@ -265,6 +265,8 @@ export async function financeDataSnapshot(
         name: row.name,
         description: row.description,
         type: row.type,
+        customTypeName: row.customTypeName,
+        customTypeEmoji: row.customTypeEmoji,
         currency: row.currency,
         status: row.status,
         startedAt: row.startedAt.toISOString(),

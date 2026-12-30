@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { FinanceCoreService } from '@consumer-finance/api/catalog/finance-core.service';
+import { FinanceInvestmentCashFlowService } from '@consumer-finance/api/investments/finance-investment-cash-flow.service';
+import { FinanceInvestmentService } from '@consumer-finance/api/investments/finance-investment.service';
+import { FinanceInvestmentValuationService } from '@consumer-finance/api/investments/finance-investment-valuation.service';
 import { FinanceSavingsGoalService } from '@consumer-finance/api/savings/finance-savings-goal.service';
 import { FinanceSavingsService } from '@consumer-finance/api/savings/finance-savings.service';
 import { FinanceSavingsAllocationService } from '@consumer-finance/api/savings/finance-savings-allocation.service';
@@ -92,6 +95,51 @@ const inProgress = expect.objectContaining({
     await service.reallocate(profileId, { ...base, fromGoalId: first.id, toGoalId: second.id, idempotencyKey: 'reallocate' });
     await service.release(profileId, first.id, { ...base, idempotencyKey: 'release' });
     expect(await db.financeSavingsMovement.count({ where: { profileId } })).toBe(4);
+  });
+
+  it('rejects investment, budget and reminder writes during import and permits retry', async () => {
+    const category = await db.financeCategory.create({ data: { profileId, name: 'Food', type: 'EXPENSE' } });
+    const investmentData = { profileId, name: 'Fund', type: 'OTHER' as const, currency: 'USD', startedAt: new Date('2026-01-01T00:00:00Z') };
+    const active = await db.financeInvestment.create({ data: investmentData });
+    const closed = await db.financeInvestment.create({ data: { ...investmentData, status: 'CLOSED', closedAt: new Date('2026-01-02T00:00:00Z') } });
+    const reads = { investment: jest.fn().mockResolvedValue({}) };
+    const valuations = new FinanceInvestmentValuationService(db as never, ledger(), reads as never);
+    const flows = new FinanceInvestmentCashFlowService(db as never, ledger(), reads as never, valuations);
+    const investments = new FinanceInvestmentService(db as never, ledger(), reads as never, valuations, flows);
+    const core = new FinanceCoreService(db as never);
+    const limit = await core.upsertLimit(profileId, { categoryId: category.id, amount: '10', currency: 'USD' });
+    const at = '2026-01-03T00:00:00.000Z';
+    const input = { name: 'Changed', type: 'OTHER' as const, currency: 'USD', startedAt: '2026-01-01T00:00:00.000Z' };
+    const writes: Array<() => Promise<unknown>> = [
+      () => investments.create(profileId, input),
+      () => investments.update(profileId, active.id, input),
+      () => investments.recordCashFlow(profileId, active.id, { kind: 'CONTRIBUTION', accountId, amount: '5', occurredAt: at, idempotencyKey: 'flow' }),
+      () => investments.recordValuation(profileId, active.id, { value: '6', valuedAt: at, idempotencyKey: 'value' }),
+      () => investments.close(profileId, active.id, { closedAt: at, idempotencyKey: 'close' }),
+      () => investments.archive(profileId, closed.id),
+      () => core.upsertLimit(profileId, { categoryId: category.id, amount: '20', currency: 'USD' }),
+      () => core.deleteLimit(profileId, limit.id),
+      () => core.createReminder(profileId, { name: 'Rent', amount: '5', currency: 'USD', dayOfMonth: 1, reminderOffsetMinutes: 0 }),
+    ];
+    const state = () => Promise.all([
+      db.financeInvestment.findMany({ where: { profileId }, orderBy: { id: 'asc' } }),
+      db.financeInvestmentCashFlow.count({ where: { profileId } }),
+      db.financeInvestmentValuation.count({ where: { profileId } }),
+      db.financeSpendingLimit.findMany({ where: { profileId } }),
+      db.financeReminder.count({ where: { profileId } }),
+    ]);
+    const before = await state();
+    const release = await holdLock(lockFinanceImport);
+    try {
+      const outcomes: unknown[] = [];
+      for (const write of writes) outcomes.push(await write().then(() => 'written', (error: unknown) => error));
+      expect(outcomes).toEqual(writes.map(() => inProgress));
+      expect(await state()).toEqual(before);
+    } finally { await release(); }
+    for (const write of writes) await write();
+    expect(await db.financeInvestment.count({ where: { profileId, status: 'ARCHIVED' } })).toBe(1);
+    expect(await db.financeSpendingLimit.count({ where: { profileId } })).toBe(0);
+    expect(await db.financeReminder.count({ where: { profileId } })).toBe(1);
   });
 
   it('rejects savings goal changes during import and permits retry', async () => {

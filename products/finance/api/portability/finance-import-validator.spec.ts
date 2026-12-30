@@ -461,7 +461,7 @@ describe('validateFinanceImportDocument', () => {
     expect(errorPath(savings).path).toBe('data.savingsMovements[0].amount');
   });
 
-  it('validates linked savings movements in time order', () => {
+  it('accepts a release dated before its allocation, but not more than was saved', () => {
     const document = completeDocument();
     document.data.savingsGoals![0].initialAmount = '50';
     document.data.savingsMovements = [
@@ -482,11 +482,10 @@ describe('validateFinanceImportDocument', () => {
         occurredAt: '2026-09-08T11:00:00.000Z',
       },
     ];
-
-    expect(errorPath(document).path).toBe('data.savingsMovements[1].amount');
-
-    document.data.savingsMovements[0].occurredAt = '2026-09-07T11:00:00.000Z';
     expect(validateFinanceImportDocument(document)).toBe(document);
+
+    document.data.savingsMovements[1].amount = '100.01';
+    expect(errorPath(document).path).toBe('data.savingsMovements[1].amount');
   });
 });
 

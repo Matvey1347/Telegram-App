@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
-import { assertFinanceReplacementAvailable } from '@consumer-finance/api/portability/finance-replacement-pause';
 
 const REPLACEMENT_COMMAND = /^[\da-f-]{36}:[\da-f]{64}$/u;
 
@@ -38,14 +37,6 @@ export function readFinanceImportUpload(
       throw new BadRequestException('Import document must be an object');
     }
     document = { ...document, mode: requestedMode };
-  }
-  if (
-    document !== null &&
-    typeof document === 'object' &&
-    'mode' in document &&
-    document.mode === 'REPLACE'
-  ) {
-    assertFinanceReplacementAvailable();
   }
   const replacingV2 =
     document !== null &&
