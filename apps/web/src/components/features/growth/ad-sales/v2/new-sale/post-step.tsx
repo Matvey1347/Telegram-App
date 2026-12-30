@@ -34,6 +34,7 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
   const i18n = useI18n(), { t } = i18n;
   const { placements, setPlacements, postMode, setPostMode, leads } = sale;
   const [opened, setOpened] = useState<string | null>(null);
+  const [uploading, setUploading] = useState<Set<string>>(() => new Set());
   const separate = postMode === "individual", attached = placements.some(item => item.telegramPostId);
   // A post cannot go out in the past: only one that is already in the sale is shown.
   const past = placements.length > 0 && placements.every(item => `${item.date} ${item.time}` <
@@ -49,9 +50,10 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
     const botDraft = preview && { ...renderAdSaleBotPreview(preview, items[0]?.inviteLinkUrl), openLink: undefined };
     return <PostChoice preview={preview ?? undefined} key={owner} owner={owner} bot={bot} sources={leads ? LEAD_SOURCES : SOURCES} value={value} channel={channel ?? {}} workspaceId={workspaceId}
       onChange={update => { onEdit(); change(current => linkedPost(update(current), client)); }}
+      onMediaUploading={active => setUploading(current => { const next = new Set(current); if (active) next.add(owner); else next.delete(owner); return next; })}
       underPreview={preview && hasPost(preview) && <div className="pt-3">
         {mayDiffer ? <p className="mb-2 text-sm text-amber-600">{t("newSale.previewPremiumCaption")}</p> : null}
-        {bot.connected && botDraft ? <SendPostButton connected draft={botDraft} />
+        {bot.connected && botDraft ? <SendPostButton connected draft={botDraft} disabled={uploading.has(owner)} />
           : bot.connected === false && value.source !== "bot" ? <BotConnectionHint username={bot.username} /> : null}
       </div>}
       hints={leads ? { creative: t("newSale.postCreativeHint") } : undefined}

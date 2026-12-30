@@ -18,6 +18,8 @@ const flows = vi.hoisted(() => ({ take: vi.fn(), cancel: vi.fn(), save: vi.fn(),
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/components/features/telegram/telegram/telegram-text-editor", () => ({ TelegramTextEditor: ({ value, onChange }: { value: string; onChange: (text: string) => void }) =>
   <textarea aria-label="Text" value={value} onChange={event => onChange(event.target.value)} /> }));
+vi.mock("@/components/features/telegram/telegram/telegram-post-media-upload", () => ({ TelegramPostMediaUpload: ({ onUploadingChange }: { onUploadingChange?: (active: boolean) => void }) =>
+  <><button onClick={() => onUploadingChange?.(true)}>Start upload</button><button onClick={() => onUploadingChange?.(false)}>Finish upload</button></> }));
 const creatives = [
   { id: "cr1", title: "Best one", text: "Join t.me/+old now", imageUrls: [], buttonRows: [[{ text: "Go", url: "https://t.me/+old" }]] },
   { id: "cr2", title: "Second one", text: "Second https://t.me/+second", imageUrls: [], buttonRows: [] },
@@ -69,6 +71,14 @@ it("warns when a long media caption may appear differently in the bot", () => {
   const post = { ...written("a".repeat(1025)), imageUrls: ["https://cdn.test/photo.jpg"] };
   renderWithI18n(<Step items={[{ ...placement("c1", null), managedPostDraft: post }]} />);
   expect(screen.getByText(/premium.*caption/i)).toBeVisible();
+});
+it("does not send an incomplete post while its media is uploading", () => {
+  renderWithI18n(<Step items={[placement("c1", "Post")]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Edit media" }));
+  fireEvent.click(screen.getByRole("button", { name: "Start upload" }));
+  expect(screen.getByRole("button", { name: "Send to bot" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Finish upload" }));
+  expect(screen.getByRole("button", { name: "Send to bot" })).toBeEnabled();
 });
 beforeEach(() => { flows.list.mockResolvedValue([{ id: "link-1", url: "t.me/+paid", channelId: "ch", channelName: "Client", channelPhotoUrl: "data:image/webp;base64,AA==", lastUsedAt: "2026-12-10T12:00:00Z" }, { id: "link-2", url: "t.me/+other", channelName: "Other" }]); vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); });
 it("offers an ordinary sale everything but the saved creatives, and one post for all the placements", () => {
