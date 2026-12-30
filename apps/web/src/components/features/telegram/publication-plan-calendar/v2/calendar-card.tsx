@@ -35,7 +35,7 @@ function Places({ channels, networks, vp }: { channels: Channel[]; networks: Tel
   const network = matchingNetwork(channels, networks);
   const extra = channels.length > 4 ? channels.length - 3 : 0;
   return <span className={s.places} data-vp-network={Boolean(vp && network)} title={network ? network.name : channels.map(c => channelName(c.title)).join(", ")}>
-    {network ? <><IconAvatar icon={network.iconPresentation} label={network.name} size={vp ? "sm" : "xs"} plain bordered={false}/>{network.name}</> : <>
+    {network ? <><IconAvatar icon={network.iconPresentation} label={network.name} size={vp ? "sm" : "xs"} plain bordered={false}/><span className={s.networkName}>{network.name}</span></> : <>
       {channels.slice(0, extra ? 3 : 4).map(c => <Avatar key={c.id} channel={c}/>)}{extra > 0 && "+" + extra}</>}
   </span>;
 }

@@ -1942,6 +1942,7 @@ model TelegramAiPostingSettings {
   draftExpirationDays  Int             @default(30)
   postsPerDay          Int             @default(4)
   targetReadyDrafts    Int             @default(50)
+  /// @deprecated Legacy stored value; autopilot uses configuration.autopilotStockTarget. Retained for compatibility.
   maxReadyDrafts       Int             @default(100)
   targetCoverageDays   Int             @default(14)
   criticalCoverageDays Int             @default(7)

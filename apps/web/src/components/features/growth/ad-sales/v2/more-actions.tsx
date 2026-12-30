@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, Send, Trash2 } from "lucide-react";
+import { BarChart3, Pencil, Send, Trash2 } from "lucide-react";
 import Link from "@/components/navigation/link";
 import { useState } from "react";
 import { StepFold, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
@@ -15,7 +15,7 @@ import { AskWindow } from "./ask-window";
 import { canCancelPlacement } from "./placement-stage";
 
 /** «Ещё действия»: what is needed rarely, one row each; what cannot be undone is red and asks first. */
-export function MoreActions({ overview, canEdit }: { overview: DealOverviewProps; canEdit: boolean }) {
+export function MoreActions({ overview, canEdit, onEdit }: { overview: DealOverviewProps; canEdit: boolean; onEdit?: () => void }) {
   const { t } = useDealText();
   const { sale, saving, onDeleteSale } = overview;
   const [asking, setAsking] = useState<"publications" | "deal" | null>(null);
@@ -26,6 +26,7 @@ export function MoreActions({ overview, canEdit }: { overview: DealOverviewProps
   const danger = (title: string) => <span className="text-rose-300">{title}</span>;
   if (!canEdit && !onDeleteSale && !sale.placements.length) return null;
   return <StepFold title={t("dealCard.more.title")}>
+    {canEdit && onEdit && <StepRow avatar={<StepIcon Icon={Pencil} />} title={t("dealCard.more.edit")} onClick={onEdit} />}
     {canEdit && !sale.externalChannelOwner && operator && <AdSaleDealPlacementActions key={sale.id} sale={sale}
       productsByChannelId={overview.productsByChannelId} saving={saving} onApplyAll={overview.onApplyAll} drafts={overview.drafts}
       onSharedPost={overview.onSharedPost} onOperatorAction={overview.onAction} />}

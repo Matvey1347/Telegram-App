@@ -402,6 +402,8 @@ describe("v2 deal: rights", () => {
     render(card(deal, { onPayLeads: vi.fn(), onDeleteSale: vi.fn() }));
     expect(screen.getByRole("region", { name: "Payment" })).toHaveTextContent("10 USD");
     expect(names()).toEqual(["Close"]);
+    fireEvent.click(screen.getByText("More actions"));
+    expect(screen.queryByRole("button", { name: "Edit deal" })).toBeNull();
     expect(screen.getByRole("link", { name: /campaign/i })).toBeInTheDocument();
   });
 
@@ -464,6 +466,52 @@ describe("v2 deal: money in two currencies", () => {
 });
 
 describe("v2 deal: more actions", () => {
+  it("offers only applicable sections for a deal without placements", () => {
+    render(card({ ...deal, externalChannelOwner: "Owner", placements: [] } as TelegramAdSale));
+    fireEvent.click(screen.getByText("More actions"));
+    fireEvent.click(button("Edit deal"));
+    expect(button("Client")).toBeVisible();
+    expect(button("Payment")).toBeVisible();
+    for (const section of ["Where", "When", "Post"]) expect(screen.queryByRole("button", { name: section })).toBeNull();
+  });
+
+  it("shows save controls after returning to the editor with changes", async () => {
+    render(card());
+    fireEvent.click(screen.getByText("More actions"));
+    fireEvent.click(button("Edit deal"));
+    fireEvent.click(button("Client"));
+    fireEvent.click(button("Origin"));
+    fireEvent.click((await screen.findAllByRole("option"))[2]);
+    fireEvent.click(button("Back"));
+    expect(button("Save changes")).toBeVisible();
+    expect(button("Discard changes")).toBeVisible();
+  });
+
+  it("shows the reason a save from the editor was refused", async () => {
+    render(card(paid));
+    fireEvent.click(screen.getByText("More actions"));
+    fireEvent.click(button("Edit deal"));
+    fireEvent.click(button("Payment"));
+    fireEvent.click(button(/^\+/));
+    fireEvent.change(screen.getByLabelText("Amount (USD)"), { target: { value: "" } });
+    fireEvent.click(button("Back"));
+    fireEvent.click(button("Back"));
+    fireEvent.click(button("Save changes"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a payment amount greater than zero");
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
+  it("opens the deal editor from more actions and returns to it from a section", () => {
+    render(card());
+    fireEvent.click(screen.getByText("More actions"));
+    fireEvent.click(button("Edit deal"));
+    expect(screens()).toEqual(["Edit deal"]);
+    fireEvent.click(button("Client"));
+    expect(screens()).toEqual(["Who bought it?"]);
+    fireEvent.click(button("Back"));
+    expect(screens()).toEqual(["Edit deal"]);
+    fireEvent.click(button("Back"));
+    expect(screens()).toEqual(["Deal"]);
+  });
   const later = (id: string, extra = {}) => ({ ...deal.placements[0], id, telegramChannelId: `c-${id}`, ...extra });
   const format = (channel: string, name: string) => ({ id: `${channel}-${name}`, name });
   const many = { ...deal, status: "RESERVED", placements: [later("p"), later("q"),

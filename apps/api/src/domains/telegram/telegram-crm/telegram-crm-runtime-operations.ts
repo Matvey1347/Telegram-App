@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import type { TelegramCrmMtprotoHandle } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import { TelegramCrmMtprotoAdapter } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.adapter';
 import { TelegramCrmAccountSessionService } from './telegram-crm-account-session.service';
+import type { CrmTemporaryConnections } from './telegram-crm-temporary-connections';
 import type { TelegramCrmManagedAccount } from './telegram-crm-runtime.policy';
 
 /** For a while after a deploy the previous instance still owns Telegram. */
@@ -20,13 +21,15 @@ export async function withCrmAccountHandle<T>(input: {
   workspaceId: string;
   accountId: string;
   purpose: 'sync' | 'send' | 'local-manual';
-  blocked: boolean;
+  isBlocked: () => boolean;
+  temporaryConnections: CrmTemporaryConnections;
   sessions: TelegramCrmAccountSessionService;
   adapter: TelegramCrmMtprotoAdapter;
   getManaged: (id: string) => TelegramCrmManagedAccount | undefined;
   operation: (handle: TelegramCrmMtprotoHandle) => Promise<T>;
 }) {
-  if (input.blocked) throw new ConflictException(CRM_RUNTIME_ELSEWHERE);
+  const checkOwnership = () => { if (input.isBlocked()) throw new ConflictException(CRM_RUNTIME_ELSEWHERE); };
+  checkOwnership();
   const resolved =
     input.purpose === 'local-manual'
       ? await input.sessions.requireForLocalManual(
@@ -42,14 +45,16 @@ export async function withCrmAccountHandle<T>(input: {
             input.workspaceId,
             input.accountId,
           );
-  const managed = input.getManaged(input.accountId);
+  checkOwnership();
+  let managed = input.getManaged(input.accountId);
   if (managed?.handle) return input.operation(managed.handle);
   if (managed?.connecting) await managed.connecting;
+  checkOwnership();
+  managed = input.getManaged(input.accountId);
   if (managed?.handle) return input.operation(managed.handle);
-  const handle = await input.adapter.open(resolved.credentials);
-  try {
-    return await input.operation(handle);
-  } finally {
-    await handle.close();
-  }
+  return input.temporaryConnections.use(
+    (signal) => input.adapter.open(resolved.credentials, signal),
+    checkOwnership,
+    input.operation,
+  );
 }

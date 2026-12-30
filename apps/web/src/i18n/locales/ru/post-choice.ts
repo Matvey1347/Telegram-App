@@ -35,7 +35,7 @@ const postChoice = {
   "postChoice.published": "Уже вышедший пост",
   "postChoice.publishedHint": "из постов канала или по ссылке",
   "postChoice.empty": "Добавь текст, фото или видео.",
-  "postChoice.send": "Отправить пост в бота",
+  "postChoice.send": "Отправить в бот",
   "postChoice.sending": "Отправляю…",
   "postChoice.sent": "Отправлено в бот",
   "postChoice.sendFailed": "Не удалось отправить пост в бот. Попробуй ещё раз.",

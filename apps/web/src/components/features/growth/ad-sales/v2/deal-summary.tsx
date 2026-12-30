@@ -161,6 +161,6 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       ...(withoutPost ? [[t("newSale.post"), withIcon(FileText, t("postChoice.none"))] as const] : !withPost.length ? [] : [[t("newSale.post"), <DealPosts key="posts" shown={shown} />] as const]),
       ...(leads ? [[d("dealCard.summary.advertises"), advertised.length ? <AdvertisedChannels key="advertised" channels={advertised} /> : d("dealCard.summary.channelUnknown")] as const] : [])]} />}
     {published && <DealActivity sale={sale} />}
-    <MoreActions overview={props} canEdit={Boolean(onView)} />
+    <MoreActions overview={props} canEdit={Boolean(onView)} onEdit={opens("edit")} />
   </>;
 }

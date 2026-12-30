@@ -1662,7 +1662,9 @@ it("says in the review where the post came from: the last one chosen", async () 
   await next(); await question("How much per lead?");
   await next(); await question("Where is the post?");
   await (await askBot())();
+  expect(screen.getByRole("button", { name: "Send to bot" })).toBeVisible();
   await next(); await question("Review");
+  expect(screen.queryByRole("button", { name: "Send to bot" })).toBeNull();
   expect(screen.getByText("From the bot")).toBeVisible();
   fireEvent.click(button("Edit Post"));
   await question("Where is the post?");

@@ -14,15 +14,17 @@ import { restorePosts } from "./sale-post";
 import { saleProblem } from "./sale-problems";
 import type { NewSale } from "./shared";
 
-const flows = vi.hoisted(() => ({ take: vi.fn(), cancel: vi.fn(), save: vi.fn(), list: vi.fn() }));
+const flows = vi.hoisted(() => ({ take: vi.fn(), cancel: vi.fn(), save: vi.fn(), list: vi.fn(), send: vi.fn() }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/components/features/telegram/telegram/telegram-text-editor", () => ({ TelegramTextEditor: ({ value, onChange }: { value: string; onChange: (text: string) => void }) =>
   <textarea aria-label="Text" value={value} onChange={event => onChange(event.target.value)} /> }));
+vi.mock("@/components/features/telegram/telegram/telegram-post-media-upload", () => ({ TelegramPostMediaUpload: ({ onUploadingChange }: { onUploadingChange?: (active: boolean) => void }) =>
+  <><button onClick={() => onUploadingChange?.(true)}>Start upload</button><button onClick={() => onUploadingChange?.(false)}>Finish upload</button></> }));
 const creatives = [
   { id: "cr1", title: "Best one", text: "Join t.me/+old now", imageUrls: [], buttonRows: [[{ text: "Go", url: "https://t.me/+old" }]] },
   { id: "cr2", title: "Second one", text: "Second https://t.me/+second", imageUrls: [], buttonRows: [] },
   { id: "cr3", title: "Open place", text: "Go {{invite_link}}", imageUrls: [], buttonRows: [] }];
-vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), promosApi: { listPage: async () => ({ items: creatives }) }, telegramAdSalesApi: { createAdvertiserLink: flows.save, listAdvertiserLinks: flows.list } }));
+vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), promosApi: { listPage: async () => ({ items: creatives }) }, telegramAdSalesApi: { createAdvertiserLink: flows.save, listAdvertiserLinks: flows.list }, telegramSystemBotApi: { sendPostPreview: flows.send } }));
 
 const written = (text: string) => ({ title: text, text, imageUrls: [], buttonRows: [] }) as PlacementManagedPostDraft;
 const placement = (channelId: string, post: string | null, more: Partial<SalePlacementDraft> = {}) => ({ key: channelId, channelId, date: "2099-06-15", time: "12:00", timezone: "UTC",
@@ -50,6 +52,34 @@ const chooseCreative = async (name: string) => {
   fireEvent.click(screen.getByRole("button", { name: "Saved creative" }));
   fireEvent.click(await screen.findByRole("option", { name }));
 };
+it.each(["bot", "write"] as const)("offers one full-width bot preview where a %s post is chosen", source => {
+  renderWithI18n(<Step items={[placement("c1", "Post from the chosen source", { postSource: source })]} />);
+  const send = screen.getByRole("button", { name: "Send to bot" });
+  expect(send).toBeVisible();
+  expect(send).toHaveClass("w-full");
+  expect(screen.getAllByRole("button", { name: "Send to bot" })).toHaveLength(1);
+});
+it("sends the selected post with the placement link to the bot", async () => {
+  flows.send.mockResolvedValue({ status: "SENT" });
+  const post = { ...written("Join {{invite_link}}"), openLink: { link: "{{invite_link}}" }, buttonRows: [[{ text: "Join", url: "{{invite_link}}", style: "default" as const }]] };
+  renderWithI18n(<Step items={[{ ...placement("c1", null, { inviteLinkUrl: "https://t.me/+client" }), managedPostDraft: post }]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Send to bot" }));
+  await waitFor(() => expect(flows.send).toHaveBeenCalledWith(expect.objectContaining({ text: "Join https://t.me/+client", buttonRows: [[expect.objectContaining({ url: "https://t.me/+client" })]] })));
+  expect(JSON.stringify(flows.send.mock.calls.at(-1)?.[0])).not.toContain("openLink");
+});
+it("warns when a long media caption may appear differently in the bot", () => {
+  const post = { ...written("a".repeat(1025)), imageUrls: ["https://cdn.test/photo.jpg"] };
+  renderWithI18n(<Step items={[{ ...placement("c1", null), managedPostDraft: post }]} />);
+  expect(screen.getByText(/premium.*caption/i)).toBeVisible();
+});
+it("does not send an incomplete post while its media is uploading", () => {
+  renderWithI18n(<Step items={[placement("c1", "Post")]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Edit media" }));
+  fireEvent.click(screen.getByRole("button", { name: "Start upload" }));
+  expect(screen.getByRole("button", { name: "Send to bot" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Finish upload" }));
+  expect(screen.getByRole("button", { name: "Send to bot" })).toBeEnabled();
+});
 beforeEach(() => { flows.list.mockResolvedValue([{ id: "link-1", url: "t.me/+paid", channelId: "ch", channelName: "Client", channelPhotoUrl: "data:image/webp;base64,AA==", lastUsedAt: "2026-12-10T12:00:00Z" }, { id: "link-2", url: "t.me/+other", channelName: "Other" }]); vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); });
 it("offers an ordinary sale everything but the saved creatives, and one post for all the placements", () => {
   renderWithI18n(<Step items={[placement("c1", null), placement("c2", null)]} />);
