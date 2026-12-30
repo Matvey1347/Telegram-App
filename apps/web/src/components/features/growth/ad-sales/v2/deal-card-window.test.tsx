@@ -466,6 +466,26 @@ describe("v2 deal: money in two currencies", () => {
 });
 
 describe("v2 deal: more actions", () => {
+  it("offers only applicable sections for a deal without placements", () => {
+    render(card({ ...deal, externalChannelOwner: "Owner", placements: [] } as TelegramAdSale));
+    fireEvent.click(screen.getByText("More actions"));
+    fireEvent.click(button("Edit deal"));
+    expect(button("Client")).toBeVisible();
+    expect(button("Payment")).toBeVisible();
+    for (const section of ["Where", "When", "Post"]) expect(screen.queryByRole("button", { name: section })).toBeNull();
+  });
+
+  it("shows save controls after returning to the editor with changes", async () => {
+    render(card());
+    fireEvent.click(screen.getByText("More actions"));
+    fireEvent.click(button("Edit deal"));
+    fireEvent.click(button("Client"));
+    fireEvent.click(button("Origin"));
+    fireEvent.click((await screen.findAllByRole("option"))[2]);
+    fireEvent.click(button("Back"));
+    expect(button("Save changes")).toBeVisible();
+    expect(button("Discard changes")).toBeVisible();
+  });
   it("opens the deal editor from more actions and returns to it from a section", () => {
     render(card());
     fireEvent.click(screen.getByText("More actions"));

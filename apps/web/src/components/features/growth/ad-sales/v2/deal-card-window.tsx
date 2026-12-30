@@ -166,12 +166,12 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
       title={t(overview.leadFields ? "dealCard.leadsTitle" : "dealCard.title")}
       closeLabel={t(root ? "dealCard.close" : "dealCard.back")}
       headerAction={!root && <button type="button" className="!justify-self-end grid size-11 place-items-center -me-3" aria-label={t("dealCard.closeAll")} onClick={close}><X size={20} aria-hidden /></button>}
-      footer={view === "who" && !inside ? save : root && (dirty ? <div className="grid gap-2">
+      footer={view === "who" && !inside ? save : (root || view === "edit") && (dirty ? <div className="grid gap-2">
         <p role="status" className="text-center text-[13px] text-neutral-500">{t("dealCard.unsaved")}</p>
         <div className="grid grid-cols-2 gap-2">
           <Button variant="secondary" onClick={onReload}>{t("dealCard.discard")}</Button>{save}
         </div>
-      </div> : (pay || addPost) && <div className="grid gap-2">{pay}{addPost}</div>)}>
+      </div> : root && (pay || addPost) && <div className="grid gap-2">{pay}{addPost}</div>)}>
       {heading && <h3 ref={title} tabIndex={-1} className="mb-3 mt-1 text-2xl font-[640] leading-tight tracking-[-.04em] outline-none">{heading}</h3>}
       {root && activeJob && <WorkspaceJobProgress summary={activeJob} className="mb-3" />}
       {stale && !follow && <div role="status" className="mb-3 rounded-2xl bg-amber-950 p-3.5 text-sm text-amber-300">
@@ -184,7 +184,8 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
         {!inside && view === "bot-post" && <DealBotPostView overview={overview} bot={bot} onSave={onSavePost} onPending={setPending} />}
       </div>
       {!inside && view === "who" && <DealClientStep key={sale.id} {...overview} />}
-      {!inside && view === "edit" && ([ ["who", UserRound], ["where", MapPin], ["when", CalendarClock], ["price", Wallet], ["post", FileText] ] as const).map(([part, Icon]) =>
+      {!inside && view === "edit" && ([ ["who", UserRound], ["where", MapPin], ["when", CalendarClock], ["price", Wallet], ["post", FileText] ] as const)
+        .filter(([part]) => sale.placements.length > 0 || part === "who" || part === "price").map(([part, Icon]) =>
         <StepRow key={part} avatar={<StepIcon Icon={Icon} />} title={say(`newSale.card.${part}`)} onClick={() => {
           onView(part);
           if (single && isPart(part) && part !== "price") overview.onPlacement(single);
