@@ -19,7 +19,10 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     const target = new URL(url!);
     if (
       !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) ||
-      !/^\/e2e_[a-z0-9_]+$/.test(target.pathname)
+      !(
+        /^\/e2e_[a-z0-9_]+$/.test(target.pathname) ||
+        (process.env.CI === 'true' && target.pathname === '/telegram_system_qa_ci')
+      )
     )
       throw new Error('A disposable localhost test database is required');
     db = testPrismaClient({
