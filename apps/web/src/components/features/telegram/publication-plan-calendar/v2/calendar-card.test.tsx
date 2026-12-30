@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
 import { CalendarViews, type ViewProps } from "./calendar-views";
+import { weekSpans } from "./calendar-spans";
 import { calendarDays, combineCalendar, type Event, type Slot } from "./calendar-data";
 
 const day = "2030-01-02", next = "2030-01-03";
@@ -21,32 +22,27 @@ const show = (events: Event[], more: Partial<ViewProps> = {}, slots: Slot[] = []
 const card = (name: RegExp) => screen.getByRole("button",{name});
 const pictures = (node: HTMLElement) => [...node.querySelectorAll("img")].map(i=>i.getAttribute("src"));
 
-it("draws a four-day VP on each date with its day number and one shared result",()=>{
-  const dates = [day, next, "2030-01-04", "2030-01-05"];
+it("draws a VP on neighbouring days as one bar with one result",()=>{
   const open = vi.fn();
-  show([], {days:dates, data:combineCalendar(dates.map((d,i)=>vp(d,i+1,4)),[],"UTC"), open});
-  const cards = screen.getAllByRole("button",{name:/Partner/});
-  expect(cards).toHaveLength(4);
-  cards.forEach((tile,i)=>{
-    expect(tile).toHaveTextContent(`ВП ${i+1}/4`);
-    expect(tile.closest("section")).toHaveAttribute("aria-label", `${i+2} января`);
-  });
-  expect(cards[0]).toHaveTextContent(/29,2 тыс\..*22 заявки.*5 подп\./);
-  expect(cards[1]).not.toHaveTextContent(/заяв|подп|тыс/);
-  fireEvent.click(cards[1]);
-  expect(open).toHaveBeenCalledWith([expect.objectContaining({publicationId:next})]);
+  show([vp(day,1,2),{...vp(next,2,2),time:"13:00"}],{open});
+  const bar = card(/Partner/);
+  expect(bar).toHaveAttribute("data-days","2");
+  expect(bar).toHaveTextContent(/12:00 · 13:00Partner.*ВП 1–2\/2.*29,2 тыс\..*22 заявки.*5 подп\./);
+  expect(pictures(bar)).toEqual(["/partner.jpg","/a.jpg"]);
+  fireEvent.click(bar);
+  fireEvent.click(card(/3 января, 13:00/));
+  expect(open).toHaveBeenCalledWith([expect.objectContaining({id:next})]);
 });
 
-it("moves only the selected day of a four-day VP",()=>{
-  const dates = [day, next, "2030-01-04", "2030-01-05"];
-  const move = vi.fn();
-  const events = dates.map((d,i)=>vp(d,i+1,4));
-  show(events, {days:dates, data:new Map(dates.map((d,i)=>[d,{events:[events[i]],slots:[]}])) ,canMove:()=>true,move});
-  const second = screen.getAllByRole("button",{name:/Partner/})[1];
-  fireEvent.dragStart(second,{dataTransfer:{setData:vi.fn()}});
-  fireEvent.dragOver(screen.getByRole("region",{name:"5 января"}));
-  fireEvent.drop(screen.getByRole("region",{name:"5 января"}));
-  expect(move).toHaveBeenCalledWith(events[1],dates[3]);
+it("draws a four-day VP as one bar and opens the chosen day from its list",()=>{
+  const dates = [day,next,"2030-01-04","2030-01-05"], open = vi.fn();
+  show([],{days:dates,data:combineCalendar(dates.map((d,i)=>vp(d,i+1,4)),[],"UTC"),open});
+  const bar = card(/Partner/);
+  expect(bar).toHaveAttribute("data-days","4");
+  expect(bar).toHaveTextContent(/ВП 1–4\/4.*29,2 тыс\..*22 заявки.*5 подп\./);
+  fireEvent.click(bar);
+  fireEvent.click(card(/4 января/));
+  expect(open).toHaveBeenCalledWith([expect.objectContaining({publicationId:dates[2]})]);
 });
 
 it("keeps apart the days of a VP with a gap and shows its result once",()=>{
@@ -59,15 +55,20 @@ it("keeps apart the days of a VP with a gap and shows its result once",()=>{
   expect(cards[1]).not.toHaveTextContent(/заяв|подп|тыс/);
 });
 
+it("lays two VPs that share a day in rows of their own",()=>{
+  const other = (d: string, i: number) => ({...vp(d,i,2),id:"o"+d,title:"Other",crossPromotionPlanId:"other",publicationId:"o"+d});
+  const { spans, lanes } = weekSpans([[[[vp(day,1,2)]],[[other(day,1)]]],[[[vp(next,2,2)]],[[other(next,2)]]]]);
+  expect(lanes).toBe(2);
+  expect(spans.map(x=>[x.from,x.days,x.lane])).toEqual([[0,2,0],[0,2,1]]);
+});
+
 it("groups releases by VP on each workspace date, even across a UTC day boundary", () => {
   const first = { ...vp(day, 1, 2), scheduledAt: day + "T21:00:00Z", observedSubscribers: 0 };
   const second = { ...vp(day, 1, 2), id: "another-release", publicationId: "another-release",
     scheduledAt: day + "T21:30:00Z", channelId: "b", observedSubscribers: 0 };
   const last = { ...vp(next, 2, 2), scheduledAt: day + "T22:30:00Z", observedSubscribers: 0 };
   show([], { data: combineCalendar([first, second, last], [], "Europe/Kyiv") });
-  const cards = screen.getAllByRole("button", {name:/Partner/});
-  expect(cards[0]).toHaveTextContent(/23:00 · 23:30.*ВП 1\/2.*0 подп\./);
-  expect(cards[1]).toHaveTextContent(/00:30.*ВП 2\/2/);
+  expect(card(/Partner/)).toHaveTextContent(/23:00 · 23:30 · 00:30.*ВП 1–2\/2.*0 подп\./);
 });
 
 it("flags an overlap or a broken format only ahead",()=>{
@@ -105,6 +106,18 @@ it("shows how many channels an ad takes and its price, marking a part of the dea
   show([ad("a")]);
   expect(card(/Shop/)).toHaveTextContent(/250/);
   expect(card(/Shop/)).not.toHaveTextContent(/кан\.|часть/);
+});
+
+it("shows an ad on eight channels as one card with the whole price and few pictures",()=>{
+  const ids = [..."abcdefgh"], channels = ids.map(id=>({id,title:id,photoUrl:`/${id}.jpg`}));
+  const deal = ids.map(id=>ad(id,{dealAmount:uah("2000")}));
+  const {unmount} = show(deal,{channels});
+  expect(card(/Shop/)).toHaveTextContent(/8 кан\..*2.000.*\+5/);
+  expect(card(/Shop/)).not.toHaveTextContent("(часть)");
+  expect(pictures(card(/Shop/)).slice(-3)).toEqual(["/a.jpg","/b.jpg","/c.jpg"]);
+  unmount();
+  show(deal.slice(0,7),{channels});
+  expect(card(/Shop/)).toHaveTextContent(/7 кан\..*1.750.*\(часть\)/);
 });
 
 it("replaces the channels with their network only when the set is exactly that network",()=>{

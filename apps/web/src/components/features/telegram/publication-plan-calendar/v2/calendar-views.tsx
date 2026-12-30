@@ -11,7 +11,7 @@ import { Avatar } from "./calendar-avatar";
 import { CardContent, SlotLine } from "./calendar-card";
 import { calendarCopy } from "./calendar-copy";
 import { isOpenSlot, offset, type Channel, type Day, type Event, type Period, type Slot } from "./calendar-data";
-import { isAhead, longVp, type Card } from "./calendar-spans";
+import { isAhead, longVp, weekSpans, type Card, type Span } from "./calendar-spans";
 import s from "./calendar-views.module.css";
 import { channelName } from "@/lib/channel-name";
 
@@ -135,10 +135,11 @@ export function CalendarViews(p: ViewProps) {
     const plan = longVp(item);
     if (plan && !starts.has(plan)) starts.set(plan,item[0][0]);
   }
-  const card = (releases: Card) => {
+  const card = (releases: Card, span?: Span) => {
     const group = releases.flat(), first = group[0], plan = longVp(releases);
     const movable = releases.length===1 && (group.length===1 || first.kind==="VP") && group.every(p.canMove);
     return <button key={first.id} className={s.event} data-kind={first.kind} data-due={isDue(first)} title={first.title}
+      style={span && { gridRow:span.lane+2, width:`calc(${span.days*100}% + ${(span.days-1)*8}px)` }} data-days={span?.days}
       data-alert={group.some(e=>e.conflict && isAhead(e,p.now))} data-past={!group.some(e=>isAhead(e,p.now))} draggable={movable}
       onDragStart={e => { if (movable) { e.dataTransfer.setData("text/plain",first.id); setDrag(first); } }}
       onDragEnd={() => { setDrag(undefined); setOver(""); }} onClick={() => releases.length>1 ? setChoices(releases) : p.open(group)}>
@@ -147,15 +148,17 @@ export function CalendarViews(p: ViewProps) {
     </button>;
   };
   const week = (dates: string[]) => {
-    return <div key={dates[0]} className={s.week} data-dragging={!!drag}>
-    {dates.map(d=>{
+    const { spans, lanes } = weekSpans(dates.map(d=>planned(p,d)));
+    return <div key={dates[0]} className={s.week} data-dragging={!!drag} style={{gridTemplateRows:`auto ${lanes ? `repeat(${lanes},auto) ` : ""}1fr`}}>
+    {dates.map((d,i)=>{
       const copy = calendarCopy(ru), { slots } = entries(p,d);
       const free = slots.filter(slot=>isOpenSlot(slot,p.now) && !slot.top).length;
       const cards = planned(p, d);
+      const joined = spans.filter(span=>span.from<=i && i<span.from+span.days).map(({card:c})=>longVp(c));
       const empty = p.withPosts && !p.partial && d>=today && p.kind==="CONTENT" && !cards.length;
       const times = new Map<string, Slot[]>();
       for (const slot of slots) times.set(slot.scheduledAt,[...times.get(slot.scheduledAt)??[],slot]);
-      const rows = [...cards.map(releases=>({ time:releases[0][0].time, node:card(releases) })),
+      const rows = [...cards.filter(c=>!joined.includes(longVp(c) ?? "")).map(releases=>({ time:releases[0][0].time, node:card(releases) })),
         ...[...times.values()].map(row=>({ time:row[0].time,
           node:<SlotLine key={row[0].scheduledAt} slots={row} now={p.now} ru={ru} onClick={()=>p.showDay(d)}/> }))];
       return <section key={d} {...drop(d)} data-over={over===d} style={{gridColumnStart:(new Date(d).getUTCDay()+6)%7+1}}
@@ -165,7 +168,8 @@ export function CalendarViews(p: ViewProps) {
           {free ? <span>{copy.freeCount} {free}</span> : p.add && d>=today && <Plus size={15} aria-label={copy.add}/>}
           {empty && <span className={s.postHint}>{copy.noPosts}</span>}
         </button>
-        <div className={s.rest}>{rows.sort((a,b)=>a.time.localeCompare(b.time)).map(row=>row.node)}</div>
+        {spans.filter(span=>span.from===i).map(span=>card(span.card,span))}
+        <div className={s.rest} style={{gridRow:lanes+2}}>{rows.sort((a,b)=>a.time.localeCompare(b.time)).map(row=>row.node)}</div>
       </section>;
     })}
   </div>;
