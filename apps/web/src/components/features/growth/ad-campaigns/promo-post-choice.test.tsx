@@ -111,7 +111,7 @@ it("takes the post and an empty title from the bot, and shows the sent one", asy
   render(form());
   await (await ask())("From Telegram");
   expect(screen.getAllByRole("textbox")[0]).toHaveValue("Forwarded");
-  fireEvent.click(screen.getByRole("button", { name: "Send to my bot chat" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send to bot" }));
   await waitFor(() => expect(api.sendPostPreview).toHaveBeenCalledWith(expect.objectContaining({ title: "Forwarded", text: "From Telegram" })));
   await submit(/^Create promo/);
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ text: "From Telegram" }));
