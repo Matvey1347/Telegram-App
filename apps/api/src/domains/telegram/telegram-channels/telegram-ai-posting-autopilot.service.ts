@@ -465,7 +465,7 @@ export class TelegramAiPostingAutopilotService {
       });
       if (left.count && !finished && openStageId)
         await tx.telegramAiPostingAutopilotStage.updateMany({
-          where: { id: openStageId },
+          where: { id: openStageId, status: { in: ['WAITING', 'RETRY'] } },
           data: { status: 'PENDING', startedAt: new Date() },
         });
     });

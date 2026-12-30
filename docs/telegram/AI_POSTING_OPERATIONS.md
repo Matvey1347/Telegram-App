@@ -335,7 +335,7 @@ publication already scheduled.
     next batch. A refused schedule is retried after 15 minutes, five runs at most.
   - One report goes out when every enabled channel of the batch has finished:
     totals, open slots, and per channel the last Kyiv day before the first open
-    slot. A channel added to the batch later gets its own report.
+    slot. A channel added or enabled again after it gets its own report.
 - A run attempts the whole refill (39 → 150 with the default target), using the
   existing batches of at most 10 drafts. At a target of 225, automatic generation
   resumes below 150 ready drafts after accounting for slots to fill.

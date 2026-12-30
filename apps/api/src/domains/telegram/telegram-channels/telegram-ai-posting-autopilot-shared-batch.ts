@@ -236,7 +236,11 @@ export class AutopilotSharedBatchReports {
     });
     if (sent)
       await this.prisma.telegramAiPostingAutopilotStage.updateMany({
-        where: { id: { in: open.map(({ id }) => id).filter((id) => !ids.includes(id)) } },
+        where: {
+          id: { in: open.map(({ id }) => id).filter((id) => !ids.includes(id)) },
+          // A run that ended while the report was being sent keeps its own result.
+          status: { in: ['WAITING', 'RETRY'] },
+        },
         data: { status: REPORTED, completedAt: new Date() },
       });
   }
