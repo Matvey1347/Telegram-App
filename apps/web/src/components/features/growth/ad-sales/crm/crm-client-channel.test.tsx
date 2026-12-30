@@ -420,7 +420,10 @@ describe("the client's channels", () => {
 
   it("shows a link archived on its own when its channel is archived too", async () => {
     const archivedAt = "2026-12-20T00:00:00.000Z";
-    show();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const key = telegramCrmKeys.inboxConversationsList({ filter: "ALL" });
+    client.setQueryData(key, { pages: [], pageParams: [] });
+    show(true, client);
     await screen.findByText("Cooking");
     // The channel answers only with the links that were live in it.
     api.listAdvertiserChannels.mockResolvedValue([channel({ archivedAt })]);
@@ -432,6 +435,7 @@ describe("the client's channels", () => {
     expect(screen.getAllByRole("link", { name: "t.me/+one" })).toHaveLength(1);
     fireEvent.click(screen.getAllByRole("button", { name: "Restore Cooking" }).at(-1)!);
     await waitFor(() => expect(api.restoreAdvertiserLink).toHaveBeenCalledWith("client-1", "paused"));
+    await waitFor(() => expect(client.getQueryState(key)?.isInvalidated).toBe(true));
   });
 
   it("shows archived channels and links apart, and brings a channel back", async () => {
