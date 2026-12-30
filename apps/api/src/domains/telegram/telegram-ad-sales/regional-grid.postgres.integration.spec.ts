@@ -230,6 +230,44 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     });
   });
 
+  it('moves an older unassigned link into its channel without losing its original date', async () => {
+    const clientId = (
+      await db.telegramAdvertiser.create({
+        data: { workspaceId, displayName: 'legacy client' },
+      })
+    ).id;
+    const saved = await db.telegramAdvertiserLink.create({
+      data: {
+        workspaceId,
+        advertiserId: clientId,
+        channelName: 'Київ',
+        url: 'https://t.me/legacy_region',
+        normalizedUrl: 't.me/legacy_region',
+        addedOn: new Date('2026-01-01'),
+      },
+    });
+    const grid = await saveRegionalGrid(
+      db,
+      { workspaceId, advertiserId: clientId, userId: 'user' },
+      [
+        {
+          title: 'Київ',
+          region: 'Київ',
+          url: 'https://t.me/legacy_region',
+          telegramChatId: null,
+          verificationStatus: 'unknown',
+        },
+      ],
+      0,
+    );
+    expect(grid.entries[0].linkId).toBe(saved.id);
+    const after = await db.telegramAdvertiserLink.findUniqueOrThrow({
+      where: { id: saved.id },
+    });
+    expect(after.advertiserChannelId).toBe(grid.entries[0].channelId);
+    expect(after.addedOn.toISOString().slice(0, 10)).toBe('2026-01-01');
+  });
+
   it('records a newly discovered identity on the reused client channel', async () => {
     const clientId = (
       await db.telegramAdvertiser.create({
@@ -261,6 +299,43 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
         })
       ).telegramChatId,
     ).toBe('93');
+  });
+
+  it('does not duplicate a channel when two grids are saved concurrently', async () => {
+    const clientId = (
+      await db.telegramAdvertiser.create({
+        data: { workspaceId, displayName: 'concurrent client' },
+      })
+    ).id;
+    const input = (url: string) => [
+      {
+        title: 'Київ',
+        region: 'Київ',
+        url,
+        telegramChatId: '95',
+        verificationStatus: 'match' as const,
+      },
+    ];
+    const [first, second] = await Promise.all([
+      saveRegionalGrid(
+        db,
+        { workspaceId, advertiserId: clientId, userId: 'user' },
+        input('https://t.me/kyiv_race_1'),
+        0,
+      ),
+      saveRegionalGrid(
+        db,
+        { workspaceId, advertiserId: clientId, userId: 'user' },
+        input('https://t.me/kyiv_race_2'),
+        0,
+      ),
+    ]);
+    expect(first.entries[0].channelId).toBe(second.entries[0].channelId);
+    expect(
+      await db.telegramAdvertiserChannel.count({
+        where: { workspaceId, advertiserId: clientId },
+      }),
+    ).toBe(1);
   });
 
   it('connects a workspace-owned channel to its existing Telegram channel', async () => {
@@ -418,6 +493,11 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
       verificationStatus: 'unknown',
       isPrimary: true,
     });
+    expect(
+      await db.telegramAdvertiserRegionalDraft.count({
+        where: { id: draft.id },
+      }),
+    ).toBe(0);
   });
 
   it('refuses mismatched titles and forged draft entries', async () => {
@@ -613,5 +693,39 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     );
     expect(grid.entries).toHaveLength(100);
     expect(grid.entries.filter((entry) => entry.isPrimary)).toHaveLength(1);
+  }, 20000);
+
+  it('does not perform per-link reads for a new batch of 100 channels', async () => {
+    const clientId = (
+      await db.telegramAdvertiser.create({
+        data: { workspaceId, displayName: 'query client' },
+      })
+    ).id;
+    const counted = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url! }),
+      log: [{ emit: 'event', level: 'query' }],
+    });
+    let queries = 0;
+    counted.$on('query', () => {
+      queries += 1;
+    });
+    try {
+      const items = Array.from({ length: 100 }, (_, index) => ({
+        title: `Новий ${index}`,
+        region: `Регион ${index}`,
+        url: `https://t.me/query_${index}`,
+        telegramChatId: String(2000 + index),
+        verificationStatus: 'match' as const,
+      }));
+      await saveRegionalGrid(
+        counted,
+        { workspaceId, advertiserId: clientId, userId: 'user' },
+        items,
+        0,
+      );
+      expect(queries).toBeLessThanOrEqual(140);
+    } finally {
+      await counted.$disconnect();
+    }
   }, 20000);
 });

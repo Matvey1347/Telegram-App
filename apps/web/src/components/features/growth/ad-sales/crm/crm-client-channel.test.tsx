@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   deleteAdvertiserChannel: vi.fn(),
   deleteAdvertiserLink: vi.fn(),
   listAdvertiserChannelPages: vi.fn(),
+  listRegionalGrids: vi.fn(),
   getClientLeadPrice: vi.fn(),
   setClientLeadPrice: vi.fn(),
 }));
@@ -55,6 +56,7 @@ describe("the client's channels", () => {
     api.listAdvertiserLinks.mockResolvedValue([link()]);
     api.listAdvertiserChannels.mockResolvedValue([channel()]);
     api.listAdvertiserChannelPages.mockResolvedValue([]);
+    api.listRegionalGrids.mockResolvedValue([]);
     api.getClientLeadPrice.mockResolvedValue({ leadUnitPrice: null, leadCurrency: null });
   });
 

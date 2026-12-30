@@ -150,7 +150,7 @@ export function RegionalChannelsForm({ advertiserId, onDone, onBusyChange, exist
         {review && row.entryId && <>
           <Input aria-label={t("crmClients.regional.channelName", { number: String(index + 1) })} maxLength={160} value={row.title} onChange={event => { const title = event.target.value; setResults(old => old.map((item, i) => i === index ? { ...item, title } : item)); setLocalDraft(old => ({ ...old, edits: { ...old.edits, [row.url]: { title, region: row.region } } })); }} />
           <Input aria-label={t("crmClients.regional.region", { number: String(index + 1) })} maxLength={160} value={row.region} onChange={event => { const region = event.target.value; setResults(old => old.map((item, i) => i === index ? { ...item, region } : item)); setLocalDraft(old => ({ ...old, edits: { ...old.edits, [row.url]: { title: row.title, region } } })); }} />
-          <Button type="button" variant="secondary" aria-pressed={selected[primary]?.entryId === row.entryId} onClick={() => { setPrimary(selected.findIndex(item => item.entryId === row.entryId)); setLocalDraft(old => ({ ...old, primaryUrl: row.url })); }}>
+          <Button type="button" variant="secondary" className="max-w-full !whitespace-normal break-all text-left" aria-pressed={selected[primary]?.entryId === row.entryId} onClick={() => { setPrimary(selected.findIndex(item => item.entryId === row.entryId)); setLocalDraft(old => ({ ...old, primaryUrl: row.url })); }}>
             {t(selected[primary]?.entryId === row.entryId ? "crmClients.regional.primary" : "crmClients.regional.choosePrimary", { name: row.region || row.title })}
           </Button>
         </>}

@@ -22,7 +22,7 @@ export function RegionalGrids({ advertiserId, canEdit }: { advertiserId: string;
     {grids.data.map(grid => <ul key={grid.id} className="space-y-1 rounded-lg border border-neutral-800 p-2">
       {grid.entries.map(entry => <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span className="min-w-0 break-words">{entry.region} · {entry.channel.title}{entry.verificationStatus === "unknown" ? ` · ${t("crmClients.links.unverified")}` : ""}</span>
-        {entry.isPrimary ? <span className="text-xs text-neutral-400">{t("crmClients.links.primary")}</span> : canEdit && <Button type="button" variant="secondary"
+        {entry.isPrimary ? <span className="text-xs text-neutral-400">{t("crmClients.links.primary")}</span> : canEdit && <Button type="button" variant="secondary" className="max-w-full !whitespace-normal break-all text-left"
           disabled={setPrimary.isPending || Boolean(entry.channel.archivedAt || entry.link.archivedAt)}
           onClick={() => setPrimary.mutate({ gridId: grid.id, channelId: entry.channelId })}>{t("crmClients.regional.choosePrimary", { name: entry.region })}</Button>}
       </li>)}

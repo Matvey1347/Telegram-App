@@ -3,6 +3,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { normalizeClientLink } from '@telegram-system/shared';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
@@ -72,6 +73,13 @@ export async function saveRegionalGridTransaction(
     workspaceId: client.workspaceId,
     advertiserId: client.advertiserId,
   };
+  const normalized = items.map((item) => {
+    const url = normalizeClientLink(item.url);
+    if (!url) throw new BadRequestException('This is not a link');
+    return url;
+  });
+  if (new Set(normalized).size !== normalized.length)
+    throw new ConflictException('A link appears twice in the grid');
   const channels = await tx.telegramAdvertiserChannel.findMany({
     where: scope,
     select: {
@@ -87,19 +95,35 @@ export async function saveRegionalGridTransaction(
     client.workspaceId,
     items.map((item) => item.url),
   );
+  const existingLinks = await tx.telegramAdvertiserLink.findMany({
+    where: { ...scope, normalizedUrl: { in: normalized } },
+    select: {
+      id: true,
+      normalizedUrl: true,
+      advertiserChannelId: true,
+      archivedAt: true,
+    },
+  });
+  const linksByUrl = new Map(
+    existingLinks.map((link) => [link.normalizedUrl, link]),
+  );
   const grid = await tx.telegramAdvertiserRegionalGrid.create({ data: scope });
   const used = new Set<string>();
+  const newChannels: Prisma.TelegramAdvertiserChannelCreateManyInput[] = [];
+  const newLinks: Prisma.TelegramAdvertiserLinkCreateManyInput[] = [];
+  const pendingLinks: Array<{ index: number; channelId: string; url: string }> =
+    [];
+  const entries: Prisma.TelegramAdvertiserRegionalGridEntryCreateManyInput[] =
+    [];
+  const today = new Date(new Date().toISOString().slice(0, 10));
   for (const [position, item] of items.entries()) {
     const title = channelTitle(item.title);
     const region = channelTitle(item.region);
     if (title.length > 160 || region.length > 160)
       throw new BadRequestException('Name or region is too long');
-    const normalizedUrl = normalizeClientLink(item.url);
-    if (!normalizedUrl) throw new BadRequestException('This is not a link');
-    const stored = await tx.telegramAdvertiserLink.findFirst({
-      where: { ...scope, normalizedUrl, archivedAt: null },
-      select: { id: true, advertiserChannelId: true },
-    });
+    const normalizedUrl = normalized[position];
+    const savedLink = linksByUrl.get(normalizedUrl);
+    const stored = savedLink?.archivedAt ? undefined : savedLink;
     const own = ownChannelOf(item.url);
     const telegramChatId = item.telegramChatId ?? own?.telegramChatId ?? null;
     if (
@@ -145,6 +169,8 @@ export async function saveRegionalGridTransaction(
     )
       throw new ConflictException('This link resolves to a different channel');
     let channel = channels.find((row) => row.id === matchedId);
+    if (channel && used.has(channel.id))
+      throw new ConflictException('A channel appears twice in the grid');
     if (
       channel?.telegramChannelId &&
       own &&
@@ -152,22 +178,18 @@ export async function saveRegionalGridTransaction(
     )
       throw new ConflictException('This link resolves to a different channel');
     if (!channel) {
-      channel = await tx.telegramAdvertiserChannel.create({
-        data: {
-          ...scope,
-          title,
-          telegramChatId,
-          telegramChannelId: own?.telegramChannelId,
-          photoUrl: own?.photoUrl,
-          createdByUserId: client.userId,
-        },
-        select: {
-          id: true,
-          title: true,
-          telegramChatId: true,
-          telegramChannelId: true,
-          archivedAt: true,
-        },
+      channel = {
+        id: randomUUID(),
+        title,
+        telegramChatId,
+        telegramChannelId: own?.telegramChannelId ?? null,
+        archivedAt: null,
+      };
+      newChannels.push({
+        ...scope,
+        ...channel,
+        photoUrl: own?.photoUrl,
+        createdByUserId: client.userId,
       });
       channels.push(channel);
     } else if (
@@ -206,25 +228,45 @@ export async function saveRegionalGridTransaction(
     if (used.has(channel.id))
       throw new ConflictException('A channel appears twice in the grid');
     used.add(channel.id);
-    const linkId =
-      stored?.advertiserChannelId === channel.id
-        ? stored.id
-        : await saveLink(tx, scope, client.userId, {
-            channelId: channel.id,
-            url: item.url,
-          });
-    await tx.telegramAdvertiserRegionalGridEntry.create({
-      data: {
-        gridId: grid.id,
+    let linkId = stored?.advertiserChannelId === channel.id ? stored.id : '';
+    if (!linkId && !savedLink) {
+      linkId = randomUUID();
+      newLinks.push({
+        ...scope,
+        id: linkId,
+        advertiserChannelId: channel.id,
+        channelName: channel.title,
+        url: item.url.trim(),
+        normalizedUrl,
+        addedOn: today,
+        createdByUserId: client.userId,
+      });
+    } else if (!linkId)
+      pendingLinks.push({
+        index: position,
         channelId: channel.id,
-        linkId,
-        region,
-        verificationStatus: item.verificationStatus,
-        position,
-        isPrimary: position === primary,
-      },
+        url: item.url,
+      });
+    entries.push({
+      gridId: grid.id,
+      channelId: channel.id,
+      linkId,
+      region,
+      verificationStatus: item.verificationStatus,
+      position,
+      isPrimary: position === primary,
     });
   }
+  if (newChannels.length)
+    await tx.telegramAdvertiserChannel.createMany({ data: newChannels });
+  if (newLinks.length)
+    await tx.telegramAdvertiserLink.createMany({ data: newLinks });
+  for (const pending of pendingLinks)
+    entries[pending.index].linkId = await saveLink(tx, scope, client.userId, {
+      channelId: pending.channelId,
+      url: pending.url,
+    });
+  await tx.telegramAdvertiserRegionalGridEntry.createMany({ data: entries });
   return tx.telegramAdvertiserRegionalGrid.findUniqueOrThrow({
     where: { id: grid.id },
     include: { entries: { orderBy: { position: 'asc' } } },

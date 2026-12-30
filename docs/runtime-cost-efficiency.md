@@ -693,6 +693,10 @@ need at most one hundred reads. Server-owned draft entries hold the result until
 confirmation; drafts expire after a day (extended past a longer FloodWait), and expired drafts for a client are removed
 when another draft is created. Verification status is kept on the grid entry.
 There is no polling or background retry.
+Finalization reads existing links once and batches newly created channels, links,
+and grid entries. A PostgreSQL regression caps database queries for 100 new
+channels; restoring an existing archived or loose link reuses its existing
+per-link validation and write path.
 
 ### CRM conversation history deletion
 
