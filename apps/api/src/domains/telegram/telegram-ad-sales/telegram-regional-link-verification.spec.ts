@@ -38,6 +38,31 @@ describe('regional link verification', () => {
         't.me/+SyntheticHash1',
         'workspace',
       ),
+    ).resolves.toEqual({ state: 'flood', retryAfterSeconds: 30 });
+  });
+
+  it('rejects invalid links even when the channel identity is unknown', async () => {
+    const preview = {
+      identify: jest
+        .fn()
+        .mockResolvedValueOnce({ state: 'invalid' })
+        .mockResolvedValueOnce({ state: 'known', channelId: '44' }),
+    };
+    await expect(
+      verifyRegionalLink(
+        preview as never,
+        null,
+        't.me/+SyntheticHash1',
+        'workspace',
+      ),
+    ).resolves.toEqual({ state: 'invalid' });
+    await expect(
+      verifyRegionalLink(
+        preview as never,
+        null,
+        't.me/+SyntheticHash2',
+        'workspace',
+      ),
     ).resolves.toEqual({ state: 'unknown' });
   });
 });

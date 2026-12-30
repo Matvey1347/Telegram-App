@@ -15,9 +15,10 @@ export async function verifyRegionalLink(
   | { state: 'flood'; retryAfterSeconds: number }
 > {
   const lead = pageLeadOf(url);
-  if (!preview || !channelId || !lead) return { state: 'unknown' };
+  if (!preview || !lead) return { state: 'unknown' };
   const result = await preview.identify(lead, workspaceId);
   if (result.state !== 'known') return result;
+  if (!channelId) return { state: 'unknown' };
   const expected = normalizeTelegramChannelId(channelId);
   const actual = normalizeTelegramChannelId(result.channelId);
   return {

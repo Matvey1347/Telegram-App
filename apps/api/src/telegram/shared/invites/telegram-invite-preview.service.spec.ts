@@ -134,6 +134,20 @@ it('rejects a supergroup or expired invitation instead of saving it as unchecked
   });
 });
 
+it('treats a nonexistent public username as invalid', async () => {
+  jest.mocked(createTelegramMtprotoSession).mockResolvedValue({
+    getEntity: jest
+      .fn()
+      .mockRejectedValue(new Error('No user has "missing_region" as username')),
+  } as never);
+  const service = makeService(() =>
+    Promise.resolve({ apiId: '1', apiHash: 'hash', session: 'missing-public' }),
+  );
+  await expect(service.identify('missing_region')).resolves.toEqual({
+    state: 'invalid',
+  });
+});
+
 it('reports a Telegram flood wait without retrying', async () => {
   const invoke = jest
     .fn()

@@ -164,6 +164,14 @@ export async function moveClientLinks(
   targetId: string,
 ) {
   const both = { workspaceId, advertiserId: { in: [sourceId, targetId] } };
+  const initialChannels = await tx.telegramAdvertiserChannel.findMany({
+    where: both,
+    select: { id: true },
+  });
+  await lockLinkChannels(
+    tx,
+    initialChannels.map((channel) => channel.id),
+  );
   // Decided before the channels join: a channel live at one client must not put
   // to work a link that only the other client's archived channel kept away.
   const used = new Set(

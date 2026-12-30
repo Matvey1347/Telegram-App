@@ -360,13 +360,28 @@ export class TelegramAdvertiserChannelsService {
     id: string,
     telegramChatId: string | null,
   ) {
-    return this.write(
-      userId,
-      advertiserId,
-      id,
-      { telegramChatId },
-      { telegramChannelId: null },
-    );
+    const client = await this.client(userId, advertiserId);
+    await this.prisma.$transaction(async (tx) => {
+      const [channel] = await tx.$queryRaw<{ telegramChatId: string | null }[]>`
+        SELECT "telegramChatId" FROM "TelegramAdvertiserChannel"
+        WHERE "id" = ${id} AND "workspaceId" = ${client.workspaceId}
+          AND "advertiserId" = ${advertiserId} AND "telegramChannelId" IS NULL FOR UPDATE`;
+      if (!channel) throw new NotFoundException('Channel not found');
+      await tx.telegramAdvertiserChannel.update({
+        where: { id },
+        data: { telegramChatId },
+      });
+      if (channel.telegramChatId !== telegramChatId)
+        await tx.telegramAdvertiserLink.updateMany({
+          where: {
+            ...client,
+            advertiserChannelId: id,
+            verificationStatus: 'match',
+          },
+          data: { verificationStatus: 'unknown' },
+        });
+    });
+    return this.one(this.prisma, client, id);
   }
 
   private async write(

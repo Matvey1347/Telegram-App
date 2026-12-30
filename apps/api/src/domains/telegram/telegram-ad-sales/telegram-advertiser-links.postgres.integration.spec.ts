@@ -7,6 +7,7 @@ import {
   moveClientLinks,
 } from './telegram-advertiser-link-rules';
 import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.service';
+import { TelegramAdvertiserChannelsService } from './telegram-advertiser-channels.service';
 
 const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
 const placed = (...ids: Array<string | null>) =>
@@ -276,6 +277,42 @@ const placed = (...ids: Array<string | null>) =>
     expect(await service.list('user', advertiserId)).toEqual([]);
   });
 
+  it('rejects a known workspace channel link without asking Telegram', async () => {
+    const advertiserId = await client();
+    const channel = await db.telegramAdvertiserChannel.create({
+      data: {
+        workspaceId,
+        advertiserId,
+        title: 'Regions',
+        telegramChatId: '44',
+      },
+    });
+    await db.telegramChannel.create({
+      data: {
+        workspaceId,
+        title: 'Known other',
+        telegramChatId: '45',
+        inviteLink: 'https://t.me/+KnownOther1',
+      },
+    });
+    const identify = jest.fn();
+    const checked = new TelegramAdvertiserLinksService(
+      db as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+      } as never,
+      { identify } as never,
+    );
+    await expect(
+      checked.createRegional('user', advertiserId, {
+        channelId: channel.id,
+        name: 'Kyiv',
+        url: 'https://t.me/+KnownOther1',
+      }),
+    ).resolves.toEqual({ state: 'mismatch' });
+    expect(identify).not.toHaveBeenCalled();
+  });
+
   it('does not save a regional link if the channel identity changes during verification', async () => {
     const advertiserId = await client();
     const channel = await db.telegramAdvertiserChannel.create({
@@ -374,6 +411,42 @@ const placed = (...ids: Array<string | null>) =>
     await expect(
       checked.createRegional('user', advertiserId, input),
     ).resolves.toMatchObject({ state: 'added', verification: 'unknown' });
+    expect(await service.list('user', advertiserId)).toEqual([
+      expect.objectContaining({ verification: 'unknown' }),
+    ]);
+  });
+
+  it('marks a previously checked link as unchecked when the chosen channel changes', async () => {
+    const advertiserId = await client();
+    const channel = await db.telegramAdvertiserChannel.create({
+      data: {
+        workspaceId,
+        advertiserId,
+        title: 'Regions',
+        telegramChatId: '44',
+      },
+    });
+    const context = {
+      resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+    };
+    const checked = new TelegramAdvertiserLinksService(
+      db as never,
+      context as never,
+      {
+        identify: () => Promise.resolve({ state: 'known', channelId: '44' }),
+      } as never,
+    );
+    await checked.createRegional('user', advertiserId, {
+      channelId: channel.id,
+      name: 'Kyiv',
+      url: 't.me/+SyntheticHash4',
+    });
+    const channels = new TelegramAdvertiserChannelsService(
+      db as never,
+      context as never,
+      { read: () => Promise.resolve(null) } as never,
+    );
+    await channels.setChat('user', advertiserId, channel.id, '45');
     expect(await service.list('user', advertiserId)).toEqual([
       expect.objectContaining({ verification: 'unknown' }),
     ]);

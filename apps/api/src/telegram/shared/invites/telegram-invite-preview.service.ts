@@ -283,6 +283,12 @@ export class TelegramInvitePreviewService {
         throw error;
       if (identityOnly && typeof error === 'object' && error !== null) {
         const detail = error as { errorMessage?: unknown; seconds?: unknown };
+        if (
+          !lead.startsWith('+') &&
+          error instanceof Error &&
+          error.message === `No user has "${lead}" as username`
+        )
+          throw new InviteInvalid();
         const sharedFlood =
           error instanceof Error
             ? /^FLOOD_WAIT_(\d+)$/.exec(error.message)
