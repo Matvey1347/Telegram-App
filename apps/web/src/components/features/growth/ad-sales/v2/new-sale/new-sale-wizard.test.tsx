@@ -3084,7 +3084,7 @@ it("selects a known username entered on the leads tab", async () => {
   fireEvent.click(button("Leads"));
   fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@regular" } });
   await waitFor(() => expect(screen.getByRole("textbox", { name: /Client/ })).toHaveValue("Regular"));
-  expect(screen.getAllByRole("button", { name: /Regular/ }).some(item => item.getAttribute("aria-pressed") === "true")).toBe(true);
+  await waitFor(() => expect(screen.getByRole("button", { name: /Regular/, pressed: true })).toBeVisible());
 });
 
 it("keeps the first-step channel price after choosing a post link", async () => {
