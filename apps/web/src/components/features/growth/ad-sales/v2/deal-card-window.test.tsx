@@ -248,6 +248,19 @@ describe("v2 deal window", () => {
     await waitFor(() => expect(screens()).toEqual(["Deal"]));
   });
 
+  it("saves an edited payment with its account hidden", async () => {
+    auth.access = { isOwner: false, permissionKeys: ["adSales.sales.view", "adSales.sales.editAny", "adSales.sales.registerPayment"] };
+    const hidden = { ...paid, payments: paid.payments!.map(({ accountId: _accountId, ...payment }) => payment) } as TelegramAdSale;
+    render(card(hidden, { accounts: [] }));
+    edit("Payment");
+    fireEvent.click(button(/^\+.*4.*Account, 1 Feb 10:00/));
+    fireEvent.change(screen.getByLabelText("Amount (USD)"), { target: { value: "5" } });
+    fireEvent.click(button("Save changes"));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(hidden, expect.objectContaining({
+      payments: [expect.objectContaining({ id: "pay", accountId: undefined, amount: 5 })],
+    }), expect.anything()));
+  });
+
   it("asks before an account of another currency moves the whole deal", async () => {
     render(card(paid, { onChangeCurrency: vi.fn(async () => undefined),
       accounts: [...accounts, { id: "eur", name: "Euro", currency: "EUR", isActive: true }] as unknown as Account[] }));

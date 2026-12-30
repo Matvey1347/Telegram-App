@@ -221,6 +221,35 @@ describe('TelegramAiPostingService', () => {
     },
   );
 
+  const batch = { firstRunOn: '2027-01-08', firstThrough: '2027-01-30' };
+  it.each([
+    [batch, undefined, batch, true],
+    [undefined, batch, batch, false],
+    [{ ...batch }, batch, batch, false],
+    [null, batch, undefined, true],
+  ])(
+    'saves the shared batch %p over %p and wakes the autopilot only for new dates',
+    async (autopilotSharedBatch, stored, expected, wakes) => {
+      prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a', language: 'en' });
+      prisma.$queryRaw.mockResolvedValueOnce([{ configurationVersion: 1, autopilotSharedBatch: stored }]);
+      prisma.telegramAiPostingSettings.upsert.mockImplementationOnce(({ update }) => Promise.resolve(update));
+      prisma.telegramAiPostingSettings.updateMany.mockClear();
+      const saved = await service.save('user-a', 'channel-a', {
+        configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', autopilotSharedBatch },
+      });
+      expect((saved.configuration as Record<string, unknown>).autopilotSharedBatch).toEqual(expected);
+      expect(prisma.telegramAiPostingSettings.updateMany).toHaveBeenCalledTimes(wakes ? 1 : 0);
+    },
+  );
+
+  it('rejects unreadable shared batch dates before saving', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+    await expect(service.save('user-a', 'channel-a', {
+      configuration: { autopilotSharedBatch: { firstRunOn: '2027-01-30', firstThrough: '2027-01-08' } },
+    })).rejects.toThrow('AI_POSTING_AUTOPILOT_SHARED_BATCH_INVALID');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   // Even a few seconds ahead would let drafts generated meanwhile slip past the cut-off.
   it.each(['yesterday', '2026-12-23', 5, new Date(Date.now() + 30_000).toISOString()])(
     'rejects the autopilot draft cut-off %p before saving',

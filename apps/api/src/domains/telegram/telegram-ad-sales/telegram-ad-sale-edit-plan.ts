@@ -332,7 +332,9 @@ export function paymentEditState(
   return editState(
     sameVersion(now.updatedAt, edit.expectedUpdatedAt ?? before.updatedAt),
     [
-      [now.accountId, before.accountId, edit.accountId],
+      ...(edit.accountId === undefined
+        ? []
+        : [[now.accountId, before.accountId, edit.accountId] as Field]),
       [Number(now.amount), Number(before.amount), edit.amount],
       [now.currency, before.currency, edit.currency],
       [time(now.paidAt), time(before.paidAt), time(edit.paidAt)],

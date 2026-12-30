@@ -1,6 +1,9 @@
 import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { REPORT_STAGE } from './telegram-ai-posting-autopilot-report-outbox';
+import { SHARED_BATCH_STAGE } from './telegram-ai-posting-autopilot-shared-batch';
+
+const reportStage = { in: [REPORT_STAGE, SHARED_BATCH_STAGE] };
 
 type Channel = { workspaceId: string; telegramChannelId: string };
 
@@ -17,7 +20,7 @@ function storedPostIds(summary: Prisma.JsonValue): string[] | null {
  */
 async function reportRuns(prisma: PrismaService, channel: Channel, runId: string) {
   const report = await prisma.telegramAiPostingAutopilotStage.findFirst({
-    where: { runId, stage: REPORT_STAGE, run: channel },
+    where: { runId, stage: reportStage, run: channel },
     select: { metadata: true },
   });
   const sendId = (report?.metadata as { sendId?: string } | null | undefined)?.sendId;
@@ -25,14 +28,14 @@ async function reportRuns(prisma: PrismaService, channel: Channel, runId: string
     where: {
       ...channel,
       ...(sendId
-        ? { stages: { some: { stage: REPORT_STAGE, metadata: { path: ['sendId'], equals: sendId } } } }
+        ? { stages: { some: { stage: reportStage, metadata: { path: ['sendId'], equals: sendId } } } }
         : { id: runId }),
     },
     select: { id: true, summary: true },
   });
 }
 
-/** Posts created by the runs of one Autopilot report, whatever their status is now. */
+/** Posts created (or, by a shared batch, scheduled) by the runs of one Autopilot report, whatever their status is now. */
 export async function readAutopilotReportPostIds(
   prisma: PrismaService,
   channel: Channel,

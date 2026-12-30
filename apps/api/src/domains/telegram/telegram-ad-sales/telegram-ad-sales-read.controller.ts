@@ -1,3 +1,5 @@
+import { UseInterceptors } from '@nestjs/common';
+import { SaleAccountVisibilityInterceptor } from './sale-account-visibility.interceptor';
 import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
@@ -15,6 +17,7 @@ import { TelegramAdvertiserPhotoService } from '../telegram-crm/telegram-adverti
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 @UseGuards(JwtAuthGuard)
+@UseInterceptors(SaleAccountVisibilityInterceptor)
 @Controller('telegram-ad-sales')
 export class TelegramAdSalesReadController {
   constructor(
