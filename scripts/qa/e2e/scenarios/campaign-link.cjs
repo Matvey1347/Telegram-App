@@ -17,7 +17,7 @@ module.exports = {
     await create.click();
     const dialog = page.getByRole('dialog');
     await dialog.getByPlaceholder('[date] // custom campaign name').fill(title);
-    await dialog.getByRole('button', { name: 'Select', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Own Telegram Channel: Select', exact: true }).click();
     await page.getByText(channel.title, { exact: true }).last().click();
     await dialog.getByRole('button', { name: /Select invite links/ }).click();
     await page.getByText(url, { exact: false }).first().click();
