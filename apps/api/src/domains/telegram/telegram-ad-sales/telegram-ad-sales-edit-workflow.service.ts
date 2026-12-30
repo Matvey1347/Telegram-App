@@ -92,7 +92,8 @@ export class TelegramAdSalesEditWorkflowService {
       userId,
       // The account the update will use: the one in the draft, else the stored one.
       dto.payments.map((payment) => {
-        const accountId = payment.accountId ?? originalPayments.get(payment.id)?.accountId;
+        const accountId =
+          payment.accountId ?? originalPayments.get(payment.id)?.accountId;
         if (!accountId) throw new ConflictException('Payment account unavailable');
         return accountId;
       }),

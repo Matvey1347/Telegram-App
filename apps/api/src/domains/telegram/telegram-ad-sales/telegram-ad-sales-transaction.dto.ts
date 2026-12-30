@@ -392,7 +392,9 @@ export class TelegramAdSaleEditWorkflowPlacementDto {
 export class TelegramAdSaleEditWorkflowPaymentDto {
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsString() id!: string;
-  @IsOptional() @IsString() accountId?: string;
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @IsString()
+  accountId?: string;
   @Type(() => Number) @IsNumber() @FitsMoneyColumn() @Min(0) amount!: number;
   @Transform(normalizeCurrency)
   @IsString()
