@@ -26,7 +26,7 @@ import {
 } from "@consumer-finance/api/catalog/finance-entity-emoji";
 import { exportFinanceData } from "@consumer-finance/api/catalog/finance-portability";
 import { financeAccountAllocationLockKey } from "@consumer-finance/api/assets/finance-asset-locks";
-import { lockFinancePreferencesAgainstImport } from "@consumer-finance/api/portability/finance-portability-settlements";
+import { lockFinancePreferencesAgainstImport, lockFinanceWriterAgainstImport } from "@consumer-finance/api/portability/finance-portability-settlements";
 import {
   archiveFinanceAccount,
   assertFinanceCategoryArchivable,
@@ -711,9 +711,11 @@ export class FinanceCoreService {
   }
   async deleteData(profileId: string) {
     await this.prisma.$transaction(async (tx) => {
+      await lockFinanceWriterAgainstImport(tx, profileId);
       // Remove obligation rows first so their RESTRICT links to generated
       // transactions cannot interfere with the profile's remaining cascades.
       await tx.financeDebtSettlementReceipt.deleteMany({ where: { profileId } });
+      await tx.financeDebtGrowth.deleteMany({ where: { profileId } });
       await tx.financeDebt.deleteMany({ where: { profileId } });
       await tx.financeRecurringPayment.deleteMany({ where: { profileId } });
       await tx.financeSavingsMovement.deleteMany({ where: { profileId } });

@@ -45,7 +45,7 @@ async function rejectDuringFinanceImport(
     });
 }
 
-/** Exclusive lock for debt writes that move money or settlement history. */
+/** Exclusive lock for profile writes that must not overlap other protected writes. */
 export async function lockFinanceWriterAgainstImport(
   tx: Prisma.TransactionClient,
   profileId: string,
