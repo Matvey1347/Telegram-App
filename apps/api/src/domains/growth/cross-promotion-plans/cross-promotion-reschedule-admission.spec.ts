@@ -71,6 +71,7 @@ describe('CrossPromotionScheduleAdmissionService.reschedule', () => {
       'plan-1',
       body,
       DB,
+      expect.any(String),
     );
     expect(jobs.admit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -160,4 +161,21 @@ describe('CrossPromotionScheduleAdmissionService.reschedule', () => {
       service.reschedule('u1', 'plan-1', dto(), 'key-00000001'),
     ).resolves.toBe(replay);
   });
+});
+
+it('stores the same claim identity in the new job and the plan transaction', async () => {
+  const { service, jobs, plans } = setup();
+  await service.reschedule('u1', 'plan-1', dto(), 'key-claim-identity');
+  const admitted = jobs.admit.mock.calls[0][0] as unknown as {
+    payload: { rescheduleClaimToken: string };
+  };
+  const token = admitted.payload.rescheduleClaimToken;
+  expect(token).toEqual(expect.any(String));
+  expect(plans.claimRescheduling).toHaveBeenCalledWith(
+    'u1',
+    'plan-1',
+    dto(),
+    DB,
+    token,
+  );
 });

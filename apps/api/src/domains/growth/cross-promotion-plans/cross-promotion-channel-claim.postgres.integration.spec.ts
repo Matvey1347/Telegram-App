@@ -96,6 +96,23 @@ integration('channel rescheduling claim on PostgreSQL', () => {
   const read = () =>
     db.crossPromotionPlan.findUniqueOrThrow({ where: { id: planId } });
 
+  it('persists the job claim identity when the full reschedule takes the plan', async () => {
+    const token = randomUUID();
+    const revision = await store.claimRescheduling(
+      workspaceId,
+      planId,
+      undefined,
+      undefined,
+      token,
+    );
+    expect(await read()).toMatchObject({
+      status: 'RESCHEDULING',
+      claimType: 'RESCHEDULING',
+      claimToken: token,
+      revision,
+    });
+  });
+
   it('lets a full reschedule recover an interrupted channel claim after its timeout', async () => {
     await store.claimChannelRescheduling(workspaceId, planId);
     await db.crossPromotionPlan.update({
