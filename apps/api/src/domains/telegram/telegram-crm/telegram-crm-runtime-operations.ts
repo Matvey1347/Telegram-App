@@ -43,6 +43,7 @@ export async function withCrmAccountHandle<T>(input: {
             input.accountId,
           );
   const managed = input.getManaged(input.accountId);
+  if (managed?.handle) return input.operation(managed.handle);
   if (managed?.connecting) await managed.connecting;
   if (managed?.handle) return input.operation(managed.handle);
   const handle = await input.adapter.open(resolved.credentials);

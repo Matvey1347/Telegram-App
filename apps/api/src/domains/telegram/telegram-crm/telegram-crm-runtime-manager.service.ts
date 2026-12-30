@@ -1,3 +1,5 @@
+import { scheduleCrmReimport } from './telegram-crm-automatic-reimport';
+import { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
 import { CrmRuntimeQueue, type CrmRuntimeQueueCounter } from './telegram-crm-runtime-queue';
 import { TelegramCrmFolderRefreshService } from './telegram-crm-folder-refresh.service';
 import { crmRuntimeEnabled } from '../../../config/deployment-config';
@@ -12,6 +14,8 @@ import {
 } from './telegram-crm-runtime-notifications';
 import {
   ConflictException,
+  Inject,
+  forwardRef,
   Injectable,
   Logger,
   OnApplicationBootstrap,
@@ -79,6 +83,9 @@ export class TelegramCrmRuntimeManager
     @Optional() private readonly leadEvents?: TelegramLeadTransportEvents,
     @Optional()
     private readonly folderRefresh?: TelegramCrmFolderRefreshService,
+    @Optional()
+    @Inject(forwardRef(() => TelegramCrmInitialSyncService))
+    private readonly initialSync?: TelegramCrmInitialSyncService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -96,13 +103,7 @@ export class TelegramCrmRuntimeManager
     }
     if (accounts.length && !(await this.acquireRuntimeLease())) {
       this.startupLeaseDenied = true;
-      this.startupLeaseRetry = setTimeout(() => {
-        this.startupLeaseRetry = undefined;
-        void this.ensureRuntimeOwnership().catch(() =>
-          this.logger.warn('Telegram CRM runtime startup recovery failed.'),
-        );
-      }, CRM_RUNTIME_LEASE_TTL_MS + 1_000);
-      this.startupLeaseRetry.unref?.();
+      this.scheduleStartupLeaseRetry();
       return;
     }
     this.subscribeToAccountChanges();
@@ -154,6 +155,18 @@ export class TelegramCrmRuntimeManager
     });
   }
 
+  private scheduleStartupLeaseRetry() {
+    if (this.startupLeaseRetry || this.shuttingDown || !this.startupLeaseDenied)
+      return;
+    this.startupLeaseRetry = setTimeout(() => {
+      this.startupLeaseRetry = undefined;
+      void this.ensureRuntimeOwnership().catch(() =>
+        this.logger.warn('Telegram CRM runtime startup recovery failed.'),
+      );
+    }, CRM_RUNTIME_LEASE_TTL_MS + 1_000);
+    this.startupLeaseRetry.unref?.();
+  }
+
   private async ensureRuntimeOwnership() {
     if (this.reacquiring) await this.reacquiring;
     else if (
@@ -164,6 +177,7 @@ export class TelegramCrmRuntimeManager
     ) {
       this.reacquiring = this.recoverRuntimeOwnership().finally(() => {
         this.reacquiring = undefined;
+        this.scheduleStartupLeaseRetry();
       });
       await this.reacquiring;
     }
@@ -292,6 +306,8 @@ export class TelegramCrmRuntimeManager
     await Promise.all(
       [...this.accounts.keys()].map((accountId) => this.stop(accountId)),
     );
+    this.startupLeaseDenied = true;
+    this.scheduleStartupLeaseRetry();
   }
 
   private async start(account: CrmRuntimeAccount) {
@@ -457,6 +473,7 @@ export class TelegramCrmRuntimeManager
   private enqueue(managed: ManagedAccount, update: TelegramCrmMtprotoUpdate) {
     if (!managed.handle || this.accounts.get(managed.account.id) !== managed)
       return;
+    if (managed.reimporting) return; // Difference recovery will replay these updates from the saved baseline.
     const sequence = 'sequence' in update ? update.sequence : undefined;
     if (
       sequence &&
@@ -553,7 +570,9 @@ export class TelegramCrmRuntimeManager
           managed.handle,
           updates,
         ),
-        checkpoint: updates.every((update) => update.type === 'peer.activity') ? undefined : processedCheckpoint,
+        checkpoint: updates.every((update) => update.type === 'peer.activity')
+          ? undefined
+          : processedCheckpoint,
       });
       if (!result.needsRecovery && processedCheckpoint) {
         managed.checkpoint = processedCheckpoint;
@@ -574,7 +593,7 @@ export class TelegramCrmRuntimeManager
   }
 
   private async recover(managed: ManagedAccount) {
-    if (managed.recovering || managed.flushing) {
+    if (managed.recovering || managed.flushing || managed.reimporting) {
       managed.recoveryRequested = true;
       return;
     }
@@ -609,8 +628,18 @@ export class TelegramCrmRuntimeManager
         managed.checkpoint = result.checkpoint;
         managed.lastPts = result.checkpoint.pts;
         managed.retryAttempt = 0;
+        managed.reimportAttempt = 0;
         if (this.folderRefresh?.needsRetry(managed.account.id))
           this.refreshFolders(managed);
+      } else if (result.outcome === 'REIMPORT') {
+        // The snapshot and difference from its baseline supersede queued pre-reimport updates.
+        managed.queue.clear();
+        scheduleCrmReimport({
+          managed, generation, initialSync: this.initialSync,
+          isOwned: () => !this.shuttingDown && this.accounts.get(managed.account.id) === managed,
+          onRecovered: () => void this.recover(managed),
+          onFailure: (error) => this.connectionFailed(managed, error),
+        });
       } else {
         await closeCrmTransport(managed);
         if (result.outcome === 'RETRY') this.scheduleRetry(managed);
@@ -619,10 +648,14 @@ export class TelegramCrmRuntimeManager
       await this.connectionFailed(managed, error);
     } finally {
       managed.recovering = false;
-      if (managed.recoveryRequested && managed.handle) {
+      if (!managed.reimporting && managed.recoveryRequested && managed.handle) {
         managed.recoveryRequested = false;
         void this.recover(managed);
-      } else if (managed.queue.length && managed.handle) {
+      } else if (
+        !managed.reimporting &&
+        managed.queue.length &&
+        managed.handle
+      ) {
         void this.flush(managed);
       }
     }
@@ -681,14 +714,20 @@ export class TelegramCrmRuntimeManager
       return;
     }
     await closeCrmTransport(managed);
-    managed.retryAttempt += 1;
-    if (managed.retryAttempt > 8) {
-      await this.recoveryService.writeFailure(
-        managed.account,
-        'RETRY_EXHAUSTED',
-        error,
-      );
-      return;
+    const wasExhausted = managed.retryAttempt >= 9;
+    managed.retryAttempt = Math.min(managed.retryAttempt + 1, 9);
+    if (!wasExhausted && managed.retryAttempt === 9) {
+      try {
+        await this.recoveryService.writeFailure(
+          managed.account,
+          'RETRY_EXHAUSTED',
+          error,
+        );
+      } catch {
+        this.logger.warn(
+          'Could not persist CRM retry failure; retrying anyway.',
+        );
+      }
     }
     this.scheduleRetry(managed);
   }
@@ -711,14 +750,17 @@ export class TelegramCrmRuntimeManager
   }
 
   private scheduleRetry(managed: ManagedAccount) {
-    if (managed.retryTimer || this.shuttingDown || managed.retryAttempt > 8)
-      return;
+    if (managed.retryTimer || this.shuttingDown) return;
     const cap = Math.min(300_000, 1_000 * 2 ** managed.retryAttempt);
-    const delay = Math.floor(Math.random() * cap);
+    const delay =
+      managed.retryAttempt >= 9
+        ? 150_000 + Math.floor(Math.random() * 150_000)
+        : Math.floor(Math.random() * cap);
     managed.retryTimer = setTimeout(() => {
       managed.retryTimer = undefined;
       if (!this.accounts.has(managed.account.id)) return;
       managed.abort = new AbortController();
+      managed.reimporting = false;
       managed.generation += 1;
       managed.connecting = this.connect(managed).finally(() => {
         managed.connecting = undefined;

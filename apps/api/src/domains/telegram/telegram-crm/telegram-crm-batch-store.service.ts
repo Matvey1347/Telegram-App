@@ -376,7 +376,7 @@ export class TelegramCrmBatchStoreService {
         unresolved,
         invalidatedNotificationMemberIds,
       };
-    });
+    }, { timeout: 60_000 });
     if (result.scheduledContacts.size) {
       this.messages.invalidateContactReadCache(context.workspaceId);
       for (const [contactId, ownerMemberId] of result.scheduledContacts) {
@@ -459,7 +459,7 @@ export class TelegramCrmBatchStoreService {
         });
       }
       return stored;
-    });
+    }, { timeout: 60_000 });
     this.messages.emitAfterCommit(input.workspaceId, result, 'history');
     return { imported: result.created.length, edited: result.edited };
   }
