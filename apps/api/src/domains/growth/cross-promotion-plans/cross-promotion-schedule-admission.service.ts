@@ -137,12 +137,27 @@ export class CrossPromotionScheduleAdmissionService {
         'This promotion has no posts to schedule',
       );
     }
+    const resumeClaimToken = randomUUID();
     return this.jobs.admit({
       ...request,
+      payload: { resumeClaimToken },
       subject: { type: SUBJECT, id, title: dto.title },
       total: steps.length,
       phase: 'VALIDATING',
       deadlineAt: this.nearest(steps),
+      prepare: async (db) => {
+        const { count } = await (
+          db as Prisma.TransactionClient
+        ).crossPromotionPlan.updateMany({
+          where: { id, workspaceId, status: 'DRAFT' },
+          data: { claimToken: resumeClaimToken, claimType: null },
+        });
+        if (!count)
+          throw badRequest(
+            'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+            'Only an incomplete promotion can resume',
+          );
+      },
     });
   }
 

@@ -99,6 +99,11 @@ function setup() {
       }),
     },
     crossPromotionPlan: {
+      updateMany: jest.fn(({ where, data }: { where: Where; data: Row }) => {
+        const plan = plans.find((row) => matches(row, where));
+        if (plan) Object.assign(plan, data);
+        return Promise.resolve({ count: plan ? 1 : 0 });
+      }),
       findFirst: jest.fn(({ where }: { where: Where }) =>
         Promise.resolve(plans.find((plan) => matches(plan, where)) ?? null),
       ),
@@ -434,6 +439,17 @@ describe('CrossPromotionScheduleAdmissionService', () => {
 
     // A deadline in the past would put the job before every other one and
     // forbid its automatic retries.
+    it('gives a resumed draft a fresh owner in the same admission', async () => {
+      const { service, jobs, savePlan } = setup();
+      const plan = savePlan(body(), 'plan-1');
+      Object.assign(plan, { claimToken: 'old-owner' });
+      await service.resume('user-1', 'plan-1', KEY);
+      const payload = jobs[0].payload as { resumeClaimToken: string };
+      expect(payload.resumeClaimToken).toEqual(expect.any(String));
+      expect(payload.resumeClaimToken).not.toBe('old-owner');
+      expect(plan).toMatchObject({ claimToken: payload.resumeClaimToken });
+    });
+
     it('takes its deadline from the posts still ahead', async () => {
       const { service, jobs, savePlan } = setup();
       savePlan(body(), 'plan-1');
