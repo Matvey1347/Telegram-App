@@ -3,6 +3,8 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { FinanceCoreService } from '@consumer-finance/api/catalog/finance-core.service';
 import { FinanceSavingsGoalService } from '@consumer-finance/api/savings/finance-savings-goal.service';
+import { FinanceSavingsService } from '@consumer-finance/api/savings/finance-savings.service';
+import { FinanceSavingsAllocationService } from '@consumer-finance/api/savings/finance-savings-allocation.service';
 import { TrashService } from '@api/domains/operations/trash/trash.service';
 import { FinanceTrashRestoreService } from '@consumer-finance/api/portability/finance-trash-restore.service';
 import { FinanceProposalService } from '@consumer-finance/api/chat-flows/finance-proposal.service';
@@ -68,6 +70,29 @@ const inProgress = expect.objectContaining({
 
   const ledger = () => new FinanceLedgerService(db as never);
   const debts = () => new FinanceDebtService(db as never, ledger(), { reschedule: jest.fn(), notify: jest.fn() } as never, {} as never);
+
+  it('rejects savings movements during import and permits retry', async () => {
+    await db.financeAccount.update({ where: { id: accountId }, data: { openingBalance: '100' } });
+    const first = await db.financeSavingsGoal.create({ data: { profileId, name: 'First', targetAmount: '100', currency: 'USD' } });
+    const second = await db.financeSavingsGoal.create({ data: { profileId, name: 'Second', targetAmount: '100', currency: 'USD' } });
+    const service = new FinanceSavingsService(
+      db as never, { profileContext: async () => ({ id: profileId, defaultCurrency: 'USD' }) } as never,
+      { goals: async () => [] } as never, new FinanceSavingsAllocationService(), {} as never,
+    );
+    const base = { accountId, amount: '10', occurredAt: new Date().toISOString() };
+    await service.allocate(profileId, first.id, { ...base, idempotencyKey: 'initial' });
+    const release = await holdLock(lockFinanceImport);
+    try {
+      await expect(service.allocate(profileId, first.id, { ...base, idempotencyKey: 'allocate' })).rejects.toEqual(inProgress);
+      await expect(service.release(profileId, first.id, { ...base, idempotencyKey: 'release' })).rejects.toEqual(inProgress);
+      await expect(service.reallocate(profileId, { ...base, fromGoalId: first.id, toGoalId: second.id, idempotencyKey: 'reallocate' })).rejects.toEqual(inProgress);
+      expect(await db.financeSavingsMovement.count({ where: { profileId } })).toBe(1);
+    } finally { await release(); }
+    await service.allocate(profileId, first.id, { ...base, idempotencyKey: 'allocate' });
+    await service.reallocate(profileId, { ...base, fromGoalId: first.id, toGoalId: second.id, idempotencyKey: 'reallocate' });
+    await service.release(profileId, first.id, { ...base, idempotencyKey: 'release' });
+    expect(await db.financeSavingsMovement.count({ where: { profileId } })).toBe(4);
+  });
 
   it('rejects savings goal changes during import and permits retry', async () => {
     const goal = await db.financeSavingsGoal.create({ data: {

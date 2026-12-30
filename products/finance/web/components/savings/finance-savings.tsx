@@ -177,7 +177,8 @@ export function FinanceSavings({
       setAction(null);
       pushToast(t.saved, "success");
     },
-    onError: () => pushToast(t.actionError, "error"),
+    onError: (error) => pushToast(isFinanceImportInProgress(error)
+      ? financeTransactionsCopy(locale).regularPaymentImportInProgress : t.actionError, "error"),
   });
   const statusMutation = useMutation({
     mutationFn: ({
