@@ -37,6 +37,18 @@ it("draws a four-day VP on each date with its day number and one shared result",
   expect(open).toHaveBeenCalledWith([expect.objectContaining({publicationId:next})]);
 });
 
+it("moves only the selected day of a four-day VP",()=>{
+  const dates = [day, next, "2030-01-04", "2030-01-05"];
+  const move = vi.fn();
+  const events = dates.map((d,i)=>vp(d,i+1,4));
+  show(events, {days:dates, data:new Map(dates.map((d,i)=>[d,{events:[events[i]],slots:[]}])) ,canMove:()=>true,move});
+  const second = screen.getAllByRole("button",{name:/Partner/})[1];
+  fireEvent.dragStart(second,{dataTransfer:{setData:vi.fn()}});
+  fireEvent.dragOver(screen.getByRole("region",{name:"5 января"}));
+  fireEvent.drop(screen.getByRole("region",{name:"5 января"}));
+  expect(move).toHaveBeenCalledWith(events[1],dates[3]);
+});
+
 it("keeps apart the days of a VP with a gap and shows its result once",()=>{
   const far = "2030-01-05";
   show([],{days:calendarDays("week",day),data:combineCalendar([vp(day,1,2),vp(far,2,2)],[],"UTC")});
