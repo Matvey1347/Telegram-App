@@ -35,7 +35,8 @@ const postChoice = {
   "postChoice.published": "Уже вышедший пост",
   "postChoice.publishedHint": "из постов канала или по ссылке",
   "postChoice.empty": "Добавь текст, фото или видео.",
-  "postChoice.send": "Отправить себе в бот",
+  "postChoice.send": "Отправить пост в бота",
+  "postChoice.sending": "Отправляю…",
   "postChoice.sent": "Отправлено в бот",
   "postChoice.sendFailed": "Не удалось отправить пост в бот. Попробуй ещё раз.",
 } as const satisfies Record<keyof typeof en, string>;

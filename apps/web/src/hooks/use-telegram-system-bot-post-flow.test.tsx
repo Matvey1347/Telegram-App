@@ -24,6 +24,16 @@ const draft = {
 };
 
 describe("useTelegramSystemBotPostFlow", () => {
+  it("sends only one preview when pressed twice before React renders", async () => {
+    let finish!: () => void;
+    mocks.sendPostPreview.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    const { result } = renderHook(() => useTelegramSystemBotPostFlow({ mode: "single", enabled: false }));
+    let first!: Promise<void>;
+    act(() => { first = result.current.send(draft); void result.current.send(draft); });
+    expect(mocks.sendPostPreview).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); await first; });
+    expect(result.current.sendStatus).toBe("done");
+  });
   beforeEach(() => {
     window.localStorage.clear();
     vi.clearAllMocks();

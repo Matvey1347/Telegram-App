@@ -192,6 +192,7 @@ export class CrossPromotionPlacementReadStore {
       select: {
         id: true,
         status: true,
+        deferredOwnOnly: true,
         kind: true,
         advertiserId: true,
         partnerTelegramUsername: true,
@@ -223,6 +224,7 @@ export class CrossPromotionPlacementReadStore {
     );
     return {
       status: row.status,
+      deferredOwnOnly: row.deferredOwnOnly,
       dto: {
         kind: row.kind,
         advertiserId: row.advertiserId,

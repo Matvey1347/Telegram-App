@@ -46,7 +46,7 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
       creatives={leads ? <CreativePost workspaceId={workspaceId} draft={draft}
         client={client}
         onChoose={next => { onEdit(); bot.cancel(owner); change(current => ({ ...current, creativeId: next.promoId, draft: titledPost(next) })); }} /> : undefined}
-      below={draft && (leads || promoContainsInviteToken(draft)) && <PostLinkField key={client.advertiserId} draft={draft}
+      below={draft && (leads || promoContainsInviteToken(draft)) && <div className="pt-3"><PostLinkField key={client.advertiserId} draft={draft}
         client={leads ? client : { advertiserId: null }} onChange={(next, link) => {
           onEdit(); bot.cancel(owner);
           if (link && client.advertiserId) {
@@ -69,7 +69,7 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
             }));
           }
           change(current => ({ ...current, draft: titledPost(next) }));
-        }} />} />;
+        }} /></div>} />;
   };
   // The sale is written down afterwards: all that is left to say of a placement is whether another service has published its post.
   const pastRow = (item: SalePlacementDraft) => {
