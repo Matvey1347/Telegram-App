@@ -93,6 +93,34 @@ describe('AI Posting Autopilot activation', () => {
     ]);
   });
 
+  it('returns the same draft target and settings regardless of the legacy maxReadyDrafts', async () => {
+    const first = setup();
+    const second = setup();
+    const stored = {
+      configuration: {
+        topic: 'Editorial idea',
+        audience: 'Readers',
+        autopilotStockTarget: 225,
+      },
+      configurationVersion: 2,
+      autopilotEnabled: false,
+      draftExpirationDays: 30,
+      maxReadyDrafts: 1,
+    };
+    first.prisma.telegramAiPostingSettings.findFirst.mockResolvedValue(stored);
+    const storedWithHigherLimit = { ...stored, maxReadyDrafts: 999 };
+    second.prisma.telegramAiPostingSettings.findFirst.mockResolvedValue(
+      storedWithHigherLimit,
+    );
+
+    const state = await first.service.read('user', 'channel');
+    expect(state).toMatchObject({
+      targetReadyDrafts: 225,
+      draftsToGenerate: 113,
+    });
+    expect(await second.service.read('user', 'channel')).toEqual(state);
+  });
+
   it('reports the stock-only channel state and rejects the legacy uncapped batch', async () => {
     const { service, prisma } = setup();
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
