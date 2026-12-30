@@ -48,15 +48,18 @@ export async function addInviteHistory(
   workspaceId: string,
   links: { url: string; placements: Placement[] }[],
   now: Date,
+  verifiedDuplicates: ReadonlySet<string> = new Set(),
 ) {
-  const targets = new Map<string, Placement[]>();
+  const targets = new Map<string, Placement[][]>();
   for (const link of links) {
     const key = postLink(link.url);
-    if (isInvite(key)) targets.set(key, link.placements);
+    if (isInvite(key))
+      targets.set(key, [...(targets.get(key) ?? []), link.placements]);
   }
   if (!targets.size) return;
   const ambiguous = await db.telegramAdvertiserLink.groupBy({
     by: ['normalizedUrl'],
+    _count: { _all: true },
     where: {
       workspaceId,
       normalizedUrl: { in: [...targets.keys()] },
@@ -64,7 +67,13 @@ export async function addInviteHistory(
     },
     having: { normalizedUrl: { _count: { gt: 1 } } },
   });
-  for (const item of ambiguous) targets.delete(item.normalizedUrl);
+  for (const item of ambiguous) {
+    if (
+      !verifiedDuplicates.has(item.normalizedUrl) ||
+      targets.get(item.normalizedUrl)?.length !== item._count._all
+    )
+      targets.delete(item.normalizedUrl);
+  }
   if (!targets.size) return;
 
   // One batch for this client's invites. Only fetch post content for candidate hashes.
@@ -86,6 +95,7 @@ export async function addInviteHistory(
   for (const { text, buttonRows, saleStatus, ...placement } of rows) {
     const key = historyInvite(text, buttonRows);
     if (key)
-      targets.get(key)?.push({ ...placement, sale: { status: saleStatus } });
+      for (const target of targets.get(key) ?? [])
+        target.push({ ...placement, sale: { status: saleStatus } });
   }
 }

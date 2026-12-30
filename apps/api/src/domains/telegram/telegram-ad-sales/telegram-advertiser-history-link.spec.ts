@@ -1,4 +1,7 @@
-import { historyInvite } from './telegram-advertiser-history-link';
+import {
+  addInviteHistory,
+  historyInvite,
+} from './telegram-advertiser-history-link';
 
 describe('historic placement links', () => {
   it.each([
@@ -40,4 +43,44 @@ describe('historic placement links', () => {
     ).toBeNull();
     expect(historyInvite(key, [[{ url: 't.me/+Other' }]])).toBeNull();
   });
+});
+
+it('attributes a legacy invite to verified duplicate cards but not to an unrelated owner', async () => {
+  const groupBy = jest
+    .fn()
+    .mockResolvedValue([
+      { normalizedUrl: 't.me/+Shared', _count: { _all: 2 } },
+    ]);
+  const query = jest.fn().mockResolvedValue([
+    {
+      status: 'PUBLISHED',
+      scheduledAt: new Date('2026-01-01'),
+      publishedAt: new Date('2026-01-01'),
+      saleStatus: 'CONFIRMED',
+      text: 't.me/+Shared',
+      buttonRows: null,
+    },
+  ]);
+  const db = { telegramAdvertiserLink: { groupBy }, $queryRaw: query } as never;
+  const links = [
+    { url: 't.me/+Shared', placements: [] },
+    { url: 't.me/+Shared', placements: [] },
+  ];
+  await addInviteHistory(
+    db,
+    'ws',
+    links,
+    new Date('2026-12-30'),
+    new Set(['t.me/+Shared']),
+  );
+  expect(links.map((link) => link.placements.length)).toEqual([1, 1]);
+  const unrelated = [{ url: 't.me/+Shared', placements: [] }];
+  await addInviteHistory(
+    db,
+    'ws',
+    unrelated,
+    new Date('2026-12-30'),
+    new Set(['t.me/+Shared']),
+  );
+  expect(unrelated[0].placements).toHaveLength(0);
 });

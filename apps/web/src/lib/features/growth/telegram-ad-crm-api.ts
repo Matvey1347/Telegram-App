@@ -1,6 +1,7 @@
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import type {
   CrmManualSalesStatus,
+  TelegramLeadRotationClient,
   TelegramAdCrmAdvertiserListItem,
   TelegramAdvertiser,
   TelegramAdvertiserLeadPrice,
@@ -35,6 +36,7 @@ export function createTelegramAdCrmApi(
   silentFeedbackConfig?: AxiosRequestConfig,
 ) {
   return {
+    listLeadRotation: async (q?: string, selectedId?: string) => (await api.get<TelegramLeadRotationClient[]>("/telegram-ad-sales/lead-rotation", { params: { q: q || undefined, selectedId: selectedId || undefined } })).data,
     listCrmAdvertisers: async (
       params?: PaginationParams & {
         displayCurrency?: string;

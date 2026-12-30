@@ -119,3 +119,5 @@ export * from "./nexeloq-icons";
 export type * from "./types/ad-placement-observations";
 export * from "./types/agents";
 export * from "./telegram-formatted-html";
+
+export * from "./types/telegram-lead-rotation";

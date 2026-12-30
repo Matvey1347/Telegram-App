@@ -1,4 +1,6 @@
 import { forwardRef, Module } from '@nestjs/common';
+import { TelegramLeadRotationController } from './telegram-lead-rotation.controller';
+import { TelegramLeadRotationService } from './telegram-lead-rotation.service';
 import { SaleAccountVisibilityInterceptor } from './sale-account-visibility.interceptor';
 import { ApplicationLogsModule } from '../../operations/application-logs/application-logs.module';
 import { FinanceCategoriesModule } from '../../finance/finance-categories/finance-categories.module';
@@ -76,6 +78,7 @@ import { RegionalGridDraftService } from './regional-grid-draft.service';
     forwardRef(() => TelegramSystemBotModule),
   ],
   controllers: [
+    TelegramLeadRotationController,
     TelegramAdSalesReadController,
     TelegramAdSalesPaymentsController,
     TelegramAdSalesDraftsController,
@@ -91,6 +94,7 @@ import { RegionalGridDraftService } from './regional-grid-draft.service';
     TelegramAdSaleJobsController,
   ],
   providers: [
+    TelegramLeadRotationService,
     SaleAccountVisibilityInterceptor,
     TelegramAdCampaignTrackingService,
     TelegramAdSalesHttpAuthorizationService,

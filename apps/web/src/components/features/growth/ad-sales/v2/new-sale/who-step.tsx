@@ -2,11 +2,13 @@
 
 import type { RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { TelegramAdSaleOrigin, TelegramAdvertiser } from "@telegram-system/shared";
+import type { TelegramAdSaleOrigin, TelegramAdvertiser, TelegramLeadRotationChannel, TelegramLeadRotationClient } from "@telegram-system/shared";
 import { MemberSelect, SELF_MEMBER } from "@/components/features/workspace/member-select";
 import { SegmentedControl, Select } from "@/components/ui/v2/primitives";
 import { StepAvatar, StepField, StepGroup, StepHint, StepRow } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
+import { telegramAdSalesKeys } from "@/lib/query-keys";
+import { LeadRotationList } from "./lead-rotation";
 import { useI18n } from "@/providers/i18n-provider";
 import { canonicalTelegramUsername, dedupeAdvertisersByTelegramIdentity } from "../../../crm/crm-client-field";
 import { isAdSaleClientName } from "../../ad-sale-client-name";
@@ -21,8 +23,10 @@ export function recentBuyers(clients: TelegramAdvertiser[]) {
     .sort((a, b) => (b.lastPurchaseAt ?? "").localeCompare(a.lastPurchaseAt ?? "")).slice(0, 6);
 }
 
-export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit }: {
+export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit, workspaceId, timezone }: {
   sale: NewSale;
+  workspaceId?: string;
+  timezone?: string;
   search: ReturnType<typeof useClientSearch>;
   originTouchedRef: RefObject<boolean>;
   onSeller: (memberId: string) => void;
@@ -35,10 +39,28 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit }: {
     queryKey: ["telegram-ad-sales", "recent-buyers"],
     queryFn: () => telegramAdSalesApi.listAdvertisers({ page: 1, pageSize: 50 }),
     staleTime: 60_000,
+    enabled: !leads,
   });
+  const rotationQuery = !selectedAdvertiserId ? search.query.trim() : "";
+  const rotationWaiting = !selectedAdvertiserId && search.query !== contact.trim().replace(/^@+/, "");
+  const rotation = useQuery({
+    queryKey: telegramAdSalesKeys.leadRotation(workspaceId, rotationQuery, selectedAdvertiserId),
+    queryFn: () => telegramAdSalesApi.listLeadRotation(rotationQuery || undefined, selectedAdvertiserId ?? undefined),
+    enabled: leads, staleTime: 30_000,
+  });
+  const chooseRotation = (client: TelegramLeadRotationClient, channel?: TelegramLeadRotationChannel) => {
+    if (!channel && client.id === selectedAdvertiserId) return;
+    if (channel && client.id === selectedAdvertiserId && (sale.clientLink?.channelId === channel.id || channel.link && sale.clientLink?.linkId === channel.link.id)) return;
+    onEdit(); search.pick(client);
+    sale.setClientLink(channel ? { advertiserId: client.id, channelId: channel.id, linkId: channel.link?.id ?? "", label: channel.title, own: {}, ...(channel.link ? { urls: { [channel.link.id]: channel.link.url } } : {}) } : null);
+  };
   const known = selectedAdvertiser?.id === selectedAdvertiserId ? selectedAdvertiser : null;
+  const rotationClients = rotation.data && known && "channels" in known && !rotation.data.some(client => client.id === known.id)
+    ? [known, ...rotation.data] : rotation.data;
+  const selectedChannelId = sale.clientLink?.advertiserId === selectedAdvertiserId
+    ? sale.clientLink?.channelId ?? rotationClients?.flatMap(client => client.channels).find(channel => channel.link?.id === sale.clientLink?.linkId)?.id : undefined;
   const buyers = recentBuyers(recent.data?.items ?? []);
-  const clients = search.searching ? dedupeAdvertisersByTelegramIdentity(search.found).slice(0, 6)
+  const clients = search.searching ? dedupeAdvertisersByTelegramIdentity(search.found as TelegramAdvertiser[]).slice(0, 6)
     : known && !buyers.some(client => client.id === known.id) ? [known, ...buyers.slice(0, 5)] : buyers;
 
   const typed = contact.trim(), problem = typed ? saleProblem(sale, "who") : null, username = canonicalTelegramUsername(typed);
@@ -87,13 +109,16 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit }: {
       </StepField>
       {seller}
     </div>}
-    {(search.loading || (!search.searching && recent.isPending)) && <StepHint>{t("common.loading")}</StepHint>}
-    {clients.length > 0 && <div className="mt-3"><StepGroup title={t(search.searching ? "newSale.similar" : "newSale.recent")}>
+    {leads && (rotationWaiting || rotation.isPending) && <StepHint>{t("common.loading")}</StepHint>}
+    {leads && !rotationWaiting && rotation.isError && <StepHint>{t("newSale.rotation.error")}</StepHint>}
+    {leads && !rotationWaiting && rotationClients && (rotationClients.length ? <LeadRotationList timezone={timezone} clients={rotationClients} selectedId={selectedAdvertiserId} selectedChannelId={selectedChannelId} choose={chooseRotation} /> : <StepHint>{t("newSale.rotation.empty")}</StepHint>)}
+    {!leads && (search.loading || (!search.searching && recent.isPending)) && <StepHint>{t("common.loading")}</StepHint>}
+    {!leads && clients.length > 0 && <div className="mt-3"><StepGroup title={t(search.searching ? "newSale.similar" : "newSale.recent")}>
       {clients.map(client => <StepRow key={client.id} avatar={<StepAvatar name={client.displayName} url={client.photoUrl} />}
         mark="radio" checked={client.id === selectedAdvertiserId}
         title={client.displayName} caption={[client.telegramUsername, client.totalSalesCount > 0 && counted(i18n, "deals", client.totalSalesCount)].filter(Boolean).join(" · ")}
         onClick={() => search.pick(client)} />)}
     </StepGroup></div>}
-    {search.failed && <StepHint>{t("newSale.searchError")}</StepHint>}
+    {!leads && search.failed && <StepHint>{t("newSale.searchError")}</StepHint>}
   </>;
 }
