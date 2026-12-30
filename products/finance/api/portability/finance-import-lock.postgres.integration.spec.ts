@@ -11,6 +11,7 @@ import { FinanceTransferService } from '@consumer-finance/api/transfers/finance-
 import { FinanceRegularPaymentService } from '@consumer-finance/api/obligations/regular-payments/finance-regular-payment.service';
 import {
   lockFinanceImport,
+  lockFinancePreferencesAgainstImport,
   lockFinanceWriterAgainstImport,
 } from '@consumer-finance/api/portability/finance-portability-settlements';
 
@@ -51,7 +52,7 @@ const inProgress = expect.objectContaining({
   afterEach(async () => { await db.workspace.delete({ where: { id: workspaceId } }); });
   afterAll(async () => { await db.$disconnect(); });
 
-  async function holdLock(lock: typeof lockFinanceImport | typeof lockFinanceWriterAgainstImport) {
+  async function holdLock(lock: typeof lockFinanceImport | typeof lockFinanceWriterAgainstImport | typeof lockFinancePreferencesAgainstImport) {
     let release!: () => void;
     let locked!: () => void;
     const acquired = new Promise<void>((resolve) => { locked = resolve; });
@@ -66,6 +67,48 @@ const inProgress = expect.objectContaining({
 
   const ledger = () => new FinanceLedgerService(db as never);
   const debts = () => new FinanceDebtService(db as never, ledger(), { reschedule: jest.fn(), notify: jest.fn() } as never, {} as never);
+
+  it('does not erase a profile while its import is running', async () => {
+    const core = new FinanceCoreService(db as never);
+    const release = await holdLock(lockFinanceImport);
+    try {
+      await expect(core.deleteData(profileId)).rejects.toEqual(inProgress);
+      expect(await db.financeProfile.findUnique({ where: { id: profileId } })).not.toBeNull();
+      expect(await db.financeAccount.findUnique({ where: { id: accountId } })).not.toBeNull();
+    } finally {
+      await release();
+    }
+    await expect(core.deleteData(profileId)).resolves.toEqual({ deleted: true });
+    expect(await db.financeProfile.findUnique({ where: { id: profileId } })).toBeNull();
+  });
+
+  it('erases a profile whose debt has growth history', async () => {
+    const debt = await db.financeDebt.create({ data: {
+      profileId, accountId, direction: 'OWED_TO_ME', name: 'Debt', amount: '5', currency: 'USD',
+      dueAt: new Date(), scheduleTimezone: 'UTC',
+    } });
+    const transaction = await db.financeTransaction.create({ data: {
+      profileId, accountId, type: 'EXPENSE', amount: '2', currency: 'USD',
+      amountInDefaultCurrency: '2', exchangeRateToDefault: '1', occurredAt: new Date(),
+    } });
+    await db.financeDebtGrowth.create({ data: { profileId, debtId: debt.id, transactionId: transaction.id, amount: '2', debtVersion: 2 } });
+    await expect(new FinanceCoreService(db as never).deleteData(profileId)).resolves.toEqual({ deleted: true });
+    expect(await db.financeProfile.findUnique({ where: { id: profileId } })).toBeNull();
+  });
+
+  it('waits for an already active protected writer before erasing a profile', async () => {
+    const release = await holdLock(lockFinancePreferencesAgainstImport);
+    const deleting = new FinanceCoreService(db as never).deleteData(profileId);
+    let response: Awaited<typeof deleting> | 'waiting';
+    try {
+      response = await Promise.race([deleting, new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), 300))]);
+      expect(response).toBe('waiting');
+      expect(await db.financeProfile.findUnique({ where: { id: profileId } })).not.toBeNull();
+    } finally {
+      await release();
+    }
+    await expect(deleting).resolves.toEqual({ deleted: true });
+  });
 
   it('prevents workspace trash from restoring finance records during an import', async () => {
     const now = new Date();

@@ -5,6 +5,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Download, Trash2, Upload } from "lucide-react";
 import { Button, Card } from "@consumer-finance/web/components/ui";
 import { consumerFinanceApi } from "@consumer-finance/web/lib/api/consumer-finance-api";
+import { isFinanceImportInProgress } from "@consumer-finance/web/lib/api/finance-import-error";
+import { financeTransactionsCopy } from "@consumer-finance/web/components/i18n/transactions";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import { FinanceConfirmModal } from "@consumer-finance/web/components/shared/finance-confirm-modal";
 import { type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
@@ -66,7 +68,7 @@ export function FinancePrivacy({
           {t.importData}
         </Button>
         {allowDataDeletion ? (
-          <Button variant="danger" onClick={() => setConfirmDelete(true)}>
+          <Button variant="danger" onClick={() => { deleteMutation.reset(); setConfirmDelete(true); }}>
             <Trash2 aria-hidden size={16} />
             {t.deleteAllData}
           </Button>
@@ -75,7 +77,7 @@ export function FinancePrivacy({
       {exportMutation.isError ? (
         <p className="mt-2 text-sm text-rose-300">{t.exportError}</p>
       ) : null}
-      {deleteMutation.isError ? (
+      {deleteMutation.isError && !isFinanceImportInProgress(deleteMutation.error) ? (
         <p className="mt-2 text-sm text-rose-300">{t.deleteDataError}</p>
       ) : null}
       {allowDataDeletion ? (
@@ -83,6 +85,9 @@ export function FinancePrivacy({
           open={confirmDelete}
           requireConfirmation
           locale={locale}
+          suppressErrorToast={isFinanceImportInProgress}
+          errorMessage={isFinanceImportInProgress(deleteMutation.error)
+            ? financeTransactionsCopy(locale).regularPaymentImportInProgress : undefined}
           onClose={() => setConfirmDelete(false)}
           onConfirm={() => deleteMutation.mutateAsync()}
           entityName={t.deleteAllDataConfirmation}

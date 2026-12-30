@@ -734,9 +734,16 @@ describe("FinanceCoreService consumer read models", () => {
   it("deletes obligations and asset records before the profile during privacy deletion", async () => {
     const calls: string[] = [];
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
+      $executeRaw: jest.fn(),
       financeDebtSettlementReceipt: {
         deleteMany: jest.fn().mockImplementation(async () => {
           calls.push("debt-settlements");
+        }),
+      },
+      financeDebtGrowth: {
+        deleteMany: jest.fn().mockImplementation(async () => {
+          calls.push("debt-growths");
         }),
       },
       financeDebt: {
@@ -792,6 +799,7 @@ describe("FinanceCoreService consumer read models", () => {
     ).resolves.toEqual({ deleted: true });
     expect(calls).toEqual([
       "debt-settlements",
+      "debt-growths",
       "debts",
       "regular-payments",
       "savings-movements",

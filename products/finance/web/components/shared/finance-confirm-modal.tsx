@@ -27,6 +27,7 @@ type ConfirmProps = {
   description: string;
   requireConfirmation?: boolean;
   suppressErrorToast?: (error: unknown) => boolean;
+  errorMessage?: string;
   onClose: () => void;
   onConfirm: () => void | Promise<unknown>;
 };
@@ -67,6 +68,8 @@ function ConfirmDialog({
   description,
   onClose,
   onConfirm,
+  suppressErrorToast,
+  errorMessage,
 }: ConfirmProps) {
   const t = financeConfirmCopy(locale);
   const [pending, setPending] = useState(false);
@@ -78,8 +81,8 @@ function ConfirmDialog({
       await onConfirm();
       close();
       feedback?.pushToast(t.confirmDone, "success");
-    } catch {
-      feedback?.pushToast(t.confirmError, "error");
+    } catch (error) {
+      if (!suppressErrorToast?.(error)) feedback?.pushToast(t.confirmError, "error");
     } finally {
       setPending(false);
     }
@@ -110,6 +113,7 @@ function ConfirmDialog({
         <span className="font-semibold text-white">{entityName}</span>
       </p>
       <p className="text-sm text-amber-300">{description}</p>
+      {errorMessage ? <p role="alert" className="text-sm text-rose-300">{errorMessage}</p> : null}
     </Modal>
   );
 }
