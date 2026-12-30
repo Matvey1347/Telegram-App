@@ -208,7 +208,7 @@ describe("Consumer Finance savings and investments screens", () => {
       },
     ]);
     api.allocate
-      .mockRejectedValueOnce(new Error("temporary"))
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } } })
       .mockResolvedValueOnce({
         goals: [goal],
         movement: null,
@@ -232,7 +232,7 @@ describe("Consumer Finance savings and investments screens", () => {
     fireEvent.click(submit);
     // The failure is a compact alert outside the dialog; the dialog stays open
     // with the typed data and no loader.
-    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be completed/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Import is in progress. Please try again in a minute.");
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
     expect(amount).toHaveValue("12,5");

@@ -2,6 +2,10 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { FinanceSavingsService } from '@consumer-finance/api/savings/finance-savings.service';
 
+jest.mock('@consumer-finance/api/portability/finance-portability-settlements', () => ({
+  lockFinancePreferencesAgainstImport: jest.fn(),
+}));
+
 const occurredAt = new Date('2026-09-08T00:00:00.000Z');
 
 function movement(kind: 'ALLOCATE' | 'RELEASE' | 'REALLOCATE') {

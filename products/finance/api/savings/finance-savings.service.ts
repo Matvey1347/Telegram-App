@@ -30,6 +30,7 @@ import {
 } from '@consumer-finance/api/savings/finance-savings-rules';
 import { FinanceSavingsGoalService } from '@consumer-finance/api/savings/finance-savings-goal.service';
 import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
+import { lockFinancePreferencesAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 
 @Injectable()
 export class FinanceSavingsService {
@@ -131,6 +132,7 @@ export class FinanceSavingsService {
       this.rateDependencies(),
     );
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       await this.allocations.lock(tx, profileId, account.id);
       await this.assertActiveAccount(tx, profileId, account.id);
       const concurrentDuplicate = await this.allocations.duplicate(
@@ -243,6 +245,7 @@ export class FinanceSavingsService {
       this.rateDependencies(),
     );
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       await this.allocations.lock(tx, profileId, account.id);
       await this.assertActiveAccount(tx, profileId, account.id);
       const concurrentDuplicate = await this.allocations.duplicate(
