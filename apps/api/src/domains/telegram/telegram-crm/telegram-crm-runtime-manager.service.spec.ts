@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { TelegramAccountRuntimeNotifier } from '../../../common/telegram-account-runtime-notifier.service';
 import type {
   TelegramCrmMtprotoHandle,
@@ -7,7 +8,17 @@ import type { CrmRuntimeAccount } from './telegram-crm-account-session.service';
 import { TelegramOperatorSessionHandoff } from '@api/telegram/shared/mtproto/telegram-mtproto-session-pool';
 import { CrmAccountNotReadyHere } from './telegram-crm-runtime-operations';
 import { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
-import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
+import { TelegramCrmRuntimeManager as NestRuntimeManager } from './telegram-crm-runtime-manager.service';
+
+// Direct-construction tests use an explicit in-memory lease; production Nest requires the real provider.
+class TelegramCrmRuntimeManager extends NestRuntimeManager {
+  constructor(...args: ConstructorParameters<typeof NestRuntimeManager>) {
+    args[8] ??= { acquire: jest.fn().mockResolvedValue(true), startRenewing: jest.fn(), release: jest.fn() } as never;
+    const sync = args[11] as unknown as { runAutomatic?: unknown } | undefined;
+    if (sync?.runAutomatic) args[11] = { registerRequestByContextId: jest.fn(), resolve: jest.fn().mockResolvedValue(sync) } as never;
+    super(...args);
+  }
+}
 
 // Runtime behavior is tested as the owner, independent of a developer's relay environment.
 jest.mock('../../../config/deployment-config', () => ({
@@ -286,6 +297,161 @@ describe('TelegramCrmRuntimeManager', () => {
     await manager.onApplicationShutdown();
   });
 
+  it('fails closed without a runtime lease provider', async () => {
+    const adapter = { open: jest.fn() };
+    const manager = new NestRuntimeManager(
+      {} as never, { startupAccounts: jest.fn().mockResolvedValue([account]) } as never,
+      adapter, {} as never, new TelegramAccountRuntimeNotifier(), {} as never,
+    );
+    await expect(manager.onApplicationBootstrap()).rejects.toThrow('CRM runtime lease is unavailable');
+    expect(adapter.open).not.toHaveBeenCalled();
+  });
+
+  it('rejects a manual handle without the lease even before bootstrap', async () => {
+    const adapter = { open: jest.fn() };
+    const manager = new NestRuntimeManager(
+      {} as never, {} as never, adapter, {} as never, new TelegramAccountRuntimeNotifier(), {} as never,
+    );
+    await expect(manager.withAccountHandle(account.workspaceId, account.id, 'sync', () => Promise.resolve(undefined)))
+      .rejects.toThrow('CRM runtime lease is unavailable');
+    expect(adapter.open).not.toHaveBeenCalled();
+  });
+
+  it('logs one startup diagnostic when another instance owns the lease', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const manager = new TelegramCrmRuntimeManager(
+      {} as never, { startupAccounts: jest.fn().mockResolvedValue([account]) } as never, { open: jest.fn() },
+      {} as never, new TelegramAccountRuntimeNotifier(), {} as never, undefined, undefined,
+      { acquire: jest.fn().mockResolvedValue(false), release: jest.fn() } as never,
+    );
+    await manager.onApplicationBootstrap();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain('Telegram CRM runtime startup');
+    await manager.onApplicationShutdown();
+  });
+
+  it('does not open a manual handle when the lease is lost during account validation', async () => {
+    jest.useFakeTimers();
+    let loseLease: (() => void) | undefined;
+    let finish!: (value: object) => void;
+    const pending = new Promise<object>((resolve) => { finish = resolve; });
+    const sessions = { startupAccounts: jest.fn().mockResolvedValue([]), requireForSync: jest.fn().mockReturnValue(pending) };
+    const lease = { acquire: jest.fn().mockResolvedValue(true), startRenewing: jest.fn((callback: () => void) => { loseLease = callback; }), release: jest.fn() };
+    const adapter = { open: jest.fn().mockResolvedValue({ close: jest.fn() }) };
+    const manager = new TelegramCrmRuntimeManager({} as never, sessions as never, adapter, {} as never,
+      new TelegramAccountRuntimeNotifier(), {} as never, undefined, undefined, lease as never);
+    await manager.onApplicationBootstrap();
+    const operation = manager.withAccountHandle(account.workspaceId, account.id, 'sync', () => Promise.resolve(undefined));
+    const rejected = expect(operation).rejects.toThrow('another application instance');
+    await jest.advanceTimersByTimeAsync(1);
+    loseLease?.();
+    await jest.advanceTimersByTimeAsync(1);
+    finish({ credentials: {} });
+    await rejected;
+    expect(adapter.open).not.toHaveBeenCalled();
+    await manager.onApplicationShutdown();
+  });
+
+  it('closes an isolated manual transport when ownership is lost', async () => {
+    jest.useFakeTimers();
+    let loseLease: (() => void) | undefined;
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const sessions = { startupAccounts: jest.fn().mockResolvedValue([]), requireForSync: jest.fn().mockResolvedValue({ credentials: {} }) };
+    const lease = { acquire: jest.fn().mockResolvedValue(true), startRenewing: jest.fn((callback: () => void) => { loseLease = callback; }), release: jest.fn() };
+    const handle = { close: jest.fn().mockResolvedValue(undefined) };
+    const manager = new TelegramCrmRuntimeManager({} as never, sessions as never, { open: jest.fn().mockResolvedValue(handle) }, {} as never,
+      new TelegramAccountRuntimeNotifier(), {} as never, undefined, undefined, lease as never);
+    await manager.onApplicationBootstrap();
+    const operation = manager.withAccountHandle(account.workspaceId, account.id, 'sync', () => pending);
+    await jest.advanceTimersByTimeAsync(1);
+    loseLease?.();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(handle.close).toHaveBeenCalledTimes(1);
+    finish();
+    await operation;
+    await manager.onApplicationShutdown();
+  });
+
+  it('closes a manual transport that finishes opening after lease loss', async () => {
+    jest.useFakeTimers();
+    let loseLease: (() => void) | undefined;
+    let finish!: (value: object) => void;
+    const opening = new Promise<object>((resolve) => { finish = resolve; });
+    const sessions = { startupAccounts: jest.fn().mockResolvedValue([]), requireForSync: jest.fn().mockResolvedValue({ credentials: {} }) };
+    const lease = { acquire: jest.fn().mockResolvedValue(true), startRenewing: jest.fn((callback: () => void) => { loseLease = callback; }), release: jest.fn() };
+    const handle = { close: jest.fn().mockResolvedValue(undefined) };
+    const adapter = { open: jest.fn().mockReturnValue(opening) };
+    const manager = new TelegramCrmRuntimeManager({} as never, sessions as never, adapter, {} as never,
+      new TelegramAccountRuntimeNotifier(), {} as never, undefined, undefined, lease as never);
+    await manager.onApplicationBootstrap();
+    const operation = manager.withAccountHandle(account.workspaceId, account.id, 'sync', () => Promise.resolve(undefined));
+    const rejected = expect(operation).rejects.toThrow('another application instance');
+    await jest.advanceTimersByTimeAsync(1);
+    expect(adapter.open).toHaveBeenCalledTimes(1);
+    loseLease?.();
+    await jest.advanceTimersByTimeAsync(1);
+    finish(handle);
+    await rejected;
+    expect(handle.close).toHaveBeenCalledTimes(1);
+    await manager.onApplicationShutdown();
+  });
+
+  it('does not open a fallback after the pending managed connection loses its lease', async () => {
+    let loseLease: (() => void) | undefined;
+    let finish!: (value: object) => void;
+    const opening = new Promise<object>((resolve) => { finish = resolve; });
+    const sessions = { startupAccounts: jest.fn().mockResolvedValue([account]), credentials: jest.fn(),
+      requireForSync: jest.fn().mockResolvedValue({ credentials: {} }) };
+    const lease = { acquire: jest.fn().mockResolvedValue(true), startRenewing: jest.fn((callback: () => void) => { loseLease = callback; }), release: jest.fn() };
+    const handle = { close: jest.fn().mockResolvedValue(undefined) };
+    const adapter = { open: jest.fn().mockReturnValue(opening) };
+    const manager = new TelegramCrmRuntimeManager({} as never, sessions as never, adapter, {} as never,
+      new TelegramAccountRuntimeNotifier(), {} as never, undefined, undefined, lease as never);
+    const startup = manager.onApplicationBootstrap();
+    await new Promise((resolve) => setImmediate(resolve));
+    const operation = manager.withAccountHandle(account.workspaceId, account.id, 'sync', () => Promise.resolve(undefined));
+    const rejected = expect(operation).rejects.toThrow('another application instance');
+    await new Promise((resolve) => setImmediate(resolve));
+    loseLease?.();
+    await new Promise((resolve) => setImmediate(resolve));
+    finish(handle);
+    await startup;
+    await rejected;
+    expect(adapter.open).toHaveBeenCalledTimes(1);
+    expect(handle.close).toHaveBeenCalledTimes(1);
+    await manager.onApplicationShutdown();
+  });
+
+  it('does not acquire a lease after shutdown while account lookup is pending', async () => {
+    let finish!: (value: object) => void;
+    const pending = new Promise<object>((resolve) => { finish = resolve; });
+    const sessions = { startupAccounts: jest.fn().mockResolvedValue([]), find: jest.fn().mockReturnValue(pending), isLiveEligible: jest.fn().mockReturnValue(true) };
+    const lease = { acquire: jest.fn().mockResolvedValue(true), startRenewing: jest.fn(), release: jest.fn() };
+    const manager = new TelegramCrmRuntimeManager({} as never, sessions as never, { open: jest.fn() }, {} as never,
+      new TelegramAccountRuntimeNotifier(), {} as never, undefined, undefined, lease as never);
+    await manager.onApplicationBootstrap();
+    const wake = manager.wakeAccount(account.id, account.workspaceId);
+    await manager.onApplicationShutdown();
+    finish(account);
+    await wake;
+    expect(lease.acquire).not.toHaveBeenCalled();
+  });
+
+  it('handles account notification lookup failures without an unhandled rejection', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const notifier = new TelegramAccountRuntimeNotifier();
+    const manager = new TelegramCrmRuntimeManager({} as never,
+      { startupAccounts: jest.fn().mockResolvedValue([]), find: jest.fn().mockRejectedValue(new Error('database unavailable')) } as never,
+      { open: jest.fn() }, {} as never, notifier, {} as never);
+    await manager.onApplicationBootstrap();
+    warn.mockClear();
+    notifier.wake({ workspaceId: account.workspaceId, accountId: account.id, reason: 'updated' } as never);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(warn).toHaveBeenCalledWith('Telegram CRM account reconciliation failed.');
+    await manager.onApplicationShutdown();
+  });
+
   it('does not open a duplicate MTProto transport when another instance owns the runtime lease', async () => {
     const sessions = {
       startupAccounts: jest.fn().mockResolvedValue([account]),
@@ -452,7 +618,7 @@ describe('TelegramCrmRuntimeManager', () => {
       lease as never,
       undefined,
       undefined,
-      sync,
+      sync as never,
     );
     await manager.onApplicationBootstrap();
     await jest.advanceTimersByTimeAsync(91_010);
@@ -511,6 +677,139 @@ describe('TelegramCrmRuntimeManager', () => {
     expect(handle.close).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(182_000);
     expect(lease.acquire).toHaveBeenCalledTimes(3);
+    expect(adapter.open).toHaveBeenCalledTimes(2);
+    await manager.onApplicationShutdown();
+  });
+
+  it('retries ownership after the first account is enabled on an initially empty runtime', async () => {
+    jest.useFakeTimers();
+    const sessions = { startupAccounts: jest.fn().mockResolvedValueOnce([]).mockResolvedValue([account]), credentials: jest.fn() };
+    const lease = { acquire: jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true), startRenewing: jest.fn(), release: jest.fn() };
+    const handle = { onUpdate: jest.fn().mockReturnValue(jest.fn()), close: jest.fn() };
+    const adapter = { open: jest.fn().mockResolvedValue(handle) };
+    const manager = new TelegramCrmRuntimeManager(
+      {} as never, sessions as never, adapter, {} as never, new TelegramAccountRuntimeNotifier(),
+      { recover: jest.fn().mockResolvedValue({ outcome: 'SUCCESS', checkpoint: { pts: 1, qts: 0, date: 1, seq: 1 } }) } as never,
+      undefined, undefined, lease as never,
+    );
+    await manager.onApplicationBootstrap();
+    await expect(manager.withAccountHandle(account.workspaceId, account.id, 'sync', () => Promise.resolve(undefined))).rejects.toThrow();
+    expect(adapter.open).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(91_010);
+    expect(adapter.open).toHaveBeenCalledTimes(1);
+    await manager.onApplicationShutdown();
+  });
+
+  it('does not reacquire ownership when the old transport failed to close', async () => {
+    jest.useFakeTimers();
+    let loseLease: (() => void) | undefined;
+    const lease = { acquire: jest.fn().mockResolvedValue(true), startRenewing: jest.fn((callback: () => void) => { loseLease = callback; }), release: jest.fn() };
+    const handle = { onUpdate: jest.fn().mockReturnValue(jest.fn()), close: jest.fn().mockRejectedValue(new Error('close failed')) };
+    const adapter = { open: jest.fn().mockResolvedValue(handle) };
+    const manager = new TelegramCrmRuntimeManager(
+      {} as never, { startupAccounts: jest.fn().mockResolvedValue([account]), credentials: jest.fn() } as never,
+      adapter, {} as never, new TelegramAccountRuntimeNotifier(),
+      { recover: jest.fn().mockResolvedValue({ outcome: 'SUCCESS', checkpoint: { pts: 1, qts: 0, date: 1, seq: 1 } }) } as never,
+      undefined, undefined, lease as never,
+    );
+    await manager.onApplicationBootstrap();
+    loseLease?.();
+    await jest.advanceTimersByTimeAsync(300_000);
+    expect(lease.acquire).toHaveBeenCalledTimes(1);
+    expect(adapter.open).toHaveBeenCalledTimes(1);
+    await manager.onApplicationShutdown();
+  });
+
+  it('closes a newly opened handle if lease is lost while folder markers are pending', async () => {
+    let loseLease: (() => void) | undefined;
+    let finish!: () => void;
+    const markers = new Promise<void>((resolve) => { finish = resolve; });
+    const lease = { acquire: jest.fn().mockResolvedValue(true), startRenewing: jest.fn((callback: () => void) => { loseLease = callback; }), release: jest.fn() };
+    const handle = { onUpdate: jest.fn().mockReturnValue(jest.fn()), close: jest.fn().mockResolvedValue(undefined) };
+    const manager = new TelegramCrmRuntimeManager(
+      {} as never, { startupAccounts: jest.fn().mockResolvedValue([account]), credentials: jest.fn() } as never,
+      { open: jest.fn().mockResolvedValue(handle) }, {} as never, new TelegramAccountRuntimeNotifier(),
+      { recover: jest.fn().mockResolvedValue({ outcome: 'SUCCESS', checkpoint: { pts: 1, qts: 0, date: 1, seq: 1 } }) } as never,
+      undefined, undefined, lease as never, undefined,
+      { waitForMarkers: jest.fn().mockReturnValue(markers), resumePending: jest.fn().mockResolvedValue(undefined) } as never,
+    );
+    const startup = manager.onApplicationBootstrap();
+    await new Promise((resolve) => setImmediate(resolve));
+    loseLease?.();
+    await new Promise((resolve) => setImmediate(resolve));
+    finish();
+    await startup;
+    expect(handle.close).toHaveBeenCalledTimes(1);
+    expect(handle.onUpdate).not.toHaveBeenCalled();
+    await manager.onApplicationShutdown();
+  });
+
+  it('does not open later startup batches after lease loss', async () => {
+    let loseLease: (() => void) | undefined;
+    let finish!: (value: object) => void;
+    const opening = new Promise<object>((resolve) => { finish = resolve; });
+    const accounts = Array.from({ length: 6 }, (_, index) => ({ ...account, id: `account-${index}` }));
+    const lease = { acquire: jest.fn().mockResolvedValue(true), startRenewing: jest.fn((callback: () => void) => { loseLease = callback; }), release: jest.fn() };
+    const adapter = { open: jest.fn().mockReturnValue(opening) };
+    const manager = new TelegramCrmRuntimeManager(
+      {} as never, { startupAccounts: jest.fn().mockResolvedValue(accounts), credentials: jest.fn() } as never,
+      adapter, {} as never, new TelegramAccountRuntimeNotifier(), {} as never,
+      undefined, undefined, lease as never,
+    );
+    const startup = manager.onApplicationBootstrap();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(adapter.open).toHaveBeenCalledTimes(5);
+    loseLease?.();
+    await new Promise((resolve) => setImmediate(resolve));
+    finish({ close: jest.fn().mockResolvedValue(undefined) });
+    await startup;
+    expect(adapter.open).toHaveBeenCalledTimes(5);
+    await manager.onApplicationShutdown();
+  });
+
+  it('retries takeover after the lease is lost during account startup', async () => {
+    jest.useFakeTimers();
+    let loseLease: (() => void) | undefined;
+    let finish!: (value: object) => void;
+    const opening = new Promise<object>((resolve) => { finish = resolve; });
+    const accounts = Array.from({ length: 6 }, (_, index) => ({ ...account, id: `account-${index}` }));
+    const lease = { acquire: jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true),
+      startRenewing: jest.fn((callback: () => void) => { loseLease = callback; }), release: jest.fn() };
+    const handle = { onUpdate: jest.fn().mockReturnValue(jest.fn()), close: jest.fn() };
+    const adapter = { open: jest.fn() };
+    for (let i = 0; i < 5; i++) adapter.open.mockReturnValueOnce(opening);
+    adapter.open.mockResolvedValue(handle);
+    const manager = new TelegramCrmRuntimeManager(
+      {} as never, { startupAccounts: jest.fn().mockResolvedValue(accounts), credentials: jest.fn() } as never,
+      adapter, {} as never, new TelegramAccountRuntimeNotifier(),
+      { recover: jest.fn().mockResolvedValue({ outcome: 'SUCCESS', checkpoint: { pts: 1, qts: 0, date: 1, seq: 1 } }) } as never,
+      undefined, undefined, lease as never,
+    );
+    await manager.onApplicationBootstrap();
+    await jest.advanceTimersByTimeAsync(91_000);
+    expect(adapter.open).toHaveBeenCalledTimes(5);
+    loseLease?.();
+    await jest.advanceTimersByTimeAsync(1);
+    finish(handle);
+    await jest.advanceTimersByTimeAsync(91_000);
+    expect(adapter.open).toHaveBeenCalledTimes(11);
+    await manager.onApplicationShutdown();
+  });
+
+  it('recovers all startup accounts when a later notification wins the denied lease', async () => {
+    const second = { ...account, id: 'account-2' };
+    const sessions = { startupAccounts: jest.fn().mockResolvedValue([account, second]), find: jest.fn().mockResolvedValue(second),
+      isLiveEligible: jest.fn().mockReturnValue(true), credentials: jest.fn() };
+    const lease = { acquire: jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true), startRenewing: jest.fn(), release: jest.fn() };
+    const handle = { onUpdate: jest.fn().mockReturnValue(jest.fn()), close: jest.fn() };
+    const adapter = { open: jest.fn().mockResolvedValue(handle) };
+    const manager = new TelegramCrmRuntimeManager(
+      {} as never, sessions as never, adapter, {} as never, new TelegramAccountRuntimeNotifier(),
+      { recover: jest.fn().mockResolvedValue({ outcome: 'SUCCESS', checkpoint: { pts: 1, qts: 0, date: 1, seq: 1 } }) } as never,
+      undefined, undefined, lease as never,
+    );
+    await manager.onApplicationBootstrap();
+    await manager.wakeAccount(second.id, second.workspaceId);
     expect(adapter.open).toHaveBeenCalledTimes(2);
     await manager.onApplicationShutdown();
   });
@@ -662,11 +961,29 @@ describe('TelegramCrmRuntimeManager', () => {
     await manager.onApplicationShutdown();
   });
 
+  it('does not fail a disabled runtime when the diagnostic account read fails', async () => {
+    const previous = process.env.CRM_RUNTIME_ENABLED;
+    process.env.CRM_RUNTIME_ENABLED = 'false';
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    try {
+      const manager = new TelegramCrmRuntimeManager(
+        {} as never, { startupAccounts: jest.fn().mockRejectedValue(new Error('database unavailable')) } as never,
+        { open: jest.fn() }, {} as never, new TelegramAccountRuntimeNotifier(), {} as never,
+      );
+      await expect(manager.onApplicationBootstrap()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toContain('"accounts":-1');
+      await manager.onApplicationShutdown();
+    } finally {
+      if (previous === undefined) delete process.env.CRM_RUNTIME_ENABLED; else process.env.CRM_RUNTIME_ENABLED = previous;
+    }
+  });
+
   it('does not start CRM runtime in an explicitly disabled compatibility host', async () => {
     const previous = process.env.CRM_RUNTIME_ENABLED;
     process.env.CRM_RUNTIME_ENABLED = 'false';
     try {
-      const sessions = { startupAccounts: jest.fn() };
+      const sessions = { startupAccounts: jest.fn().mockResolvedValue([]) };
       const lease = { acquire: jest.fn(), release: jest.fn() };
       const manager = new TelegramCrmRuntimeManager(
         {} as never,
@@ -680,7 +997,7 @@ describe('TelegramCrmRuntimeManager', () => {
         lease as never,
       );
       await manager.onApplicationBootstrap();
-      expect(sessions.startupAccounts).not.toHaveBeenCalled();
+      expect(sessions.startupAccounts).toHaveBeenCalledTimes(1);
       expect(lease.acquire).not.toHaveBeenCalled();
       await expect(
         manager.withAccountHandle(account.workspaceId, account.id, 'sync', () =>

@@ -1,5 +1,9 @@
 # Runtime cost efficiency
 
+### CRM runtime startup diagnostics
+
+Each API startup performs one existing bounded (101-account) CRM eligibility read, including on compatibility hosts where the runtime is disabled, and emits one warning with only booleans and the account count. A disabled runtime opens no Telegram connection and takes no lease. Initial-sync request-scoped providers are resolved only when a truncated difference needs reimport; imports share the existing in-flight map across request contexts. With no CRM accounts the startup adds no lease write.
+
 ### CRM recovery after a failed connection
 
 Only an enabled CRM runtime with connected accounts retries a denied runtime lease, once per 91 seconds until it owns the lease or shuts down. A standby instance performs at most 950 indexed lock attempts per day; no MTProto connection opens without the existing lease. A failed account retries with jitter, capped at one attempt per 150–300 seconds after eight failures (288–576 attempts/day for one persistently failing account); successful recovery resets the counter, revoked sessions stop. Large differences are written in batches of at most 100 updates, with the Telegram checkpoint committed only after the final batch. A truncated difference triggers the paginated initial import, scans changed chats back to the old checkpoint in pages of 100, persists page progress, and resumes incremental recovery from a captured baseline. Legacy truncation markers without a date scan available history from the beginning. No Telegram messages are sent.
