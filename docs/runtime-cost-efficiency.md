@@ -697,6 +697,8 @@ Finalization reads existing links once and batches newly created channels, links
 and grid entries. A PostgreSQL regression caps database queries for 100 new
 channels; restoring an existing archived or loose link reuses its existing
 per-link validation and write path.
+The client-channel window performs one compact grid read, shared by its capability
+check and grid list; a 404 keeps the existing channel controls available during rollout.
 
 ### CRM conversation history deletion
 

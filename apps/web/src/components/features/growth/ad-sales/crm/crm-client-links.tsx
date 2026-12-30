@@ -10,7 +10,7 @@ import { useAppearance } from "@/providers/appearance-provider";
 import { ClientLeadPrice } from "./crm-client-channel-price";
 import { AddClientChannel, ClientChannelCard } from "./crm-client-channel";
 import { AddLinkForm, LinkRow } from "./crm-client-link-row";
-import { clientChannelsKey, clientLinksKey, failureOf, useLinkText } from "./crm-client-link-text";
+import { clientChannelsKey, clientLinksKey, clientRegionalGridsKey, failureOf, useLinkText } from "./crm-client-link-text";
 import { RegionalChannelsForm } from "./regional-channels-form";
 import { RegionalGrids } from "./regional-grids";
 
@@ -34,6 +34,13 @@ function ClientLinks({ advertiserId, canEdit, compact = false, onBusyChange }: P
   const channels = useQuery({
     queryKey: [...clientChannelsKey(advertiserId), archived],
     queryFn: () => telegramAdSalesApi.listAdvertiserChannels(advertiserId, archived),
+  });
+  const grids = useQuery({
+    queryKey: clientRegionalGridsKey(advertiserId),
+    queryFn: () => telegramAdSalesApi.listRegionalGrids(advertiserId),
+    enabled: !archived && Boolean(channels.data) && (canEdit || Boolean(channels.data?.length)),
+    staleTime: 60_000,
+    retry: false,
   });
   // Telegram's pages are slower than our own list, so the list does not wait for them.
   const pagesKey = [...clientChannelsKey(advertiserId), "pages"];
@@ -82,10 +89,11 @@ function ClientLinks({ advertiserId, canEdit, compact = false, onBusyChange }: P
       ) : null}
       {canEdit && !archived && !loading && !plain && channels.data ? <div className="space-y-2">
         {!regionalBusy && <AddClientChannel key={advertiserId} advertiserId={advertiserId} />}
-        <Button type="button" variant="secondary" disabled={regionalBusy} onClick={() => setAddingRegional(!addingRegional)}>{t("crmClients.regional.add")}</Button>
+        {grids.isSuccess && <Button type="button" variant="secondary" disabled={regionalBusy} onClick={() => setAddingRegional(!addingRegional)}>{t("crmClients.regional.add")}</Button>}
         {addingRegional && <RegionalChannelsForm advertiserId={advertiserId} existingUrls={links.data?.map(link => link.url)} onDone={() => setAddingRegional(false)} onBusyChange={busy => { setRegionalBusy(busy); onBusyChange?.(busy); }} />}
       </div> : null}
-      {!archived && !loading && !plain && Boolean(channels.data?.length) && <RegionalGrids advertiserId={advertiserId} canEdit={canEdit && !regionalBusy} />}
+      {!archived && grids.isError && failureOf(grids.error)?.status !== 404 && <p role="alert" className="text-xs text-amber-200">{t("crmClients.links.loadFailed")}</p>}
+      {!archived && grids.isSuccess && Boolean(grids.data.length) && <RegionalGrids advertiserId={advertiserId} canEdit={canEdit && !regionalBusy} />}
       {channels.data?.length ? (
         <ul className="space-y-2">
           {channels.data.map((channel) => (

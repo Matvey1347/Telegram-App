@@ -83,6 +83,17 @@ describe("CrmClientLinks", () => {
     expect(screen.getByLabelText("Regional channels")).toBeInTheDocument();
   });
 
+  it("keeps existing channel controls usable while the API has not deployed regional grids", async () => {
+    mocks.channels.mockResolvedValue([]);
+    mocks.list.mockResolvedValue([]);
+    mocks.grids.mockRejectedValue({ response: { status: 404 } });
+    show();
+    expect(await screen.findByRole("button", { name: "Add channel" })).toBeInTheDocument();
+    await waitFor(() => expect(mocks.grids).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Add multiple channels" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("shows each link with when it was last used and when it is planned", async () => {
     show();
     expect(await screen.findByRole("link", { name: "t.me/cooking" })).toHaveAttribute(

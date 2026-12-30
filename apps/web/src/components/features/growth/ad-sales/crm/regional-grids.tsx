@@ -9,7 +9,7 @@ export function RegionalGrids({ advertiserId, canEdit }: { advertiserId: string;
   const { t } = useLinkText();
   const queryClient = useQueryClient();
   const key = clientRegionalGridsKey(advertiserId);
-  const grids = useQuery({ queryKey: key, queryFn: () => telegramAdSalesApi.listRegionalGrids(advertiserId) });
+  const grids = useQuery({ queryKey: key, queryFn: () => telegramAdSalesApi.listRegionalGrids(advertiserId), staleTime: 60_000, retry: false });
   const setPrimary = useMutation({
     mutationFn: ({ gridId, channelId }: { gridId: string; channelId: string }) => telegramAdSalesApi.setRegionalGridPrimary(advertiserId, gridId, channelId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
