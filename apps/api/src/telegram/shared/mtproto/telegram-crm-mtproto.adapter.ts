@@ -411,7 +411,6 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
       new Api.updates.GetDifference({
         pts: from.pts,
         ptsLimit: 500,
-        ptsTotalLimit: 500,
         qts: from.qts,
         qtsLimit: 500,
         date: from.date,

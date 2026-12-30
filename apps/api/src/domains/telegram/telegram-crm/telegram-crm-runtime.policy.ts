@@ -33,6 +33,8 @@ export type TelegramCrmManagedAccount = {
   checkpoint?: TelegramCrmMtprotoCheckpoint;
   flushing: boolean;
   recovering: boolean;
+  reimporting?: boolean;
+  reimportAttempt?: number;
   recoveryRequested: boolean;
   folderFence?: Promise<void>;
 };
