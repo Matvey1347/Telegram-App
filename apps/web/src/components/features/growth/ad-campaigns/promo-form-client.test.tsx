@@ -123,9 +123,9 @@ describe("client of a client promo", () => {
   it("asks an own promo for our channel and never for a client", () => {
     window.localStorage.clear();
     form({});
-    expect(screen.getByRole("button", { name: "No channel" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Channel: No channel" })).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "No client" }),
+      screen.queryByRole("button", { name: /No client/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -170,8 +170,8 @@ describe("client of a client promo", () => {
     look.design = "classic";
     window.localStorage.clear();
     const onSubmit = form({ defaultIsClient: true });
-    expect(screen.getByRole("button", { name: "No channel" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "No client" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Channel: No channel" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /No client/ })).toBeNull();
     await userEvent.type(screen.getByPlaceholderText("Promo title"), "Classic");
     await userEvent.click(screen.getByRole("button", { name: "Create promo" }));
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("advertiserId");

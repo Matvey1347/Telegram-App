@@ -397,7 +397,7 @@ describe("AdSaleModal", () => {
     });
 
     expect(await screen.findByRole("button", { name: "Existing client" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /New sales External/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sale origin: New sales External" })).toBeInTheDocument();
   });
 
   it("returns to server drafts and saves subsequent edits to the selected draft", async () => {
@@ -736,7 +736,7 @@ describe("AdSaleModal", () => {
     });
     expect(networkOption.textContent).toContain("🧘");
     expect(
-      screen.queryByRole("button", { name: "Example channel" }),
+      screen.queryByRole("button", { name: /Example channel/ }),
     ).toBeNull();
     expect(screen.queryByText(/Expected views:/)).toBeNull();
     expect(screen.queryByText(/Minimum:/)).toBeNull();
@@ -1274,7 +1274,7 @@ describe("AdSaleModal", () => {
       await screen.findByRole("button", { name: "Edit channel post" }),
     );
     expect(
-      screen.queryByRole("button", { name: "Select a published post" }),
+      screen.queryByRole("button", { name: /Select a published post/ }),
     ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
 

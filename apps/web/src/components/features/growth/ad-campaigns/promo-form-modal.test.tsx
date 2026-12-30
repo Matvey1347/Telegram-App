@@ -263,7 +263,7 @@ describe("PromoFormModal", () => {
     );
     expect(screen.queryByText("Invite link")).not.toBeInTheDocument();
     await userEvent.click(
-      screen.getByRole("button", { name: "No channel" }),
+      screen.getByRole("button", { name: "Channel: No channel" }),
     );
     await userEvent.click(screen.getByRole("button", { name: "C Channel" }));
     await userEvent.type(

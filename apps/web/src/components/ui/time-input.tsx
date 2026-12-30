@@ -4,7 +4,7 @@ import type { InputHTMLAttributes } from "react";
 import { Clock3 } from "lucide-react";
 import { uiCopy } from "@/lib/ui-i18n";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { FrameLabel, useFrameLabel, type FrameLabelProps } from "./field-frame";
+import { FrameLabel, useFieldAria, useFrameLabel, type FrameLabelProps } from "./field-frame";
 
 export function normalizeTimeInputValue(value: string) {
   const sanitized = value.replace(/[^\d:.\s]/g, "").replace(/\s+/g, "");
@@ -47,11 +47,13 @@ export function TimeInput(props: InputHTMLAttributes<HTMLInputElement> & FrameLa
   const { noIcon, frameLabel, className, onBlur, onChange, placeholder, ...restProps } = props;
   const ui = uiCopy(useOptionalI18n()?.locale);
   const label = useFrameLabel(frameLabel, props["aria-label"]);
+  const aria = useFieldAria(props);
   return (
     <div className="relative">
       <FrameLabel label={label} />
       <input
         {...restProps}
+        {...aria}
         data-field
         type="text"
         inputMode="numeric"

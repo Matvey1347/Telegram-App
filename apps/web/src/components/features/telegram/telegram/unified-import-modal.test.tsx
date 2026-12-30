@@ -450,7 +450,7 @@ describe("UnifiedImportModal", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Select hypotheses" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hypothesis: Select hypotheses" }));
     fireEvent.click(screen.getByRole("button", { name: /Growth hypothesis/ }));
     await waitFor(() =>
       expect(telegramChannelsApi.previewUnifiedImport).toHaveBeenCalledTimes(3),

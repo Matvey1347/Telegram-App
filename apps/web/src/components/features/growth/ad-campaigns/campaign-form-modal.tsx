@@ -381,6 +381,7 @@ export function CampaignModal({
             </span>
           }>
             <Input
+              aria-label={tr("ads.campaign_custom_title", "Custom title")}
               placeholder={tr("ads.campaign_title_placeholder", "[date] // custom campaign name")}
               {...register("customTitle")}
             />

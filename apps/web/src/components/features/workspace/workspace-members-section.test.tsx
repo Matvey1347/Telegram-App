@@ -168,7 +168,7 @@ describe("WorkspaceMembersSection", () => {
     await user.type(screen.getAllByRole("textbox")[0], "new@example.com");
     await user.click(screen.getByRole("button", { name: "Connected account" }));
     await user.click(
-      screen.getByRole("button", { name: "Select connected account" }),
+      screen.getByRole("button", { name: "Telegram account: Select connected account" }),
     );
     await user.click(await screen.findByRole("button", { name: /Matvii/ }));
     await user.click(screen.getByRole("button", { name: "Add" }));

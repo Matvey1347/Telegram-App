@@ -161,7 +161,7 @@ describe("TelegramChannelMessageTemplateEditor", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Prices" }));
     await userEvent.click(screen.getByRole("tab", { name: "Offer settings" }));
     await userEvent.click(
-      screen.getByRole("button", { name: "Sales / public CPM" }),
+      screen.getByRole("button", { name: "Price calculation: Sales / public CPM" }),
     );
     await userEvent.click(screen.getByRole("button", { name: "Internal CPM" }));
 

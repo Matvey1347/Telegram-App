@@ -20,6 +20,10 @@ describe("Finance forms and rows in the interface language", () => {
     const wrap = (child: React.ReactNode) => <I18nProvider initialLocale={locale}><QueryClientProvider client={new QueryClient()}>{child}</QueryClientProvider></I18nProvider>;
     const { rerender } = render(wrap(<AccountModal open currencies={["USD"]} onClose={vi.fn()} onSubmit={submit} />));
     for (const label of labels) expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: labels[1] })).toBeRequired();
+    expect(screen.getByRole("button", { name: new RegExp(`^${labels[2]}: `) })).toBeVisible();
+    expect(screen.getByRole("button", { name: `${labels[3]}: USD $` })).toBeVisible();
+    expect(screen.getByRole("spinbutton", { name: labels[4] })).toBeVisible();
     fireEvent.change(document.querySelector('input[name="name"]')!, { target: { value: "Wallet" } });
     fireEvent.click(screen.getByRole("button", { name: labels[6] }));
     await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ name: "Wallet", currency: "USD" }), expect.anything()));

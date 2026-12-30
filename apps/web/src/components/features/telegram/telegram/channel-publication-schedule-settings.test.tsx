@@ -95,7 +95,7 @@ describe("ChannelPublicationScheduleSettings", () => {
     renderSettings(onChange);
 
     await user.click(
-      await screen.findByRole("button", { name: "Select schedule" }),
+      await screen.findByRole("button", { name: "Schedule: Select schedule" }),
     );
     await user.click(
       screen.getByRole("button", { name: /Main Publications Plan/ }),

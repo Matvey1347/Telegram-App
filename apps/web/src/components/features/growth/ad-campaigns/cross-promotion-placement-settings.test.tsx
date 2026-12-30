@@ -66,7 +66,7 @@ describe("CrossPromotionPlacementSettings", () => {
       screen.getByRole("button", { name: /Formats in my channels/ }),
     );
     expect(screen.getByText("≈ 2,400 views")).toBeVisible();
-    expect(screen.getByRole("button", { name: /1\/24/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Format: 1/24 ≈2,400" })).toBeVisible();
     expect(screen.getAllByDisplayValue("12:30")).toHaveLength(2);
   });
 
@@ -86,7 +86,7 @@ describe("CrossPromotionPlacementSettings", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /Partner formats/ }));
-    expect(screen.getByRole("button", { name: "No formats" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Format: No formats" })).toBeDisabled();
     expect(screen.getByText("No estimate")).toBeVisible();
   });
 
@@ -157,7 +157,7 @@ describe("CrossPromotionPlacementSettings", () => {
         .map((element) => element.textContent),
     ).toEqual(["Publication date*", "Time for all", "Format for all"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "14.09.2026" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publication date: 14.09.2026" }));
     fireEvent.click(screen.getByRole("button", { name: "20" }));
     expect(onDefaultDateChange).toHaveBeenCalledWith("2026-09-20");
     expect(onChange).toHaveBeenCalledWith({
@@ -166,7 +166,7 @@ describe("CrossPromotionPlacementSettings", () => {
       dates: { "channel-1": "2026-09-20", "channel-2": "2026-09-20" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Format for all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Format for all: Mixed / select format" }));
     fireEvent.click(screen.getByRole("button", { name: "1/24" }));
     expect(onChange).toHaveBeenCalledWith({
       formatIds: { "channel-1": "first-24", "channel-2": "second-24" },

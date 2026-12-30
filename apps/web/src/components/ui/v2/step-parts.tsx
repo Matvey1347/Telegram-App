@@ -23,7 +23,7 @@ export function StepField({ label, hint, big, plain, invalid, required, error, c
   return <div className="mb-2 min-w-0 pt-2">
     <div className="nx-box" data-big={big || undefined} data-invalid={invalidMessage ? true : undefined}>
       <Box className="nx-box-control"><span className="nx-box-label">{label}{required && <span aria-hidden="true"> *</span>}</span>
-        <FieldLabelScope>{invalidMessage && isValidElement<AriaAttributes>(children)
+        <FieldLabelScope name={label} required={required}>{invalidMessage && isValidElement<AriaAttributes>(children)
           ? cloneElement(children, {
             "aria-invalid": true,
             "aria-describedby": [children.props["aria-describedby"], invalidMessage].filter(Boolean).join(" "),

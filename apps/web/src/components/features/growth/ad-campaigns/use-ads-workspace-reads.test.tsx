@@ -90,7 +90,7 @@ it("applies the v2 Promo tab selectors to the server list and clears the active 
   fireEvent.click(trigger);
   let dialog = screen.getByRole("dialog");
   expect(within(dialog).queryByText("ads.channel_source")).toBeNull();
-  fireEvent.click(within(dialog).getByRole("button", { name: "ads.promo_no_client" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "ads.promo_field_client: ads.promo_no_client" }));
   fireEvent.change(within(dialog).getByPlaceholderText("ads.promo_client_search"), { target: { value: "Anna" } });
   fireEvent.click(await within(dialog).findByRole("button", { name: /Anna/ }));
   fireEvent.click(within(dialog).getByRole("button", { name: "common.done" }));

@@ -145,7 +145,7 @@ describe("MutualPromotionParticipantsEditor", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Select link" }));
+    fireEvent.click(screen.getByRole("button", { name: "Invite link: Select link" }));
 
     expect(screen.getByAltText("Creator")).toHaveAttribute(
       "src",
@@ -193,7 +193,7 @@ describe("MutualPromotionParticipantsEditor", () => {
     ).toBeVisible();
     expect(screen.queryByText("Link use")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Add later" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expense account: Add later" }));
     expect(
       screen.getByRole("button", { name: /Poland Card PLN/ }),
     ).toContainHTML("https://example.com/account.jpg");

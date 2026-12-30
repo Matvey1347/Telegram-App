@@ -52,8 +52,48 @@ describe("label in the border of a field that stands alone", () => {
     expect(screen.getByRole("button", { name: "Channel: News" })).toBeVisible();
   });
 
+  it.each(["div", "label"] as const)("names every control after the field around it (%s)", (as) => {
+    const unnamed: [string, string, ReactNode][] = [
+      ["textbox", "Name", <Input key="i" />], ["textbox", "Name", <Textarea key="a" />], ["textbox", "Name", <Input key="p" placeholder="0" />],
+      ["textbox", "Name", <TimeInput key="t" />], ["spinbutton", "Name", <CurrencyAmountInput key="m" type="number" currency="UAH" />],
+      ["button", "Name: A", <Select key="s" value="a" onChange={noop}><option value="a">A</option></Select>],
+      ["button", "Name: A", <SelectV2 key="v" value="a" onChange={noop}><option value="a">A</option></SelectV2>],
+      ["button", "Name: A", <CustomSelect key="c" value="a" onChange={noop} options={[{ value: "a", label: "A" }]} />],
+      ["button", "Name: A", <MultiSelect key="u" value={["a"]} onChange={noop} options={[{ value: "a", label: "A" }]} />],
+      ["button", "Name: 02.01.2027", <DateInput key="d" value="2027-01-02" onChange={noop} />],
+      ["button", "Name: 02.01.2027", <DateRangeInput key="r" from="2027-01-02" to="2027-01-02" onChange={noop} />],
+    ];
+    for (const [role, name, control] of unnamed) {
+      const view = render(<FormField as={as} label="Name">{control}</FormField>);
+      expect(screen.getByRole(role, { name })).toBeVisible();
+      view.unmount();
+    }
+  });
+
+  it("keeps a name of the control's own", () => {
+    show(<FormField label="Channels"><Input aria-label="Search channels" /></FormField>);
+    expect(screen.getByRole("textbox", { name: "Search channels" })).toBeVisible();
+  });
+
+  it("says that the field is required and what is wrong with it", () => {
+    show(<><FormField label="Name" required error="Enter a name"><Input aria-describedby="hint" /></FormField><p id="hint">Shown to everyone</p>
+      <FormField label="Kind" error="Choose a kind"><Select value="" onChange={noop}><option value="">None</option></Select></FormField></>);
+    const name = screen.getByRole("textbox", { name: "Name" });
+    expect(name).toBeRequired();
+    expect(name).toBeInvalid();
+    expect(name).toHaveAccessibleDescription("Shown to everyone Enter a name");
+    expect(screen.getByRole("button", { name: "Kind: None" })).toHaveAccessibleDescription("Choose a kind");
+  });
+
+  it("does not carry the field over to a window opened from it", () => {
+    show(<FormField label="Name" required error="Enter a name"><Modal open title="Window" onClose={noop}><Input aria-label="Search" /></Modal></FormField>);
+    const search = screen.getByRole("textbox", { name: "Search" });
+    expect(search).not.toBeRequired();
+    expect(search).toBeValid();
+  });
+
   it("announces the surrounding field label and selected value for both selectors", () => {
-    show(<><FormField label="Member" nameSelect><Select value="a" onChange={noop}><option value="a">Agent Test</option></Select></FormField><FormField label="Category" nameSelect><CustomSelect value="a" onChange={noop} options={[{ value: "a", label: "Own promo" }]} /></FormField></>);
+    show(<><FormField label="Member"><Select value="a" onChange={noop}><option value="a">Agent Test</option></Select></FormField><FormField label="Category"><CustomSelect value="a" onChange={noop} options={[{ value: "a", label: "Own promo" }]} /></FormField></>);
     expect(screen.getByRole("button", { name: "Member: Agent Test" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Category: Own promo" })).toBeVisible();
   });

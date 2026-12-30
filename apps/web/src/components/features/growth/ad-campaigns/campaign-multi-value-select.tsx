@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LoaderCircle } from "lucide-react";
+import { FieldLabelScope, framedName, useFieldScope } from "@/components/ui/field-frame";
 import { Input } from "@/components/ui/primitives";
 import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -86,6 +87,7 @@ export function CampaignMultiValueSelect({
   } | null>(null);
   const selectedIds = new Set(value || []);
   const selected = options.filter((option) => selectedIds.has(option.value));
+  const field = useFieldScope();
   const filteredOptions = options.filter((option) =>
     `${option.label} ${option.description || ""} ${option.searchText || ""}`
       .toLocaleLowerCase()
@@ -157,6 +159,8 @@ export function CampaignMultiValueSelect({
           onOpen?.();
           setOpen(true);
         }}
+        aria-label={framedName(undefined, field.name, selected.map((option) => option.label).join(", ") || (loading ? loadingLabel : placeholder))}
+        aria-describedby={field.errorId}
         data-field
         className={`flex w-full min-w-0 flex-wrap items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1 text-left text-sm text-white ${v2 ? "min-h-[46px] max-sm:min-h-11" : "min-h-9"}`}
       >
@@ -200,8 +204,9 @@ export function CampaignMultiValueSelect({
                 onClick={(event) => event.stopPropagation()}
               >
                 <div className="border-b border-neutral-800 p-2">
-                  <Input
+                  <FieldLabelScope><Input
                     autoFocus
+                    aria-label={tr("ads.select_search", "Search...")}
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                     onKeyDown={(event) => {
@@ -213,7 +218,7 @@ export function CampaignMultiValueSelect({
                     }}
                     placeholder={tr("ads.select_search", "Search...")}
                     className="bg-neutral-950"
-                  />
+                  /></FieldLabelScope>
                 </div>
                 <div className="max-h-[300px] overflow-auto p-1">
                   {loading ? (

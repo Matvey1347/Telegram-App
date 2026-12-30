@@ -75,14 +75,14 @@ describe("TelegramChannelMessageTemplatePriceOptions", () => {
 
     await user.click(screen.getByRole("tab", { name: "Offer settings" }));
 
-    await user.click(screen.getByRole("button", { name: "Exact prices" }));
+    await user.click(screen.getByRole("button", { name: "Price rounding: Exact prices" }));
     await user.click(
       screen.getByRole("button", { name: "Round to nearest 10" }),
     );
     expect(onPriceRoundingChange).toHaveBeenCalledWith("NEAREST_10");
 
     await user.click(
-      screen.getByRole("button", { name: "Sales / public CPM" }),
+      screen.getByRole("button", { name: "Price calculation: Sales / public CPM" }),
     );
     await user.click(screen.getByRole("button", { name: "Internal CPM" }));
     expect(onPriceModeChange).toHaveBeenCalledWith("INTERNAL_CPM");

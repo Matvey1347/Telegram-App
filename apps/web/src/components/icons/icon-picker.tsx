@@ -402,6 +402,7 @@ export function IconPicker({
                           value={search}
                           autoFocus={startsOpen}
                           onChange={(e) => setSearch(e.target.value)}
+                          aria-label={ui.searchIcon}
                           placeholder={ui.searchIcon}
                           className="pl-9 py-2"
                         />
