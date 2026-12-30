@@ -138,9 +138,9 @@ describe("internal transaction modal category fields", () => {
     const user = userEvent.setup();
     renderModal();
 
-    await user.click(screen.getByRole("button", { name: "Expense" }));
+    await user.click(screen.getByRole("button", { name: "Type: Expense" }));
     await user.click(await screen.findByRole("option", { name: "Income" }));
-    await user.click(screen.getByRole("button", { name: "Select category" }));
+    await user.click(screen.getByRole("button", { name: "Category: Select category" }));
     await user.click(await screen.findByRole("option", { name: /Investment/ }));
 
     expect(screen.getByText("Investor")).toBeInTheDocument();
@@ -174,7 +174,7 @@ describe("internal transaction modal category fields", () => {
     const user = userEvent.setup();
     renderModal();
 
-    await user.click(screen.getByRole("button", { name: "Select category" }));
+    await user.click(screen.getByRole("button", { name: "Category: Select category" }));
     await user.click(
       await screen.findByRole("option", { name: /Buy Channels/ }),
     );
@@ -208,7 +208,7 @@ describe("internal transaction modal category fields", () => {
     const user = userEvent.setup();
     renderModal();
 
-    await user.click(screen.getByRole("button", { name: "Select category" }));
+    await user.click(screen.getByRole("button", { name: "Category: Select category" }));
     await user.click(
       await screen.findByRole("option", { name: /Buy Channels/ }),
     );
@@ -227,9 +227,9 @@ describe("internal transaction modal category fields", () => {
     vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([]);
     const user = userEvent.setup();
     renderModal();
-    await user.click(screen.getByRole("button", { name: "Expense" }));
+    await user.click(screen.getByRole("button", { name: "Type: Expense" }));
     await user.click(await screen.findByRole("option", { name: "Income" }));
-    await user.click(screen.getByRole("button", { name: "Select category" }));
+    await user.click(screen.getByRole("button", { name: "Category: Select category" }));
     await user.click(await screen.findByRole("option", { name: /Channel Advertising Revenue/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     const channelField = screen.getByTestId("transaction-primary-fields").querySelector('[data-transaction-field="channel"]');
@@ -250,7 +250,7 @@ describe("internal transaction modal category fields", () => {
     const user = userEvent.setup();
     renderModal();
 
-    await user.click(screen.getByRole("button", { name: "Select category" }));
+    await user.click(screen.getByRole("button", { name: "Category: Select category" }));
     await user.click(
       await screen.findByRole("option", { name: /Advertising/ }),
     );
@@ -266,7 +266,7 @@ describe("internal transaction modal category fields", () => {
       "Channel",
     ]);
     expect(
-      screen.getByRole("button", { name: "No channel" }),
+      screen.getByRole("button", { name: "Channel: No channel" }),
     ).toBeInTheDocument();
   });
 
@@ -274,7 +274,7 @@ describe("internal transaction modal category fields", () => {
     vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([]);
     const user = userEvent.setup();
     renderModal();
-    await user.click(screen.getByRole("button", { name: "Select category" }));
+    await user.click(screen.getByRole("button", { name: "Category: Select category" }));
     await user.click(await screen.findByRole("option", { name: /Salaries/ }));
     expect(transactionCategoryPurpose(categories.at(-1))).toBe("salary");
     expect(

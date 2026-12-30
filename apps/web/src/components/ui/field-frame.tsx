@@ -1,17 +1,35 @@
 "use client";
 
-import { createContext, useContext, type PropsWithChildren } from "react";
+import { createContext, useContext, type AriaAttributes, type PropsWithChildren } from "react";
 import { useAppearance } from "@/providers/appearance-provider";
 
 const FieldHasLabel = createContext(false);
-const FieldName = createContext<string | undefined>(undefined);
+/** What the field around a control says about it to assistive technology. */
+type FieldScope = { name?: string; required?: boolean; errorId?: string };
+const FieldAround = createContext<FieldScope>({});
 
 /** Everything inside already has a visible label; a window opened from the field starts anew with `labelled={false}`. */
-export function FieldLabelScope({ labelled = true, name, children }: PropsWithChildren<{ labelled?: boolean; name?: string }>) {
-  return <FieldHasLabel.Provider value={labelled}><FieldName.Provider value={labelled ? name : undefined}>{children}</FieldName.Provider></FieldHasLabel.Provider>;
+export function FieldLabelScope({ labelled = true, name, required, errorId, children }: PropsWithChildren<FieldScope & { labelled?: boolean }>) {
+  return <FieldHasLabel.Provider value={labelled}><FieldAround.Provider value={labelled ? { name, required, errorId } : {}}>{children}</FieldAround.Provider></FieldHasLabel.Provider>;
 }
 
-export function useFieldName() { return useContext(FieldName); }
+/** The field around a select or a date: its name goes before the chosen value, its error is the description. */
+export function useFieldScope() { return useContext(FieldAround); }
+
+/** A text control is read with the name, the necessity and the error of the field around it; its own attributes win. */
+export function useFieldAria(own: AriaAttributes): AriaAttributes {
+  const { name, required, errorId } = useFieldScope();
+  return {
+    "aria-label": own["aria-label"] ?? (own["aria-labelledby"] ? undefined : name),
+    "aria-required": own["aria-required"] ?? (required || undefined),
+    "aria-invalid": own["aria-invalid"] ?? (errorId ? true : undefined),
+    "aria-describedby": describedBy(own["aria-describedby"], errorId),
+  };
+}
+
+export function describedBy(...ids: (string | undefined)[]) {
+  return ids.filter(Boolean).join(" ") || undefined;
+}
 
 export type FrameLabelProps = {
   /** The label in the border when it differs from the accessible name; `false` for a field that is no form field, as a message line. */

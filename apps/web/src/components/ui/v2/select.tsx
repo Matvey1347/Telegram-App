@@ -9,7 +9,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { SelectProps } from "../select";
 import { OptionIcon } from "../select-shared";
-import { FramedControl, useFrameLabel } from "../field-frame";
+import { FramedControl, describedBy, framedName, useFieldScope, useFrameLabel } from "../field-frame";
 import { Modal } from "./modal";
 
 type Option = ComponentProps<"option"> & Partial<Record<`data-${string}`, string>>;
@@ -37,7 +37,8 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
   const [deferSearchFocus, setDeferSearchFocus] = useState(false);
   const [query, setQuery] = useState("");
   const frameLabel = useFrameLabel(trigger ? false : props.frameLabel, props["aria-label"]);
-  const id = useId(), name = props["aria-label"] ?? ui.select;
+  const field = useFieldScope();
+  const id = useId(), name = props["aria-label"] ?? frameLabel ?? field.name ?? ui.select;
   const current = String(props.value ?? value), selected = options.find(o => o.value === current);
   const visible = options.filter(o => !o.hidden);
   const search = visible.length > 5 || props.onSearchPaste;
@@ -68,8 +69,8 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
     setAnchor(button);
   };
   return <>
-    <FramedControl label={frameLabel} className={props.className}>{className => <button ref={ref} id={props.id} type="button" aria-label={props["aria-label"]} aria-labelledby={props["aria-labelledby"]}
-      aria-describedby={props["aria-describedby"]} disabled={props.disabled} aria-haspopup="dialog" aria-expanded={!!anchor}
+    <FramedControl label={frameLabel} className={props.className}>{className => <button ref={ref} id={props.id} type="button" aria-label={framedName(props["aria-label"], frameLabel ?? (trigger ? undefined : field.name), selected?.short || selected?.label || current || ui.select)} aria-labelledby={props["aria-labelledby"]}
+      aria-describedby={describedBy(props["aria-describedby"], field.errorId)} disabled={props.disabled} aria-haspopup="dialog" aria-expanded={!!anchor}
       aria-controls={anchor ? id : undefined} className={`nx-field nx-select ${className}`}
       onClick={e => open(e.currentTarget, e.detail > 0)} onKeyDown={e => {
         props.onKeyDown?.(e as unknown as KeyboardEvent<HTMLSelectElement>);

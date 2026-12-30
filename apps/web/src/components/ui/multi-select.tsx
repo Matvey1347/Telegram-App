@@ -1,7 +1,7 @@
 "use client";
 
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
-import { FrameLabel, framedName, useFrameLabel, type FrameLabelProps } from "./field-frame";
+import { FrameLabel, framedName, useFieldScope, useFrameLabel, type FrameLabelProps } from "./field-frame";
 import { OptionIcon, SelectOptionActions, contentMenuWidth, floatingMenuStyle } from "./select-shared";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -83,6 +83,7 @@ export function MultiSelect({
   const resolvedSearchPlaceholder =
     searchPlaceholder ?? i18n?.t("common.search") ?? "Search";
   const label = useFrameLabel(frameLabel, ariaLabel);
+  const field = useFieldScope();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -151,7 +152,8 @@ export function MultiSelect({
       <button
         ref={triggerRef}
         type="button"
-        aria-label={framedName(ariaLabel, label, selectedOptions.map((option) => option.label).join(", ") || resolvedPlaceholder)}
+        aria-label={framedName(ariaLabel, label ?? field.name, selectedOptions.map((option) => option.label).join(", ") || resolvedPlaceholder)}
+        aria-describedby={field.errorId}
         disabled={disabled}
         onClick={() => {
           if (!open) onOpen?.();

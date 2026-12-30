@@ -51,11 +51,11 @@ describe("ContentHypothesesWorkspace", () => {
 
     expect(screen.getByRole("dialog")).toBeVisible();
     expect(screen.getByText("Emoji picker")).toBeVisible();
-    const statusSelect = screen.getByRole("button", { name: "Active" });
+    const statusSelect = screen.getByRole("button", { name: "Status: Active" });
     expect(statusSelect).toHaveClass("bg-blue-950/60");
     fireEvent.click(statusSelect);
     expect(screen.getByRole("option", { name: "Successful" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Draft" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Draft/ })).toBeNull();
     expect(screen.getByText("Posts assigned to this hypothesis")).toBeVisible();
   });
 
@@ -77,7 +77,7 @@ describe("ContentHypothesesWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "New hypothesis" }));
     expect(api.postOptions).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Select posts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Posts assigned to this hypothesis: Select posts" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Loading posts…",

@@ -68,7 +68,7 @@ describe("CrossPromotionTargetEditor", () => {
     );
 
     await user.click(
-      screen.getByRole("button", { name: "Select invite link" }),
+      screen.getByRole("button", { name: "Tracking invite link: Select invite link" }),
     );
     await user.type(
       screen.getByPlaceholderText("Search invite links"),

@@ -178,7 +178,7 @@ it("sends what the classic window sends for the same answers, and only adds that
   const classic = renderSale(seed, "classic");
   fireEvent.change(screen.getByLabelText("Telegram username"), { target: { value: "@newclient" } });
   await waitFor(() => expect(button("Create sale")).toBeEnabled());
-  await waitFor(() => expect(button("Sam")).toBeInTheDocument());
+  await waitFor(() => expect(button("Member: Sam")).toBeInTheDocument());
   fireEvent.click(button("Create sale"));
   await waitFor(() => expect(classic.props.onSubmit).toHaveBeenCalledOnce());
   classic.unmount();

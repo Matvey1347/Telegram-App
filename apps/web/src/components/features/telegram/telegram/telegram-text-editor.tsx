@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/primitives";
 import { useI18n } from "@/providers/i18n-provider";
 import { useAppToast } from "@/providers/toast-provider";
 import { useWindowText } from "./use-window-text";
+import { useFieldScope } from "@/components/ui/field-frame";
 
 export type TelegramTextEditorProps = {
   value: string;
@@ -64,6 +65,7 @@ type EditorSnapshot = {
 export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramTextEditorProps>(function TelegramTextEditor({ value, onChange, placeholder, characterCountLabel, disabled, rows = 12, channelId, currentPostId, enableInternalPostLinks = false, internalLinkUsage = "publishNow", internalLinkScheduledAt, highlightInternalLinkTargetId, highlightRequestKey = 0, availableInternalPosts, buttonRows = [], onButtonRowsChange, canPublishInlineButtons = true, onCheckInlineButtonPublishingAccess, enableCustomEmoji = false, customEmojiPacks, onManageCustomEmojiPacks, singleRowToolbar = false, renderEmojiPicker }, ref) {
   const { t, ensureNamespaces } = useI18n();
   const { say } = useWindowText();
+  const { name: fieldName } = useFieldScope();
   const { pushToast } = useAppToast();
   useEffect(() => {
     void ensureNamespaces(["telegram/posts/editor"]);
@@ -655,6 +657,7 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
       ) : null}
       <textarea
         ref={textareaRef}
+        aria-label={fieldName}
         rows={rows}
         value={value}
         disabled={disabled}

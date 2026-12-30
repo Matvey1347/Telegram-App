@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FrameLabel, useFrameLabel, type FrameLabelProps } from "./field-frame";
+import { FrameLabel, describedBy, framedName, useFieldScope, useFrameLabel, type FrameLabelProps } from "./field-frame";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
@@ -140,6 +140,7 @@ export function DateInput({ triggerLabel, todayDate, frameLabel, ...props }: Rea
     ? selectedIso.split("-").reverse().join(".")
     : props.placeholder || ui.selectStartDate;
   const label = useFrameLabel(frameLabel, props["aria-label"]);
+  const field = useFieldScope();
 
   return (
     <div ref={rootRef} className="relative">
@@ -147,9 +148,9 @@ export function DateInput({ triggerLabel, todayDate, frameLabel, ...props }: Rea
       <button
         type="button"
         aria-label={
-          triggerLabel ?? (props["aria-label"] ? `${ui.select} ${props["aria-label"]}` : undefined)
+          triggerLabel ?? (props["aria-label"] ? `${ui.select} ${props["aria-label"]}` : framedName(undefined, label ?? field.name, display))
         }
-        aria-describedby={props["aria-describedby"]}
+        aria-describedby={describedBy(props["aria-describedby"], field.errorId)}
         onClick={() => setOpen((v) => !v)}
         data-field
         className={`flex min-h-9 w-full items-center justify-between rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left text-sm outline-none ring-blue-500 focus:ring ${props.className ?? ""}`}
@@ -352,6 +353,7 @@ export function DateRangeInput({
         : `${formatDisplayDate(start)}${end ? ` - ${formatDisplayDate(end)}` : ""}`
       : (placeholder ?? ui.selectPeriod);
   const label = useFrameLabel(frameLabel, ariaLabel);
+  const field = useFieldScope();
   const cells = monthCells(cursor);
 
   const pick = (iso: string) => {
@@ -372,7 +374,8 @@ export function DateRangeInput({
       <FrameLabel label={label} />
       <button
         type="button"
-        aria-label={ariaLabel ? `${ariaLabel}: ${display}` : undefined}
+        aria-label={framedName(undefined, ariaLabel ?? label ?? field.name, display)}
+        aria-describedby={field.errorId}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         data-field

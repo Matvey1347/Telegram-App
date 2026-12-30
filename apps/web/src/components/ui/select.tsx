@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 import { uiCopy, type UiLocale } from "@/lib/ui-i18n";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { FrameLabel, framedName, useFieldName, useFrameLabel, type FrameLabelProps } from "./field-frame";
+import { FrameLabel, describedBy, framedName, useFieldScope, useFrameLabel, type FrameLabelProps } from "./field-frame";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { OptionIcon, floatingMenuStyle } from "./select-shared";
 type OptionProps = React.OptionHTMLAttributes<HTMLOptionElement> & {
@@ -31,7 +31,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
     const i18n = useOptionalI18n(),
       ui = uiCopy(props.uiLocale ?? i18n?.locale);
     const label = useFrameLabel(props.frameLabel, props["aria-label"]);
-    const fieldName = useFieldName();
+    const field = useFieldScope();
     const financeTypeClass = (value: string) => {
       if (value === "income") return "text-emerald-300";
       if (value === "expense" || value === "expenses" || value === "expences")
@@ -183,9 +183,9 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
             else if (ref) ref.current = node;
           }}
           id={props.id}
-          aria-label={framedName(props["aria-label"], label ?? fieldName, selected?.label || ui.select)}
+          aria-label={framedName(props["aria-label"], label ?? field.name, selected?.label || ui.select)}
           aria-labelledby={props["aria-labelledby"]}
-          aria-describedby={props["aria-describedby"]}
+          aria-describedby={describedBy(props["aria-describedby"], field.errorId)}
           aria-expanded={open}
           aria-haspopup="listbox"
           aria-controls={open ? menuId : undefined}

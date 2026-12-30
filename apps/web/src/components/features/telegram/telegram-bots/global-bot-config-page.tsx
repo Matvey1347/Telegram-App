@@ -232,6 +232,7 @@ function StripeMode({
         >
           <Input
             type="password"
+            aria-label={tx("Webhook signing secret")}
             value={webhookSecret}
             onChange={(event) => setWebhookSecret(event.target.value)}
             placeholder={
