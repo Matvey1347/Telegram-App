@@ -93,7 +93,9 @@ integration('resuming a draft on PostgreSQL', () => {
       ).resolves.toMatchObject({ replayed: true });
       await expect(
         admission.resume('user', plan.id, 'resume-key-2'),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({
+        response: { code: 'WORKSPACE_JOB_SUBJECT_BUSY' },
+      });
       expect(
         (
           await db.crossPromotionPlan.findUniqueOrThrow({
@@ -101,6 +103,48 @@ integration('resuming a draft on PostgreSQL', () => {
           })
         ).claimToken,
       ).toBe(owner);
+      // A duplicate reaches validation before the first admission finishes.
+      // Its transaction starts after the first job has left DRAFT.
+      const racePlan = await db.crossPromotionPlan.create({
+        data: {
+          workspaceId: workspace.id,
+          kind: 'DIRECT_MUTUAL',
+          status: 'DRAFT',
+          title: dto.title,
+          targets: [],
+          publicationPost: dto.publicationPost,
+          scheduledAt: new Date(dto.scheduledAt),
+          createdByUserId: 'test',
+        },
+      });
+      let firstCopyStarted = false;
+      const racingPlans = {
+        resumeSchedulingContext: async () => {
+          if (!firstCopyStarted) {
+            firstCopyStarted = true;
+            await racedAdmission.resume('user', racePlan.id, 'resume-race-1');
+            await db.crossPromotionPlan.update({
+              where: { id: racePlan.id },
+              data: { status: 'SCHEDULED' },
+            });
+          }
+          return { dto };
+        },
+      };
+      const racedAdmission = new CrossPromotionScheduleAdmissionService(
+        db as never,
+        workspaceService as never,
+        racingPlans as never,
+        jobs,
+      );
+      await expect(
+        racedAdmission.resume('user', racePlan.id, 'resume-race-1'),
+      ).resolves.toMatchObject({ replayed: true });
+      expect(
+        await db.workspaceJob.count({
+          where: { workspaceId: workspace.id, subjectId: racePlan.id },
+        }),
+      ).toBe(1);
     } finally {
       await db.workspace.delete({ where: { id: workspace.id } });
       await db.$disconnect();

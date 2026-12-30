@@ -169,6 +169,7 @@ function setup() {
     workspace,
     registry,
     resumeSchedulingContext,
+    jobsService,
   };
 }
 
@@ -448,6 +449,22 @@ describe('CrossPromotionScheduleAdmissionService', () => {
       expect(payload.resumeClaimToken).toEqual(expect.any(String));
       expect(payload.resumeClaimToken).not.toBe('old-owner');
       expect(plan).toMatchObject({ claimToken: payload.resumeClaimToken });
+    });
+
+    it('returns the concurrent same-key job if the plan left DRAFT before admission', async () => {
+      const { service, jobsService, savePlan } = setup();
+      savePlan(body(), 'plan-1');
+      const replay = { job: { id: 'existing' }, replayed: true };
+      jest
+        .spyOn(jobsService, 'findReplay')
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(replay as never);
+      jest
+        .spyOn(jobsService, 'admit')
+        .mockRejectedValueOnce(new BadRequestException('plan changed'));
+      await expect(service.resume('user-1', 'plan-1', KEY)).resolves.toBe(
+        replay,
+      );
     });
 
     it('takes its deadline from the posts still ahead', async () => {
