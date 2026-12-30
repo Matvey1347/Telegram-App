@@ -63,6 +63,9 @@ export type AutopilotReportMetrics = AutopilotReportErrors & {
   scheduled: number;
   scheduleMode?: string;
   coverageDays: number | null;
+  /** Set only by a shared batch: YYYY-MM-DD in Kyiv and the slots left without a post. */
+  coveredThrough?: string | null;
+  openSlots?: number;
   readyDrafts: number;
   totalCost?: string | null;
   unknownCosts?: number;
@@ -90,6 +93,13 @@ function scheduleTransportSuffix(...rows: AutopilotReportMetrics[]) {
   if (modes.has('LOCAL')) return ' · Bot API (локально)';
   if (modes.has('TELEGRAM_NATIVE')) return ' · MTProto (нативно)';
   return '';
+}
+
+/** `Покрытие · по 30.01 · открытых слотов · 0`; ordinary reports have no such line. */
+function sharedCoverageText({ coveredThrough, openSlots }: AutopilotReportMetrics) {
+  if (!coveredThrough) return null;
+  const [, month, day] = coveredThrough.split('-');
+  return `Покрытие без пропусков · по ${day}.${month} включительно · открытых слотов · ${openSlots ?? 0}`;
 }
 
 /** `Channel — Posts`: the channel link and a browser link to its posts in the service (not a Mini App). */
@@ -161,6 +171,7 @@ export function autopilotReportLines(
             ],
           }]),
         ]),
+    ...(sharedCoverageText(metrics) ? [quoted('days', sharedCoverageText(metrics)!)] : []),
     quoted('error', autopilotErrorText(metrics)),
     quoted(
       'costs',
@@ -252,6 +263,9 @@ export function autopilotCombinedReportLines(
       'schedule',
       false,
     ),
+    ...(items.some(({ metrics }) => metrics.openSlots !== undefined)
+      ? [line(`Открытых слотов · ${sum((m) => m.openSlots ?? 0)}`, 'days', false)]
+      : []),
     ...subscriptionLines({
       cost: String(items.reduce((total, { metrics }) => total + Number(metrics.subscription?.cost ?? 0), 0)),
       requests: sum((m) => m.subscription?.requests ?? 0),
@@ -276,6 +290,7 @@ export function autopilotCombinedReportLines(
       ...(metrics.coverageDays === null
         ? []
         : [channelLine(`Запас · ${metrics.readyDrafts} · ${metrics.coverageDays} дн.`, 'stock')]),
+      ...(sharedCoverageText(metrics) ? [channelLine(sharedCoverageText(metrics)!, 'days')] : []),
       ...(metrics.errorCount ? [channelLine(autopilotErrorText(metrics), 'error')] : []),
     ])),
   ];

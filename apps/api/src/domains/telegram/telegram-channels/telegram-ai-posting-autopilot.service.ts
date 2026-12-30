@@ -17,6 +17,15 @@ import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.ser
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 import { autopilotLeases } from './telegram-ai-posting-autopilot-leases';
 import {
+  AutopilotSharedBatchReports,
+  readSharedBatchProgress,
+  SHARED_BATCH_RETRY_HOURS,
+  SHARED_BATCH_STAGE,
+  sharedBatchStage,
+  sharedBatchWindow,
+  type SharedBatchRun,
+} from './telegram-ai-posting-autopilot-shared-batch';
+import {
   AutopilotReportOutbox,
   REPORT_STAGE,
   waitingReportStage,
@@ -25,6 +34,7 @@ import {
 @Injectable()
 export class TelegramAiPostingAutopilotService {
   private readonly reports: AutopilotReportOutbox;
+  private readonly sharedReports: AutopilotSharedBatchReports;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -34,6 +44,7 @@ export class TelegramAiPostingAutopilotService {
     @Optional() private readonly deployment?: AiDeploymentConfig,
   ) {
     this.reports = new AutopilotReportOutbox(prisma, notifications);
+    this.sharedReports = new AutopilotSharedBatchReports(prisma, notifications);
   }
 
   async nextDueAt() {
@@ -96,6 +107,8 @@ export class TelegramAiPostingAutopilotService {
         configurationVersion: true,
         autopilotNextRunAt: true,
         autopilotRetryOfRunId: true,
+        mode: true,
+        configuration: true,
       },
     });
     const totals = {
@@ -121,6 +134,11 @@ export class TelegramAiPostingAutopilotService {
     const flushReports = async () => {
       try {
         await this.reports.flush();
+      } catch {
+        totals.notificationFailures++;
+      }
+      try {
+        await this.sharedReports.flush();
       } catch {
         totals.notificationFailures++;
       }
@@ -155,19 +173,32 @@ export class TelegramAiPostingAutopilotService {
       }
       if (!claim.count) return;
       if (await autopilotLeases.settleInterrupted(this.prisma, owner)) return;
-      totals.processed++;
+      // Before its first day the channel works as usual, but never sleeps through that day.
+      const window = row.mode === 'AUTOPILOT'
+        ? sharedBatchWindow(row.workspaceId, row.configuration, now)
+        : null;
+      const batch = window && window.start <= now ? window : null;
+      let progress: Awaited<ReturnType<typeof readSharedBatchProgress>> | null = null;
       let run: { id: string } | null = null;
       try {
+        if (batch) {
+          progress = await readSharedBatchProgress(this.prisma, row, batch.key);
+          if (progress.finished || progress.exhaustedStageId) {
+            await this.leaveSharedBatch(row.id, owner, batch.nextStart, progress);
+            return;
+          }
+        }
+        totals.processed++;
         run = await this.prisma.telegramAiPostingAutopilotRun.create({
           data: {
             workspaceId: row.workspaceId,
             telegramChannelId: row.telegramChannelId,
             settingsVersion: row.configurationVersion,
             retryOfRunId: row.autopilotRetryOfRunId,
-            trigger: row.autopilotRetryOfRunId ? 'MANUAL_RETRY' : 'WEEKLY_DUE',
+            trigger: batch ? 'SHARED_BATCH' : row.autopilotRetryOfRunId ? 'MANUAL_RETRY' : 'WEEKLY_DUE',
             status: 'RUNNING',
             currentStage: 'START',
-            ...waitingReportStage(batchId),
+            ...(batch ? sharedBatchStage(batch) : waitingReportStage(batchId)),
           },
         });
       } catch {
@@ -199,7 +230,13 @@ export class TelegramAiPostingAutopilotService {
           row.telegramChannelId,
           run.id,
           owner,
+          batch && progress
+            ? { end: batch.end, through: batch.through, triedPostIds: progress.triedPostIds }
+            : undefined,
         );
+        // A refused schedule is tried again with a fresh calendar; the report waits for it.
+        const batchDone = !result.schedulingErrorCount || Boolean(progress?.lastRun);
+        const nextCheckHours = batch && !batchDone ? SHARED_BATCH_RETRY_HOURS : result.nextCheckHours;
         totals.scheduled += result.scheduled;
         totals.generated += result.generated;
         // A shutdown took the lease: the run still keeps what it saved, and its report waits.
@@ -248,8 +285,10 @@ export class TelegramAiPostingAutopilotService {
             data: {
               ...outcome,
               // A retry within the hour counts from the end: the run itself may outlast it.
-              autopilotNextRunAt: new Date(
-                (result.nextCheckHours < 1 ? Date.now() : now.getTime()) + result.nextCheckHours * 60 * 60_000),
+              autopilotNextRunAt: batch && batchDone ? batch.nextStart : new Date(Math.min(
+                (nextCheckHours < 1 ? Date.now() : now.getTime()) + nextCheckHours * 60 * 60_000,
+                window && !batch ? +window.start : Infinity,
+              )),
               autopilotRetryOfRunId: null,
             },
           });
@@ -270,8 +309,8 @@ export class TelegramAiPostingAutopilotService {
             },
           });
           await tx.telegramAiPostingAutopilotStage.updateMany({
-            where: { runId: run!.id, stage: REPORT_STAGE },
-            data: { status: 'PENDING', startedAt: new Date() },
+            where: { runId: run!.id, stage: batch ? SHARED_BATCH_STAGE : REPORT_STAGE },
+            data: { status: batch && !batchDone ? 'RETRY' : 'PENDING', startedAt: new Date() },
           });
           return release;
         });
@@ -309,7 +348,12 @@ export class TelegramAiPostingAutopilotService {
         totals.failed++;
         const errorType = classifyAutopilotError(error);
         await Promise.allSettled([
-          this.skipReport(run.id),
+          batch
+            ? this.prisma.telegramAiPostingAutopilotStage.updateMany({
+                where: { runId: run.id, stage: SHARED_BATCH_STAGE },
+                data: { status: progress?.lastRun ? 'PENDING' : 'RETRY', startedAt: new Date() },
+              })
+            : this.skipReport(run.id),
           this.prisma.telegramAiPostingAutopilotRun.update({
             where: { id: run.id },
             data: {
@@ -338,7 +382,9 @@ export class TelegramAiPostingAutopilotService {
               autopilotEnabled: true,
             },
             data: {
-              autopilotNextRunAt: new Date(Date.now() + 60 * 60_000),
+              autopilotNextRunAt: batch && progress?.lastRun
+                ? batch.nextStart
+                : new Date(Date.now() + (batch ? SHARED_BATCH_RETRY_HOURS : 1) * 60 * 60_000),
               autopilotLeaseOwner: null,
               autopilotLeaseExpiresAt: null,
               autopilotLastRunAt: new Date(),
@@ -348,6 +394,8 @@ export class TelegramAiPostingAutopilotService {
             },
           }),
         ]);
+        // The batch report names a failed channel itself.
+        if (batch) return;
         try {
           await this.reports.release(row.workspaceId, row.telegramChannelId);
           await this.notifications.emitRunFailure(
@@ -393,6 +441,31 @@ export class TelegramAiPostingAutopilotService {
     });
   }
 
+  /** The key is already planned (or out of runs): the channel only waits for the next batch. */
+  private leaveSharedBatch(
+    settingsId: string,
+    owner: string,
+    nextStart: Date,
+    { exhaustedStageId, finished }: { exhaustedStageId: string | null; finished: boolean },
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const left = await tx.telegramAiPostingSettings.updateMany({
+        where: { id: settingsId, autopilotLeaseOwner: owner },
+        data: {
+          autopilotLeaseOwner: null,
+          autopilotLeaseExpiresAt: null,
+          autopilotNextRunAt: nextStart,
+          autopilotRetryOfRunId: null,
+        },
+      });
+      if (left.count && !finished && exhaustedStageId)
+        await tx.telegramAiPostingAutopilotStage.updateMany({
+          where: { id: exhaustedStageId },
+          data: { status: 'PENDING', startedAt: new Date() },
+        });
+    });
+  }
+
   private skipReport(runId: string) {
     return this.prisma.telegramAiPostingAutopilotStage.updateMany({
       where: { runId, stage: REPORT_STAGE },
@@ -400,11 +473,11 @@ export class TelegramAiPostingAutopilotService {
     });
   }
 
-  private async processChannel(workspaceId: string, channelId: string, runId: string, leaseOwner: string) {
+  private async processChannel(workspaceId: string, channelId: string, runId: string, leaseOwner: string, sharedBatch?: SharedBatchRun) {
     const contextId = ContextIdFactory.create();
     this.moduleRef.registerRequestByContextId({ headers: { 'x-workspace-id': workspaceId } }, contextId);
     const channel = await this.moduleRef.resolve(TelegramAiPostingAutopilotChannelService, contextId, { strict: false });
-    return channel.run(workspaceId, channelId, runId, leaseOwner);
+    return channel.run(workspaceId, channelId, runId, leaseOwner, ...(sharedBatch ? [sharedBatch] as const : []));
   }
 
   async listRuns(userId: string, channelId: string) {

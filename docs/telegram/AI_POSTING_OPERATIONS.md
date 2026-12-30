@@ -315,6 +315,24 @@ publication already scheduled.
 - The coverage horizon is 20 days. When moving a channel to Bot API scheduling,
   import `"autopilotScheduleViaBot":true,"autopilotCoverageDays":30` to widen it
   (20–30 whole days). Without the Bot API opt-in the horizon stays 20 days.
+- Shared batch: channels with the same `configuration.autopilotSharedBatch`
+  (`{"firstRunOn":"2027-01-08","firstThrough":"2027-01-30"}`, Kyiv dates, both
+  inclusive, at most 31 days apart) plan together and repeat every 20 days with
+  both dates moved. Set it through the settings import like
+  `autopilotCoverageDays`; `null` removes it, omitting the key keeps it. New
+  dates wake the channel at once.
+  - The generation limit of a batch is $0: such a channel is stock-only, also
+    when the saved value is unreadable. Paid gap filling needs its own approved
+    limit and is not implemented.
+  - A batch fills every free CONTENT slot to the common date with ready drafts
+    (drafts with buttons are skipped under Bot API scheduling). Ads, VP, native
+    reservations and per-post claims work as in ordinary runs.
+  - The key is workspace + both dates. A channel that finished a key is not
+    planned again, also after a restart or a manual retry; it sleeps until the
+    next batch. A refused schedule is retried after 15 minutes, five runs at most.
+  - One report goes out when every enabled channel of the batch has finished:
+    totals, open slots, and per channel the last Kyiv day before the first open
+    slot. A channel added to the batch later gets its own report.
 - A run attempts the whole refill (39 → 150 with the default target), using the
   existing batches of at most 10 drafts. At a target of 225, automatic generation
   resumes below 150 ready drafts after accounting for slots to fill.
