@@ -4,6 +4,11 @@
   padding: 5px env(safe-area-inset-right) max(5px, env(safe-area-inset-bottom)) env(safe-area-inset-left);
   border-top: 1px solid var(--nx-line); background: var(--nx-chrome); backdrop-filter: blur(15px);
 }
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) and (max-width: 1023px) {
+    .bar { padding-bottom: max(5px, calc(env(safe-area-inset-bottom) - 20px)); }
+  }
+}
 .item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 56px; color: var(--color-neutral-300); font-size: 11px; transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
 .item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item[aria-current="page"] { color: var(--color-blue-300); font-weight: 660; }

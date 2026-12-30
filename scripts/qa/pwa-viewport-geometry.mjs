@@ -7,10 +7,12 @@ import { chromium } from "playwright-core";
 const root = new URL("../../apps/web/src/components/", import.meta.url);
 const bar = await readFile(new URL("layout/v2/bottom-bar.module.css", root), "utf8");
 const inbox = await readFile(new URL("features/growth/ad-sales/crm/crm-inbox.module.css", root), "utf8");
+const tabs = await readFile(new URL("layout/v2/section-tabs.module.css", root), "utf8");
 const emulate = (css) => css.replaceAll("env(safe-area-inset-bottom)", "var(--safe-bottom)")
   .replaceAll("env(safe-area-inset-top)", "var(--safe-top)")
   .replaceAll("env(safe-area-inset-right)", "0px")
-  .replaceAll("env(safe-area-inset-left)", "0px");
+  .replaceAll("env(safe-area-inset-left)", "0px")
+  .replaceAll("(-webkit-touch-callout: none)", "(display: grid)");
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
 try {
@@ -19,6 +21,11 @@ try {
   const nav = await page.locator(".bar").evaluate((element) => ({ bottom: element.getBoundingClientRect().bottom, padding: getComputedStyle(element).paddingBottom }));
   assert.equal(nav.bottom, 844);
   assert.equal(nav.padding, "34px");
+  await page.emulateMedia({ media: "screen" });
+  await page.addStyleTag({ content: emulate(bar + tabs).replaceAll("(display-mode: standalone)", "(min-width: 1px)") });
+  assert.equal(await page.locator(".bar").evaluate((element) => getComputedStyle(element).paddingBottom), "14px");
+  await page.evaluate(() => { document.body.style.setProperty("--v2-bar", "67px"); document.body.insertAdjacentHTML("beforeend", '<div class="barSpace"></div>'); });
+  assert.equal(await page.locator(".barSpace").evaluate((element) => element.getBoundingClientRect().height), 81);
   await page.setViewportSize({ width: 1280, height: 800 });
   assert.equal(await page.locator(".bar").evaluate((element) => getComputedStyle(element).display), "none");
   await page.setViewportSize({ width: 390, height: 844 });
