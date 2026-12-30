@@ -486,6 +486,20 @@ describe("v2 deal: more actions", () => {
     expect(button("Save changes")).toBeVisible();
     expect(button("Discard changes")).toBeVisible();
   });
+
+  it("shows the reason a save from the editor was refused", async () => {
+    render(card(paid));
+    fireEvent.click(screen.getByText("More actions"));
+    fireEvent.click(button("Edit deal"));
+    fireEvent.click(button("Payment"));
+    fireEvent.click(button(/^\+/));
+    fireEvent.change(screen.getByLabelText("Amount (USD)"), { target: { value: "" } });
+    fireEvent.click(button("Back"));
+    fireEvent.click(button("Back"));
+    fireEvent.click(button("Save changes"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a payment amount greater than zero");
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
   it("opens the deal editor from more actions and returns to it from a section", () => {
     render(card());
     fireEvent.click(screen.getByText("More actions"));
