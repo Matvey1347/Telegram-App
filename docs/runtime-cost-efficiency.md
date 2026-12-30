@@ -678,14 +678,17 @@ is a webp of at most 6 KB. Nothing is logged: the address is the invite.
 ### Regional client links
 
 Only an explicit regional-link add starts verification. The existing dedicated
-invite-preview account resolves the channel's first live link when its Telegram
+workspace channel and invite records are checked first in one bounded lookup.
+The invite-preview account resolves the channel's primary live link when its Telegram
 ID is unknown and then resolves each submitted link, without joining channels.
-An identity is cached for ten minutes per workspace and first-link revision, bounded
+An identity is cached for ten minutes per workspace and reference-link revision, bounded
 to 1,000 entries. The preview service admits at most one identity read at once
-and spaces reads by at least one second. A Telegram FloodWait stops further
+and spaces reads by at least one second. A short wait after discovering the
+first link's identity is bounded to that user action. A Telegram FloodWait stops further
 identity reads until its deadline; the interface shows the pause and requires
-the person to continue. No timer, polling, background retry or persisted log is
-added. For 100 links a known channel needs at most 100 identity reads; an
+the person to continue. Verification status is kept on the link so a later
+view can still say that it was not checked. No recurring timer, polling, background retry
+or persisted log is added. For 100 links a known channel needs at most 100 identity reads; an
 unknown channel needs one more, and an unavailable identity is marked unchecked.
 
 ### CRM conversation history deletion

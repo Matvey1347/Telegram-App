@@ -124,6 +124,8 @@ export function createTelegramAdCrmApi(
       (await api.post<
         | { state: "added"; verification: "match" | "unknown"; link: TelegramAdvertiserLink }
         | { state: "mismatch" }
+        | { state: "invalid" }
+        | { state: "wait"; retryAfterSeconds: number }
         | { state: "flood"; retryAfterSeconds: number }
       >(`/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/regional`, payload)).data,
     updateAdvertiserLink: async (

@@ -154,6 +154,99 @@ const placed = (...ids: Array<string | null>) =>
     });
   });
 
+  it('keeps the replacement primary when an older link is restored', async () => {
+    const advertiserId = await client();
+    const channel = await db.telegramAdvertiserChannel.create({
+      data: { workspaceId, advertiserId, title: 'Regions' },
+    });
+    const first = await service.create('user', advertiserId, {
+      channelId: channel.id,
+      name: 'Kyiv',
+      url: 't.me/+RestoreFirst1',
+    });
+    await service.setArchived('user', advertiserId, first.id, true);
+    const second = await service.create('user', advertiserId, {
+      channelId: channel.id,
+      name: 'Kharkiv',
+      url: 't.me/+RestoreSecond2',
+    });
+    await service.setArchived('user', advertiserId, first.id, false);
+    const links = await service.list('user', advertiserId);
+    expect(links.find((link) => link.id === first.id)).toMatchObject({
+      isPrimary: false,
+    });
+    expect(links.find((link) => link.id === second.id)).toMatchObject({
+      isPrimary: true,
+    });
+  });
+
+  it('keeps one live primary when selection and archiving race', async () => {
+    const advertiserId = await client();
+    const channel = await db.telegramAdvertiserChannel.create({
+      data: { workspaceId, advertiserId, title: 'Regions' },
+    });
+    const [first, second] = await Promise.all([
+      service.create('user', advertiserId, {
+        channelId: channel.id,
+        url: 't.me/+ConcurrentA',
+      }),
+      service.create('user', advertiserId, {
+        channelId: channel.id,
+        url: 't.me/+ConcurrentB',
+      }),
+    ]);
+    expect(
+      (await service.list('user', advertiserId)).filter(
+        (link) => link.isPrimary,
+      ),
+    ).toHaveLength(1);
+    await Promise.allSettled([
+      service.setPrimary('user', advertiserId, first.id),
+      service.setArchived('user', advertiserId, first.id, true),
+    ]);
+    expect(await service.list('user', advertiserId)).toEqual([
+      expect.objectContaining({ id: second.id, isPrimary: true }),
+    ]);
+  });
+
+  it('keeps the chosen primary when merging into a channel without links', async () => {
+    const source = await client();
+    const target = await client();
+    const from = await db.telegramAdvertiserChannel.create({
+      data: {
+        workspaceId,
+        advertiserId: source,
+        title: 'Source',
+        telegramChatId: '-1008123',
+      },
+    });
+    await service.create('user', source, {
+      channelId: from.id,
+      url: 't.me/+MergeFirst',
+    });
+    const chosen = await service.create('user', source, {
+      channelId: from.id,
+      name: 'Kyiv',
+      url: 't.me/+MergeChosen',
+    });
+    await service.setPrimary('user', source, chosen.id);
+    await db.telegramAdvertiserChannel.create({
+      data: {
+        workspaceId,
+        advertiserId: target,
+        title: 'Target',
+        telegramChatId: '-1008123',
+      },
+    });
+    await db.$transaction((tx) =>
+      moveClientLinks(tx, workspaceId, source, target),
+    );
+    const merged = await service.list('user', target);
+    expect(merged.find((link) => link.id === chosen.id)).toMatchObject({
+      isPrimary: true,
+    });
+  });
+
   it('does not save a regional link Telegram identifies as another channel', async () => {
     const advertiserId = await client();
     const channel = await db.telegramAdvertiserChannel.create({
@@ -180,6 +273,41 @@ const placed = (...ids: Array<string | null>) =>
         url: 't.me/+SyntheticHash1',
       }),
     ).resolves.toEqual({ state: 'mismatch' });
+    expect(await service.list('user', advertiserId)).toEqual([]);
+  });
+
+  it('does not save a regional link if the channel identity changes during verification', async () => {
+    const advertiserId = await client();
+    const channel = await db.telegramAdvertiserChannel.create({
+      data: {
+        workspaceId,
+        advertiserId,
+        title: 'Regions',
+        telegramChatId: '44',
+      },
+    });
+    const checked = new TelegramAdvertiserLinksService(
+      db as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+      } as never,
+      {
+        identify: async () => {
+          await db.telegramAdvertiserChannel.update({
+            where: { id: channel.id },
+            data: { telegramChatId: '45' },
+          });
+          return { state: 'known', channelId: '44' };
+        },
+      } as never,
+    );
+    await expect(
+      checked.createRegional('user', advertiserId, {
+        channelId: channel.id,
+        name: 'Kyiv',
+        url: 't.me/+SyntheticHash3',
+      }),
+    ).rejects.toThrow();
     expect(await service.list('user', advertiserId)).toEqual([]);
   });
 
@@ -246,6 +374,9 @@ const placed = (...ids: Array<string | null>) =>
     await expect(
       checked.createRegional('user', advertiserId, input),
     ).resolves.toMatchObject({ state: 'added', verification: 'unknown' });
+    expect(await service.list('user', advertiserId)).toEqual([
+      expect.objectContaining({ verification: 'unknown' }),
+    ]);
   });
 
   it('finds links on the Telegram peer card only for this sale and workspace', async () => {

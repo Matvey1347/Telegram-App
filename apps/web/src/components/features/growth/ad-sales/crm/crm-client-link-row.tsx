@@ -97,12 +97,13 @@ export function LinkRow({ link, canEdit, archived, inChannel = false }: {
       <div className="min-w-0 flex-1">
         {title ? <p className="break-words text-sm text-neutral-200">{title}</p> : null}
         {inChannel && link.isPrimary ? <span className="block text-xs text-neutral-400">{t("crmClients.links.primary")}</span> : null}
+        {inChannel && link.verification ? <span className="block text-xs text-neutral-400">{t(link.verification === "match" ? "crmClients.links.verified" : "crmClients.links.unverified")}</span> : null}
         <a className="break-all text-sm text-sky-300 hover:underline" href={clientLinkHref(link.url)} target="_blank" rel="noreferrer">
           {link.url}
         </a>
         <LinkUsage {...link} />
         {inChannel && link.isPrimary === false && canEdit && !archived ? (
-          <button type="button" className="min-h-11 text-xs text-blue-300" disabled={change.isPending}
+          <button type="button" className="min-h-11 max-w-full break-all text-left text-xs text-blue-300" disabled={change.isPending}
             onClick={() => change.mutate(() => telegramAdSalesApi.setPrimaryAdvertiserLink(link.advertiserId, link.id))}>
             {t("crmClients.links.makePrimary", { name })}
           </button>

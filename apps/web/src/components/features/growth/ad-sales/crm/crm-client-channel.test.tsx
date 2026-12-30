@@ -80,6 +80,16 @@ describe("the client's channels", () => {
     expect(screen.getByText(/One per line/)).toBeInTheDocument();
   });
 
+  it("offers an existing loose link for moving into a channel", async () => {
+    api.listAdvertiserLinks.mockResolvedValue([link(), link({ id: "loose", channelId: null, url: "t.me/+LooseLink" })]);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Links: 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add multiple links" }));
+    fireEvent.change(screen.getByLabelText("Regional links"), { target: { value: "Kyiv - t.me/+LooseLink" } });
+    expect(screen.getByText("Will be added")).toBeInTheDocument();
+    expect(screen.queryByText("Duplicates")).toBeNull();
+  });
+
   it("shows the channels and their actions without an explanatory heading", async () => {
     show();
     await screen.findByText("Cooking");

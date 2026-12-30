@@ -3093,6 +3093,7 @@ model TelegramAdvertiserLink {
   advertiserChannelId String?
   /// What we call this link among the others of its channel.
   name            String?   @db.VarChar(160)
+  verificationStatus String? @db.VarChar(16)
   addedOn         DateTime  @db.Date
   url             String    @db.VarChar(512)
   /// `normalizeClientLink(url)`: one link per client, however it is written.
@@ -3140,6 +3141,7 @@ model TelegramAdvertiserChannel {
   @@unique([workspaceId, advertiserId, telegramChatId])
   @@index([advertiserId, workspaceId])
   @@index([telegramChannelId])
+  @@index([primaryLinkId])
 }
 
 /// A channel an account or bot of ours administers but which is not one of our

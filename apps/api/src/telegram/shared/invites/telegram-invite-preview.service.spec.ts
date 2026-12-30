@@ -1,7 +1,7 @@
 import { Api } from 'telegram';
 import { Logger } from '@nestjs/common';
 import sharp from 'sharp';
-import { FloodWaitError } from 'telegram/errors';
+import { FloodWaitError, InviteHashExpiredError } from 'telegram/errors';
 import { TelegramInvitePreviewService } from './telegram-invite-preview.service';
 import {
   createTelegramMtprotoSession,
@@ -72,6 +72,9 @@ it('returns a channel identity only when Telegram exposes it', async () => {
     state: 'known',
     channelId: '123',
   });
+  await expect(service.identify('+AnotherHash12')).resolves.toMatchObject({
+    state: 'wait',
+  });
 });
 
 it('resolves a public channel name for verification', async () => {
@@ -99,6 +102,38 @@ it('resolves a public channel name for verification', async () => {
   expect(getEntity).toHaveBeenCalledWith('books_channel');
 });
 
+it('rejects a supergroup or expired invitation instead of saving it as unchecked', async () => {
+  const channel = new Api.Channel({
+    id: 123 as never,
+    title: 'Group',
+    photo: new Api.ChatPhotoEmpty(),
+    date: 1,
+    megagroup: true,
+  });
+  jest
+    .mocked(createTelegramMtprotoSession)
+    .mockResolvedValueOnce({
+      getEntity: jest.fn().mockResolvedValue(channel),
+    } as never)
+    .mockResolvedValueOnce({
+      invoke: jest
+        .fn()
+        .mockRejectedValue(new InviteHashExpiredError({ request: undefined })),
+    } as never);
+  const first = makeService(() =>
+    Promise.resolve({ apiId: '1', apiHash: 'hash', session: 'invalid-group' }),
+  );
+  const second = makeService(() =>
+    Promise.resolve({ apiId: '1', apiHash: 'hash', session: 'expired-invite' }),
+  );
+  await expect(first.identify('group_name')).resolves.toEqual({
+    state: 'invalid',
+  });
+  await expect(second.identify('+SyntheticHash1')).resolves.toEqual({
+    state: 'invalid',
+  });
+});
+
 it('reports a Telegram flood wait without retrying', async () => {
   const invoke = jest
     .fn()
@@ -118,6 +153,54 @@ it('reports a Telegram flood wait without retrying', async () => {
     state: 'flood',
   });
   expect(invoke).toHaveBeenCalledTimes(1);
+});
+
+it('honours a flood wait raised by another preview on the same account', async () => {
+  const invoke = jest
+    .fn()
+    .mockRejectedValue(new FloodWaitError({ request: undefined, capture: 37 }));
+  jest
+    .mocked(createTelegramMtprotoSession)
+    .mockResolvedValue({ invoke } as never);
+  const service = makeService(() =>
+    Promise.resolve({
+      apiId: '1',
+      apiHash: 'hash',
+      session: 'shared-flood-case',
+    }),
+  );
+  await expect(service.read('+SyntheticHash1')).resolves.toBeNull();
+  await expect(service.identify('+AnotherHash12')).resolves.toMatchObject({
+    state: 'flood',
+  });
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+
+it('waits rather than treating an in-flight preview as an unverified invite', async () => {
+  let release!: (value: Api.ChatInvite) => void;
+  const pending = new Promise<Api.ChatInvite>((resolve) => {
+    release = resolve;
+  });
+  jest
+    .mocked(createTelegramMtprotoSession)
+    .mockResolvedValue({ invoke: jest.fn().mockReturnValue(pending) } as never);
+  const service = makeService(() =>
+    Promise.resolve({ apiId: '1', apiHash: 'hash', session: 'inflight-case' }),
+  );
+  const first = service.read('+SyntheticHash1');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await expect(service.identify('+AnotherHash12')).resolves.toMatchObject({
+    state: 'wait',
+  });
+  release(
+    new Api.ChatInvite({
+      title: 'Books',
+      photo: new Api.PhotoEmpty({ id: 1 as never }),
+      participantsCount: 1,
+      color: 0,
+    }),
+  );
+  await first;
 });
 
 it('returns no preview when the account or Telegram is unavailable', async () => {

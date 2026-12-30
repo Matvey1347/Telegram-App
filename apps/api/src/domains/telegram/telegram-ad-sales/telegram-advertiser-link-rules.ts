@@ -2,6 +2,10 @@ import { BadRequestException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { moveClientChannels } from './telegram-advertiser-channel-merge';
 import { liveLink } from './telegram-advertiser-link-values';
+import {
+  ensureChannelPrimary,
+  lockLinkChannels,
+} from './telegram-advertiser-primary-link';
 
 type Links = Pick<
   PrismaClient | Prisma.TransactionClient,
@@ -194,10 +198,20 @@ export async function moveClientLinks(
       where: { workspaceId, advertiserLinkId: link.id },
       data: { advertiserLinkId: twin.id },
     });
-    await tx.telegramAdvertiserLink.update({
+    const updatedTwin = await tx.telegramAdvertiserLink.update({
       where: { id: twin.id },
       data: joinedLink(twin, link),
+      select: { advertiserChannelId: true },
     });
+    if (updatedTwin.advertiserChannelId)
+      await tx.telegramAdvertiserChannel.updateMany({
+        where: {
+          workspaceId,
+          id: updatedTwin.advertiserChannelId,
+          primaryLinkId: link.id,
+        },
+        data: { primaryLinkId: twin.id },
+      });
     if (link.used) used.add(twin.id);
     await tx.telegramAdvertiserLink.delete({ where: { id: link.id } });
   }
@@ -205,8 +219,18 @@ export async function moveClientLinks(
     where: { ...both, id: { notIn: [...used] }, ...liveLink },
     data: { archivedAt: new Date() },
   });
-  return tx.telegramAdvertiserLink.updateMany({
+  const updated = await tx.telegramAdvertiserLink.updateMany({
     where: { workspaceId, advertiserId: sourceId },
     data: { advertiserId: targetId },
   });
+  const channels = await tx.telegramAdvertiserChannel.findMany({
+    where: { workspaceId, advertiserId: targetId },
+    select: { id: true },
+  });
+  await lockLinkChannels(
+    tx,
+    channels.map((channel) => channel.id),
+  );
+  for (const channel of channels) await ensureChannelPrimary(tx, channel.id);
+  return updated;
 }

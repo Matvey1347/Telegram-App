@@ -28,6 +28,15 @@ function renderModal(loading: boolean, onClose = vi.fn()) {
 }
 
 describe("Modal loading state", () => {
+  it("can keep the body usable while preventing dismissal", () => {
+    const onClose = vi.fn();
+    render(<Modal open closeDisabled onClose={onClose} title="Progress"><button>Progress action</button></Modal>);
+    expect(screen.getByRole("button", { name: "Progress action" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Close dialog" })).toBeDisabled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.mouseDown(screen.getByRole("dialog").parentElement as HTMLElement);
+    expect(onClose).not.toHaveBeenCalled();
+  });
   it("shows no loader while idle", () => {
     renderModal(false);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();

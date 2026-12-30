@@ -96,8 +96,9 @@ function ChannelAccess({ channel: { access, telegramChannelId } }: { channel: Te
 }
 
 /** `page` is what Telegram shows right now: null when it showed nothing, undefined while nobody has asked. */
-export function ClientChannelCard({ channel, page, canEdit, archived, existingUrls }: {
+export function ClientChannelCard({ channel, page, canEdit, archived, existingUrls, otherRegionalBusy, onRegionalBusyChange }: {
   channel: TelegramAdvertiserChannel; page?: TelegramAdvertiserChannelPage | null; canEdit: boolean; archived: boolean; existingUrls: string[];
+  otherRegionalBusy: boolean; onRegionalBusyChange: (busy: boolean) => void;
 }) {
   const { t, count, compactCount } = useLinkText();
   const { id, advertiserId } = channel;
@@ -105,11 +106,13 @@ export function ClientChannelCard({ channel, page, canEdit, archived, existingUr
   const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(false);
   const [addingMultiple, setAddingMultiple] = useState(false);
+  const [addingMultipleBusy, setAddingMultipleBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const name = channelName(channel.title);
   const editable = canEdit && !archived;
+  const busyElsewhere = otherRegionalBusy && !addingMultipleBusy;
 
-  const actions = canEdit ? (
+  const actions = canEdit && !otherRegionalBusy ? (
     <>
       {archived ? (
         <IconButton kind="restore" size="sm" aria-label={t("crmClients.links.restore", { name })} title={t("crmClients.links.restore", { name })} disabled={change.isPending}
@@ -155,24 +158,24 @@ export function ClientChannelCard({ channel, page, canEdit, archived, existingUr
       {(!editing || !editable) && <ClientChannelPrice channel={channel} />}
       <div>
         <button type="button" className="flex min-h-11 border-t border-neutral-800 w-full items-center justify-between gap-2 text-sm font-medium text-blue-300"
-          aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          aria-expanded={expanded} disabled={addingMultipleBusy || busyElsewhere} onClick={() => setExpanded(!expanded)}>
           {t("crmClients.channels.links", { count: count(channel.links.length) })}
           <ChevronDown size={16} aria-hidden className={expanded ? "rotate-180" : ""} />
         </button>
         {expanded && <div className="space-y-2 pb-1">
           {channel.links.length ? <ul className="space-y-2">
             {channel.links.map(link => <li key={link.id}>
-              <LinkRow link={link} canEdit={editable} archived={archived} inChannel />
+              <LinkRow link={link} canEdit={editable && !otherRegionalBusy} archived={archived} inChannel />
             </li>)}
           </ul> : <p className="text-xs text-neutral-500">{t("crmClients.channels.noLinks")}</p>}
-          {editable && (adding ? <AddLinkForm advertiserId={advertiserId} channelId={id} onDone={() => setAdding(false)} /> :
+          {editable && !otherRegionalBusy && (adding ? <AddLinkForm advertiserId={advertiserId} channelId={id} onDone={() => setAdding(false)} /> :
             <Button type="button" variant="secondary" onClick={() => setAdding(true)}>
               <Plus size={14} aria-hidden /> {t("crmClients.links.add")}
             </Button>)}
-          {editable && <Button type="button" variant="secondary" onClick={() => setAddingMultiple(!addingMultiple)}>
+          {editable && <Button type="button" variant="secondary" disabled={addingMultipleBusy || busyElsewhere} onClick={() => setAddingMultiple(!addingMultiple)}>
             <Plus size={14} aria-hidden /> {t("crmClients.links.addMultiple")}
           </Button>}
-          {editable && addingMultiple && <RegionalLinksForm advertiserId={advertiserId} channelId={id} existingUrls={existingUrls} />}
+          {editable && addingMultiple && <RegionalLinksForm advertiserId={advertiserId} channelId={id} existingUrls={existingUrls} onBusyChange={busy => { setAddingMultipleBusy(busy); onRegionalBusyChange(busy); }} />}
         </div>}
       </div>
     </li>

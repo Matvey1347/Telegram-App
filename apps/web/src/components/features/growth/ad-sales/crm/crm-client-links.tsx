@@ -11,17 +11,18 @@ import { AddClientChannel, ClientChannelCard } from "./crm-client-channel";
 import { AddLinkForm, LinkRow } from "./crm-client-link-row";
 import { clientChannelsKey, clientLinksKey, failureOf, useLinkText } from "./crm-client-link-text";
 
-type Props = { advertiserId: string; canEdit: boolean; compact?: boolean };
+type Props = { advertiserId: string; canEdit: boolean; compact?: boolean; onBusyChange?: (busy: boolean) => void };
 
 /** The channels a client advertises and their links, with when each one last went out. */
 export function CrmClientLinks(props: Props) {
   return useAppearance().appearance.design === "v2" ? <ClientLinks {...props} /> : null;
 }
 
-function ClientLinks({ advertiserId, canEdit, compact = false }: Props) {
+function ClientLinks({ advertiserId, canEdit, compact = false, onBusyChange }: Props) {
   const { t } = useLinkText();
   const queryClient = useQueryClient();
   const [archived, setArchived] = useState(false);
+  const [regionalBusy, setRegionalBusy] = useState(false);
   const links = useQuery({
     queryKey: [...clientLinksKey(advertiserId), archived],
     queryFn: () => telegramAdSalesApi.listAdvertiserLinks(advertiserId, archived),
@@ -66,7 +67,7 @@ function ClientLinks({ advertiserId, canEdit, compact = false }: Props) {
   return (
     <section className="space-y-3 border-t border-neutral-800 pt-4">
       <ClientLeadPrice advertiserId={advertiserId} canEdit={canEdit} compact={compact} />
-      <SegmentedControl tabs ariaLabel={t(texts.title)} value={archived ? "archive" : "active"} onChange={(value) => setArchived(value === "archive")} options={[
+      <SegmentedControl tabs disabled={regionalBusy} ariaLabel={t(texts.title)} value={archived ? "archive" : "active"} onChange={(value) => setArchived(value === "archive")} options={[
         { value: "active", label: t("crmClients.links.active") },
         { value: "archive", label: t("crmClients.links.archiveTab") },
       ]} />
@@ -80,7 +81,8 @@ function ClientLinks({ advertiserId, canEdit, compact = false }: Props) {
         <ul className="space-y-2">
           {channels.data.map((channel) => (
             <ClientChannelCard key={channel.id} channel={channel} page={pageOf(channel.id)} canEdit={canEdit} archived={archived}
-              existingUrls={links.data?.map(link => link.url) ?? []} />
+              existingUrls={links.data?.filter(link => link.channelId).map(link => link.url) ?? []}
+              otherRegionalBusy={regionalBusy} onRegionalBusyChange={busy => { setRegionalBusy(busy); onBusyChange?.(busy); }} />
           ))}
         </ul>
       ) : null}
