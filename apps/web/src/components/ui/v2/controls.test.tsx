@@ -108,7 +108,7 @@ it("filters options sharing a value without leaving stale choices", async () => 
   expect(screen.getAllByRole("option").map(o => o.textContent)).toEqual(["Sixth"]);
 });
 
-it("keeps the add button of a page small and leaves only its plus in the tabs row of a phone", async () => {
+it("keeps the add button small and leaves only its plus on a phone, including in a page header", async () => {
   const add = vi.fn();
   render(<AddButton label="Add channel" onClick={add} />);
   const button = screen.getByRole("button", { name: "Add channel" });
@@ -118,8 +118,8 @@ it("keeps the add button of a page small and leaves only its plus in the tabs ro
   expect(add).toHaveBeenCalledOnce();
   expect(shared).toMatch(/\.nx-btn\.nx-add \{[^}]*width: auto;[^}]*min-height: 40px;/);
   const phone = shared.slice(shared.indexOf("@media (max-width: 767px)"));
-  expect(phone).toMatch(/\[data-v2-section-tabs\] \.nx-add > span \{ display: none; \}/);
-  expect(phone).toMatch(/\[data-v2-section-tabs\] \.nx-btn\.nx-add \{ width: 44px; min-height: 44px;/);
+  expect(phone).toMatch(/html\[data-design="v2"\] \.nx-add > span \{ display: none; \}/);
+  expect(phone).toMatch(/html\[data-design="v2"\] \.nx-btn\.nx-add \{ width: 44px; min-height: 44px;/);
 });
 
 it("gives text, date, time and select fields one height in v2, ours and the shared classic ones", () => {
