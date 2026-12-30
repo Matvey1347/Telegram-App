@@ -648,6 +648,11 @@ describe('TelegramCrmMtprotoAdapter', () => {
       seq: 4,
     });
 
+    expect(client.invoke.mock.calls[0][0]).toMatchObject({
+      ptsLimit: 500,
+      ptsTotalLimit: undefined,
+    });
+
     expect(result.peers).toEqual([
       expect.objectContaining({
         telegramUserId: '42',
