@@ -31,24 +31,20 @@ export function TelegramPostDraftEditorLayout({
     <div
       className={
         capability === "advanced"
-          ? "grid min-w-0 gap-4 xl:grid-cols-[340px_minmax(0,1fr)]"
-          : "grid items-start gap-4 lg:grid-cols-[minmax(260px,340px)_minmax(0,1fr)]"
+          ? "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[340px_minmax(0,1fr)]"
+          : "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(260px,340px)_minmax(0,1fr)]"
       }
     >
       <div
         className={
           capability === "advanced"
             ? "min-w-0 xl:sticky xl:top-0 xl:self-start"
-            : "w-full max-w-[340px]"
+            : "min-w-0 w-full max-w-[340px]"
         }
       >
         {preview}
       </div>
-      <div
-        className={
-          capability === "advanced" ? "min-w-0 space-y-3" : "space-y-3"
-        }
-      >
+      <div className="min-w-0 space-y-3">
         {editor}
       </div>
     </div>

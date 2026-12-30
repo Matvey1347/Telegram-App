@@ -216,6 +216,8 @@ const dealCard = {
   "dealCard.shared.botError": "Не удалось отправить общий пост в системный бот.",
   "dealCard.shared.send": "Отправить пост в бот",
   "dealCard.shared.save": "Обновить во всех каналах",
+  "dealCard.shared.edit": "Редактировать",
+  "dealCard.shared.editDone": "Готово",
   "dealCard.all.format": "Формат для всех",
   "dealCard.all.formatLabel": "Формат для всех размещений",
   "dealCard.all.date": "Дата для всех",
