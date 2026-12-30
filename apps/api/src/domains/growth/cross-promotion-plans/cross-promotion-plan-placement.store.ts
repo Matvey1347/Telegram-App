@@ -394,7 +394,11 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
                   status: 'RESCHEDULING' as const,
                   AND: [
                     {
-                      OR: [{ claimType: null }, { claimType: 'RESCHEDULING' }],
+                      OR: [
+                        { claimType: null },
+                        { claimType: 'RESCHEDULING' },
+                        { claimType: 'CHANNEL_RESCHEDULING' },
+                      ],
                     },
                   ],
                   OR: [
@@ -437,7 +441,13 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
    */
   async finishCleanup(workspaceId: string, id: string, revision: number) {
     const { count } = await this.prisma.crossPromotionPlan.updateMany({
-      where: { id, workspaceId, status: 'RESCHEDULING', revision },
+      where: {
+        id,
+        workspaceId,
+        status: 'RESCHEDULING',
+        revision,
+        OR: [{ claimType: null }, { claimType: 'RESCHEDULING' }],
+      },
       data: {
         placementPostIds: [] as unknown as Prisma.InputJsonValue,
         status: 'DRAFT',
@@ -462,7 +472,7 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
       },
       data: {
         status: 'RESCHEDULING',
-        claimType: 'RESCHEDULING',
+        claimType: 'CHANNEL_RESCHEDULING',
         claimToken,
         claimPreviousStatus: null,
         scheduledBotConfirmationSentAt: null,

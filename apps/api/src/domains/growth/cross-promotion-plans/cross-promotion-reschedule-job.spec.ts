@@ -35,6 +35,7 @@ function setup(
     overrides.state === undefined
       ? {
           status: 'RESCHEDULING',
+          claimType: 'RESCHEDULING',
           revision: 7,
           placements: [
             { telegramChannelId: 'c1', managedPostId: 'remote-post' },
@@ -141,6 +142,7 @@ describe('CrossPromotionRescheduleJob', () => {
     const { run, calls } = setup({
       state: {
         status: 'DRAFT',
+        claimType: null,
         revision: 8,
         placements: [],
         remotePostIds: [],
@@ -235,4 +237,31 @@ describe('CrossPromotionRescheduleJob', () => {
     await expect(run()).rejects.toThrow('stop');
     expect(calls).toEqual([]);
   });
+});
+
+describe('a reschedule retry while a publication addition owns the plan', () => {
+  it('leaves every linked post and the addition claim untouched', async () => {
+    const { ports, calls, run } = setup();
+    const state = await ports.store.cleanupState('ws-1', 'plan-1');
+    (ports.store.cleanupState as jest.Mock).mockResolvedValue({
+      ...state,
+      claimType: 'ADDITION',
+    });
+    await expect(run()).resolves.toMatchObject({
+      status: 'FAILED',
+      errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+    });
+    expect(calls).toEqual([]);
+  });
+});
+
+it('never removes linked posts belonging to a channel-only reschedule claim', async () => {
+  const { ports, calls, run } = setup();
+  const state = await ports.store.cleanupState('ws-1', 'plan-1');
+  (ports.store.cleanupState as jest.Mock).mockResolvedValue({
+    ...state,
+    claimType: 'CHANNEL_RESCHEDULING',
+  });
+  await expect(run()).resolves.toMatchObject({ status: 'FAILED' });
+  expect(calls).toEqual([]);
 });

@@ -96,6 +96,27 @@ integration('channel rescheduling claim on PostgreSQL', () => {
   const read = () =>
     db.crossPromotionPlan.findUniqueOrThrow({ where: { id: planId } });
 
+  it('lets a full reschedule recover an interrupted channel claim after its timeout', async () => {
+    await store.claimChannelRescheduling(workspaceId, planId);
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: { updatedAt: new Date(Date.now() - 6 * 60_000) },
+    });
+    const revision = await store.claimRescheduling(workspaceId, planId, {
+      kind: 'DIRECT_MUTUAL',
+      title: 'replacement',
+      publisherChannelIds: ['c1'],
+      targets: [],
+      publicationPost,
+      scheduledAt: '2030-01-01T10:00:00.000Z',
+    } as never);
+    expect(await read()).toMatchObject({
+      status: 'RESCHEDULING',
+      claimType: 'RESCHEDULING',
+      revision,
+    });
+  });
+
   it('links the new post although the plan was renamed meanwhile', async () => {
     const token = await store.claimChannelRescheduling(workspaceId, planId);
     const { revision } = await read();

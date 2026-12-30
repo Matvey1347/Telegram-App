@@ -467,7 +467,13 @@ describe('rescheduling cleanup records', () => {
     await expect(store.finishCleanup('workspace-1', 'plan-1', 3)).resolves.toBe(false);
     await expect(store.finishCleanup('workspace-1', 'plan-1', 4)).resolves.toBe(true);
     expect(updateMany).toHaveBeenLastCalledWith({
-      where: { id: 'plan-1', workspaceId: 'workspace-1', status: 'RESCHEDULING', revision: 4 },
+      where: {
+        id: 'plan-1',
+        workspaceId: 'workspace-1',
+        status: 'RESCHEDULING',
+        revision: 4,
+        OR: [{ claimType: null }, { claimType: 'RESCHEDULING' }],
+      },
       data: { placementPostIds: [], status: 'DRAFT', lastError: null },
     });
   });
