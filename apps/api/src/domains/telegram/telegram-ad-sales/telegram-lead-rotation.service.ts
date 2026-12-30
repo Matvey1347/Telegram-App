@@ -3,7 +3,11 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramCrmLegacyAuthorizationService } from '../telegram-crm/telegram-crm-legacy-authorization.service';
 import { advertiserPhotoUrl } from '../telegram-crm/telegram-advertiser-photo.service';
-import { rotationClients, rotationHandles } from './telegram-lead-rotation';
+import {
+  rotationClients,
+  rotationHandles,
+  verifiedDuplicateInvites,
+} from './telegram-lead-rotation';
 import { addInviteHistory } from './telegram-advertiser-history-link';
 import { readRotationHistory } from './telegram-lead-rotation-history';
 import {
@@ -57,10 +61,11 @@ export class TelegramLeadRotationService {
     private readonly authorization: TelegramCrmLegacyAuthorizationService,
   ) {}
 
-  async list(userId: string, search?: string) {
+  async list(userId: string, search?: string, selectedId?: string) {
     const scope = await this.authorization.readScope(userId);
     const query = search?.trim().replace(/^@+/, '');
-    const phone = normalizePhone(query),
+    const phone =
+        query && /^[+\d\s()-]+$/.test(query) ? normalizePhone(query) : null,
       email = normalizeEmail(query),
       username = normalizeTelegramUsername(query);
     const rows = await this.prisma.telegramAdvertiser.findMany({
@@ -108,7 +113,9 @@ export class TelegramLeadRotationService {
                 },
               ],
             }
-          : { manualSalesStatus: 'LEADS' }),
+          : selectedId
+            ? { OR: [{ manualSalesStatus: 'LEADS' }, { id: selectedId }] }
+            : { manualSalesStatus: 'LEADS' }),
       },
       select: select(scope.workspaceId),
     });
@@ -177,6 +184,7 @@ export class TelegramLeadRotationService {
         row.channels.flatMap((channel) => channel.links),
       ),
       now,
+      verifiedDuplicateInvites(history),
     );
     return rotationClients(
       visible.map((row) => ({

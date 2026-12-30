@@ -12,10 +12,15 @@ export class TelegramLeadRotationController {
   constructor(private readonly rotation: TelegramLeadRotationService) {}
 
   @Get()
-  list(@CurrentUser() user: JwtUser, @Query('q') query?: string) {
+  list(
+    @CurrentUser() user: JwtUser,
+    @Query('q') query?: string,
+    @Query('selectedId') selectedId?: string,
+  ) {
     return this.rotation.list(
       user.sub,
       typeof query === 'string' ? query.slice(0, 160) : undefined,
+      typeof selectedId === 'string' ? selectedId.slice(0, 128) : undefined,
     );
   }
 }

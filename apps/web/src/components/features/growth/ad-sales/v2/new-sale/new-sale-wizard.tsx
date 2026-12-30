@@ -113,7 +113,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   // A link picked after the price step cannot change the amount already reviewed.
   const clientChoice = !sale.clientLink?.fromPost && sale.clientLink?.advertiserId === sale.selectedAdvertiserId ? sale.clientLink : null;
   const chosenIds = clientChoice ? (sale.placements.length ? sale.placements.map(placement => placementLinkId(clientChoice, sale.selectedAdvertiserId, placement.key, sale.placements.length)) : [clientChoice.linkId]).filter(Boolean) : [];
-  const chosenChannelIds = [...new Set([...(clientChoice?.channelId ? [clientChoice.channelId] : []), ...chosenIds.map(id => channelRows?.find(channel => channel.links.some(link => link.id === id))?.id ?? "")])];
+  const pricedChannelId = sale.clientLink?.advertiserId === sale.selectedAdvertiserId ? sale.clientLink?.channelId : undefined;
+  const chosenChannelIds = [...new Set([...(pricedChannelId ? [pricedChannelId] : []), ...chosenIds.map(id => channelRows?.find(channel => channel.links.some(link => link.id === id))?.id ?? "")])];
   const clientLead = useClientLeadPrice(sale.selectedAdvertiserId ?? "", suggests && sale.leads);
   const clientLinks = useSaleLinks(suggests && sale.leads ? sale.selectedAdvertiserId ?? "" : "");
   // An API without the client's price answers with an error: the client then has none.

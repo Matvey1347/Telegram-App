@@ -1,5 +1,6 @@
 import { normalizeClientLink } from '@telegram-system/shared';
 import { saleCardHandles } from './telegram-advertiser-link-rules';
+import { postLink } from './telegram-ad-post-links';
 import {
   compareByFreshness,
   linkUsage,
@@ -57,6 +58,38 @@ const channelKeys = (channel: Channel) => [
   }),
 ];
 
+/** Duplicate invites are safe only if every visible owner shares a confirmed handle. */
+export function verifiedDuplicateInvites(clients: Client[]) {
+  const owners = new Map<string, Client[]>();
+  for (const client of clients)
+    for (const channel of client.channels)
+      for (const link of channel.links) {
+        const key = postLink(link.url);
+        if (key) owners.set(key, [...(owners.get(key) ?? []), client]);
+      }
+  return new Set(
+    [...owners]
+      .filter(([, group]) => {
+        if (group.length < 2) return false;
+        const first = rotationHandles(group[0]);
+        const peers = new Set(
+          group.flatMap((client) =>
+            (client.crmPeers ?? []).flatMap((peer) =>
+              peer.telegramUserId ? [peer.telegramUserId] : [],
+            ),
+          ),
+        );
+        return (
+          peers.size <= 1 &&
+          first.some((handle) =>
+            group.every((client) => rotationHandles(client).includes(handle)),
+          )
+        );
+      })
+      .map(([key]) => key),
+  );
+}
+
 export function rotationClients(
   clients: Client[],
   now: Date,
@@ -67,6 +100,7 @@ export function rotationClients(
     for (const handle of rotationHandles(client))
       groups.set(handle, [...(groups.get(handle) ?? []), client]);
   const history = new Map<string, Map<string, LinkPlacement[]>>();
+  const linkHistory = new Map<string, Map<string, LinkPlacement[]>>();
   for (const [handle, group] of groups) {
     const peerIds = new Set(
       group.flatMap((client) =>
@@ -85,6 +119,15 @@ export function rotationClients(
             ...channel.links.flatMap((link) => link.placements),
           ]);
     history.set(handle, channels);
+    const links = new Map<string, LinkPlacement[]>();
+    for (const client of group)
+      for (const channel of client.channels)
+        for (const link of channel.links) {
+          const key = link.normalizedUrl || normalizeClientLink(link.url);
+          if (key)
+            links.set(key, [...(links.get(key) ?? []), ...link.placements]);
+        }
+    linkHistory.set(handle, links);
   }
   return clients
     .map((client) => {
@@ -122,14 +165,21 @@ export function rotationClients(
               )
               .map((item) => item.scheduledAt)
               .sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
+          const linkUse = (item: Channel['links'][number]) => {
+            const key = item.normalizedUrl || normalizeClientLink(item.url);
+            const related = key
+              ? rotationHandles(client).flatMap(
+                  (handle) => linkHistory.get(handle)?.get(key) ?? [],
+                )
+              : [];
+            return linkUsage(
+              [...new Set([...item.placements, ...related])],
+              now,
+            );
+          };
           const link = channel.links
             .filter((item) => !item.archivedAt)
-            .sort((a, b) =>
-              compareByFreshness(
-                linkUsage(a.placements, now),
-                linkUsage(b.placements, now),
-              ),
-            )[0];
+            .sort((a, b) => compareByFreshness(linkUse(a), linkUse(b)))[0];
           return {
             id: channel.id,
             title: channel.title,

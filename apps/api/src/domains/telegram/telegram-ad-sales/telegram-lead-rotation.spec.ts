@@ -1,4 +1,7 @@
-import { rotationClients } from './telegram-lead-rotation';
+import {
+  rotationClients,
+  verifiedDuplicateInvites,
+} from './telegram-lead-rotation';
 
 const now = new Date('2026-12-30T12:00:00Z');
 const placement = (
@@ -160,4 +163,46 @@ it('does not combine history when the same username belongs to different Telegra
     rotationClients([first, second], now).find((row) => row.id === 'first')
       ?.channels[0].lastUsedAt,
   ).toBeNull();
+});
+
+it('only marks duplicate invite links safe when owners share one unambiguous identity', () => {
+  const one = {
+    ...client('one', [channel('city')]),
+    telegramUsername: 'alice',
+  };
+  const two = {
+    ...client('two', [channel('city')]),
+    telegramUsername: 'alice',
+  };
+  one.channels[0].links[0].url = 'https://t.me/+Shared';
+  two.channels[0].links[0].url = 'https://t.me/+Shared';
+  expect(verifiedDuplicateInvites([one, two]).has('t.me/+Shared')).toBe(true);
+  expect(
+    verifiedDuplicateInvites([one, { ...two, telegramUsername: 'bob' }]).size,
+  ).toBe(0);
+});
+
+it('chooses a link not recently used on a matching duplicate card', () => {
+  const current = {
+    ...client('first', [channel('city')]),
+    telegramUsername: 'alice',
+  };
+  current.channels[0].links.push({
+    id: 'alternative',
+    url: 'https://t.me/alternative',
+    archivedAt: null,
+    placements: [],
+  });
+  const old = {
+    ...client('second', [
+      channel('city', [
+        placement('PUBLISHED', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z'),
+      ]),
+    ]),
+    telegramUsername: 'alice',
+  };
+  expect(
+    rotationClients([current, old], now).find((row) => row.id === 'first')
+      ?.channels[0].link?.id,
+  ).toBe('alternative');
 });

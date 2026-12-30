@@ -48,3 +48,38 @@ describe('lead rotation read', () => {
     expect(findMany).toHaveBeenCalledTimes(2);
   });
 });
+
+it('does not interpret digits in a username as a phone number', async () => {
+  type Query = { where: { OR?: unknown } };
+  const findMany = jest.fn<Promise<never[]>, [Query]>().mockResolvedValue([]);
+  const service = new TelegramLeadRotationService(
+    { telegramAdvertiser: { findMany } } as never,
+    { readScope: () => Promise.resolve({ workspaceId: 'ws' }) } as never,
+  );
+  await service.list('user', '@shop24');
+  const terms = findMany.mock.calls[0][0].where.OR as {
+    phone?: { contains?: string };
+    contacts?: { some: { normalizedValue: { contains: string } } };
+  }[];
+  expect(
+    terms.some(
+      (term) =>
+        term.phone?.contains === '24' ||
+        term.contacts?.some.normalizedValue.contains === '24',
+    ),
+  ).toBe(false);
+});
+
+it('includes an already selected client outside the leads status', async () => {
+  type Query = { where: { OR?: unknown } };
+  const findMany = jest.fn<Promise<never[]>, [Query]>().mockResolvedValue([]);
+  const service = new TelegramLeadRotationService(
+    { telegramAdvertiser: { findMany } } as never,
+    { readScope: () => Promise.resolve({ workspaceId: 'ws' }) } as never,
+  );
+  await service.list('user', undefined, 'selected');
+  expect(findMany.mock.calls[0][0].where.OR).toEqual([
+    { manualSalesStatus: 'LEADS' },
+    { id: 'selected' },
+  ]);
+});

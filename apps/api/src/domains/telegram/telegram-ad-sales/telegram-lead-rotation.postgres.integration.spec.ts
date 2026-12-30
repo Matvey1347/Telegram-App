@@ -7,6 +7,7 @@ import { TelegramLeadRotationService } from './telegram-lead-rotation.service';
 const url = process.env.ROTATION_TEST_DATABASE_URL;
 (url ? describe : describe.skip)('lead rotation in local PostgreSQL', () => {
   let db: PrismaClient, workspaceId: string;
+  const createdUsers: string[] = [];
   beforeAll(async () => {
     const target = new URL(url!);
     if (
@@ -29,6 +30,8 @@ const url = process.env.ROTATION_TEST_DATABASE_URL;
         await db.workspace.findUnique({ where: { id: workspaceId } }),
       ).toBeNull();
     }
+    if (createdUsers.length)
+      await db.user.deleteMany({ where: { id: { in: createdUsers } } });
     await db?.$disconnect();
   });
   it('lists all leads, sorts channel history, excludes cancellations and searches other statuses', async () => {
@@ -126,6 +129,11 @@ const url = process.env.ROTATION_TEST_DATABASE_URL;
       'Used',
       'Planned',
     ]);
+    expect(
+      (await service.list('user', undefined, other.id)).some(
+        (row) => row.id === other.id,
+      ),
+    ).toBe(true);
     expect(buyer.leadConfiguration).toEqual({
       hasChannel: true,
       hasPrice: true,
@@ -209,5 +217,114 @@ const url = process.env.ROTATION_TEST_DATABASE_URL;
     expect(
       result.find((row) => row.id === lead.id)?.channels[0].lastUsedAt,
     ).toBe('2026-01-01T00:00:00.000Z');
+  });
+  it('uses a legacy invite for matching cards only when no unrelated owner shares it', async () => {
+    const user = await db.user.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        name: 'Rotation test',
+        passwordHash: 'test',
+      },
+    });
+    createdUsers.push(user.id);
+    const member = await db.workspaceMember.create({
+      data: { workspaceId, userId: user.id },
+    });
+    const lead = await db.telegramAdvertiser.create({
+      data: {
+        workspaceId,
+        displayName: 'Invite lead',
+        telegramUsername: 'invite_rotation',
+        manualSalesStatus: 'LEADS',
+      },
+    });
+    const duplicate = await db.telegramAdvertiser.create({
+      data: {
+        workspaceId,
+        displayName: 'Invite duplicate',
+        telegramUsername: '@invite_rotation',
+        manualSalesStatus: 'INTERESTED',
+      },
+    });
+    const createChannel = (advertiserId: string) =>
+      db.telegramAdvertiserChannel.create({
+        data: {
+          workspaceId,
+          advertiserId,
+          title: 'Invite channel',
+          links: {
+            create: {
+              workspaceId,
+              advertiserId,
+              channelName: 'Invite channel',
+              addedOn: new Date(),
+              url: 'https://t.me/+RotationShared',
+              normalizedUrl: 't.me/+RotationShared',
+            },
+          },
+        },
+      });
+    await createChannel(lead.id);
+    await createChannel(duplicate.id);
+    const publisher = await db.telegramChannel.create({
+      data: { workspaceId, title: 'Invite publisher' },
+    });
+    const post = await db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: publisher.id,
+        assignedMemberId: member.id,
+        title: 'Old ad',
+        text: 'Join t.me/+RotationShared',
+        buttonRows: [],
+      },
+    });
+    await db.telegramAdSale.create({
+      data: {
+        workspaceId,
+        advertiserId: duplicate.id,
+        advertiserName: duplicate.displayName,
+        settlementCurrency: 'USD',
+        status: 'CONFIRMED',
+        placements: {
+          create: {
+            workspaceId,
+            telegramChannelId: publisher.id,
+            managedPostId: post.id,
+            status: 'PUBLISHED',
+            scheduledAt: new Date('2026-02-01T00:00:00Z'),
+            publishedAt: new Date('2026-02-01T00:00:00Z'),
+            timezone: 'UTC',
+            pricingMode: 'FIXED',
+            expectedViews: 0,
+            recommendedPrice: 0,
+            minimumPrice: 0,
+            agreedPrice: 0,
+            currency: 'USD',
+          },
+        },
+      },
+    });
+    const service = new TelegramLeadRotationService(
+      db as never,
+      { readScope: () => Promise.resolve({ workspaceId }) } as never,
+    );
+    expect(
+      (await service.list('user')).find((row) => row.id === lead.id)
+        ?.channels[0].lastUsedAt,
+    ).toBe('2026-02-01T00:00:00.000Z');
+    const unrelated = await db.telegramAdvertiser.create({
+      data: {
+        workspaceId,
+        displayName: 'Unrelated',
+        telegramUsername: 'unrelated_rotation',
+        manualSalesStatus: 'INTERESTED',
+      },
+    });
+    await createChannel(unrelated.id);
+    expect(
+      (await service.list('user')).find((row) => row.id === lead.id)
+        ?.channels[0].lastUsedAt,
+    ).toBeNull();
   });
 });

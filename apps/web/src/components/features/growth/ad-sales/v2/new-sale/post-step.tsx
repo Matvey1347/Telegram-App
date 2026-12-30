@@ -67,7 +67,7 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
             const advertiserId = client.advertiserId;
             sale.setClientLink(previous => {
               const urls = { ...(previous?.advertiserId === advertiserId ? previous.urls : {}), [link.id]: link.url };
-              const common = { advertiserId, urls, fromPost: true, linkId: link.id, label: link.channelName, own: {} };
+              const common = { advertiserId, urls, fromPost: true, linkId: link.id, label: link.channelName, own: {}, channelId: previous?.advertiserId === advertiserId ? previous.channelId : undefined };
               if (!separate || placements.length === 1) return common;
               const old = previous?.advertiserId === advertiserId ? previous : { ...common, linkId: "", label: "" };
               return { ...old, urls, fromPost: true, own: { ...old.own, [owner]: link.id } };

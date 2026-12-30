@@ -3086,3 +3086,22 @@ it("selects a known username entered on the leads tab", async () => {
   await waitFor(() => expect(screen.getByRole("textbox", { name: /Client/ })).toHaveValue("Regular"));
   expect(screen.getAllByRole("button", { name: /Regular/ }).some(item => item.getAttribute("aria-pressed") === "true")).toBe(true);
 });
+
+it("keeps the first-step channel price after choosing a post link", async () => {
+  api.getClientLeadPrice.mockResolvedValueOnce({ leadUnitPrice: "30", leadCurrency: "UAH" });
+  api.listAdvertiserChannels.mockResolvedValue([
+    { id: "a", leadUnitPrice: "50", leadCurrency: "UAH", links: [{ id: "a-link" }] },
+    { id: "b", leadUnitPrice: "80", leadCurrency: "UAH", links: [{ id: "b-link" }] },
+  ]);
+  api.listAdvertiserLinks.mockResolvedValue([{ id: "b-link", channelName: "Destination", url: "t.me/+new" }]);
+  renderSale({ ...withBot, savedDrafts: savedSale({ leads: true, leadPrice: "", leadCount: "20", selectedAdvertiserId: "older", selectedChannelIds: ["channel-1"],
+    clientLink: { advertiserId: "older", channelId: "a", linkId: "a-link", label: "First", own: {} },
+    postMode: "shared", placements: [savedPlacement("channel-1", "a-24", "Join https://t.me/+own")] }) });
+  await openSaved(); await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("50"));
+  await next(); await question("Where is the post?");
+  fireEvent.click(await screen.findByText("Destination"));
+  fireEvent.click(await screen.findByRole("radio", { name: /new/ }));
+  await next("Back"); await question("How much per lead?");
+  expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("50");
+});

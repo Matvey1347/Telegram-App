@@ -44,8 +44,8 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit, work
   const rotationQuery = !selectedAdvertiserId ? search.query.trim() : "";
   const rotationWaiting = !selectedAdvertiserId && search.query !== contact.trim().replace(/^@+/, "");
   const rotation = useQuery({
-    queryKey: telegramAdSalesKeys.leadRotation(workspaceId, rotationQuery),
-    queryFn: () => telegramAdSalesApi.listLeadRotation(rotationQuery || undefined),
+    queryKey: telegramAdSalesKeys.leadRotation(workspaceId, rotationQuery, selectedAdvertiserId),
+    queryFn: () => telegramAdSalesApi.listLeadRotation(rotationQuery || undefined, selectedAdvertiserId ?? undefined),
     enabled: leads, staleTime: 30_000,
   });
   const chooseRotation = (client: TelegramLeadRotationClient, channel?: TelegramLeadRotationChannel) => {

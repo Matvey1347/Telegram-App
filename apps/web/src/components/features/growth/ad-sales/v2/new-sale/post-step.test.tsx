@@ -34,12 +34,13 @@ const bot = { connected: true, username: "bot", waitingFor: "", take: flows.take
 const problem = () => screen.getByTestId("problem").textContent;
 const state = () => screen.getByTestId("state").textContent;
 
-function Step({ items, mode = "shared", leads = false, own }: { items: SalePlacementDraft[]; mode?: NewSale["postMode"]; leads?: boolean; own?: Record<string, string> }) {
+function Step({ items, mode = "shared", leads = false, own, channelId }: { items: SalePlacementDraft[]; mode?: NewSale["postMode"]; leads?: boolean; own?: Record<string, string>; channelId?: string }) {
   const [placements, setPlacements] = useState(items), [postMode, setPostMode] = useState(mode);
   const [queries] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
-  const [clientLink, setClientLink] = useState(own && { advertiserId: "client-1", linkId: items[0].managedPostDraft && !Object.keys(own).length ? "" : "link-1", label: "Client", own });
+  const [clientLink, setClientLink] = useState(own && { advertiserId: "client-1", linkId: items[0].managedPostDraft && !Object.keys(own).length ? "" : "link-1", label: "Client", own, channelId });
   const sale = { draftId: "draft-a", clientLink, setClientLink, selectedAdvertiserId: own ? "client-1" : null, placements, setPlacements, postMode, setPostMode, leads, advertiserContact: "@client", effectiveChannelIds: items.map(item => item.channelId) } as unknown as NewSale;
   return <QueryClientProvider client={queries}>
+    <output data-testid="channel">{clientLink?.channelId ?? ""}</output>
     <output data-testid="problem">{saleProblem(sale, "post")}</output>
     <output data-testid="state">{[postMode, ...placements.map(item => item.telegramPostId ?? item.managedPostDraft?.text ?? item.postSource ?? "empty")].join()}</output>
     <output data-testid="buttons">{placements[0].managedPostDraft?.buttonRows.flat().map(item => item.url).join()}</output>
@@ -356,4 +357,12 @@ it("copies a creative for every placement by its own link, and none into a post 
   // One post for both again: it cannot lead to both links.
   fireEvent.click(screen.getByRole("switch", { name: "Separate post for each placement" }));
   expect(problem()).toBe("newSale.creativeMixedLinks");
+});
+
+
+it("keeps the channel chosen for pricing when changing the post link", async () => {
+  renderWithI18n(<Step items={[placement("c1", "t.me/a")]} leads own={{}} channelId="priced-channel" />);
+  fireEvent.click(await screen.findByText(/last used.*10 Dec/i));
+  fireEvent.click(screen.getByRole("radio", { name: /paid/ }));
+  expect(screen.getByTestId("channel")).toHaveTextContent("priced-channel");
 });
