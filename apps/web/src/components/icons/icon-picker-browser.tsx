@@ -120,7 +120,7 @@ export function IconPickerBrowser({
               <p className="text-sm text-neutral-400">{ui.loadingIcons}</p>
             ) : null}
             {totalSearchResults ? (
-              <div className="grid grid-cols-8 justify-items-center gap-1 sm:grid-cols-10">
+              <div className="grid grid-cols-6 justify-items-center gap-1">
                 {filteredStandardIcons.map((item) => (
                   <button
                     key={`${item.category}-${item.name}-${item.emoji}`}
@@ -171,7 +171,7 @@ export function IconPickerBrowser({
                     {standardRecent.length + savedRecent.length} {ui.items}
                   </p>
                 </div>
-                <div className="grid grid-cols-8 justify-items-center gap-1 sm:grid-cols-10">
+                <div className="grid grid-cols-6 justify-items-center gap-1">
                   {standardRecent.map((item) => (
                     <button
                       key={`recent-${item.kind}-${item.emoji}`}
@@ -237,7 +237,7 @@ export function IconPickerBrowser({
                           {items.length}
                         </p>
                       </div>
-                      <div className="mt-2 grid grid-cols-8 justify-items-center gap-1 sm:grid-cols-10">
+                      <div className="mt-2 grid grid-cols-6 justify-items-center gap-1">
                         {items.map((item) => (
                           <button
                             key={`${item.category}-${item.name}-${item.emoji}`}
@@ -280,7 +280,7 @@ export function IconPickerBrowser({
                     {ui.loadingCustomIcons}
                   </p>
                 ) : null}
-                <div className="grid grid-cols-8 justify-items-center gap-1 sm:grid-cols-10">
+                <div className="grid grid-cols-6 justify-items-center gap-1">
                   {customIcons.map((icon) => (
                     <button
                       key={icon.id}
