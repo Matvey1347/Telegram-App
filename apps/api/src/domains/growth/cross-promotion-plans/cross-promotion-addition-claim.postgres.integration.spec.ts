@@ -68,6 +68,24 @@ integration('addition claim on PostgreSQL', () => {
     return successes[0].value;
   };
 
+  it('does not release an addition claim as reschedule cleanup, even at the same revision', async () => {
+    const claim = await store.claimAddition(workspaceId, planId);
+    expect((await store.cleanupState(workspaceId, planId))?.claimType).toBe(
+      'ADDITION',
+    );
+    await expect(
+      store.finishCleanup(workspaceId, planId, claim.revision),
+    ).resolves.toBe(false);
+    const row = await db.crossPromotionPlan.findUniqueOrThrow({
+      where: { id: planId },
+    });
+    expect(row).toMatchObject({
+      status: 'RESCHEDULING',
+      claimType: 'ADDITION',
+      claimToken: claim.token,
+    });
+  });
+
   it('lets exactly one simultaneous addition take a free plan', async () => {
     winner(await race());
   });

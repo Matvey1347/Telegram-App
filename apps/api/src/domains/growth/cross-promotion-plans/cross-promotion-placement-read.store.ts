@@ -113,7 +113,12 @@ export class CrossPromotionPlacementReadStore {
   async cleanupState(workspaceId: string, id: string) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: { id, workspaceId },
-      select: { status: true, revision: true, placementPostIds: true },
+      select: {
+        status: true,
+        revision: true,
+        claimType: true,
+        placementPostIds: true,
+      },
     });
     if (!row) return null;
     const linked = json<ScheduledPlacement[]>(row.placementPostIds, []);
@@ -135,6 +140,7 @@ export class CrossPromotionPlacementReadStore {
     return {
       status: row.status,
       revision: row.revision,
+      claimType: row.claimType,
       ...cleanupPostView(linked, posts),
     };
   }

@@ -90,6 +90,11 @@ export class CrossPromotionRescheduleJob implements OnModuleInit {
       return { status: 'FAILED', errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND' };
     }
     if (state.status === 'RESCHEDULING') {
+      if (state.claimType != null && state.claimType !== 'RESCHEDULING')
+        return {
+          status: 'FAILED',
+          errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+        };
       const removed = await removeLinkedPosts(
         context,
         { store, remoteDeletion, posts },
