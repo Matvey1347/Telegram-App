@@ -53,6 +53,26 @@ it('previews a private invite without joining', async () => {
   expect(invoke).toHaveBeenCalledWith(expect.any(Api.messages.CheckChatInvite));
 });
 
+it('resolves a private invite title even when its channel ID is unavailable', async () => {
+  jest.mocked(createTelegramMtprotoSession).mockResolvedValue({
+    invoke: jest.fn().mockResolvedValue(
+      new Api.ChatInvite({
+        title: 'Репортёр Київ',
+        photo: new Api.PhotoEmpty({ id: 1 as never }),
+        participantsCount: 42,
+        color: 0,
+      }),
+    ),
+  } as never);
+  const service = makeService(() =>
+    Promise.resolve({ apiId: '1', apiHash: 'hash', session: 'identity' }),
+  );
+  await expect(service.inspect('+SyntheticHash1')).resolves.toEqual({
+    state: 'unknown',
+    title: 'Репортёр Київ',
+  });
+});
+
 it('returns a channel identity only when Telegram exposes it', async () => {
   const channel = new Api.Channel({
     id: 123 as never,

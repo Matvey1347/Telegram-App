@@ -105,6 +105,23 @@ export class TelegramInvitePreviewService {
     | { state: 'wait'; retryAfterSeconds: number }
     | { state: 'flood'; retryAfterSeconds: number }
   > {
+    const result = await this.inspect(lead, workspaceId);
+    if (result.state === 'known')
+      return { state: 'known', channelId: result.channelId };
+    if (result.state === 'unknown') return { state: 'unknown' };
+    return result;
+  }
+
+  async inspect(
+    lead: string,
+    workspaceId?: string,
+  ): Promise<
+    | { state: 'known'; channelId: string; title: string }
+    | { state: 'unknown'; title?: string }
+    | { state: 'invalid' }
+    | { state: 'wait'; retryAfterSeconds: number }
+    | { state: 'flood'; retryAfterSeconds: number }
+  > {
     const floodRemaining = this.identityFloodUntil - Date.now();
     if (floodRemaining > 0)
       return {
@@ -121,8 +138,10 @@ export class TelegramInvitePreviewService {
     try {
       const page = await this.read(lead, workspaceId, false, true);
       return page?.telegramChatId
-        ? { state: 'known', channelId: page.telegramChatId }
-        : { state: 'unknown' };
+        ? { state: 'known', channelId: page.telegramChatId, title: page.title }
+        : page?.title
+          ? { state: 'unknown', title: page.title }
+          : { state: 'unknown' };
     } catch (error) {
       if (error instanceof InviteFloodWait) {
         this.identityFloodUntil = Date.now() + error.seconds * 1000;
@@ -252,7 +271,8 @@ export class TelegramInvitePreviewService {
               };
             }
             if (!(invite instanceof Api.ChatInvite)) return null;
-            if (identityOnly) return null;
+            if (identityOnly)
+              return { title: invite.title, photoUrl: null, subscribers: null };
             let photoUrl: string | null = null;
             const thumb = safePhotoThumb(invite.photo);
             if (thumb) {

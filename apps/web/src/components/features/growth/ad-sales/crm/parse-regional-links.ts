@@ -21,12 +21,8 @@ export function parseRegionalLinks(text: string, existingUrls: string[] = []) {
     }
     const inlineName = line.slice(0, match.index).replace(/[\s\-—:,]+$/, "").trim();
     if (pending && inlineName) unrecognized.push(pending);
-    const name = inlineName || pending;
+    const name = inlineName || pending || "";
     pending = undefined;
-    if (!name) {
-      unrecognized.push(line);
-      continue;
-    }
     const entry = { name, url };
     if (seen.has(normalized)) duplicates.push(entry);
     else {

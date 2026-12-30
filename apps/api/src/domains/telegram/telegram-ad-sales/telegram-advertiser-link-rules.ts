@@ -2,10 +2,6 @@ import { BadRequestException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { moveClientChannels } from './telegram-advertiser-channel-merge';
 import { liveLink } from './telegram-advertiser-link-values';
-import {
-  ensureChannelPrimary,
-  lockLinkChannels,
-} from './telegram-advertiser-primary-link';
 
 type Links = Pick<
   PrismaClient | Prisma.TransactionClient,
@@ -164,14 +160,6 @@ export async function moveClientLinks(
   targetId: string,
 ) {
   const both = { workspaceId, advertiserId: { in: [sourceId, targetId] } };
-  const initialChannels = await tx.telegramAdvertiserChannel.findMany({
-    where: both,
-    select: { id: true },
-  });
-  await lockLinkChannels(
-    tx,
-    initialChannels.map((channel) => channel.id),
-  );
   // Decided before the channels join: a channel live at one client must not put
   // to work a link that only the other client's archived channel kept away.
   const used = new Set(
@@ -206,20 +194,10 @@ export async function moveClientLinks(
       where: { workspaceId, advertiserLinkId: link.id },
       data: { advertiserLinkId: twin.id },
     });
-    const updatedTwin = await tx.telegramAdvertiserLink.update({
+    await tx.telegramAdvertiserLink.update({
       where: { id: twin.id },
       data: joinedLink(twin, link),
-      select: { advertiserChannelId: true },
     });
-    if (updatedTwin.advertiserChannelId)
-      await tx.telegramAdvertiserChannel.updateMany({
-        where: {
-          workspaceId,
-          id: updatedTwin.advertiserChannelId,
-          primaryLinkId: link.id,
-        },
-        data: { primaryLinkId: twin.id },
-      });
     if (link.used) used.add(twin.id);
     await tx.telegramAdvertiserLink.delete({ where: { id: link.id } });
   }
@@ -227,18 +205,8 @@ export async function moveClientLinks(
     where: { ...both, id: { notIn: [...used] }, ...liveLink },
     data: { archivedAt: new Date() },
   });
-  const updated = await tx.telegramAdvertiserLink.updateMany({
+  return tx.telegramAdvertiserLink.updateMany({
     where: { workspaceId, advertiserId: sourceId },
     data: { advertiserId: targetId },
   });
-  const channels = await tx.telegramAdvertiserChannel.findMany({
-    where: { workspaceId, advertiserId: targetId },
-    select: { id: true },
-  });
-  await lockLinkChannels(
-    tx,
-    channels.map((channel) => channel.id),
-  );
-  for (const channel of channels) await ensureChannelPrimary(tx, channel.id);
-  return updated;
 }

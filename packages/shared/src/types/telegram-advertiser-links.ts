@@ -9,9 +9,6 @@ export type TelegramAdvertiserLink = {
   channelPhotoUrl?: string | null;
   /** What we call this link among the others of its channel. */
   name?: string | null;
-  /** Whether this is the current primary link of its channel. */
-  isPrimary?: boolean;
-  verification?: "match" | "unknown";
   /** The day the client gave it, `YYYY-MM-DD`. */
   addedOn: string;
   url: string;

@@ -5,7 +5,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export type LinkTextKey = Extract<
   keyof typeof en,
-  `crmClients.${"links" | "channels"}.${string}`
+  `crmClients.${"links" | "channels" | "regional"}.${string}`
 >;
 
 export function useLinkText() {
@@ -38,6 +38,7 @@ export function useLinkText() {
 export const clientLinksKey = (advertiserId: string) => ["telegram-advertiser-links", advertiserId];
 export const clientLeadPriceKey = (advertiserId: string) => ["telegram-advertiser-lead-price", advertiserId];
 export const clientChannelsKey = (advertiserId: string) => ["telegram-advertiser-channels", advertiserId];
+export const clientRegionalGridsKey = (advertiserId: string) => ["telegram-advertiser-regional-grids", advertiserId];
 
 type Failure = { response?: { status?: number; data?: { code?: string; message?: string } } };
 

@@ -34,3 +34,14 @@ it("keeps commas that are part of the link", () => {
     { name: "Киев", url: "https://t.me/channel?start=a,b" },
   ]);
 });
+
+it("accepts links without channel names for Telegram resolution", () => {
+  expect(parseRegionalLinks("https://t.me/channelone\nhttps://t.me/channeltwo")).toEqual({
+    links: [
+      { name: "", url: "https://t.me/channelone" },
+      { name: "", url: "https://t.me/channeltwo" },
+    ],
+    duplicates: [],
+    unrecognized: [],
+  });
+});

@@ -1,4 +1,43 @@
-import { verifyRegionalLink } from './telegram-regional-link-verification';
+import {
+  inspectRegionalChannel,
+  verifyRegionalLink,
+} from './telegram-regional-link-verification';
+
+describe('regional channel inspection', () => {
+  it('rejects a resolved title that differs from the supplied channel name', async () => {
+    const preview = {
+      inspect: jest.fn().mockResolvedValue({
+        state: 'known',
+        channelId: '44',
+        title: 'Репортёр Суми',
+      }),
+    };
+    await expect(
+      inspectRegionalChannel(
+        preview as never,
+        'Репортёр Київ',
+        't.me/some_channel',
+        'workspace',
+      ),
+    ).resolves.toEqual({ state: 'mismatch', title: 'Репортёр Суми' });
+  });
+
+  it('offers the Telegram title without claiming an unknown identity was verified', async () => {
+    const preview = {
+      inspect: jest
+        .fn()
+        .mockResolvedValue({ state: 'unknown', title: 'Репортёр Київ' }),
+    };
+    await expect(
+      inspectRegionalChannel(
+        preview as never,
+        '',
+        't.me/+SyntheticHash1',
+        'workspace',
+      ),
+    ).resolves.toEqual({ state: 'unknown', title: 'Репортёр Київ' });
+  });
+});
 
 describe('regional link verification', () => {
   it('rejects a known link to another channel', async () => {

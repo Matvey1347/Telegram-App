@@ -11,10 +11,6 @@ import {
   type TelegramAdvertiserLinkInput,
 } from '@telegram-system/shared';
 import { linkUsage } from './telegram-advertiser-link-usage';
-import {
-  ensureChannelPrimary,
-  lockLinkChannels,
-} from './telegram-advertiser-primary-link';
 
 export const linkSelect = {
   id: true,
@@ -22,25 +18,10 @@ export const linkSelect = {
   channelName: true,
   advertiserChannelId: true,
   name: true,
-  verificationStatus: true,
   addedOn: true,
   url: true,
   archivedAt: true,
-  channel: {
-    select: {
-      title: true,
-      primaryLinkId: true,
-      primaryLink: {
-        select: { id: true, archivedAt: true, advertiserChannelId: true },
-      },
-      links: {
-        where: { archivedAt: null },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        take: 1,
-        select: { id: true },
-      },
-    },
-  },
+  channel: { select: { title: true } },
   placements: {
     select: {
       status: true,
@@ -69,20 +50,6 @@ export function presentLink(row: LinkRow, now: Date): TelegramAdvertiserLink {
     channelName: row.channel?.title ?? row.channelName,
     channelId: row.advertiserChannelId,
     name: row.name,
-    ...(row.verificationStatus === 'match' ||
-    row.verificationStatus === 'unknown'
-      ? { verification: row.verificationStatus }
-      : {}),
-    isPrimary: Boolean(
-      !row.archivedAt &&
-      row.channel &&
-      row.id ===
-        (row.channel.primaryLink &&
-        !row.channel.primaryLink.archivedAt &&
-        row.channel.primaryLink.advertiserChannelId === row.advertiserChannelId
-          ? row.channel.primaryLink.id
-          : row.channel.links[0]?.id),
-    ),
     addedOn: row.addedOn.toISOString().slice(0, 10),
     url: row.url,
     archivedAt: row.archivedAt?.toISOString() ?? null,
@@ -112,10 +79,8 @@ export async function linkValues(
     url?: string;
     normalizedUrl?: string;
     addedOn?: Date;
-    verificationStatus?: 'unknown' | null;
   } = {};
   if (input.channelId) {
-    data.verificationStatus = null;
     const channel = await db.telegramAdvertiserChannel.findFirst({
       where: { id: input.channelId, ...client, archivedAt: null },
       select: { title: true },
@@ -127,7 +92,6 @@ export async function linkValues(
     data.channelName = channelTitle(input.channelName);
   if (input.name !== undefined) data.name = input.name?.trim() || null;
   if (input.url !== undefined) {
-    data.verificationStatus = null;
     const normalizedUrl = normalizeClientLink(input.url);
     if (!normalizedUrl) throw new BadRequestException('This is not a link');
     data.url = input.url.trim();
@@ -186,14 +150,9 @@ export async function saveLink(
       id: true,
       archivedAt: true,
       advertiserChannelId: true,
-      verificationStatus: true,
       channel: { select: { archivedAt: true } },
     },
   });
-  await lockLinkChannels(db, [
-    before?.advertiserChannelId,
-    values.advertiserChannelId,
-  ]);
   if (!before) {
     const created = await db.telegramAdvertiserLink.create({
       data: {
@@ -207,12 +166,9 @@ export async function saveLink(
       },
       select: { id: true },
     });
-    await ensureChannelPrimary(db, values.advertiserChannelId);
     return created.id;
   }
   const { archivedAt, advertiserChannelId } = before;
-  if (before.verificationStatus && values.verificationStatus === null)
-    values.verificationStatus = 'unknown';
   const gone = Boolean(archivedAt || before.channel?.archivedAt);
   if (!gone && (advertiserChannelId || !input.channelId)) throw duplicateLink();
   const { count } = await db.telegramAdvertiserLink.updateMany({
@@ -228,8 +184,6 @@ export async function saveLink(
     },
   });
   if (!count) throw duplicateLink();
-  await ensureChannelPrimary(db, advertiserChannelId);
-  await ensureChannelPrimary(db, values.advertiserChannelId);
   return before.id;
 }
 
@@ -244,28 +198,11 @@ export async function deleteUnusedLinks(
 ) {
   const found = await tx.telegramAdvertiserLink.findMany({
     where,
-    select: { id: true, advertiserChannelId: true },
+    select: { id: true },
   });
   const ids = found.map((link) => link.id);
   if (!ids.length) return 0;
-  const channelIds = [
-    ...new Set(found.flatMap((link) => link.advertiserChannelId ?? [])),
-  ];
-  await lockLinkChannels(tx, channelIds);
   await tx.$queryRaw`SELECT "id" FROM "TelegramAdvertiserLink" WHERE "id" IN (${Prisma.join(ids)}) ORDER BY "id" FOR UPDATE`;
-  const current = await tx.telegramAdvertiserLink.findMany({
-    where: { id: { in: ids } },
-    select: { id: true, advertiserChannelId: true },
-  });
-  if (
-    current.length !== found.length ||
-    current.some(
-      (link) =>
-        found.find((old) => old.id === link.id)?.advertiserChannelId !==
-        link.advertiserChannelId,
-    )
-  )
-    throw new ConflictException('Link changed; try again');
   const used = await tx.telegramAdSalePlacement.count({
     where: { advertiserLinkId: { in: ids } },
   });
@@ -273,6 +210,5 @@ export async function deleteUnusedLinks(
   const { count } = await tx.telegramAdvertiserLink.deleteMany({
     where: { id: { in: ids } },
   });
-  for (const id of channelIds) await ensureChannelPrimary(tx, id);
   return count;
 }

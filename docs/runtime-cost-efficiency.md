@@ -679,21 +679,16 @@ retry a failure. A process sends at most twenty page requests a minute; above
 that the person types the name. The stored picture
 is a webp of at most 6 KB. Nothing is logged: the address is the invite.
 
-### Regional client links
+### Regional client channels
 
-Only an explicit regional-link add starts verification. The existing dedicated
-workspace channel and invite records are checked first in one bounded lookup.
-The invite-preview account resolves the channel's primary live link when its Telegram
-ID is unknown and then resolves each submitted link, without joining channels.
-An identity is cached for ten minutes per workspace and reference-link revision, bounded
-to 1,000 entries. The preview service admits at most one identity read at once
-and spaces reads by at least one second. A short wait after discovering the
-first link's identity is bounded to that user action. A Telegram FloodWait stops further
-identity reads until its deadline; the interface shows the pause and requires
-the person to continue. Verification status is kept on the link so a later
-view can still say that it was not checked. No recurring timer, polling, background retry
-or persisted log is added. For 100 links a known channel needs at most 100 identity reads; an
-unknown channel needs one more, and an unavailable identity is marked unchecked.
+Only an explicit bulk-channel check starts Telegram reads, without joining channels.
+The preview service admits at most one identity read at once and spaces reads by
+at least one second. A FloodWait stops further reads until its deadline; the
+interface shows the pause and requires the person to continue. One hundred links
+need at most one hundred reads. Server-owned draft entries hold the result until
+confirmation; drafts expire after a day (extended past a longer FloodWait), and expired drafts for a client are removed
+when another draft is created. Verification status is kept on the grid entry.
+There is no polling or background retry.
 
 ### CRM conversation history deletion
 

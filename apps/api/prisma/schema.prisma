@@ -3072,6 +3072,8 @@ model TelegramAdvertiser {
   discoveryCandidates TelegramLeadCandidate[]
   links                TelegramAdvertiserLink[]
   channels             TelegramAdvertiserChannel[]
+  regionalGrids        TelegramAdvertiserRegionalGrid[]
+  regionalDrafts       TelegramAdvertiserRegionalDraft[]
   promos               Promo[]
 
   @@unique([id, workspaceId])
@@ -3093,7 +3095,6 @@ model TelegramAdvertiserLink {
   advertiserChannelId String?
   /// What we call this link among the others of its channel.
   name            String?   @db.VarChar(160)
-  verificationStatus String? @db.VarChar(16)
   addedOn         DateTime  @db.Date
   url             String    @db.VarChar(512)
   /// `normalizeClientLink(url)`: one link per client, however it is written.
@@ -3105,7 +3106,7 @@ model TelegramAdvertiserLink {
 
   advertiser TelegramAdvertiser         @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   channel    TelegramAdvertiserChannel? @relation(fields: [advertiserChannelId], references: [id], onDelete: SetNull)
-  primaryFor TelegramAdvertiserChannel[] @relation("AdvertiserChannelPrimaryLink")
+  regionalEntries TelegramAdvertiserRegionalGridEntry[]
   placements TelegramAdSalePlacement[]
 
   @@unique([workspaceId, advertiserId, normalizedUrl])
@@ -3119,8 +3120,6 @@ model TelegramAdvertiserChannel {
   workspaceId       String
   advertiserId      String
   title             String    @db.VarChar(160)
-  /// Preferred live link; if unavailable the earliest remaining link is used.
-  primaryLinkId     String?
   leadUnitPrice     Decimal?  @db.Decimal(24, 8)
   leadCurrency      String?   @db.VarChar(3)
   photoUrl          String?
@@ -3136,12 +3135,67 @@ model TelegramAdvertiserChannel {
   advertiser      TelegramAdvertiser       @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   telegramChannel TelegramChannel?         @relation(fields: [telegramChannelId], references: [id], onDelete: SetNull)
   links           TelegramAdvertiserLink[]
-  primaryLink     TelegramAdvertiserLink?  @relation("AdvertiserChannelPrimaryLink", fields: [primaryLinkId], references: [id], onDelete: SetNull)
+  regionalEntries TelegramAdvertiserRegionalGridEntry[]
 
   @@unique([workspaceId, advertiserId, telegramChatId])
   @@index([advertiserId, workspaceId])
   @@index([telegramChannelId])
-  @@index([primaryLinkId])
+}
+
+/// A batch of distinct client channels used together as a regional grid.
+model TelegramAdvertiserRegionalGrid {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  advertiserId String
+  createdAt    DateTime @default(now())
+  advertiser   TelegramAdvertiser @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  entries      TelegramAdvertiserRegionalGridEntry[]
+
+  @@index([advertiserId, workspaceId])
+}
+
+model TelegramAdvertiserRegionalGridEntry {
+  id        String  @id @default(cuid())
+  gridId    String
+  channelId String
+  linkId    String
+  region    String  @db.VarChar(160)
+  verificationStatus String @db.VarChar(16)
+  position  Int
+  isPrimary Boolean @default(false)
+  grid      TelegramAdvertiserRegionalGrid @relation(fields: [gridId], references: [id], onDelete: Cascade)
+  channel   TelegramAdvertiserChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  link      TelegramAdvertiserLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@unique([gridId, channelId])
+  @@unique([gridId, position])
+  @@index([channelId])
+  @@index([linkId])
+}
+
+/// Server-owned inspection results for a batch awaiting confirmation.
+model TelegramAdvertiserRegionalDraft {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  advertiserId String
+  expiresAt    DateTime
+  advertiser   TelegramAdvertiser @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  entries      TelegramAdvertiserRegionalDraftEntry[]
+
+  @@index([advertiserId, workspaceId, expiresAt], map: "RegionalDraft_client_expiry_idx")
+}
+
+model TelegramAdvertiserRegionalDraftEntry {
+  id             String @id @default(cuid())
+  draftId        String
+  url            String @db.VarChar(512)
+  normalizedUrl  String @db.VarChar(600)
+  telegramTitle  String? @db.VarChar(160)
+  telegramChatId String?
+  verificationStatus String @db.VarChar(16)
+  draft          TelegramAdvertiserRegionalDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+
+  @@unique([draftId, normalizedUrl])
 }
 
 /// A channel an account or bot of ours administers but which is not one of our

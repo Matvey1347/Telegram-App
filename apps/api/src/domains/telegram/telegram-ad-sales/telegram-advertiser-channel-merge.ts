@@ -55,7 +55,6 @@ export async function moveClientChannels(
       telegramChatId: twin.telegramChatId ?? row.telegramChatId,
       telegramChannelId: twin.telegramChannelId ?? row.telegramChannelId,
       photoUrl: twin.photoUrl ?? row.photoUrl,
-      primaryLinkId: twin.primaryLinkId ?? row.primaryLinkId,
       leadUnitPrice: twin.leadUnitPrice ?? row.leadUnitPrice,
       leadCurrency:
         twin.leadUnitPrice === null ? row.leadCurrency : twin.leadCurrency,

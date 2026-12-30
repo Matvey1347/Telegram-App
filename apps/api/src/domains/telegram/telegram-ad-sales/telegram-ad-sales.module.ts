@@ -62,6 +62,8 @@ import {
 import { TelegramAdvertiserChannelsService } from './telegram-advertiser-channels.service';
 import { TelegramAdvertiserLinksController } from './telegram-advertiser-links.controller';
 import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.service';
+import { RegionalGridController } from './regional-grid.controller';
+import { RegionalGridDraftService } from './regional-grid-draft.service';
 
 @Module({
   imports: [
@@ -81,6 +83,7 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
     TelegramAdSalesAnalyticsController,
     TelegramAdSalesCrmController,
     TelegramAdvertiserLinksController,
+    RegionalGridController,
     TelegramAdvertiserChannelsController,
     TelegramAdvertiserLeadPriceController,
     TelegramAdSalesPlacementController,
@@ -122,6 +125,7 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
     TelegramAdSaleBotNotificationService,
     TelegramAdSalesDraftsService,
     TelegramAdvertiserLinksService,
+    RegionalGridDraftService,
     TelegramAdvertiserChannelChoiceService,
     TelegramAdvertiserChannelsService,
     TelegramInvitePageService,
