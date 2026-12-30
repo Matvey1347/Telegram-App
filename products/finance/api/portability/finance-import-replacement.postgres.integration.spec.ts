@@ -251,4 +251,15 @@ const day = new Date('2026-01-10T12:00:00.000Z');
     const { defaults, mappings } = await snapshot();
     expect({ defaults, mappings }).toEqual({ defaults: original.defaults, mappings: original.mappings });
   });
+
+  it.each(['EXPENSE', 'INCOME'] as const)('keeps the other default when a file states only the %s one', async (type) => {
+    const original = await snapshot();
+    const backup = await exportFinanceData(db as never, profileId);
+    backup.data.categories = backup.data.categories!.map(({ isDefault, ...row }) => ({
+      ...row, ...(row.type === type ? { isDefault } : {}),
+    }));
+    backup.data.savingsGoals = [];
+    expect(await replace(backup)).toMatchObject({ state: 'SUCCEEDED' });
+    expect((await snapshot()).defaults).toEqual(original.defaults);
+  });
 });

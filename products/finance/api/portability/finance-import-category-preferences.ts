@@ -64,8 +64,8 @@ export async function preservedFinanceCategoryIds(
   const profile = await readFinanceCategoryPreferences(tx, profileId);
   // What the file states itself does not have to be matched with the profile.
   const carried = carriedFinanceCategoryPreferences(document);
-  const defaultExpenseCategoryId = carried.defaults ? null : profile.defaultExpenseCategoryId;
-  const defaultIncomeCategoryId = carried.defaults ? null : profile.defaultIncomeCategoryId;
+  const defaultExpenseCategoryId = carried.defaults.EXPENSE ? null : profile.defaultExpenseCategoryId;
+  const defaultIncomeCategoryId = carried.defaults.INCOME ? null : profile.defaultIncomeCategoryId;
   const ids = new Set([
     ...(carried.merchants ? [] : profile.mappings.map((row) => row.categoryId)),
     ...(defaultExpenseCategoryId ? [defaultExpenseCategoryId] : []),
@@ -136,9 +136,10 @@ async function forgetFinanceCategory(
 /** Files made before these fields existed, or written by hand, may say nothing about preferences. */
 function carriedFinanceCategoryPreferences(document: ConsumerFinanceImportDocument) {
   const rows = document.data.categories ?? [];
+  const states = (type: 'EXPENSE' | 'INCOME') => rows.some((row) => row.type === type && row.isDefault !== undefined);
   return {
     merchants: rows.some((row) => row.merchants !== undefined),
-    defaults: rows.some((row) => row.isDefault !== undefined),
+    defaults: { EXPENSE: states('EXPENSE'), INCOME: states('INCOME') },
   };
 }
 
@@ -174,7 +175,8 @@ export async function importFinanceCategoryPreferences(
   categoryIds: ReadonlyMap<string, string>,
 ) {
   const carried = carriedFinanceCategoryPreferences(document);
-  if (!carried.merchants && !carried.defaults) return;
+  const carriesDefaults = carried.defaults.EXPENSE || carried.defaults.INCOME;
+  if (!carried.merchants && !carriesDefaults) return;
   const rows = document.data.categories ?? [];
   const categories = await tx.financeCategory.findMany({
     where: { profileId },
@@ -199,12 +201,13 @@ export async function importFinanceCategoryPreferences(
       skipDuplicates: true,
     });
   }
-  if (!carried.defaults) return;
+  if (!carriesDefaults) return;
   const profile = await tx.financeProfile.findUniqueOrThrow({
     where: { id: profileId },
     select: { defaultExpenseCategoryId: true, defaultIncomeCategoryId: true },
   });
   const choose = (type: 'EXPENSE' | 'INCOME', chosen: string | null) => {
+    if (!carried.defaults[type]) return chosen;
     if (document.mode === 'ADD' && chosen && byId.has(chosen)) return chosen;
     const row = rows.find((item) => item.isDefault && item.type === type);
     const id = row && categoryIds.get(row.ref);
