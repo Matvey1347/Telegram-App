@@ -71,9 +71,22 @@ const inboxSelect = {
       nextContactAt: true,
       manualSalesStatus: true,
       salesStatusChangedAt: true,
+      leadUnitPrice: true,
+      channels: {
+        where: { archivedAt: null, leadUnitPrice: { gt: 0 } },
+        select: { id: true },
+        take: 1,
+      },
       lastInboundAt: true,
       lastOutboundAt: true,
-      _count: { select: { crmConversations: { where: { scheduledTelegramMessageIds: { isEmpty: false } } } } },
+      _count: {
+        select: {
+          crmConversations: {
+            where: { scheduledTelegramMessageIds: { isEmpty: false } },
+          },
+          channels: { where: { archivedAt: null } },
+        },
+      },
       tags: localContactTags,
       archivedAt: true,
     },
@@ -402,6 +415,12 @@ export class TelegramCrmInboxConversationsService {
       telegramMuteUntil: row.telegramMuteUntil ?? null,
       readState: row.readState,
       clientStatus: row.state === 'ACTIVE' ? clientStatus : undefined,
+      ...(row.state === 'ACTIVE' && clientStatus === 'LEADS' ? {
+        leadConfiguration: {
+          hasChannel: Boolean(row.contact?._count?.channels),
+          hasPrice: Boolean(row.contact?.leadUnitPrice || row.contact?.channels?.length),
+        },
+      } : {}),
       manualSalesStatus: statusSource.manualSalesStatus ?? null,
       salesStatusChangedAt: statusSource.salesStatusChangedAt?.toISOString() ?? null,
       hasScheduledTelegramMessages: hasScheduled,

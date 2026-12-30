@@ -26,20 +26,22 @@ export function useFilterPresentation(design?: "v2") {
 type Presentation = Pick<ReturnType<typeof useFilterPresentation>, "isMobile" | "open" | "setOpen"> &
   Partial<Pick<ReturnType<typeof useFilterPresentation>, "design" | "triggerId">>;
 
-export function FilterButton({ presentation, desktopOpen, toggleDesktop, label }: {
+export function FilterButton({ presentation, desktopOpen, toggleDesktop, label, active = false }: {
   presentation: Presentation;
   desktopOpen?: boolean;
   toggleDesktop?: () => void;
   label?: string;
+  active?: boolean;
 }) {
   const { t } = useI18n();
   if (presentation.design === "v2") {
     const title = label ?? t("common.filters");
     return (
-      <button id={presentation.triggerId} type="button" className="nx-btn !h-11 !w-11 !min-h-0 !min-w-0 !rounded-lg !p-0 lg:!h-8 lg:!w-8"
+      <button id={presentation.triggerId} type="button" className="nx-btn relative !h-11 !w-11 !min-h-0 !min-w-0 !rounded-lg !p-0 lg:!h-8 lg:!w-8" data-active={active}
         data-variant="secondary" aria-label={title} title={title} aria-haspopup="dialog"
         aria-expanded={presentation.open} onClick={() => presentation.setOpen(true)}>
         <SlidersHorizontal size={16} aria-hidden />
+        {active && <span aria-hidden className="absolute right-1 top-1 h-2 w-2 rounded-full bg-green-500" />}
       </button>
     );
   }

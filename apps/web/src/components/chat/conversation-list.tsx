@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { BellOff, Check } from "lucide-react";
 import { Button, ErrorState } from "@/components/ui/primitives";
@@ -46,7 +46,7 @@ export type ConversationSelection = {
   selectedIds: ReadonlySet<string>;
   onToggle: (id: string) => void;
   /** Touch long press on a row while not selecting; replaces the context menu. */
-  onLongPress: (id: string) => void;
+  onLongPress?: (id: string) => void;
 };
 
 /** A bounded DOM window keeps long server-paginated lists cheap to render. */
@@ -69,6 +69,7 @@ export function ConversationList({
   compact = false,
   dividers = false,
   selection,
+  header,
 }: {
   items: ChatConversation[];
   selectedId?: string | null;
@@ -90,6 +91,7 @@ export function ConversationList({
   dividers?: boolean;
   /** Telegram-style edit mode: rows become checkable and swipe/menu give way. */
   selection?: ConversationSelection;
+  header?: ReactNode;
 }) {
   const tx = useUiText();
   const uiLocale = useUiLocale();
@@ -98,6 +100,7 @@ export function ConversationList({
   const selecting = Boolean(selection?.active);
   const rowHeight = compact ? 64 : ROW_HEIGHT;
   const scrollRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const longPress = useChatLongPress();
@@ -120,7 +123,7 @@ export function ConversationList({
     const element = scrollRef.current;
     if (!element || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      setViewport({ top: element.scrollTop, height: element.clientHeight || INITIAL_HEIGHT });
+      setViewport({ top: Math.max(0, element.scrollTop - (headerRef.current?.offsetHeight ?? 0)), height: element.clientHeight || INITIAL_HEIGHT });
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -187,12 +190,13 @@ export function ConversationList({
     setFocusedId(items[next].id);
     const element = scrollRef.current;
     if (!element) return;
-    const top = next * rowHeight;
+    const top = next * rowHeight + (headerRef.current?.offsetHeight ?? 0);
     const height = element.clientHeight || viewport.height;
-    if (top < element.scrollTop) element.scrollTop = top;
+    if (event.key === "Home") element.scrollTop = 0;
+    else if (top < element.scrollTop) element.scrollTop = top;
     else if (top + rowHeight > element.scrollTop + height)
       element.scrollTop = top + rowHeight - height;
-    setViewport({ top: element.scrollTop, height });
+    setViewport({ top: Math.max(0, element.scrollTop - (headerRef.current?.offsetHeight ?? 0)), height });
   };
 
   return (
@@ -201,7 +205,7 @@ export function ConversationList({
       className="app-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
       onScroll={(event) => {
         const element = event.currentTarget;
-        setViewport({ top: element.scrollTop, height: element.clientHeight || INITIAL_HEIGHT });
+        setViewport({ top: Math.max(0, element.scrollTop - (headerRef.current?.offsetHeight ?? 0)), height: element.clientHeight || INITIAL_HEIGHT });
         if (swipedId) changeSwipe(null);
         if (hasMore && !error && onLoadMore && !loadingMore && !requestingMore.current && element.scrollHeight - element.scrollTop - element.clientHeight < (preloadPages ? Math.max(1400, element.clientHeight * 2) : 120)) {
           requestingMore.current = true;
@@ -209,6 +213,7 @@ export function ConversationList({
         }
       }}
     >
+      {header && <div ref={headerRef}>{header}</div>}
       {loading && !items.length ? (
         <div aria-label={tx("Loading conversations")} aria-busy="true" className="space-y-3 p-3">
           {Array.from({ length: 6 }, (_, index) => <div key={index} className="h-[76px] animate-pulse rounded-lg bg-neutral-800/60" />)}
@@ -249,7 +254,7 @@ export function ConversationList({
                     if (selecting) return;
                     const point = { x: event.clientX, y: event.clientY };
                     longPress.begin(event, () => {
-                      if (selection) {
+                      if (selection?.onLongPress) {
                         setFocusedId(item.id);
                         selection.onLongPress(item.id);
                       } else if (onContextMenu) {
@@ -266,7 +271,7 @@ export function ConversationList({
                     setFocusedId(item.id);
                     if (selecting) selection!.onToggle(item.id); else onSelect(item.id);
                   }}
-                  onContextMenu={onContextMenu && !selecting ? (event) => { event.preventDefault(); if (!longPress.consume()) { setFocusedId(item.id); onContextMenu(item.id, { x: event.clientX, y: event.clientY }); } } : undefined}
+                  onContextMenu={onContextMenu && !selecting ? (event) => { event.preventDefault(); if (!longPress.triggered()) { setFocusedId(item.id); onContextMenu(item.id, { x: event.clientX, y: event.clientY }); } } : undefined}
                   style={{ height: rowHeight }}
                   className={`relative flex w-full min-w-0 select-none items-center gap-3 [-webkit-touch-callout:none] rounded-xl border border-transparent px-3 text-left transition-colors hover:bg-neutral-800/70 ${item.id === selectedId ? "border-blue-400/35 bg-blue-500/20" : ""} ${focusedId === item.id ? "ring-1 ring-inset ring-blue-500/60" : ""} ${dividers && item.id !== selectedId && index < items.length - 1 ? "after:pointer-events-none after:absolute after:inset-s-[61px] after:inset-e-3 after:bottom-0 after:border-b after:border-neutral-700/45" : ""}`}
                 >
@@ -275,7 +280,7 @@ export function ConversationList({
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span title={item.title} className="min-w-[1ch] shrink-[3] truncate text-sm font-semibold text-neutral-100">{item.title}</span>
-                      {item.status && item.statusIcon && <span title={item.status} className="inline-flex min-w-0 max-w-[52%] shrink-0 items-center gap-1 rounded-full bg-neutral-700/55 px-1.5 py-0.5 text-[10px] leading-none text-neutral-200">{item.statusIcon}<span className="truncate">{item.status}</span></span>}
+                      {item.status && item.statusIcon && <span title={item.statusTitle ?? item.status} className="inline-flex min-w-0 max-w-[52%] shrink-0 items-center gap-1 rounded-full bg-neutral-700/55 px-1.5 py-0.5 text-[10px] leading-none text-neutral-200">{item.statusIcon}<span className="truncate">{item.status}</span>{item.statusSuffix}</span>}
                       {item.tags?.length ? <ConversationTags tags={item.tags} /> : null}
                       {item.muted && <BellOff size={13} className="shrink-0 text-neutral-400" aria-label={tx("Notifications muted")} />}
                       <time dateTime={item.lastActivityAt ?? undefined} className="ml-auto shrink-0 text-[10px] text-neutral-400">{activityTime(item.lastActivityAt, uiLocale)}</time>

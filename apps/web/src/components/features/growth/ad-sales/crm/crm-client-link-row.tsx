@@ -55,7 +55,7 @@ export function LinkRow({ link, canEdit, archived, inChannel = false }: {
   link: TelegramAdvertiserLink; canEdit: boolean; archived: boolean; inChannel?: boolean;
 }) {
   const { t } = useLinkText();
-  const change = useClientChange(link.advertiserId);
+  const change = useClientChange(link.advertiserId, archived);
   const [draft, setDraft] = useState<{ was: LinkDraft; now: LinkDraft } | null>(null);
   const title = inChannel ? link.name : channelName(link.channelName);
   const name = title || link.url;

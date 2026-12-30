@@ -9,7 +9,7 @@ export function DeleteButton({ advertiserId, name, hint, onDelete }: {
   advertiserId: string; name: string; hint: "crmClients.channels.deleteHint" | "crmClients.links.deleteHint"; onDelete: () => Promise<unknown>;
 }) {
   const { t } = useLinkText();
-  const change = useClientChange(advertiserId);
+  const change = useClientChange(advertiserId, hint === "crmClients.channels.deleteHint");
   const [open, setOpen] = useState(false);
   return (
     <>
