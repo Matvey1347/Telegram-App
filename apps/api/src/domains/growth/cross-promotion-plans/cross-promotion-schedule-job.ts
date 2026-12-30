@@ -44,19 +44,20 @@ export type CrossPromotionScheduleJobPorts = {
   store: Pick<
     CrossPromotionPlanPlacementStore,
     'saveDraftPlacements' | 'holdsDraft' | 'channelSummaries'
-  > & {
-    schedulingState: (
-      workspaceId: string,
-      planId: string,
-    ) => Promise<
-      Omit<
-        Awaited<
-          ReturnType<CrossPromotionPlanPlacementStore['schedulingState']>
-        >,
-        'dto'
-      > & { dto: CreateCrossPromotionPlanDto }
-    >;
-  };
+  > &
+    Partial<Pick<CrossPromotionPlanPlacementStore, 'activateDebtOnly'>> & {
+      schedulingState: (
+        workspaceId: string,
+        planId: string,
+      ) => Promise<
+        Omit<
+          Awaited<
+            ReturnType<CrossPromotionPlanPlacementStore['schedulingState']>
+          >,
+          'dto' | 'deferredOwnOnly'
+        > & { dto: CreateCrossPromotionPlanDto; deferredOwnOnly?: boolean }
+      >;
+    };
   /** Rejects with an HTTP error when the plan can no longer be scheduled. */
   validate: (dto: CreateCrossPromotionPlanDto) => Promise<unknown>;
   groups: Pick<TelegramSystemPostGroupsService, 'ensureMutualPromotionGroup'>;
@@ -163,11 +164,17 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
     > = {},
   ) {
     const { workspaceId } = context.job;
+    if (context.job.progressTotal === 0)
+      return this.runDeferred(context, records.store ?? this.store, mode);
     return this.run(context, {
       mode,
       store: this.store,
       notifyScheduled: async (userId, planId) => {
-        const service = await resolveForWorkspace(this.moduleRef, CrossPromotionPlanBotNotificationService, workspaceId);
+        const service = await resolveForWorkspace(
+          this.moduleRef,
+          CrossPromotionPlanBotNotificationService,
+          workspaceId,
+        );
         return service.sendScheduledOnce(userId, planId);
       },
       validate: (dto) => validatePlanInput(this.prisma, workspaceId, dto),
@@ -185,11 +192,94 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
     });
   }
 
+  private async runDeferred(
+    { job, checkpoint, progress }: WorkspaceJobRunContext,
+    store: CrossPromotionScheduleJobPorts['store'],
+    mode: 'SCHEDULE' | 'PUBLISH_NOW',
+  ): Promise<WorkspaceJobRunResult> {
+    // Any previous remote step is finished; this path performs only an
+    // idempotent database transaction and can be retried after interruption.
+    await progress({ phase: 'SCHEDULING', completed: 0 });
+    if (mode !== 'SCHEDULE' || !store.activateDebtOnly)
+      return {
+        status: 'FAILED',
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+      };
+    const planId = job.subjectId ?? '';
+    const state = await store
+      .schedulingState(job.workspaceId, planId)
+      .catch((error: unknown) => {
+        if (error instanceof NotFoundException) return null;
+        throw error;
+      });
+    if (!state)
+      return { status: 'FAILED', errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND' };
+    if (state.deferredOwnOnly === false)
+      return {
+        status: 'FAILED',
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+      };
+    if (state.status === 'RESCHEDULING')
+      throw new Error('Cross-promotion plan is temporarily being changed');
+    if (!['DRAFT', 'SCHEDULED', 'ACTIVE'].includes(state.status))
+      return {
+        status: 'FAILED',
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+      };
+    await checkpoint();
+    await progress({ phase: 'SCHEDULING', completed: 0 });
+    try {
+      const activated = await store.activateDebtOnly(job.workspaceId, planId);
+      if (!activated) {
+        const current = await store
+          .schedulingState(job.workspaceId, planId)
+          .catch((error: unknown) => {
+            if (error instanceof NotFoundException) return null;
+            throw error;
+          });
+        if (!current)
+          return {
+            status: 'FAILED',
+            errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND',
+          };
+        if (
+          current.deferredOwnOnly !== false &&
+          ['RESCHEDULING', 'SCHEDULED', 'ACTIVE'].includes(current.status)
+        )
+          throw new Error('Cross-promotion plan changed during activation');
+      }
+      return activated
+        ? { status: 'SUCCEEDED' }
+        : {
+            status: 'FAILED',
+            errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+          };
+    } catch (error) {
+      if (!(error instanceof HttpException) || error.getStatus() >= 500)
+        throw error;
+      const { code } = structuredErrorPayload(
+        error,
+        'CROSS_PROMOTION_PLAN_INVALID',
+        error.message,
+      );
+      return { status: 'FAILED', errorCode: code };
+    }
+  }
+
   async run(
     { job, checkpoint, progress }: WorkspaceJobRunContext,
-    { store, validate, groups, posts, notifyScheduled, mode = 'SCHEDULE' }: CrossPromotionScheduleJobPorts,
+    {
+      store,
+      validate,
+      groups,
+      posts,
+      notifyScheduled,
+      mode = 'SCHEDULE',
+    }: CrossPromotionScheduleJobPorts,
   ): Promise<WorkspaceJobRunResult> {
     const { id: jobId, workspaceId, actorUserId: userId } = job;
+    if (job.progressTotal === 0)
+      return this.runDeferred({ job, checkpoint, progress }, store, mode);
     const planId = job.subjectId ?? '';
     const read = () =>
       store.schedulingState(workspaceId, planId).catch((error: unknown) => {
@@ -317,7 +407,9 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
             telegramChannelId: step.channelId,
             managedPostId: postId,
             postGroupId: group.id,
-            ...(step.publicationId ? { publicationId: step.publicationId } : {}),
+            ...(step.publicationId
+              ? { publicationId: step.publicationId }
+              : {}),
           });
           const lostDraft = new DraftLinkRefused();
           let linkedDuringCreate = false;
@@ -338,7 +430,8 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
             } catch (error) {
               draft = false;
               if (error !== lostDraft) {
-                stale = error instanceof Error ? error : new Error(String(error));
+                stale =
+                  error instanceof Error ? error : new Error(String(error));
               }
               throw error;
             }
@@ -376,7 +469,12 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
         const postId = placement.managedPostId;
         if (draft && statuses.get(postId) === 'DRAFT') {
           if (mode === 'PUBLISH_NOW') {
-            await posts.publishManagedPostNow(userId, step.channelId, postId, {});
+            await posts.publishManagedPostNow(
+              userId,
+              step.channelId,
+              postId,
+              {},
+            );
             statuses.set(postId, 'PUBLISHED');
           } else {
             await posts.scheduleManagedPost(userId, step.channelId, postId, {

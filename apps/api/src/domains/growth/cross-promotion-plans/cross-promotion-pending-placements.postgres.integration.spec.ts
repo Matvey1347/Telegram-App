@@ -12,6 +12,7 @@ import { combineHistoricalPlans } from './cross-promotion-plan-merge';
 import { CrossPromotionPlanLifecycleService } from './cross-promotion-plan-lifecycle.service';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
+import { CrossPromotionScheduleJob } from './cross-promotion-schedule-job';
 
 const connection = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connection ? describe : describe.skip;
@@ -339,6 +340,48 @@ integration('publications whose post is added later, on PostgreSQL', () => {
       data: { resolvedAt: new Date() },
     });
     expect(await store.activateDebtOnly(workspaceId, planId)).toBe(true);
+  });
+
+  it('runs and retries a real zero-step job without resolving Telegram providers', async () => {
+    const { planId, pendingId } = await deferredDraft();
+    const moduleRef = {
+      resolve: jest.fn(),
+      registerRequestByContextId: jest.fn(),
+    };
+    const job = new CrossPromotionScheduleJob(
+      db as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      moduleRef as never,
+    );
+    const context = {
+      job: {
+        id: 'job',
+        workspaceId,
+        actorUserId: 'user',
+        subjectType: 'CROSS_PROMOTION_PLAN',
+        subjectId: planId,
+        payload: null,
+        progressTotal: 0,
+        deadlineAt: null,
+        attemptCount: 1,
+      },
+      checkpoint: jest.fn(),
+      progress: jest.fn(),
+    };
+    await expect(job.runFor(context as never)).resolves.toEqual({
+      status: 'SUCCEEDED',
+    });
+    await db.crossPromotionPendingPlacement.update({
+      where: { id: pendingId },
+      data: { resolvedAt: new Date() },
+    });
+    await expect(job.runFor(context as never)).resolves.toEqual({
+      status: 'SUCCEEDED',
+    });
+    expect(moduleRef.resolve).not.toHaveBeenCalled();
+    expect(await posts()).toHaveLength(0);
   });
 
   it.each(['unmarked', 'dismissed', 'cancelled'])(
