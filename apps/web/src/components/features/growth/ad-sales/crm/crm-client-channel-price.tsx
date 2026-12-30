@@ -11,6 +11,7 @@ import { telegramAdSalesApi } from "@/lib/api";
 import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmDetailRow } from "./crm-detail-row";
 import { LinkError } from "./crm-client-link-row";
 import { clientChannelsKey, clientLeadPriceKey, clientLinksKey, linkErrorKey, useLinkText } from "./crm-client-link-text";
@@ -81,7 +82,10 @@ function PriceEditor({ advertiserId, saved, channel, compact, close }: {
       if (amount !== saved.leadUnitPrice || code !== saved.leadCurrency)
         replace(await telegramAdSalesApi.setAdvertiserChannelLeadPrice(advertiserId, channel.id, amount, code));
     },
-    onSuccess: close,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() });
+      close();
+    },
   });
   return <form onSubmit={event => {
     event.preventDefault();

@@ -1,4 +1,5 @@
 import { telegramVideoMimeType } from "@telegram-system/shared";
+import { Check } from "lucide-react";
 import { type CrmForwardSource, type CrmInboxConversationItem, type CrmMessageListItem, type ResolvedEmoji } from "@telegram-system/shared";
 import { crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
 import { renderChatEntities, withDetectedChatLinks } from "./crm-chat-entities";
@@ -33,6 +34,11 @@ export function toChatConversation(item: CrmInboxConversationItem, columns: Retu
     tags: item.tags?.map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag, tx), color: tag.color, icon: tag.emojiPresentation ? <CrmTagIcon tag={tag} /> : undefined })),
     status: status && tx(status.label),
     statusIcon: status && <status.Icon size={12} aria-hidden className={`shrink-0 ${status.iconClass}`} />,
+    statusSuffix: item.clientStatus === "LEADS" && item.leadConfiguration && (item.leadConfiguration.hasChannel && item.leadConfiguration.hasPrice
+        ? <Check size={12} aria-label={tx("Configured")} className="shrink-0 text-emerald-500" />
+        : <span className="shrink-0 whitespace-nowrap">{tx("Not configured")}</span>),
+    statusTitle: status && item.clientStatus === "LEADS" && item.leadConfiguration
+      ? `${tx(status.label)} · ${tx(item.leadConfiguration.hasChannel && item.leadConfiguration.hasPrice ? "Configured" : "Not configured")}` : undefined,
     avatarPresentation: item.peer.avatarPresentation ?? (item.peer.photoUrl ? { type: "image", id: item.peer.id, url: item.peer.photoUrl, name: crmConversationTitle(item) } : null) };
 }
 

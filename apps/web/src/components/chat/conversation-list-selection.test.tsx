@@ -87,3 +87,28 @@ it("ignores a touch that scrolls away and never opens the chat after a long pres
   fireEvent.click(row);
   expect(onSelect).not.toHaveBeenCalled();
 });
+
+it("opens the context menu on a hold, ignores scrolling, and opens a chat on a tap", () => {
+  const onSelect = vi.fn();
+  const onContextMenu = vi.fn();
+  render(<ConversationList items={items} onSelect={onSelect} onContextMenu={onContextMenu}
+    selection={{ active: false, selectedIds: new Set(), onToggle: vi.fn() }} />);
+  const row = screen.getAllByRole("option")[0];
+  touch(row, "pointerdown");
+  fireEvent(row, Object.assign(new Event("pointermove", { bubbles: true }), { pointerType: "touch", isPrimary: true, clientX: 5, clientY: 60 }));
+  act(() => { vi.advanceTimersByTime(500); });
+  expect(onContextMenu).not.toHaveBeenCalled();
+  touch(row, "pointerup");
+  touch(row, "pointerdown");
+  touch(row, "pointerup");
+  fireEvent.click(row);
+  expect(onSelect).toHaveBeenCalledTimes(1);
+  touch(row, "pointerdown");
+  act(() => { vi.advanceTimersByTime(500); });
+  expect(onContextMenu).toHaveBeenCalledWith("a", { x: 5, y: 5 });
+  fireEvent.contextMenu(row);
+  touch(row, "pointerup");
+  fireEvent.click(row);
+  expect(onContextMenu).toHaveBeenCalledTimes(1);
+  expect(onSelect).toHaveBeenCalledTimes(1);
+});

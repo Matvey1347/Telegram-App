@@ -57,6 +57,8 @@ export type CrmInboxConversationItem = {
   ignoreInUnread: boolean;
   readState: CrmReadState;
   clientStatus?: CrmBoardStatus;
+  /** Optional for compatibility with older inbox API versions. */
+  leadConfiguration?: { hasChannel: boolean; hasPrice: boolean };
   manualSalesStatus?: CrmManualSalesStatus | null;
   salesStatusChangedAt?: string | null;
   hasScheduledTelegramMessages?: boolean;

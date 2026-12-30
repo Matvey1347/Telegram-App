@@ -4,6 +4,7 @@ import type { TelegramAdvertiserChannel, TelegramAdvertiserLink } from "@telegra
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CrmClientLinks } from "./crm-client-links";
 import { ClientLeadPrice } from "./crm-client-channel-price";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 
 const api = vi.hoisted(() => ({
   listAdvertiserLinks: vi.fn(),
@@ -40,9 +41,9 @@ const channel = (over: Partial<TelegramAdvertiserChannel> = {}): TelegramAdverti
   archivedAt: null, lastUsedAt: null, plannedAt: null, links: [link()], ...over,
 });
 
-const show = (canEdit = true) =>
+const show = (canEdit = true, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) =>
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <CrmClientLinks advertiserId="client-1" canEdit={canEdit} />
     </QueryClientProvider>,
   );
@@ -78,6 +79,18 @@ describe("the client's channels", () => {
     type("Price per lead", "12");
     press("Save price");
     await waitFor(() => expect(api.setClientLeadPrice).toHaveBeenCalledWith("client-1", "12", "UAH"));
+  });
+
+  it("invalidates inbox configuration after a client's lead price changes", async () => {
+    api.setClientLeadPrice.mockResolvedValue({ leadUnitPrice: "12", leadCurrency: "UAH" });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const key = telegramCrmKeys.inboxConversationsList({ filter: "ALL" });
+    client.setQueryData(key, { pages: [], pageParams: [] });
+    render(<QueryClientProvider client={client}><ClientLeadPrice advertiserId="client-1" canEdit compact /></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Change: Price per lead" }));
+    type("Price per lead", "12");
+    press("Save price");
+    await waitFor(() => expect(client.getQueryState(key)?.isInvalidated).toBe(true));
   });
 
   it("keeps an existing price in its original currency when editing", async () => {
@@ -174,12 +187,16 @@ describe("the client's channels", () => {
 
   it("deletes a channel after a question", async () => {
     api.deleteAdvertiserChannel.mockResolvedValue({ id: "channel-1" });
-    show();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const key = telegramCrmKeys.inboxConversationsList({ filter: "ALL" });
+    client.setQueryData(key, { pages: [], pageParams: [] });
+    show(true, client);
     fireEvent.click(await screen.findByRole("button", { name: "Delete Cooking" }));
     expect(await screen.findByText(/all its links are deleted for good/)).toBeInTheDocument();
     expect(api.deleteAdvertiserChannel).not.toHaveBeenCalled();
     press("Delete");
     await waitFor(() => expect(api.deleteAdvertiserChannel).toHaveBeenCalledWith("client-1", "channel-1"));
+    await waitFor(() => expect(client.getQueryState(key)?.isInvalidated).toBe(true));
   });
 
   it("explains why a channel from a deal is not deleted", async () => {
@@ -405,7 +422,10 @@ describe("the client's channels", () => {
 
   it("shows a link archived on its own when its channel is archived too", async () => {
     const archivedAt = "2026-12-20T00:00:00.000Z";
-    show();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const key = telegramCrmKeys.inboxConversationsList({ filter: "ALL" });
+    client.setQueryData(key, { pages: [], pageParams: [] });
+    show(true, client);
     await screen.findByText("Cooking");
     // The channel answers only with the links that were live in it.
     api.listAdvertiserChannels.mockResolvedValue([channel({ archivedAt })]);
@@ -417,6 +437,7 @@ describe("the client's channels", () => {
     expect(screen.getAllByRole("link", { name: "t.me/+one" })).toHaveLength(1);
     fireEvent.click(screen.getAllByRole("button", { name: "Restore Cooking" }).at(-1)!);
     await waitFor(() => expect(api.restoreAdvertiserLink).toHaveBeenCalledWith("client-1", "paused"));
+    await waitFor(() => expect(client.getQueryState(key)?.isInvalidated).toBe(true));
   });
 
   it("shows archived channels and links apart, and brings a channel back", async () => {

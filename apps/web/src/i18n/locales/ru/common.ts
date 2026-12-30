@@ -269,6 +269,7 @@ const common = {
   "crmDetails.status": "Статус",
   "crmDetails.tags": "Теги",
   "crmDetails.channels": "Каналы",
+  "crmDetails.channelsAndPrice": "Каналы и цена за заявку",
   "crmDetails.noTags": "Не назначены",
   "crmDetails.noChannels": "Не добавлены",
   "crmDetails.loading": "Загружаем…",
