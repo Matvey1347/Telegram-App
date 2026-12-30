@@ -1,5 +1,7 @@
 import {
   Injectable,
+  Inject,
+  forwardRef,
   Logger,
   NotFoundException,
   Optional,
@@ -7,6 +9,7 @@ import {
 import type { CrmInitialSyncResult } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { recoverCrmTruncatedHistory } from './telegram-crm-truncated-history';
 import { ensureExistingCrmCards } from './telegram-crm-existing-cards';
 import { TelegramCrmBatchStoreService } from './telegram-crm-batch-store.service';
 import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
@@ -34,6 +37,7 @@ export class TelegramCrmInitialSyncService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
+    @Inject(forwardRef(() => TelegramCrmRuntimeManager))
     private readonly runtime: TelegramCrmRuntimeManager,
     private readonly batchStore: TelegramCrmBatchStoreService,
     private readonly events: TelegramCrmEventHub = new TelegramCrmEventHub(),
@@ -51,6 +55,48 @@ export class TelegramCrmInitialSyncService {
       userId,
       access.memberId,
     );
+  }
+
+  async runAutomatic(
+    workspaceId: string,
+    accountId: string,
+    isCurrent: () => boolean = () => true,
+  ) {
+    const previous = this.running.get(`${workspaceId}:${accountId}`);
+    if (previous) await previous.catch(() => undefined);
+    if (!isCurrent()) return;
+    const account = await this.prisma.telegramUserAccountIntegration.findFirst({
+      where: { id: accountId, workspaceId },
+      select: { assignedMember: { select: { id: true, userId: true } } },
+    });
+    const actor =
+      account?.assignedMember ??
+      (await this.prisma.workspaceMember.findFirst({
+        where: { workspaceId },
+        orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
+        select: { id: true, userId: true },
+      }));
+    if (!account || !actor)
+      throw new Error('No CRM account or workspace member for reimport');
+    let result: CrmInitialSyncResult;
+    do {
+      if (!isCurrent()) return;
+      result = await this.runForWorkspaceAccount(
+        workspaceId,
+        accountId,
+        actor.userId,
+        actor.id,
+      );
+    } while (!result.exhausted);
+    if (!isCurrent()) return;
+    await this.prisma.telegramCrmAccountSyncState.updateMany({
+      where: {
+        mtprotoAccountId: accountId,
+        workspaceId,
+        recoveryCheckpoint: { startsWith: 'DIFFERENCE_TOO_LONG' },
+      },
+      data: { recoveryCheckpoint: null },
+    });
   }
 
   async runWorkspace(workspaceId: string) {
@@ -163,6 +209,7 @@ export class TelegramCrmInitialSyncService {
           select: {
             initialImportStatus: true,
             initialImportCursor: true,
+            recoveryCheckpoint: true,
             emojiBackfillCreatedAt: true,
             emojiBackfillMessageId: true,
           },
@@ -172,6 +219,13 @@ export class TelegramCrmInitialSyncService {
     if (!account)
       throw new NotFoundException('Telegram user account not found');
     const existing = account.crmSyncState;
+    const marker = existing?.recoveryCheckpoint;
+    let currentMarker = marker;
+    const gapSince = marker?.startsWith('DIFFERENCE_TOO_LONG')
+      ? new Date(Number(marker.split(':')[1] ?? 0) * 1_000)
+      : null;
+    if (gapSince && Number.isNaN(gapSince.getTime()))
+      throw new Error('Invalid CRM recovery checkpoint');
     const stateKey = {
       mtprotoAccountId_workspaceId: {
         mtprotoAccountId: accountId,
@@ -277,6 +331,43 @@ export class TelegramCrmInitialSyncService {
             processedEligibleDialogs += dialogs.length;
             importedConversations += stored.importedConversations;
             importedMessages += stored.importedMessages;
+            if (gapSince) {
+              importedMessages += await recoverCrmTruncatedHistory({
+                prisma: this.prisma,
+                store: this.batchStore,
+                workspaceId,
+                accountId,
+                dialogs,
+                handle,
+                since: gapSince,
+                resume: (() => {
+                  const [, , userId, position] = (currentMarker ?? '').split(
+                    ':',
+                  );
+                  if (!userId || !position) return undefined;
+                  const cursor =
+                    position === 'done' ? ('done' as const) : Number(position);
+                  return cursor === 'done' || Number.isSafeInteger(cursor)
+                    ? { userId, cursor }
+                    : undefined;
+                })(),
+                saveProgress: async (userId, cursor) => {
+                  const next = `DIFFERENCE_TOO_LONG:${Math.floor(gapSince.getTime() / 1_000)}:${userId}:${cursor}`;
+                  const result =
+                    await this.prisma.telegramCrmAccountSyncState.updateMany({
+                      where: {
+                        mtprotoAccountId: accountId,
+                        workspaceId,
+                        recoveryCheckpoint: currentMarker,
+                      },
+                      data: { recoveryCheckpoint: next },
+                    });
+                  if (!result.count)
+                    throw new Error('CRM reimport checkpoint changed');
+                  currentMarker = next;
+                },
+              });
+            }
             importedMessages += await this.importMissingRecentHistory({
               workspaceId,
               accountId,
@@ -290,7 +381,8 @@ export class TelegramCrmInitialSyncService {
               where: {
                 mtprotoAccountId: accountId,
                 workspaceId,
-                NOT: { initialImportCursor: cursor },
+                recoveryCheckpoint: currentMarker ?? null,
+                OR: [{ initialImportCursor: null }, { initialImportCursor: { not: cursor } }],
               },
               data: { initialImportCursor: cursor },
             });
@@ -319,8 +411,8 @@ export class TelegramCrmInitialSyncService {
           }
         },
       );
-      await this.prisma.telegramCrmAccountSyncState.update({
-        where: stateKey,
+      const completion = await this.prisma.telegramCrmAccountSyncState.updateMany({
+        where: { mtprotoAccountId: accountId, workspaceId, recoveryCheckpoint: currentMarker ?? null },
         data: {
           initialImportStatus: exhausted ? 'COMPLETED' : 'IN_PROGRESS',
           initialImportCursor: cursor,
@@ -330,7 +422,7 @@ export class TelegramCrmInitialSyncService {
           lastMeaningfulSyncAt: new Date(),
         },
       });
-      if (exhausted) {
+      if (exhausted && completion?.count !== 0) {
         await this.runtime.wakeAccount(accountId, workspaceId);
       }
       emitProgress('COMPLETED');
@@ -346,7 +438,7 @@ export class TelegramCrmInitialSyncService {
     } catch (error) {
       try {
         await this.prisma.telegramCrmAccountSyncState.updateMany({
-          where: { mtprotoAccountId: accountId, workspaceId },
+          where: { mtprotoAccountId: accountId, workspaceId, recoveryCheckpoint: currentMarker ?? null },
           data: {
             initialImportStatus: 'FAILED',
             status: 'FAILED',

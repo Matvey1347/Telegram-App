@@ -23,7 +23,7 @@ const RECOVERY_READ_TIMEOUT_MS = 15_000;
 
 export type TelegramCrmRecoveryResult =
   | { outcome: 'SUCCESS'; checkpoint: TelegramCrmMtprotoCheckpoint }
-  | { outcome: 'RETRY' }
+  | { outcome: 'RETRY' | 'REIMPORT' }
   | { outcome: 'STOPPED' };
 
 @Injectable()
@@ -70,12 +70,32 @@ export class TelegramCrmRecoveryService {
       const syncState =
         await this.prisma.telegramCrmAccountSyncState.findUnique({
           where: { mtprotoAccountId: input.account.id },
-          select: { incrementalCheckpoint: true },
+          select: { incrementalCheckpoint: true, recoveryCheckpoint: true },
         });
+      if (syncState?.recoveryCheckpoint?.startsWith('DIFFERENCE_TOO_LONG')) {
+        if (!syncState.incrementalCheckpoint) {
+          const baseline = await withTelegramTrackedReadDeadline(
+            () => input.handle.getState(),
+            RECOVERY_READ_TIMEOUT_MS,
+            'CRM reimport state',
+          );
+          await this.prisma.telegramCrmAccountSyncState.updateMany({
+            where: {
+              mtprotoAccountId: input.account.id,
+              workspaceId: input.account.workspaceId,
+              incrementalCheckpoint: null,
+            },
+            data: { incrementalCheckpoint: JSON.stringify(baseline) },
+          });
+        }
+        return { outcome: 'REIMPORT' };
+      }
       let from = syncState?.incrementalCheckpoint
         ? this.parseCheckpoint(syncState.incrementalCheckpoint)
         : await withTelegramTrackedReadDeadline(
-            () => input.handle.getState(), RECOVERY_READ_TIMEOUT_MS, 'CRM recovery state',
+            () => input.handle.getState(),
+            RECOVERY_READ_TIMEOUT_MS,
+            'CRM recovery state',
           );
       if (input.isCurrent && !input.isCurrent()) return { outcome: 'STOPPED' };
       if (!syncState?.incrementalCheckpoint) {
@@ -117,7 +137,9 @@ export class TelegramCrmRecoveryService {
         if (input.isCurrent && !input.isCurrent())
           return { outcome: 'STOPPED' };
         const difference = await withTelegramTrackedReadDeadline(
-          () => input.handle.getDifference(from), RECOVERY_READ_TIMEOUT_MS, 'CRM recovery difference',
+          () => input.handle.getDifference(from),
+          RECOVERY_READ_TIMEOUT_MS,
+          'CRM recovery difference',
         );
         if (
           difference.updates.some(
@@ -132,13 +154,20 @@ export class TelegramCrmRecoveryService {
             ?.version;
         }
         if (difference.tooLong) {
+          const baseline = await withTelegramTrackedReadDeadline(
+            () => input.handle.getState(),
+            RECOVERY_READ_TIMEOUT_MS,
+            'CRM reimport state',
+          );
           await this.markReimportRequired(
             input.account,
+            baseline,
+            from.date,
             new Error(
               'Telegram difference was truncated; run bounded initial sync again',
             ),
           );
-          return { outcome: 'STOPPED' };
+          return { outcome: 'REIMPORT' };
         }
         if (difference.peers.length) {
           if (this.folderRefresh) {
@@ -190,19 +219,34 @@ export class TelegramCrmRecoveryService {
         ).forEach((id) => newPeerIds.add(id));
         if (input.isCurrent && !input.isCurrent())
           return { outcome: 'STOPPED' };
-        const stored = await this.batchStore.applyUpdates({
-          workspaceId: input.account.workspaceId,
-          accountId: input.account.id,
-          updates: await reconcileCrmReactionHints(
-            this.prisma,
-            input.account,
-            input.handle,
-            difference.updates,
-          ),
-          checkpoint: difference.checkpoint,
-        });
-        if (stored.needsRecovery) {
-          throw new Error('Telegram difference contains an unresolved peer');
+        for (
+          let index = 0;
+          index < difference.updates.length || index === 0;
+          index += UPDATE_BATCH_LIMIT
+        ) {
+          if (input.isCurrent && !input.isCurrent())
+            return { outcome: 'STOPPED' };
+          const chunk = difference.updates.slice(
+            index,
+            index + UPDATE_BATCH_LIMIT,
+          );
+          const stored = await this.batchStore.applyUpdates({
+            workspaceId: input.account.workspaceId,
+            accountId: input.account.id,
+            updates: await reconcileCrmReactionHints(
+              this.prisma,
+              input.account,
+              input.handle,
+              chunk,
+            ),
+            checkpoint:
+              index + UPDATE_BATCH_LIMIT >= difference.updates.length
+                ? difference.checkpoint
+                : undefined,
+          });
+          if (stored.needsRecovery) {
+            throw new Error('Telegram difference contains an unresolved peer');
+          }
         }
         from = difference.checkpoint;
         if (difference.final) {
@@ -211,11 +255,18 @@ export class TelegramCrmRecoveryService {
             void this.ensureExistingCards(input);
           }
           const actions = input.handle.chatActions;
-          if (actions?.getReadStates && !this.unreadRepaired.has(input.handle)) {
+          if (
+            actions?.getReadStates &&
+            !this.unreadRepaired.has(input.handle)
+          ) {
             this.unreadRepaired.add(input.handle);
-            void this.batchStore.repairUnreadAfterRecovery(
-              input.account, actions, input.isCurrent ?? (() => true),
-            ).catch(() => this.unreadRepaired.delete(input.handle));
+            void this.batchStore
+              .repairUnreadAfterRecovery(
+                input.account,
+                actions,
+                input.isCurrent ?? (() => true),
+              )
+              .catch(() => this.unreadRepaired.delete(input.handle));
           }
           return { outcome: 'SUCCESS', checkpoint: from };
         }
@@ -255,6 +306,8 @@ export class TelegramCrmRecoveryService {
 
   private async markReimportRequired(
     account: CrmRuntimeAccount,
+    baseline: TelegramCrmMtprotoCheckpoint,
+    since: number,
     error: unknown,
   ) {
     const message =
@@ -267,8 +320,8 @@ export class TelegramCrmRecoveryService {
         status: 'FAILED',
         initialImportStatus: 'NOT_STARTED',
         initialImportCursor: null,
-        incrementalCheckpoint: null,
-        recoveryCheckpoint: 'DIFFERENCE_TOO_LONG',
+        incrementalCheckpoint: JSON.stringify(baseline),
+        recoveryCheckpoint: `DIFFERENCE_TOO_LONG:${since}`,
         lastErrorCode: 'DIFFERENCE_TOO_LONG_REIMPORT_REQUIRED',
         lastErrorMessage: message,
       },
@@ -276,8 +329,8 @@ export class TelegramCrmRecoveryService {
         status: 'FAILED',
         initialImportStatus: 'NOT_STARTED',
         initialImportCursor: null,
-        incrementalCheckpoint: null,
-        recoveryCheckpoint: 'DIFFERENCE_TOO_LONG',
+        incrementalCheckpoint: JSON.stringify(baseline),
+        recoveryCheckpoint: `DIFFERENCE_TOO_LONG:${since}`,
         lastErrorCode: 'DIFFERENCE_TOO_LONG_REIMPORT_REQUIRED',
         lastErrorMessage: message,
       },
@@ -343,7 +396,9 @@ export class TelegramCrmRecoveryService {
             .slice(index, index + PEER_RESOLVE_CONCURRENCY)
             .map((telegramUserId) =>
               withTelegramTrackedReadDeadline(
-                () => handle.resolvePrivatePeer({ telegramUserId }), RECOVERY_READ_TIMEOUT_MS, 'CRM recovery peer',
+                () => handle.resolvePrivatePeer({ telegramUserId }),
+                RECOVERY_READ_TIMEOUT_MS,
+                'CRM recovery peer',
               ),
             ),
         )),
@@ -369,13 +424,18 @@ export class TelegramCrmRecoveryService {
   }
 
   /** Runs beside message recovery and never delays or fails it. */
-  private async ensureExistingCards({ account, handle, isCurrent }: {
+  private async ensureExistingCards({
+    account,
+    handle,
+    isCurrent,
+  }: {
     account: CrmRuntimeAccount;
     handle: TelegramCrmMtprotoHandle;
     isCurrent?: () => boolean;
   }) {
     try {
-      const { ownerMemberId, createdByUserId } = await this.autoContact(account);
+      const { ownerMemberId, createdByUserId } =
+        await this.autoContact(account);
       const { linked, failed } = await ensureExistingCrmCards(this.prisma, {
         workspaceId: account.workspaceId,
         accountId: account.id,
@@ -383,7 +443,10 @@ export class TelegramCrmRecoveryService {
         isCurrent,
       });
       if (linked) {
-        this.responseCache?.clearWorkspacePath(account.workspaceId, '/telegram-crm/contacts');
+        this.responseCache?.clearWorkspacePath(
+          account.workspaceId,
+          '/telegram-crm/contacts',
+        );
         // Open chat lists reload on this event.
         this.events?.emit({
           type: 'folders.updated',

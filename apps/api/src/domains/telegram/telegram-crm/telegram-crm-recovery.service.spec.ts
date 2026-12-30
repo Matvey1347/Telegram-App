@@ -96,7 +96,62 @@ describe('TelegramCrmRecoveryService', () => {
     });
   });
 
-  it('does not advance a checkpoint when Telegram reports DifferenceTooLong', async () => {
+  it('stores a large difference in order before advancing its checkpoint', async () => {
+    const updates = Array.from(
+      { length: 205 },
+      (_, i): TelegramCrmMtprotoUpdate => ({
+        type: 'peer.metadata',
+        telegramUserId: String(i + 1),
+        username: `user_${i + 1}`,
+      }),
+    );
+    const prisma = {
+      telegramCrmAccountSyncState: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({
+            incrementalCheckpoint: JSON.stringify(checkpoint),
+          }),
+      },
+      telegramCrmConversation: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const batchStore = {
+      applyUpdates: jest.fn().mockResolvedValue({ needsRecovery: false }),
+      importDialogs: jest.fn().mockResolvedValue({ importedConversations: 0 }),
+    };
+    const handle = {
+      getDifference: jest
+        .fn()
+        .mockResolvedValue({
+          updates,
+          peers: [],
+          checkpoint,
+          final: true,
+          tooLong: false,
+        }),
+    };
+    const service = new TelegramCrmRecoveryService(
+      prisma as never,
+      batchStore as never,
+    );
+    await service.recover({
+      account,
+      handle: handle as never,
+      captureQueue: () => [],
+    });
+    expect(
+      batchStore.applyUpdates.mock.calls.map(([arg]) => [
+        arg.updates.length,
+        arg.checkpoint,
+      ]),
+    ).toEqual([
+      [100, undefined],
+      [100, undefined],
+      [5, checkpoint],
+    ]);
+  });
+
+  it('starts reimport from a fresh baseline when Telegram reports DifferenceTooLong', async () => {
     const prisma = {
       telegramCrmAccountSyncState: {
         findUnique: jest.fn().mockResolvedValue({
@@ -118,6 +173,7 @@ describe('TelegramCrmRecoveryService', () => {
         tooLong: true,
       }),
       listPrivateDialogs: jest.fn().mockResolvedValue({ dialogs: [] }),
+      getState: jest.fn().mockResolvedValue(checkpoint),
     };
     const service = new TelegramCrmRecoveryService(
       prisma as never,
@@ -130,7 +186,7 @@ describe('TelegramCrmRecoveryService', () => {
         handle: handle as never,
         captureQueue: () => [],
       }),
-    ).resolves.toEqual({ outcome: 'STOPPED' });
+    ).resolves.toEqual({ outcome: 'REIMPORT' });
 
     expect(batchStore.applyUpdates).not.toHaveBeenCalled();
     expect(handle.listPrivateDialogs).not.toHaveBeenCalled();
@@ -143,11 +199,35 @@ describe('TelegramCrmRecoveryService', () => {
         status: 'FAILED',
         initialImportStatus: 'NOT_STARTED',
         initialImportCursor: null,
-        incrementalCheckpoint: null,
-        recoveryCheckpoint: 'DIFFERENCE_TOO_LONG',
+        incrementalCheckpoint: JSON.stringify(checkpoint),
+        recoveryCheckpoint: 'DIFFERENCE_TOO_LONG:20',
         lastErrorCode: 'DIFFERENCE_TOO_LONG_REIMPORT_REQUIRED',
       },
     });
+  });
+
+  it('resumes an interrupted automatic reimport after restart', async () => {
+    const prisma = {
+      telegramCrmAccountSyncState: {
+        findUnique: jest.fn().mockResolvedValue({
+          incrementalCheckpoint: JSON.stringify(checkpoint),
+          recoveryCheckpoint: 'DIFFERENCE_TOO_LONG',
+        }),
+      },
+    };
+    const handle = { getDifference: jest.fn() };
+    const service = new TelegramCrmRecoveryService(
+      prisma as never,
+      {} as never,
+    );
+    await expect(
+      service.recover({
+        account,
+        handle: handle as never,
+        captureQueue: () => [],
+      }),
+    ).resolves.toEqual({ outcome: 'REIMPORT' });
+    expect(handle.getDifference).not.toHaveBeenCalled();
   });
 
   it('rechecks runtime generation after waiting for the recovery semaphore', async () => {

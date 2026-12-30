@@ -33,6 +33,9 @@ describe('TelegramCrmBatchStoreService', () => {
         updates: [],
       }),
     ).rejects.toThrow('rollback');
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      timeout: 60_000,
+    });
     expect(messages.emitAfterCommit).not.toHaveBeenCalled();
     expect(messages.emitReadsAfterCommit).not.toHaveBeenCalled();
     expect(messages.emitPeerMetadataAfterCommit).not.toHaveBeenCalled();
@@ -142,6 +145,9 @@ describe('TelegramCrmBatchStoreService', () => {
       ],
     });
 
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      timeout: 60_000,
+    });
     expect(tx.telegramCrmConversation.update).not.toHaveBeenCalled();
     expect(messages.reconcileIncomingNotificationGroups).toHaveBeenCalledWith(
       tx,
