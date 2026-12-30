@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { FinanceCoreService } from '@consumer-finance/api/catalog/finance-core.service';
+import { FinanceSavingsGoalService } from '@consumer-finance/api/savings/finance-savings-goal.service';
 import { TrashService } from '@api/domains/operations/trash/trash.service';
 import { FinanceTrashRestoreService } from '@consumer-finance/api/portability/finance-trash-restore.service';
 import { FinanceProposalService } from '@consumer-finance/api/chat-flows/finance-proposal.service';
@@ -67,6 +68,40 @@ const inProgress = expect.objectContaining({
 
   const ledger = () => new FinanceLedgerService(db as never);
   const debts = () => new FinanceDebtService(db as never, ledger(), { reschedule: jest.fn(), notify: jest.fn() } as never, {} as never);
+
+  it('rejects savings goal changes during import and permits retry', async () => {
+    const goal = await db.financeSavingsGoal.create({ data: {
+      profileId, name: 'Goal', targetAmount: '100', currency: 'USD',
+    } });
+    const reads = { goal: jest.fn().mockResolvedValue({ id: goal.id }) };
+    const service = new FinanceSavingsGoalService(db as never, reads as never);
+    const input = { name: 'Changed', targetAmount: '200', currency: 'USD' };
+    const release = await holdLock(lockFinanceImport);
+    try {
+      await expect(service.create(profileId, input)).rejects.toEqual(inProgress);
+      await expect(service.update(profileId, goal.id, input)).rejects.toEqual(inProgress);
+      await expect(service.complete(profileId, goal.id)).rejects.toEqual(inProgress);
+      await expect(service.archive(profileId, goal.id)).rejects.toEqual(inProgress);
+      expect(await db.financeSavingsGoal.count({ where: { profileId } })).toBe(1);
+      expect(await db.financeSavingsGoal.findUnique({ where: { id: goal.id } })).toEqual(
+        expect.objectContaining({ name: 'Goal', status: 'ACTIVE' }),
+      );
+    } finally { await release(); }
+    await service.update(profileId, goal.id, input);
+    expect(await db.financeSavingsGoal.findUnique({ where: { id: goal.id } })).toEqual(
+      expect.objectContaining({ name: 'Changed' }),
+    );
+    await service.complete(profileId, goal.id);
+    expect(await db.financeSavingsGoal.findUnique({ where: { id: goal.id } })).toEqual(
+      expect.objectContaining({ status: 'COMPLETED' }),
+    );
+    await service.archive(profileId, goal.id);
+    expect(await db.financeSavingsGoal.findUnique({ where: { id: goal.id } })).toEqual(
+      expect.objectContaining({ status: 'ARCHIVED' }),
+    );
+    await service.create(profileId, input);
+    expect(await db.financeSavingsGoal.count({ where: { profileId } })).toBe(2);
+  });
 
   it('does not erase a profile while its import is running', async () => {
     const core = new FinanceCoreService(db as never);
