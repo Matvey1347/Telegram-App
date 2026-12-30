@@ -399,6 +399,24 @@ function connect() {
     }
   });
 
+  it('reports a batch whose horizon ended before any channel finished', async () => {
+    const box = await stubbed(['One', 'Two'], async () => { throw new Error('boom'); });
+    try {
+      await box.db.telegramAiPostingSettings.updateMany({
+        where: { workspaceId: box.workspaceId },
+        data: { configuration: { autopilotSharedBatch: { firstRunOn: '2027-01-08', firstThrough: '2027-01-08' } } },
+      });
+      await box.tick();
+      jest.setSystemTime(new Date('2027-01-08T22:00:00Z'));
+      await box.tick();
+      await box.tick();
+      expect(box.notify).toHaveBeenCalledTimes(1);
+      expect(box.notify.mock.calls[0][0].body).toMatch(/One[^]*Two|Two[^]*One/);
+    } finally {
+      await box.close();
+    }
+  });
+
   it('sends the held ordinary report of a channel that enters a batch', async () => {
     const box = await stubbed(['Paid'], async () => done);
     try {

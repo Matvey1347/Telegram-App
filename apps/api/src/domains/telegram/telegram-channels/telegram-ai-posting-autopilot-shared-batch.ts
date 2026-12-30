@@ -123,8 +123,10 @@ export async function readSharedBatchProgress(
     : [];
   return {
     finished: rows.some(({ status }) => FINISHED.includes(status)),
-    /** The process died during the last allowed run: its row now closes the channel. */
-    exhaustedStageId: rows.length >= MAX_CHANNEL_RUNS ? rows.at(-1)!.id : null,
+    exhausted: rows.length >= MAX_CHANNEL_RUNS,
+    /** The last run did not finish: when no other may follow, its row closes the channel. */
+    openStageId: rows.filter(({ status }, index) =>
+      index === rows.length - 1 && !FINISHED.includes(status) && status !== REPORTED)[0]?.id ?? null,
     lastRun: rows.length + 1 >= MAX_CHANNEL_RUNS,
     triedPostIds: tried.flatMap(({ postId }) => (postId ? [postId] : [])),
   };

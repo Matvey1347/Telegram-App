@@ -185,7 +185,7 @@ export class TelegramAiPostingAutopilotService {
           // No ordinary run follows soon, so a held ordinary report must not wait for one.
           await this.reports.release(row.workspaceId, row.telegramChannelId);
           progress = await readSharedBatchProgress(this.prisma, row, batch.key);
-          if (batch.end <= now || progress.finished || progress.exhaustedStageId) {
+          if (batch.end <= now || progress.finished || progress.exhausted) {
             await this.leaveSharedBatch(row.id, owner, batch.nextStart, progress);
             return;
           }
@@ -446,12 +446,12 @@ export class TelegramAiPostingAutopilotService {
     });
   }
 
-  /** The key is already planned (or out of runs): the channel only waits for the next batch. */
+  /** The key is planned, out of runs or past its horizon: the channel only waits for the next batch. */
   private leaveSharedBatch(
     settingsId: string,
     owner: string,
     nextStart: Date,
-    { exhaustedStageId, finished }: { exhaustedStageId: string | null; finished: boolean },
+    { openStageId, finished }: { openStageId: string | null; finished: boolean },
   ) {
     return this.prisma.$transaction(async (tx) => {
       const left = await tx.telegramAiPostingSettings.updateMany({
@@ -463,9 +463,9 @@ export class TelegramAiPostingAutopilotService {
           autopilotRetryOfRunId: null,
         },
       });
-      if (left.count && !finished && exhaustedStageId)
+      if (left.count && !finished && openStageId)
         await tx.telegramAiPostingAutopilotStage.updateMany({
-          where: { id: exhaustedStageId },
+          where: { id: openStageId },
           data: { status: 'PENDING', startedAt: new Date() },
         });
     });
