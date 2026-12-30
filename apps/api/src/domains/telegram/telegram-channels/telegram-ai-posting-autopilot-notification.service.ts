@@ -19,6 +19,9 @@ import {
 export type RunNotificationSummary = {
   /** Null for a killed run, which never measured its stock. */
   coverageDays: number | null;
+  /** Shared batch only: last Kyiv day before the first open slot, and how many slots stay open. */
+  coveredThrough?: string | null;
+  openSlots?: number;
   targetCoverageDays: number;
   criticalDraftThreshold: number;
   readyDrafts: number;
@@ -79,6 +82,8 @@ export class TelegramAiPostingAutopilotNotificationService {
           scheduled: result.scheduled ?? 0,
           scheduleMode: result.scheduleMode,
           coverageDays: result.coverageDays,
+          coveredThrough: result.coveredThrough,
+          openSlots: result.openSlots,
           readyDrafts: result.readyDrafts,
           errorCount: result.errorCount ?? result.errors.length,
           schedulingErrorCount: result.schedulingErrorCount,
@@ -156,6 +161,8 @@ export class TelegramAiPostingAutopilotNotificationService {
               scheduled: result.scheduled ?? 0,
               scheduleMode: result.scheduleMode,
               coverageDays: result.coverageDays,
+              coveredThrough: result.coveredThrough,
+              openSlots: result.openSlots,
               readyDrafts: result.readyDrafts,
               errorCount: result.errorCount ?? result.errors.length,
               schedulingErrorCount: result.schedulingErrorCount,

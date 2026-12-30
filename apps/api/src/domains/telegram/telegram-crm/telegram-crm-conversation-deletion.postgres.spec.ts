@@ -8,6 +8,8 @@ import type {
   TelegramCrmMtprotoMessage,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
+import { TelegramCrmRecoveryService } from './telegram-crm-recovery.service';
 import { TelegramCrmBatchStoreService } from './telegram-crm-batch-store.service';
 import { TelegramCrmConversationDeletion } from './telegram-crm-conversation-deletion.service';
 import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
@@ -171,6 +173,108 @@ if (database) {
     await db.telegramCrmConversation.deleteMany({ where: { workspaceId } });
     await db.workspace.deleteMany({ where: { id: workspaceId } });
     await db.$disconnect();
+  });
+
+  it('replays a partially committed difference without duplicate messages and advances the checkpoint', async () => {
+    const chat = await imported();
+    const oldCheckpoint = { pts: 100, qts: 0, date: 100, seq: 1 };
+    const checkpoint = { pts: 400, qts: 0, date: 200, seq: 2 };
+    await store.applyUpdates({
+      ...context,
+      updates: [],
+      checkpoint: oldCheckpoint,
+    });
+    const updates = Array.from({ length: 205 }, () => ({
+      type: 'message.new' as const,
+      message: message(chat.telegramUserId, 'recovery test'),
+    }));
+    const apply = jest.spyOn(store, 'applyUpdates');
+    const original = apply.getMockImplementation();
+    let calls = 0;
+    apply.mockImplementation(async (input) => {
+      calls += 1;
+      if (calls === 2) throw new Error('injected failure');
+      return original!.call(store, input);
+    });
+    const handle = {
+      getDifference: jest
+        .fn()
+        .mockResolvedValue({
+          updates,
+          peers: [],
+          checkpoint,
+          final: true,
+          tooLong: false,
+        }),
+    };
+    const recovery = new TelegramCrmRecoveryService(db as never, store);
+    const input = {
+      account: { id: accountId, workspaceId } as never,
+      handle: handle as never,
+      captureQueue: () => [],
+    };
+    try {
+      await expect(recovery.recover(input)).rejects.toThrow('injected failure');
+      const failedState =
+        await db.telegramCrmAccountSyncState.findUniqueOrThrow({
+          where: { mtprotoAccountId: accountId },
+        });
+      expect(failedState.incrementalCheckpoint).toBe(
+        JSON.stringify(oldCheckpoint),
+      );
+      await expect(recovery.recover(input)).resolves.toEqual({
+        outcome: 'SUCCESS',
+        checkpoint,
+      });
+      const rows = await db.telegramCrmMessage.count({
+        where: { conversationId: chat.id },
+      });
+      expect(rows).toBe(206);
+      const current = await db.telegramCrmConversation.findUniqueOrThrow({
+        where: { id: chat.id },
+        select: { unreadCount: true },
+      });
+      expect(current.unreadCount).toBe(206);
+      const finalState = await db.telegramCrmAccountSyncState.findUniqueOrThrow(
+        { where: { mtprotoAccountId: accountId } },
+      );
+      expect(finalState.incrementalCheckpoint).toBe(JSON.stringify(checkpoint));
+    } finally {
+      apply.mockRestore();
+    }
+  });
+
+  it('persists a dialog cursor when the previous cursor is null', async () => {
+    await db.telegramCrmAccountSyncState.upsert({ where: { mtprotoAccountId: accountId },
+      create: { mtprotoAccountId: accountId, workspaceId, initialImportCursor: null },
+      update: { initialImportStatus: 'NOT_STARTED', initialImportCursor: null, recoveryCheckpoint: null } });
+    const list = jest.fn().mockResolvedValueOnce({ dialogs: [], scanned: 1, nextCursor: 'page-2', exhausted: false })
+      .mockRejectedValueOnce(new Error('interrupted'));
+    const service = new TelegramCrmInitialSyncService(db as never,
+      { require: jest.fn().mockResolvedValue({ workspaceId, memberId: 'member' }) } as never,
+      { withAccountHandle: jest.fn((_w, _a, _p, operation) => operation({ listPrivateDialogs: list })), wakeAccount: jest.fn() } as never,
+      { importDialogs: jest.fn().mockResolvedValue({ importedPeers: 0, importedConversations: 0, importedMessages: 0 }) } as never);
+    await expect(service.run('user', accountId)).rejects.toThrow('interrupted');
+    const state = await db.telegramCrmAccountSyncState.findUniqueOrThrow({ where: { mtprotoAccountId: accountId } });
+    expect(state.initialImportCursor).toBe('page-2');
+  });
+
+  it('does not let an older sync overwrite a newly marked reimport', async () => {
+    await db.telegramCrmAccountSyncState.upsert({ where: { mtprotoAccountId: accountId },
+      create: { mtprotoAccountId: accountId, workspaceId },
+      update: { initialImportStatus: 'NOT_STARTED', initialImportCursor: null, recoveryCheckpoint: null } });
+    const list = jest.fn().mockImplementation(async () => {
+      await db.telegramCrmAccountSyncState.update({ where: { mtprotoAccountId: accountId },
+        data: { recoveryCheckpoint: 'DIFFERENCE_TOO_LONG:100', initialImportStatus: 'NOT_STARTED', initialImportCursor: null, status: 'FAILED' } });
+      return { dialogs: [], scanned: 0, nextCursor: null, exhausted: true };
+    });
+    const service = new TelegramCrmInitialSyncService(db as never,
+      { require: jest.fn().mockResolvedValue({ workspaceId, memberId: 'member' }) } as never,
+      { withAccountHandle: jest.fn((_w, _a, _p, operation) => operation({ listPrivateDialogs: list })), wakeAccount: jest.fn() } as never,
+      { importDialogs: jest.fn().mockResolvedValue({ importedPeers: 0, importedConversations: 0, importedMessages: 0 }) } as never);
+    await service.run('user', accountId);
+    const state = await db.telegramCrmAccountSyncState.findUniqueOrThrow({ where: { mtprotoAccountId: accountId } });
+    expect(state).toMatchObject({ recoveryCheckpoint: 'DIFFERENCE_TOO_LONG:100', initialImportStatus: 'NOT_STARTED', initialImportCursor: null, status: 'FAILED' });
   });
 
   it('drops the chat with everything derived, keeps the client and the sale', async () => {

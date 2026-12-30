@@ -57,7 +57,7 @@ export type PlacementPostOption = {
 };
 export type PaymentDraft = {
   id: string;
-  accountId: string;
+  accountId?: string;
   amount: string;
   currency: string;
   paidDate: string;

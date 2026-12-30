@@ -1,3 +1,5 @@
+import { UseInterceptors } from '@nestjs/common';
+import { SaleAccountVisibilityInterceptor } from './sale-account-visibility.interceptor';
 import {
   BadRequestException,
   Body,
@@ -38,6 +40,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
 import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracking.service';
 
 @UseGuards(JwtAuthGuard, TelegramAdSaleIdleGuard)
+@UseInterceptors(SaleAccountVisibilityInterceptor)
 @Controller('telegram-ad-sales')
 export class TelegramAdSalesController {
   constructor(

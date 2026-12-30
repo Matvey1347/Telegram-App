@@ -190,7 +190,7 @@ describe('TelegramManagedPostQueryService unified read model', () => {
     expect(prisma.telegramAiPostingAutopilotStage.findFirst).toHaveBeenCalledWith({
       where: {
         runId: 'report',
-        stage: 'REPORT',
+        stage: { in: ['REPORT', 'SHARED_BATCH_REPORT'] },
         run: { workspaceId: 'workspace-1', telegramChannelId: 'channel-1' },
       },
       select: { metadata: true },
@@ -199,7 +199,7 @@ describe('TelegramManagedPostQueryService unified read model', () => {
       where: {
         workspaceId: 'workspace-1',
         telegramChannelId: 'channel-1',
-        stages: { some: { stage: 'REPORT', metadata: { path: ['sendId'], equals: 'send-1' } } },
+        stages: { some: { stage: { in: ['REPORT', 'SHARED_BATCH_REPORT'] }, metadata: { path: ['sendId'], equals: 'send-1' } } },
       },
       select: { id: true, summary: true },
     });
