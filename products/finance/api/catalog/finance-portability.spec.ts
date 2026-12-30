@@ -117,6 +117,7 @@ describe('exportFinanceData', () => {
       financeRecurringPayment: empty(),
       financeDebtSettlementReceipt: empty(),
       financeDebtGrowth: empty(),
+      financeMerchantMapping: empty(),
       financeDataExportReceipt: {
         create: jest.fn().mockResolvedValue({ id: 'export-1' }),
         findMany: jest.fn().mockResolvedValue([]),

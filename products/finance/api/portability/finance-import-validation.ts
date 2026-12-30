@@ -41,6 +41,8 @@ export const sectionFields: Record<ImportSection, readonly string[]> = {
     'necessity',
     'key',
     'archivedAt',
+    'merchants',
+    'isDefault',
   ],
   transactions: [
     'ref',
@@ -56,6 +58,7 @@ export const sectionFields: Record<ImportSection, readonly string[]> = {
     'occurredAt',
     'description',
     'merchantDisplay',
+    'source',
     'refund',
     'items',
   ],

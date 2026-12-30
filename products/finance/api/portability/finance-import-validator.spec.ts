@@ -444,6 +444,25 @@ describe('validateFinanceImportDocument', () => {
     );
   });
 
+  it('validates remembered sellers and default categories', () => {
+    const categories = (rows: object[]) => {
+      const document = completeDocument();
+      const [first] = document.data.categories!;
+      document.data.categories!.push(
+        ...rows.map((row, index) => ({ ref: `extra-${index}`, name: `Extra ${index}`, type: first.type, ...row })),
+      );
+      return document;
+    };
+    const valid = categories([{ merchants: ['Shop'], isDefault: true }, { merchants: [], isDefault: false }]);
+    expect(validateFinanceImportDocument(valid)).toBe(valid);
+    const index = completeDocument().data.categories!.length;
+    const path = (rows: object[]) => errorPath(categories(rows)).path;
+    expect(path([{ merchants: ['Shop'] }, { merchants: [' shop '] }])).toBe(`data.categories[${index + 1}].merchants[0]`);
+    expect(path([{ merchants: 'shop' }])).toBe(`data.categories[${index}].merchants`);
+    expect(path([{ isDefault: true }, { isDefault: true }])).toBe(`data.categories[${index + 1}].isDefault`);
+    expect(path([{ isDefault: true, archivedAt: '2026-09-08T11:00:00.000Z' }])).toBe(`data.categories[${index}].isDefault`);
+  });
+
   it('rejects an invalid timezone and a negative savings allocation', () => {
     const timezone = completeDocument();
     timezone.data.debts![0].scheduleTimezone = 'Not/AZone';

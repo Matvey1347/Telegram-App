@@ -2,6 +2,7 @@ import type {
   ConsumerFinanceExpenseNecessity,
   ConsumerFinanceAccountType,
   ConsumerFinanceTransactionPurpose,
+  ConsumerFinanceTransactionSource,
   ConsumerFinanceTransactionType,
 } from "./ledger";
 import type {
@@ -134,6 +135,10 @@ export type ConsumerFinanceImportCategory = RefRow & {
   necessity?: ConsumerFinanceExpenseNecessity;
   key?: string | null;
   archivedAt?: string | null;
+  /** Sellers remembered for this category. */
+  merchants?: string[];
+  /** The category used for its type when none is chosen. */
+  isDefault?: boolean;
 };
 
 export type ConsumerFinanceImportTransaction = RefRow & {
@@ -162,6 +167,7 @@ export type ConsumerFinanceImportTransaction = RefRow & {
   occurredAt: string;
   description?: string | null;
   merchantDisplay?: string | null;
+  source?: ConsumerFinanceTransactionSource;
   refund?: {
     expenseRef: string;
     participant: string;

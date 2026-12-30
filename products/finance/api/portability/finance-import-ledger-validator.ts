@@ -1,4 +1,5 @@
 import type { AnyRow, ImportSection } from '@consumer-finance/api/portability/finance-import-validation';
+import { validateFinanceImportCategoryPreferences } from '@consumer-finance/api/portability/finance-import-category-preferences';
 import { Prisma } from '@prisma/client';
 import {
   currency,
@@ -72,6 +73,7 @@ export function validateFinanceImportLedger(data: ImportData) {
       fail(`${path}.parentRef`, 'Parent and child category types must match');
     instant(row.archivedAt, `${path}.archivedAt`, true);
   });
+  validateFinanceImportCategoryPreferences(data.categories);
   validateReferenceGraph(
     data.categories,
     'parentRef',
@@ -133,6 +135,8 @@ export function validateFinanceImportLedger(data: ImportData) {
       optional: true,
       max: 240,
     });
+    if (row.source != null)
+      oneOf(row.source, `${path}.source`, ['CHAT', 'MINI_APP', 'AI', 'RECEIPT']);
     if (row.items != null && !Array.isArray(row.items))
       fail(`${path}.items`, 'Expected an array');
     if (Array.isArray(row.items) && row.items.length > 100)
