@@ -8,6 +8,9 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { StepField } from "@/components/ui/v2/step-parts";
 import { useAppearance } from "@/providers/appearance-provider";
+import { PromoLeadTypeCreate } from "./promo-lead-type-create";
+import { useAuth } from "@/hooks/use-auth";
+import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 
 /** Types from the workspace's own list: pick any, or write a new one. */
 export function PromoLeadTypesField({
@@ -19,6 +22,7 @@ export function PromoLeadTypesField({
 }) {
   const i18n = useOptionalI18n();
   const v2 = useAppearance().appearance.design === "v2";
+  const { workspace } = useAuth();
   const [written, setWritten] = useState("");
   const known = useQuery({
     queryKey: ["promos", "lead-types"],
@@ -85,6 +89,9 @@ export function PromoLeadTypesField({
           </div>
         ) : null}
         {v2 ? <StepField label={newType}>{input}</StepField> : input}
+        {v2 && workspaceCan(workspace?.access, "advertising.create") && <PromoLeadTypeCreate onCreated={(name) => {
+          if (!chosen(name)) onChange([...value, name]);
+        }} />}
         <p className="text-xs text-neutral-400">
           {hint}
         </p>
