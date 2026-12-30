@@ -23,12 +23,16 @@ const api = vi.hoisted(() => ({
   addCashFlow: vi.fn(),
   allocate: vi.fn(),
   createGoal: vi.fn(),
+  updateGoal: vi.fn(),
+  completeGoal: vi.fn(),
 }));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-savings-goals-api", () => ({
   consumerFinanceSavingsGoalsApi: {
     list: api.savings,
     allocate: api.allocate,
     create: api.createGoal,
+    update: api.updateGoal,
+    complete: api.completeGoal,
   },
 }));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-investments-api", () => ({
@@ -75,6 +79,9 @@ beforeEach(() => {
     excludedInvestments: [],
   });
   api.allocate.mockReset();
+  api.createGoal.mockReset();
+  api.updateGoal.mockReset();
+  api.completeGoal.mockReset();
   api.addCashFlow.mockReset();
   api.createInvestment.mockReset();
   api.updateInvestment.mockReset();
@@ -82,6 +89,28 @@ beforeEach(() => {
 });
 
 describe("Consumer Finance savings and investments screens", () => {
+  it("explains import conflicts while preserving an edited goal draft", async () => {
+    const goal = { id: "goal-1", name: "Home", targetAmount: "100", currency: "USD", status: "ACTIVE", currentAllocated: "0", linkedAllocated: "0", legacyUnlinkedAmount: "0", backedAmount: "0", remainingAmount: "100", progressPercentage: 0, fundingStatus: "BACKED", createdAt: "2026-01-01", updatedAt: "2026-01-01" };
+    api.savings.mockResolvedValue({ items: [goal], nextCursor: null });
+    api.updateGoal.mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } } });
+    host(<FinanceSavings botId="bot" locale="en" defaultCurrency="USD" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit goal" }));
+    const dialog = screen.getByRole("dialog");
+    const name = within(dialog).getAllByRole("textbox")[0]!;
+    fireEvent.change(name, { target: { value: "New home" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update goal" }));
+    expect(await screen.findByText("Import is in progress. Please try again in a minute.")).toBeVisible();
+    expect(name).toHaveValue("New home");
+  });
+
+  it("explains an import conflict when completing a goal", async () => {
+    const goal = { id: "goal-1", name: "Home", targetAmount: "100", currency: "USD", status: "ACTIVE", currentAllocated: "0", linkedAllocated: "0", legacyUnlinkedAmount: "0", backedAmount: "0", remainingAmount: "100", progressPercentage: 0, fundingStatus: "BACKED", createdAt: "2026-01-01", updatedAt: "2026-01-01" };
+    api.savings.mockResolvedValue({ items: [goal], nextCursor: null });
+    api.completeGoal.mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } } });
+    host(<FinanceSavings botId="bot" locale="en" defaultCurrency="USD" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Complete" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Import is in progress. Please try again in a minute.");
+  });
   it("loads subsequent savings pages with the server status filter", async () => {
     api.savings.mockImplementation((_bot: string, query: { cursor?: string }) =>
       Promise.resolve({

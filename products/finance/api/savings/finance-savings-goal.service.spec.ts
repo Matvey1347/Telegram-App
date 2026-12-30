@@ -2,9 +2,22 @@ import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { FinanceSavingsGoalService } from '@consumer-finance/api/savings/finance-savings-goal.service';
 
+jest.mock(
+  '@consumer-finance/api/portability/finance-portability-settlements',
+  () => ({
+    lockFinancePreferencesAgainstImport: jest.fn(),
+  }),
+);
+
+function withTransaction<T extends object>(prisma: T) {
+  return Object.assign(prisma, {
+    $transaction: (callback: (tx: T) => Promise<unknown>) => callback(prisma),
+  });
+}
+
 describe('FinanceSavingsGoalService', () => {
   it('creates and edits an owned goal while preserving server projections', async () => {
-    const prisma = {
+    const prisma = withTransaction({
       financeSavingsGoal: {
         create: jest.fn().mockResolvedValue({ id: 'goal-1' }),
         findFirst: jest.fn().mockResolvedValue({
@@ -15,7 +28,7 @@ describe('FinanceSavingsGoalService', () => {
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
-    };
+    });
     const reads = { goal: jest.fn().mockResolvedValue({ id: 'goal-1' }) };
     const service = new FinanceSavingsGoalService(
       prisma as never,
@@ -34,7 +47,7 @@ describe('FinanceSavingsGoalService', () => {
 
   it('requires allocations to be released before archive', async () => {
     const service = new FinanceSavingsGoalService(
-      {
+      withTransaction({
         financeSavingsGoal: {
           findFirst: jest.fn().mockResolvedValue({
             linkedAllocated: new Prisma.Decimal(1),
@@ -42,7 +55,7 @@ describe('FinanceSavingsGoalService', () => {
             version: 1,
           }),
         },
-      } as never,
+      }) as never,
       {} as never,
     );
     await expect(service.archive('profile-1', 'goal-1')).rejects.toBeInstanceOf(
@@ -57,7 +70,7 @@ describe('FinanceSavingsGoalService', () => {
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 0 });
     const service = new FinanceSavingsGoalService(
-      {
+      withTransaction({
         financeSavingsGoal: {
           findFirst: jest.fn().mockResolvedValue({
             linkedAllocated: new Prisma.Decimal(0),
@@ -67,7 +80,7 @@ describe('FinanceSavingsGoalService', () => {
           }),
           updateMany,
         },
-      } as never,
+      }) as never,
       reads as never,
     );
 
@@ -89,7 +102,7 @@ describe('FinanceSavingsGoalService', () => {
   it('does not complete a goal that was concurrently archived', async () => {
     const updateMany = jest.fn().mockResolvedValue({ count: 0 });
     const service = new FinanceSavingsGoalService(
-      {
+      withTransaction({
         financeSavingsGoal: {
           findFirst: jest.fn().mockResolvedValue({
             status: 'ACTIVE',
@@ -97,7 +110,7 @@ describe('FinanceSavingsGoalService', () => {
           }),
           updateMany,
         },
-      } as never,
+      }) as never,
       {} as never,
     );
 

@@ -22,6 +22,8 @@ import {
 } from "@consumer-finance/web/components/ui";
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeSavingsCopy } from "@consumer-finance/web/components/i18n/savings";
+import { financeTransactionsCopy } from "@consumer-finance/web/components/i18n/transactions";
+import { isFinanceImportInProgress } from "@consumer-finance/web/lib/api/finance-import-error";
 import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import { consumerFinanceSavingsGoalsApi } from "@consumer-finance/web/lib/api/consumer-finance-savings-goals-api";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
@@ -115,7 +117,8 @@ export function FinanceSavings({
       setEditing(null);
       pushToast(t.saved, "success");
     },
-    onError: () => pushToast(t.saveError, "error"),
+    onError: (error) => pushToast(isFinanceImportInProgress(error)
+      ? financeTransactionsCopy(locale).regularPaymentImportInProgress : t.saveError, "error"),
   });
   const movement = useMutation({
     mutationFn: ({
@@ -313,7 +316,8 @@ export function FinanceSavings({
       ) : null}
       {statusMutation.isError ? (
         <p role="alert" className="text-sm text-rose-300">
-          {t.actionError}
+          {isFinanceImportInProgress(statusMutation.error)
+            ? financeTransactionsCopy(locale).regularPaymentImportInProgress : t.actionError}
         </p>
       ) : null}
     </div>
