@@ -59,10 +59,11 @@ it.each(["bot", "write"] as const)("offers one full-width bot preview where a %s
 });
 it("sends the selected post with the placement link to the bot", async () => {
   flows.send.mockResolvedValue({ status: "SENT" });
-  const post = { ...written("Join {{invite_link}}"), buttonRows: [[{ text: "Join", url: "{{invite_link}}", style: "default" as const }]] };
+  const post = { ...written("Join {{invite_link}}"), openLink: { link: "{{invite_link}}" }, buttonRows: [[{ text: "Join", url: "{{invite_link}}", style: "default" as const }]] };
   renderWithI18n(<Step items={[{ ...placement("c1", null, { inviteLinkUrl: "https://t.me/+client" }), managedPostDraft: post }]} />);
   fireEvent.click(screen.getByRole("button", { name: "Send to bot" }));
   await waitFor(() => expect(flows.send).toHaveBeenCalledWith(expect.objectContaining({ text: "Join https://t.me/+client", buttonRows: [[expect.objectContaining({ url: "https://t.me/+client" })]] })));
+  expect(JSON.stringify(flows.send.mock.calls.at(-1)?.[0])).not.toContain("openLink");
 });
 it("warns when a long media caption may appear differently in the bot", () => {
   const post = { ...written("a".repeat(1025)), imageUrls: ["https://cdn.test/photo.jpg"] };

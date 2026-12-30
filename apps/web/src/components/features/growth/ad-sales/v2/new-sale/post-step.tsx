@@ -46,11 +46,12 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
     const typed = draft && openPostLink(draft)?.typed?.trim();
     const preview = draft && typed && isPostLink(typed) ? withAllPostLinks(draft, linkAddress(typed)) : draft;
     const mayDiffer = preview && (preview.mediaItems?.length || preview.imageUrls.length) && telegramPreviewPlainText(preview.text).length > 1024;
+    const botDraft = preview && { ...renderAdSaleBotPreview(preview, items[0]?.inviteLinkUrl), openLink: undefined };
     return <PostChoice preview={preview ?? undefined} key={owner} owner={owner} bot={bot} sources={leads ? LEAD_SOURCES : SOURCES} value={value} channel={channel ?? {}} workspaceId={workspaceId}
       onChange={update => { onEdit(); change(current => linkedPost(update(current), client)); }}
       underPreview={preview && hasPost(preview) && <div className="pt-3">
         {mayDiffer ? <p className="mb-2 text-sm text-amber-600">{t("newSale.previewPremiumCaption")}</p> : null}
-        {bot.connected ? <SendPostButton connected draft={renderAdSaleBotPreview(preview, items[0]?.inviteLinkUrl)} />
+        {bot.connected && botDraft ? <SendPostButton connected draft={botDraft} />
           : bot.connected === false && value.source !== "bot" ? <BotConnectionHint username={bot.username} /> : null}
       </div>}
       hints={leads ? { creative: t("newSale.postCreativeHint") } : undefined}
