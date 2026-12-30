@@ -12,11 +12,12 @@ import type {
   FinanceImportRates,
   FinanceImportTransactionRates,
 } from '@consumer-finance/api/portability/finance-import-rates';
+import { normalizeFinanceMerchant } from '@consumer-finance/api/ledger/finance-merchant-mapping';
 import { pruneFinanceRollbackSnapshots } from '@consumer-finance/api/portability/finance-portability-history';
 import { writeFinanceAssetImport } from '@consumer-finance/api/portability/finance-import-asset-writer';
 import { writeFinanceObligationImport } from '@consumer-finance/api/portability/finance-import-obligation-writer';
 import { clearFinanceDataForReplacement } from '@consumer-finance/api/portability/finance-import-replace';
-import { preservedFinanceCategoryIds, type FinanceCategoryPreferences } from '@consumer-finance/api/portability/finance-import-category-preferences';
+import { importFinanceCategoryPreferences, preservedFinanceCategoryIds, type FinanceCategoryPreferences } from '@consumer-finance/api/portability/finance-import-category-preferences';
 import {
   type FinanceSettlementCommandProof,
   financeSettlementValuations,
@@ -242,7 +243,7 @@ export async function writeFinanceImport(input: {
         defaultIncomeCategoryId: restoredCategoryPreferences.defaultIncomeCategoryId,
       },
     });
-  }
+  } else await importFinanceCategoryPreferences(tx, profileId, document, categoryIds);
   counts.categories = createdCategories.count;
   if (existingCategoryIds.size)
     warnings.push(
@@ -299,7 +300,8 @@ export async function writeFinanceImport(input: {
         occurredAt: new Date(row.occurredAt),
         description: row.description?.trim() || null,
         merchantDisplay: row.merchantDisplay?.trim() || null,
-        source: 'MINI_APP' as const,
+        merchantNormalized: normalizeFinanceMerchant(row.merchantDisplay || row.description || '') || null,
+        source: row.source ?? ('MINI_APP' as const),
         necessity:
           row.type === 'EXPENSE' && purpose === 'ORDINARY'
             ? (row.necessity ?? category?.necessity ?? 'UNSPECIFIED')

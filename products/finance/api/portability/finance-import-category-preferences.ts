@@ -1,6 +1,12 @@
 import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { ConsumerFinanceImportDocument } from '@telegram-system/shared';
+import { normalizeFinanceMerchant } from '@consumer-finance/api/ledger/finance-merchant-mapping';
+import {
+  type AnyRow,
+  fail,
+  text,
+} from '@consumer-finance/api/portability/finance-import-validation';
 
 export type FinanceCategoryPreferences = {
   defaultExpenseCategoryId: string | null;
@@ -49,6 +55,8 @@ export async function preservedFinanceCategoryIds(
   document: ConsumerFinanceImportDocument,
   saved?: FinanceCategoryPreferences,
 ): Promise<Map<string, string>> {
+  // Such a file says itself which preferences the profile gets.
+  if (!saved && carriesFinanceCategoryPreferences(document)) return new Map();
   const profile = saved ?? await readFinanceCategoryPreferences(tx, profileId);
   const ids = new Set([
     ...profile.mappings.map((row) => row.categoryId),
@@ -79,7 +87,11 @@ export async function preservedFinanceCategoryIds(
     const previous = saved
       ? incoming.get(id) ?? current.get(id)
       : current.get(id) ?? incoming.get(id);
-    if (!previous) return reject();
+    if (!previous) {
+      // The category was lost earlier, so there is nothing left to keep.
+      await forgetFinanceCategory(tx, profileId, id);
+      continue;
+    }
     if (id === profile.defaultExpenseCategoryId && previous.type !== 'EXPENSE') return reject();
     if (id === profile.defaultIncomeCategoryId && previous.type !== 'INCOME') return reject();
     const direct = incoming.get(id);
@@ -100,4 +112,88 @@ export async function preservedFinanceCategoryIds(
     resolved.set(matches[0].id, id);
   }
   return resolved;
+}
+
+async function forgetFinanceCategory(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+  categoryId: string,
+) {
+  await tx.financeMerchantMapping.deleteMany({ where: { profileId, categoryId } });
+  await tx.financeProfile.updateMany({
+    where: { id: profileId, defaultExpenseCategoryId: categoryId },
+    data: { defaultExpenseCategoryId: null },
+  });
+  await tx.financeProfile.updateMany({
+    where: { id: profileId, defaultIncomeCategoryId: categoryId },
+    data: { defaultIncomeCategoryId: null },
+  });
+}
+
+/** Files made before these fields existed, or written by hand, say nothing about preferences. */
+export function carriesFinanceCategoryPreferences(document: ConsumerFinanceImportDocument) {
+  return (document.data.categories ?? []).some(
+    (row) => row.merchants !== undefined || row.isDefault !== undefined,
+  );
+}
+
+export function validateFinanceImportCategoryPreferences(rows: AnyRow[]) {
+  const merchants = new Set<string>();
+  const defaults = new Set<unknown>();
+  rows.forEach((row, index) => {
+    const path = `data.categories[${index}]`;
+    if (row.merchants !== undefined) {
+      if (!Array.isArray(row.merchants)) fail(`${path}.merchants`, 'Expected an array');
+      row.merchants.forEach((merchant: unknown, position: number) => {
+        const merchantPath = `${path}.merchants[${position}]`;
+        text(merchant, merchantPath, { max: 120 });
+        const normalized = normalizeFinanceMerchant(String(merchant));
+        if (merchants.has(normalized)) fail(merchantPath, 'A seller can belong to one category only');
+        merchants.add(normalized);
+      });
+    }
+    if (row.isDefault === undefined) return;
+    if (typeof row.isDefault !== 'boolean') fail(`${path}.isDefault`, 'Expected true or false');
+    if (!row.isDefault) return;
+    if (row.archivedAt != null) fail(`${path}.isDefault`, 'An archived category cannot be the default');
+    if (defaults.has(row.type)) fail(`${path}.isDefault`, 'Only one default category is allowed for each type');
+    defaults.add(row.type);
+  });
+}
+
+/** Replacing takes the preferences of the file; adding fills in only what the profile has not chosen. */
+export async function importFinanceCategoryPreferences(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+  document: ConsumerFinanceImportDocument,
+  categoryIds: ReadonlyMap<string, string>,
+) {
+  if (!carriesFinanceCategoryPreferences(document)) return;
+  const rows = document.data.categories ?? [];
+  if (document.mode === 'REPLACE') await tx.financeMerchantMapping.deleteMany({ where: { profileId } });
+  await tx.financeMerchantMapping.createMany({
+    data: rows.flatMap((row) =>
+      (row.merchants ?? []).map((merchant) => ({
+        profileId,
+        merchantNormalized: normalizeFinanceMerchant(merchant),
+        categoryId: categoryIds.get(row.ref)!,
+      })),
+    ),
+    skipDuplicates: true,
+  });
+  const current = document.mode === 'ADD' ? await tx.financeProfile.findUniqueOrThrow({
+    where: { id: profileId },
+    select: { defaultExpenseCategoryId: true, defaultIncomeCategoryId: true },
+  }) : null;
+  const chosen = (type: 'EXPENSE' | 'INCOME') => {
+    const row = rows.find((item) => item.isDefault && item.type === type);
+    return row ? categoryIds.get(row.ref)! : null;
+  };
+  await tx.financeProfile.update({
+    where: { id: profileId },
+    data: {
+      defaultExpenseCategoryId: current?.defaultExpenseCategoryId ?? chosen('EXPENSE'),
+      defaultIncomeCategoryId: current?.defaultIncomeCategoryId ?? chosen('INCOME'),
+    },
+  });
 }

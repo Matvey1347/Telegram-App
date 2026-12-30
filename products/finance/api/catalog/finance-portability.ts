@@ -46,6 +46,7 @@ export async function financeDataSnapshot(
     debts,
     regularPayments,
     debtGrowths,
+    merchantMappings,
   ] = await Promise.all([
     prisma.financeProfile.findUniqueOrThrow({
       where: { id: profileId },
@@ -54,6 +55,8 @@ export async function financeDataSnapshot(
         timezone: true,
         locale: true,
         displayName: true,
+        defaultExpenseCategoryId: true,
+        defaultIncomeCategoryId: true,
       },
     }),
     prisma.financeAccount.findMany({ where: { profileId } }),
@@ -90,6 +93,11 @@ export async function financeDataSnapshot(
     prisma.financeDebt.findMany({ where: { profileId } }),
     prisma.financeRecurringPayment.findMany({ where: { profileId }, include: { revisions: { orderBy: { version: 'asc' } } } }),
     prisma.financeDebtGrowth.findMany({ where: { profileId } }),
+    prisma.financeMerchantMapping.findMany({
+      where: { profileId },
+      select: { merchantNormalized: true, categoryId: true },
+      orderBy: { merchantNormalized: 'asc' },
+    }),
   ]);
 
   const debtIds = new Set(debts.map(({ id }) => id));
@@ -126,6 +134,15 @@ export async function financeDataSnapshot(
         necessity: row.necessity,
         key: row.key,
         archivedAt: iso(row.archivedAt),
+        merchants: merchantMappings
+          .filter((mapping) => mapping.categoryId === row.id)
+          .map((mapping) => mapping.merchantNormalized),
+        isDefault:
+          !row.archivedAt &&
+          row.id ===
+            (row.type === 'EXPENSE'
+              ? profile.defaultExpenseCategoryId
+              : profile.defaultIncomeCategoryId),
       })),
       transactions: transactions.map((row) => ({
         ref: row.id,
@@ -154,6 +171,7 @@ export async function financeDataSnapshot(
         occurredAt: row.occurredAt.toISOString(),
         description: row.description,
         merchantDisplay: row.merchantDisplay,
+        source: row.source,
         ...(row.refundOfId && row.refundParticipant && row.refundAmountInExpenseCurrency ? {
           refund: {
             expenseRef: row.refundOfId,

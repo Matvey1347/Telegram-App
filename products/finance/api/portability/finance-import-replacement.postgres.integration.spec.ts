@@ -85,6 +85,10 @@ const day = new Date('2026-01-10T12:00:00.000Z');
     controller.startImport(
       request, { buffer, originalname: 'backup.json' } as Express.Multer.File, 'REPLACE', `${randomUUID()}:${hash}`,
     );
+    return finished();
+  }
+
+  async function finished() {
     for (;;) {
       const run = controller.currentImport(request).run!;
       if (run.state !== 'RUNNING') return run;
@@ -138,5 +142,68 @@ const day = new Date('2026-01-10T12:00:00.000Z');
     const run = await replace(backup);
     expect(run).toMatchObject({ state: 'FAILED', error: { code: 'FINANCE_ROLLBACK_SNAPSHOT_NOT_RESTORABLE' } });
     expect(await db.financeSavingsMovement.count({ where: { profileId } })).toBe(1);
+  });
+
+  async function wipe() {
+    await db.financeSavingsMovement.deleteMany({ where: { profileId } });
+    await db.financeSavingsGoal.deleteMany({ where: { profileId } });
+    await db.financeInvestment.deleteMany({ where: { profileId } });
+    await db.financeTransaction.deleteMany({ where: { profileId } });
+    await db.financeMerchantMapping.deleteMany({ where: { profileId } });
+    await db.financeCategory.deleteMany({ where: { profileId } });
+    await db.financeAccount.deleteMany({ where: { profileId } });
+    await db.financeProfile.update({ where: { id: profileId }, data: { defaultExpenseCategoryId: null, defaultIncomeCategoryId: null } });
+  }
+
+  it('carries sellers, default categories and the origin of operations in the file', async () => {
+    await movement('ALLOCATE', 20);
+    await db.financeTransaction.create({ data: {
+      profileId, accountId, type: 'EXPENSE', amount: 5, economicAmount: 5, currency: 'USD', amountInDefaultCurrency: 5,
+      exchangeRateToDefault: 1, occurredAt: day, source: 'RECEIPT', merchantDisplay: 'Big  Shop', merchantNormalized: 'big shop',
+    } });
+    const original = await snapshot();
+    const backup = await exportFinanceData(db as never, profileId);
+    await wipe();
+    expect(await replace(backup)).toMatchObject({ state: 'SUCCEEDED' });
+    expect(await snapshot()).toEqual(original);
+    expect(await db.financeTransaction.findFirst({ where: { profileId } })).toMatchObject({ source: 'RECEIPT', merchantNormalized: 'big shop' });
+  });
+
+  it('returns to the preferences of the backup and rolls back to the newer ones', async () => {
+    await movement('ALLOCATE', 20);
+    const backup = await exportFinanceData(db as never, profileId);
+    const original = await snapshot();
+    const later = await db.financeCategory.create({ data: { profileId, name: 'Later', type: 'EXPENSE' } });
+    await db.financeMerchantMapping.updateMany({ where: { profileId }, data: { categoryId: later.id } });
+    await db.financeProfile.update({ where: { id: profileId }, data: { defaultExpenseCategoryId: later.id } });
+    const run = await replace(backup);
+    expect(run).toMatchObject({ state: 'SUCCEEDED' });
+    expect(await snapshot()).toEqual(original);
+    await controller.rollback(request, run.result!.importId, 'ROLLBACK FINANCE IMPORT');
+    expect(await snapshot()).toMatchObject({ defaults: ['Later', 'Salary'], mappings: [['shop', 'Later']] });
+  });
+
+  it('adds preferences from a file without changing the ones already chosen', async () => {
+    const backup = await exportFinanceData(db as never, profileId);
+    backup.data.categories = backup.data.categories!.map((row) =>
+      row.name === 'Food' ? { ...row, name: 'Imported', merchants: ['shop', 'New Seller'] } : row,
+    );
+    await db.financeProfile.update({ where: { id: profileId }, data: { defaultIncomeCategoryId: null } });
+    controller.startImport(request, { buffer: Buffer.from(JSON.stringify(backup)), originalname: 'backup.json' } as Express.Multer.File, 'ADD');
+    expect(await finished()).toMatchObject({ state: 'SUCCEEDED' });
+    const { defaults, mappings } = await snapshot();
+    expect(defaults).toEqual(['Food', 'Salary']);
+    expect(mappings.sort()).toEqual([['new seller', 'Imported'], ['shop', 'Food']]);
+  });
+
+  it('replaces data whose preferences already point at a deleted category', async () => {
+    const backup = await exportFinanceData(db as never, profileId);
+    backup.data.categories = backup.data.categories!
+      .filter((row) => row.name !== 'Food')
+      .map(({ merchants: _merchants, isDefault: _isDefault, ...row }) => row);
+    await db.financeCategory.deleteMany({ where: { profileId, name: 'Food' } });
+    expect(await replace(backup)).toMatchObject({ state: 'SUCCEEDED' });
+    expect(await snapshot()).toMatchObject({ defaults: [undefined, 'Salary'], mappings: [] });
+    expect(await db.financeProfile.findUnique({ where: { id: profileId } })).toMatchObject({ defaultExpenseCategoryId: null });
   });
 });

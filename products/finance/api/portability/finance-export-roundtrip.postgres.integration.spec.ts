@@ -178,7 +178,7 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
         const exported = await exportFinanceData(db as never, profile.id);
         if (duplicateCurrent) exported.data.categories = exported.data.categories?.filter((row) => row.ref !== duplicateCurrent.id);
         if (caseName !== 'exact' && caseName !== 'broken') {
-          exported.data.categories = exported.data.categories?.map((row, index) => ({
+          exported.data.categories = exported.data.categories?.map(({ merchants: _merchants, isDefault: _isDefault, ...row }, index) => ({
             ...row, ref: `legacy-category-${index}`,
           }));
         }
