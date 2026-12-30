@@ -8,6 +8,7 @@ import ruCommon from "@/i18n/locales/ru/common";
 import { PublicationSchedulesModal } from "../publication-schedules-modal";
 
 const appearance = vi.hoisted(() => ({ design: "v2" }));
+const fixture = vi.hoisted(() => ({ name: "План" }));
 vi.mock("@/providers/appearance-provider", async (original) => ({
   ...(await original<typeof import("@/providers/appearance-provider")>()),
   useAppearance: () => ({ appearance }),
@@ -18,7 +19,7 @@ vi.mock("@/components/icons/icon-picker", () => ({ IconPicker: ({ buttonLabel }:
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
   telegramPublicationSchedulesApi: { list: async () => [{
-    id: "p", name: "План", iconId: null, iconPresentation: null, timezone: "Europe/Kyiv", isDefault: true, assignedChannelsCount: 9, assignedChannelIds: [],
+    id: "p", name: fixture.name, iconId: null, iconPresentation: null, timezone: "Europe/Kyiv", isDefault: true, assignedChannelsCount: 9, assignedChannelIds: [],
     createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
     slots: [{ id: "a", title: "Утро", kind: "CONTENT", time: "09:10", position: 0, isActive: true }, { id: "b", title: "День", kind: "AD", time: "14:10", position: 1, isActive: true }],
   }] },
@@ -28,8 +29,18 @@ const show = (extra?: ReactNode) => render(<QueryClientProvider client={new Quer
   <I18nProvider initialLocale="ru" preloadedCatalogs={{ common: ruCommon }}><PublicationSchedulesModal onClose={vi.fn()}/>{extra}</I18nProvider></QueryClientProvider>);
 const latin = (node: HTMLElement) => node.textContent!.replaceAll("Europe/Kyiv", "").match(/[A-Za-z]{2,}/g);
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => { localStorage.clear(); fixture.name = "План"; });
 afterEach(() => { appearance.design = "v2"; });
+
+it("keeps schedule actions in a shrinkable mobile grid for a long name", async () => {
+  fixture.name = "ZZ-9934-20261229 Проверка длинного названия расписания";
+  show();
+  const name = await screen.findByText(fixture.name);
+  const card = name.closest(".space-y-3")!;
+  expect(card.parentElement).toHaveClass("grid-cols-1");
+  expect(screen.getByRole("button", { name: `Изменить: ${fixture.name}` })).toBeVisible();
+  expect(screen.getByRole("button", { name: `Удалить: ${fixture.name}` })).toBeVisible();
+});
 
 it("speaks the interface language in the list and the editor, with creation in the header", async () => {
   show();
