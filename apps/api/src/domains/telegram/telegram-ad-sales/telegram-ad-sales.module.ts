@@ -1,4 +1,5 @@
 import { forwardRef, Module } from '@nestjs/common';
+import { SaleAccountVisibilityInterceptor } from './sale-account-visibility.interceptor';
 import { ApplicationLogsModule } from '../../operations/application-logs/application-logs.module';
 import { FinanceCategoriesModule } from '../../finance/finance-categories/finance-categories.module';
 import { TelegramChannelsModule } from '../telegram-channels/telegram-channels.module';
@@ -87,6 +88,7 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
     TelegramAdSaleJobsController,
   ],
   providers: [
+    SaleAccountVisibilityInterceptor,
     TelegramAdCampaignTrackingService,
     TelegramAdSalesHttpAuthorizationService,
     TelegramAdSalesService,

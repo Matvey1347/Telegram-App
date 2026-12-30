@@ -132,3 +132,15 @@ it("leaves the classic deal card as it was", () => {
   expect(screen.getByRole("dialog")).toHaveTextContent("Ann");
   expect(screen.queryByText(/expected account|money will come/i)).toBeNull();
 });
+
+it.each([
+  ["unpaid", {}],
+  ["paid", { payments: [{ id: "pay", amount: "400", currency: "UAH", paidAt: "2030-02-01T10:00:00.000Z", status: "ACTIVE", allocations: [] }], totalPaidAmount: "400", outstandingAmount: "0" }],
+])("opens and saves a %s deal when account fields are absent", async (_kind, patch) => {
+  auth.access = { isOwner: false, permissionKeys: ["adSales.sales.view", "adSales.sales.editAny"] };
+  const sale = unpaid(null, patch) as TelegramAdSale & { expectedAccountId?: string | null };
+  delete sale.expectedAccountId;
+  const { sent } = open(sale, { known: [] });
+  await changeOrigin();
+  expect(await sent()).toEqual({ origin: "REPEAT" });
+});

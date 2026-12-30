@@ -153,7 +153,7 @@ export type TelegramAdSaleEditWorkflowPlacement = AdFormatChoice & {
 
 export type TelegramAdSaleEditWorkflowPayment = {
   id: string;
-  accountId: string;
+  accountId?: string;
   amount: number;
   currency: string;
   paidAt: string;
