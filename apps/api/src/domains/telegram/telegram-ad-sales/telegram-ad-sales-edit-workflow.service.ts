@@ -91,7 +91,11 @@ export class TelegramAdSalesEditWorkflowService {
     await this.sales.assertActiveAccounts(
       userId,
       // The account the update will use: the one in the draft, else the stored one.
-      dto.payments.map((payment) => payment.accountId ?? originalPayments.get(payment.id)!.accountId),
+      dto.payments.map((payment) => {
+        const accountId = payment.accountId ?? originalPayments.get(payment.id)?.accountId;
+        if (!accountId) throw new ConflictException('Payment account unavailable');
+        return accountId;
+      }),
     );
     await this.sales.assertDealEditCanMoveRemoval(userId, saleId, dto.placements);
     return currentSale;
