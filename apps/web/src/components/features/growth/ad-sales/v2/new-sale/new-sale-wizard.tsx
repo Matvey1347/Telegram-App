@@ -101,8 +101,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   // What was sent, or may have been, stays as it is: a repeat has to be the same sale.
   const draftKey = sale.currentDraft.checkoutKey;
   const sentContact = attempt.sentContact(draftIds, draftKey, workspaceId), locked = sending || sentContact !== undefined;
-  const search = useClientSearch({ sale, onSearch: props.onSearchAdvertisers, originTouchedRef, enabled: open && !sale.pendingDrafts.length, initial: props.initialAdvertiser,
-    frozen: sending || sentContact === sale.advertiserContact, skipSearch: sale.leads });
+  const search = useClientSearch({ sale, onSearch: query => sale.leads ? telegramAdSalesApi.listLeadRotation(query) : props.onSearchAdvertisers(query), originTouchedRef, enabled: open && !sale.pendingDrafts.length, initial: props.initialAdvertiser,
+    frozen: sending || sentContact === sale.advertiserContact, workspaceId: workspaceId ?? selectedWorkspace() });
   const suggests = open && !sale.externalSale && !sale.pendingDrafts.length;
   const clientChannels = useQuery({
     queryKey: [...clientChannelsKey(sale.selectedAdvertiserId ?? ""), false],
@@ -114,7 +114,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   // A link picked after the price step cannot change the amount already reviewed.
   const clientChoice = !sale.clientLink?.fromPost && sale.clientLink?.advertiserId === sale.selectedAdvertiserId ? sale.clientLink : null;
   const chosenIds = clientChoice ? (sale.placements.length ? sale.placements.map(placement => placementLinkId(clientChoice, sale.selectedAdvertiserId, placement.key, sale.placements.length)) : [clientChoice.linkId]).filter(Boolean) : [];
-  const chosenChannelIds = [...new Set(chosenIds.map(id => channelRows?.find(channel => channel.links.some(link => link.id === id))?.id ?? ""))];
+  const chosenChannelIds = [...new Set([...(clientChoice?.channelId ? [clientChoice.channelId] : []), ...chosenIds.map(id => channelRows?.find(channel => channel.links.some(link => link.id === id))?.id ?? "")])];
   const clientLead = useClientLeadPrice(sale.selectedAdvertiserId ?? "", suggests && sale.leads);
   const clientLinks = useSaleLinks(suggests && sale.leads ? sale.selectedAdvertiserId ?? "" : "");
   // An API without the client's price answers with an error: the client then has none.

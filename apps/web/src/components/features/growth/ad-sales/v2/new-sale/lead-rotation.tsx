@@ -5,9 +5,10 @@ import type { TelegramLeadRotationChannel, TelegramLeadRotationClient } from "@t
 import { StepAvatar } from "@/components/ui/v2/step-parts";
 import { useI18n } from "@/providers/i18n-provider";
 
-export function LeadRotationList({ clients, selectedId, choose, timezone }: {
+export function LeadRotationList({ clients, selectedId, selectedChannelId, choose, timezone }: {
   clients: TelegramLeadRotationClient[];
   selectedId: string | null;
+  selectedChannelId?: string;
   timezone?: string;
   choose: (client: TelegramLeadRotationClient, channel?: TelegramLeadRotationChannel) => void;
 }) {
@@ -31,12 +32,12 @@ export function LeadRotationList({ clients, selectedId, choose, timezone }: {
       const open = expanded.has(client.id), channels = open ? client.channels : client.channels.slice(0, 3);
       const missing = [!client.leadConfiguration.hasChannel && t("newSale.rotation.noChannel"), !client.leadConfiguration.hasPrice && t("newSale.rotation.noPrice")].filter(Boolean).join(" · ");
       return <article key={client.id} className="min-w-0 rounded-xl border border-neutral-200 p-3">
-        <button type="button" className="flex min-h-11 w-full min-w-0 items-center gap-2 text-left font-semibold" onClick={() => choose(client)} aria-pressed={selectedId === client.id}>
+        <button type="button" className="flex min-h-11 w-full min-w-0 items-center gap-2 text-left font-semibold aria-pressed:text-emerald-700" onClick={() => choose(client)} aria-pressed={selectedId === client.id}>
           <StepAvatar name={client.displayName} url={client.photoUrl} /><span className="min-w-0 break-words">{client.displayName}</span>
         </button>
         {missing && <p className="pb-2 pl-11 text-[13px] text-neutral-500">{t("newSale.rotation.unconfigured")} · {missing}</p>}
-        {channels.map(channel => <button key={channel.id} type="button" onClick={() => choose(client, channel)}
-          className="flex min-h-14 w-full min-w-0 items-center gap-2 border-t border-neutral-100 py-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
+        {channels.map(channel => <button key={channel.id} type="button" onClick={() => choose(client, channel)} aria-pressed={selectedId === client.id && selectedChannelId === channel.id}
+          className="flex min-h-14 w-full min-w-0 items-center gap-2 border-t border-neutral-100 py-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700 aria-pressed:bg-emerald-50 aria-pressed:text-emerald-800">
           <StepAvatar channel name={channel.title} url={channel.photoUrl} />
           <span className="min-w-0 flex-1"><span className="block break-words text-[15px] font-medium">{channel.title}</span>
             <span className={`block text-[13px] ${!channel.plannedAt && !channel.lastUsedAt ? "font-semibold text-emerald-700" : "text-neutral-500"}`}>{status(channel)}</span></span>

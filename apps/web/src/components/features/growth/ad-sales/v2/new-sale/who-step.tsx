@@ -49,12 +49,18 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit, work
     enabled: leads, staleTime: 30_000,
   });
   const chooseRotation = (client: TelegramLeadRotationClient, channel?: TelegramLeadRotationChannel) => {
+    if (!channel && client.id === selectedAdvertiserId) return;
+    if (channel && client.id === selectedAdvertiserId && (sale.clientLink?.channelId === channel.id || channel.link && sale.clientLink?.linkId === channel.link.id)) return;
     onEdit(); search.pick(client);
-    sale.setClientLink(channel?.link ? { advertiserId: client.id, linkId: channel.link.id, label: channel.title, own: {}, urls: { [channel.link.id]: channel.link.url } } : null);
+    sale.setClientLink(channel ? { advertiserId: client.id, channelId: channel.id, linkId: channel.link?.id ?? "", label: channel.title, own: {}, ...(channel.link ? { urls: { [channel.link.id]: channel.link.url } } : {}) } : null);
   };
   const known = selectedAdvertiser?.id === selectedAdvertiserId ? selectedAdvertiser : null;
+  const rotationClients = rotation.data && known && "channels" in known && !rotation.data.some(client => client.id === known.id)
+    ? [known, ...rotation.data] : rotation.data;
+  const selectedChannelId = sale.clientLink?.advertiserId === selectedAdvertiserId
+    ? sale.clientLink?.channelId ?? rotationClients?.flatMap(client => client.channels).find(channel => channel.link?.id === sale.clientLink?.linkId)?.id : undefined;
   const buyers = recentBuyers(recent.data?.items ?? []);
-  const clients = search.searching ? dedupeAdvertisersByTelegramIdentity(search.found).slice(0, 6)
+  const clients = search.searching ? dedupeAdvertisersByTelegramIdentity(search.found as TelegramAdvertiser[]).slice(0, 6)
     : known && !buyers.some(client => client.id === known.id) ? [known, ...buyers.slice(0, 5)] : buyers;
 
   const typed = contact.trim(), problem = typed ? saleProblem(sale, "who") : null, username = canonicalTelegramUsername(typed);
@@ -105,7 +111,7 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit, work
     </div>}
     {leads && (rotationWaiting || rotation.isPending) && <StepHint>{t("common.loading")}</StepHint>}
     {leads && !rotationWaiting && rotation.isError && <StepHint>{t("newSale.rotation.error")}</StepHint>}
-    {leads && !rotationWaiting && rotation.data && (rotation.data.length ? <LeadRotationList timezone={timezone} clients={rotation.data} selectedId={selectedAdvertiserId} choose={chooseRotation} /> : <StepHint>{t("newSale.rotation.empty")}</StepHint>)}
+    {leads && !rotationWaiting && rotationClients && (rotationClients.length ? <LeadRotationList timezone={timezone} clients={rotationClients} selectedId={selectedAdvertiserId} selectedChannelId={selectedChannelId} choose={chooseRotation} /> : <StepHint>{t("newSale.rotation.empty")}</StepHint>)}
     {!leads && (search.loading || (!search.searching && recent.isPending)) && <StepHint>{t("common.loading")}</StepHint>}
     {!leads && clients.length > 0 && <div className="mt-3"><StepGroup title={t(search.searching ? "newSale.similar" : "newSale.recent")}>
       {clients.map(client => <StepRow key={client.id} avatar={<StepAvatar name={client.displayName} url={client.photoUrl} />}

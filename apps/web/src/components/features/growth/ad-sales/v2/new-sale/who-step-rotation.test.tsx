@@ -21,5 +21,19 @@ it("selects the client and the advertised link together", async () => {
   </QueryClientProvider>);
   fireEvent.click(await screen.findByRole("button", { name: /City/ }));
   expect(pick).toHaveBeenCalledWith(client);
-  expect(setClientLink).toHaveBeenCalledWith({ advertiserId: "buyer", linkId: "link", label: "City", own: {}, urls: { link: "https://t.me/city" } });
+  expect(setClientLink).toHaveBeenCalledWith({ advertiserId: "buyer", channelId: "channel", linkId: "link", label: "City", own: {}, urls: { link: "https://t.me/city" } });
+});
+
+it("retains a channel without a link so its price can be applied", async () => {
+  const channel = { id: "channel-without-link", title: "No link", photoUrl: null, link: null, lastUsedAt: null, plannedAt: null };
+  const client = { id: "buyer", displayName: "Alice", telegramUsername: "alice", photoUrl: null, totalSalesCount: 0, leadConfiguration: { hasChannel: true, hasPrice: true }, channels: [channel] };
+  data.list.mockResolvedValue([client]);
+  const pick = vi.fn(), setClientLink = vi.fn();
+  const sale = { leads: true, externalSale: false, advertiserContact: "", selectedAdvertiserId: null, selectedAdvertiser: null, assignedMemberId: "", sellerChosen: false, setClientLink } as unknown as NewSale;
+  const search = { query: "", searching: false, loading: false, settled: false, failed: false, found: [], pick, type: vi.fn(), settle: vi.fn() };
+  renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <WhoStep sale={sale} search={search} workspaceId="workspace" originTouchedRef={{ current: false }} onSeller={vi.fn()} onEdit={vi.fn()} />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: /No link/ }));
+  expect(setClientLink).toHaveBeenCalledWith({ advertiserId: "buyer", channelId: "channel-without-link", linkId: "", label: "No link", own: {} });
 });
