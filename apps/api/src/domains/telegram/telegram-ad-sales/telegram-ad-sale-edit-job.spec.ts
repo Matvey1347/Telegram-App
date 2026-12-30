@@ -236,6 +236,13 @@ describe('TelegramAdSaleEditJob', () => {
     },
   );
 
+  it('does not repeat a saved payment edit when its account was hidden', async () => {
+    const { run, calls } = setup({ payments: [paymentEdit({ accountId: undefined, amount: 9 })] });
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(calls).toEqual(['payment']);
+  });
+
   it('ends at once when only the end of the last step was lost', async () => {
     const { run, calls } = setup({
       placements: [placementEdit({ manualPriceReason: 'x' })],

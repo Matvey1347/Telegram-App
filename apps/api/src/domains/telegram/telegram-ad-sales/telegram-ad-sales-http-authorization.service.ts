@@ -53,8 +53,7 @@ export class TelegramAdSalesHttpAuthorizationService {
     return workspaceId;
   }
 
-  /** A member names only an account they may see in Finance. The account the deal already has is in the
-   * deal's own answer, so sending it back unchanged needs nothing more. */
+  /** A changed account must be visible in Finance; an unchanged account remains valid. */
   async requireExpectedAccount(
     userId: string,
     accountId: string | null | undefined,
