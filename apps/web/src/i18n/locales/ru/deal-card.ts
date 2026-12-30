@@ -86,6 +86,7 @@ const dealCard = {
   "dealCard.pay.after": "После оплаты останется {amount}.",
   "dealCard.pay.afterPaid": "После этого сделка оплачена полностью.",
   "dealCard.more.title": "Ещё действия",
+  "dealCard.more.edit": "Изменить сделку",
   "dealCard.more.all": "Дата, время или формат для всех",
   "dealCard.more.confirm": "Подтверждение в бот",
   "dealCard.more.confirmHint": "сделка придёт вам в Telegram",

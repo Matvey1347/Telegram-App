@@ -1,11 +1,12 @@
 "use client";
 
-import { X } from "lucide-react";
+import { CalendarClock, FileText, MapPin, UserRound, Wallet, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { ExitDialog } from "@/components/ui/v2/exit-dialog";
 import { ModalContent } from "@/components/ui/v2/modal";
 import { Button } from "@/components/ui/v2/primitives";
+import { StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
 import type { AdSaleApplyAllChanges } from "../ad-sale-deal-placement-actions";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
@@ -69,11 +70,13 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const [pending, setPending] = useState(false);
   const [payingFrom, setPayingFrom] = useState<DealView>("card");
   const [botFrom, setBotFrom] = useState<DealView>("post");
+  const [fromEditor, setFromEditor] = useState(false);
   const now = useMinuteClock(sale);
   const figures = dealFigures(overview);
   const overlaps = useDealOverlaps(sale, overview.drafts, overview.productsByChannelId);
   const single = sale.placements.length === 1 ? sale.placements[0].id : null;
   const open = (next: DealView) => {
+    setFromEditor(next === "edit");
     onView(next);
     // With one placement there is nothing to choose from.
     if (single && isPart(next) && next !== "price") overview.onPlacement(single);
@@ -83,7 +86,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const payment = overview.payments.find((item) => view === `payment:${item.id}`);
   const root = !inside && view === "card";
   const { t: say } = useI18n();
-  const heading = sharedPost ? t("dealCard.sharedPostTitle") : view === "who" || isPart(view) ? say(`newSale.question.${view}`)
+  const heading = sharedPost ? t("dealCard.sharedPostTitle") : view === "edit" ? t("dealCard.more.edit") : view === "who" || isPart(view) ? say(`newSale.question.${view}`)
     : view === "bot-post" ? say("newSale.question.post") : view === "for-all" ? t("dealCard.all.title")
       : view === "payment-new" ? t("dealCard.pay.newTitle") : payment && t("dealCard.pay.title");
   // Nothing is typed on the first screen, so it follows the server without asking. A payment typed halfway stays.
@@ -128,9 +131,15 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
     setAsking("");
     setPostTypedAt("");
     onLeaveSubview();
-    if (!sharedPost) onView(placement && (view === "price" || !single) && isPart(view) ? view : view === "payment-new" ? payingFrom : view === "bot-post" ? botFrom : parentOf(view));
+    if (!sharedPost) {
+      const parent = placement && (view === "price" || !single) && isPart(view) ? view : view === "payment-new" ? payingFrom : view === "bot-post" ? botFrom : parentOf(view);
+      const next = fromEditor && parent === "card" && view !== "edit" ? "edit" : parent;
+      if (next === "card") setFromEditor(false);
+      onView(next);
+    }
   };
   const newPayment = () => {
+    if (root) setFromEditor(false);
     if (!overview.paymentOpen) overview.onTogglePayment();
     setPayingFrom(view);
     onView("payment-new");
@@ -146,6 +155,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   // While the job of the sale makes its posts, the server refuses to change the deal.
   const missingPosts = access.edit && !activeJob ? placementsWithoutPost(sale, now) : [];
   const addPost = missingPosts.length > 0 && <Button className="w-full" variant="secondary" onClick={() => {
+    setFromEditor(false);
     if (missingPosts.length === 1) { onView("post"); overview.onPlacement(missingPosts[0].id); return; }
     setBotFrom("card"); onView("bot-post");
   }}>
@@ -156,24 +166,30 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
       title={t(overview.leadFields ? "dealCard.leadsTitle" : "dealCard.title")}
       closeLabel={t(root ? "dealCard.close" : "dealCard.back")}
       headerAction={!root && <button type="button" className="!justify-self-end grid size-11 place-items-center -me-3" aria-label={t("dealCard.closeAll")} onClick={close}><X size={20} aria-hidden /></button>}
-      footer={view === "who" && !inside ? save : root && (dirty ? <div className="grid gap-2">
+      footer={view === "who" && !inside ? save : (root || view === "edit") && (dirty ? <div className="grid gap-2">
         <p role="status" className="text-center text-[13px] text-neutral-500">{t("dealCard.unsaved")}</p>
         <div className="grid grid-cols-2 gap-2">
           <Button variant="secondary" onClick={onReload}>{t("dealCard.discard")}</Button>{save}
         </div>
-      </div> : (pay || addPost) && <div className="grid gap-2">{pay}{addPost}</div>)}>
+      </div> : root && (pay || addPost) && <div className="grid gap-2">{pay}{addPost}</div>)}>
       {heading && <h3 ref={title} tabIndex={-1} className="mb-3 mt-1 text-2xl font-[640] leading-tight tracking-[-.04em] outline-none">{heading}</h3>}
       {root && activeJob && <WorkspaceJobProgress summary={activeJob} className="mb-3" />}
       {stale && !follow && <div role="status" className="mb-3 rounded-2xl bg-amber-950 p-3.5 text-sm text-amber-300">
         {t("dealCard.stale")}
         <button type="button" onClick={onReload} className="block min-h-11 text-left font-medium underline">{t("dealCard.reload")}</button>
       </div>}
-      {error && (root || view === "when" && !inside || view === "who" || view === "where" || view === "post" && !inside) && <p role="alert" className="mb-3 text-sm text-rose-300">{error}</p>}
+      {error && (root || view === "edit" || view === "when" && !inside || view === "who" || view === "where" || view === "post" && !inside) && <p role="alert" className="mb-3 text-sm text-rose-300">{error}</p>}
       <div className="contents" onChangeCapture={typingPost}>
         {inside}
         {!inside && view === "bot-post" && <DealBotPostView overview={overview} bot={bot} onSave={onSavePost} onPending={setPending} />}
       </div>
       {!inside && view === "who" && <DealClientStep key={sale.id} {...overview} />}
+      {!inside && view === "edit" && ([ ["who", UserRound], ["where", MapPin], ["when", CalendarClock], ["price", Wallet], ["post", FileText] ] as const)
+        .filter(([part]) => sale.placements.length > 0 || part === "who" || part === "price").map(([part, Icon]) =>
+        <StepRow key={part} avatar={<StepIcon Icon={Icon} />} title={say(`newSale.card.${part}`)} onClick={() => {
+          onView(part);
+          if (single && isPart(part) && part !== "price") overview.onPlacement(single);
+        }} />)}
       {!inside && view === "price" && <MoneyStep overview={overview} canPay={access.pay} dirty={dirty} onView={onView} onNewPayment={canRecord ? newPayment : undefined} />}
       {!inside && isPart(view) && view !== "price" && <PlacementsStep overview={overview} part={view} onView={(next) => { if (next === "bot-post") setBotFrom("post"); onView(next); }} />}
       {!inside && view === "for-all" && <ApplyAllView overview={overview} onSave={onSaveAll} onPending={setPending} />}
