@@ -531,7 +531,10 @@ describe('AI Posting Autopilot channel execution', () => {
           autopilotScheduleViaBot: true,
         };
         prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
-          mode: 'AUTOPILOT', draftExpirationDays: 60, configuration,
+          mode: 'AUTOPILOT',
+          draftExpirationDays: 60,
+          maxReadyDrafts: 1,
+          configuration,
         });
         const stock: { id: string; text: string; imageUrls: string[]; aiPostingGeneration: object }[] = [];
         prisma.telegramManagedPost.findMany.mockImplementation(async ({ where }) =>

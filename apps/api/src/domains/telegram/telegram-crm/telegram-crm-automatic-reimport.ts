@@ -1,10 +1,28 @@
-import type { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
+import type { ModuleRef } from '@nestjs/core';
+import { resolveForWorkspace } from '../../../common/workspace-scoped-provider';
+import { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
 import type { TelegramCrmManagedAccount } from './telegram-crm-runtime.policy';
+
+export function createCrmInitialSyncResolver(moduleRef?: ModuleRef) {
+  if (!moduleRef) return undefined;
+  return {
+    runAutomatic: async (
+      ...args: Parameters<TelegramCrmInitialSyncService['runAutomatic']>
+    ) => {
+      const sync = await resolveForWorkspace(
+        moduleRef,
+        TelegramCrmInitialSyncService,
+        args[0],
+      );
+      await sync.runAutomatic(...args);
+    },
+  };
+}
 
 export function scheduleCrmReimport(input: {
   managed: TelegramCrmManagedAccount;
   generation: number;
-  initialSync?: TelegramCrmInitialSyncService;
+  initialSync?: Pick<TelegramCrmInitialSyncService, 'runAutomatic'>;
   isOwned: () => boolean;
   onRecovered: () => void;
   onFailure: (error: unknown) => Promise<void>;

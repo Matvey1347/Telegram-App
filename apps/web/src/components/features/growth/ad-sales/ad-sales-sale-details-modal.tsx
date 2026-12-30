@@ -63,7 +63,7 @@ type SaveDraft = {
   payments: Array<{
     id: string;
     expectedUpdatedAt?: string;
-    accountId: string;
+    accountId?: string;
     amount: number;
     currency: string;
     paidAt: string;

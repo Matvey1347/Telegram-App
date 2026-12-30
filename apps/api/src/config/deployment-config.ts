@@ -249,6 +249,17 @@ export function crmRuntimeProxyOrigin(
   return target.origin;
 }
 
+export function crmRuntimeDiagnosticFlags(
+  environment: DeploymentEnvironment = process.env,
+) {
+  const ownerPort = nonBlank(environment.CRM_RUNTIME_OWNER_API_PORT);
+  return {
+    proxyConfigured: Boolean(nonBlank(environment.CRM_RUNTIME_PROXY_URL)),
+    ownerPortConfigured: Boolean(ownerPort),
+    ownerPortMatches: !ownerPort || Number(ownerPort) === apiPort(environment),
+  };
+}
+
 export function crmRuntimeEnabled(
   environment: DeploymentEnvironment = process.env,
 ) {

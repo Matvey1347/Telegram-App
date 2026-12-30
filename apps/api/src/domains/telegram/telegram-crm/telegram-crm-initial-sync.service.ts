@@ -9,6 +9,7 @@ import {
 import type { CrmInitialSyncResult } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { TelegramCrmInitialSyncRuns } from './telegram-crm-initial-sync-runs';
 import { recoverCrmTruncatedHistory } from './telegram-crm-truncated-history';
 import { ensureExistingCrmCards } from './telegram-crm-existing-cards';
 import { TelegramCrmBatchStoreService } from './telegram-crm-batch-store.service';
@@ -32,7 +33,7 @@ const DAILY_OLDER_HISTORY_CONVERSATIONS = 20;
 @Injectable()
 export class TelegramCrmInitialSyncService {
   private readonly logger = new Logger(TelegramCrmInitialSyncService.name);
-  private readonly running = new Map<string, Promise<CrmInitialSyncResult>>();
+  private get running() { return this.runs.running; }
 
   constructor(
     private readonly prisma: PrismaService,
@@ -42,6 +43,7 @@ export class TelegramCrmInitialSyncService {
     private readonly batchStore: TelegramCrmBatchStoreService,
     private readonly events: TelegramCrmEventHub = new TelegramCrmEventHub(),
     @Optional() private readonly emojiCache?: TelegramCrmEmojiCache,
+    @Optional() private readonly runs: TelegramCrmInitialSyncRuns = new TelegramCrmInitialSyncRuns(),
   ) {}
 
   async run(userId: string, accountId: string) {

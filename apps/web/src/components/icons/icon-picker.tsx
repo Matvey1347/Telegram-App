@@ -348,7 +348,7 @@ export function IconPicker({
               style={placement.style}
               className="z-[100] flex overflow-hidden rounded-2xl border border-neutral-700 bg-neutral-900 shadow-2xl"
             >
-              <div className="flex min-h-0 flex-1 flex-col px-3 py-3">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col px-3 py-3">
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-950 p-1">

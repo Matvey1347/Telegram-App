@@ -96,6 +96,7 @@ import { TelegramCrmInboxConversationsController } from './telegram-crm-inbox-co
 import { TelegramCrmInboxConversationsService } from './telegram-crm-inbox-conversations.service';
 import { TelegramCrmUnansweredFollowUpService } from './telegram-crm-unanswered-follow-up.service';
 import { TelegramCrmScheduleSyncService } from './telegram-crm-schedule-sync.service';
+import { TelegramCrmInitialSyncRuns } from './telegram-crm-initial-sync-runs';
 import { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
 import { TelegramCrmManualSendService } from './telegram-crm-manual-send.service';
 import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
@@ -220,6 +221,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmInboxConversationsService,
     TelegramCrmInboxFoldersService,
     TelegramCrmFolderRefreshService,
+    TelegramCrmInitialSyncRuns,
     TelegramCrmInitialSyncService,
     TelegramCrmScheduleSyncService,
     TelegramCrmUnansweredFollowUpService,

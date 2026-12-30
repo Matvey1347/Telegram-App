@@ -1,5 +1,7 @@
-import { scheduleCrmReimport } from './telegram-crm-automatic-reimport';
-import { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
+import { shutdownCrmRuntime, stopCrmRuntimeTransports } from './telegram-crm-runtime-cleanup';
+import { CrmTemporaryConnections } from './telegram-crm-temporary-connections';
+import { prepareCrmRuntimeStartup } from './telegram-crm-runtime-startup-diagnostics';
+import { createCrmInitialSyncResolver, scheduleCrmReimport } from './telegram-crm-automatic-reimport';
 import { CrmRuntimeQueue, type CrmRuntimeQueueCounter } from './telegram-crm-runtime-queue';
 import { TelegramCrmFolderRefreshService } from './telegram-crm-folder-refresh.service';
 import { crmRuntimeEnabled } from '../../../config/deployment-config';
@@ -14,14 +16,13 @@ import {
 } from './telegram-crm-runtime-notifications';
 import {
   ConflictException,
-  Inject,
-  forwardRef,
   Injectable,
   Logger,
   OnApplicationBootstrap,
   OnApplicationShutdown,
   Optional,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { TelegramUserAccountStatus } from '@prisma/client';
 import type { Subscription } from 'rxjs';
 import { TelegramAccountRuntimeNotifier } from '../../../common/telegram-account-runtime-notifier.service';
@@ -56,10 +57,13 @@ export class TelegramCrmRuntimeManager
   implements OnApplicationBootstrap, OnApplicationShutdown
 {
   private readonly logger = new Logger(TelegramCrmRuntimeManager.name);
+  private readonly temporaryConnections = new CrmTemporaryConnections();
   private readonly folderFences = new Map<string, Promise<void>>();
   private readonly accounts = new Map<string, ManagedAccount>();
   private notifierSubscription?: Subscription;
   private runtimeHeldByAnotherInstance = false;
+  private runtimeLeaseOwned = false;
+  private leaseLossClosing = false;
   private readonly runtimeEnabled = crmRuntimeEnabled();
   private reacquiring?: Promise<boolean>;
   private startupLeaseDenied = false;
@@ -78,30 +82,28 @@ export class TelegramCrmRuntimeManager
     private readonly notifications?: OperationsNotificationStoreService,
     @Optional()
     private readonly notificationPublisher?: OperationsNotificationPublisherService,
-    @Optional()
     private readonly runtimeLease?: TelegramCrmRuntimeLeaseService,
     @Optional() private readonly leadEvents?: TelegramLeadTransportEvents,
     @Optional()
     private readonly folderRefresh?: TelegramCrmFolderRefreshService,
-    @Optional()
-    @Inject(forwardRef(() => TelegramCrmInitialSyncService))
-    private readonly initialSync?: TelegramCrmInitialSyncService,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   async onApplicationBootstrap() {
+    const { accounts, leaseAcquired: acquired } = await prepareCrmRuntimeStartup({
+      logger: this.logger, runtimeEnabled: this.runtimeEnabled, leaseServicePresent: Boolean(this.runtimeLease),
+      moduleRef: this.moduleRef, limit: CRM_RUNTIME_POLICY.startupAccountLimit,
+      readAccounts: () => this.sessions.startupAccounts(CRM_RUNTIME_POLICY.startupAccountLimit + 1),
+      acquire: () => this.acquireRuntimeLease(false),
+    });
     if (!this.runtimeEnabled) {
       this.runtimeHeldByAnotherInstance = true;
       return;
     }
-    const accounts = await this.sessions.startupAccounts(
-      CRM_RUNTIME_POLICY.startupAccountLimit + 1,
-    );
     if (accounts.length > CRM_RUNTIME_POLICY.startupAccountLimit) {
-      throw new Error(
-        `CRM runtime account safety limit exceeded (${CRM_RUNTIME_POLICY.startupAccountLimit})`,
-      );
+      throw new Error(`CRM runtime account safety limit exceeded (${CRM_RUNTIME_POLICY.startupAccountLimit})`);
     }
-    if (accounts.length && !(await this.acquireRuntimeLease())) {
+    if (accounts.length && !acquired) {
       this.startupLeaseDenied = true;
       this.scheduleStartupLeaseRetry();
       return;
@@ -111,19 +113,14 @@ export class TelegramCrmRuntimeManager
     await this.reconcileRevokedAccountNotifications();
     await waitForCrmStartupBudget(startupConnections);
   }
-
   async onApplicationShutdown() {
     this.shuttingDown = true;
-    if (this.startupLeaseRetry) clearTimeout(this.startupLeaseRetry);
+    await shutdownCrmRuntime({
+      accounts: () => this.accounts.values(), stop: (id) => this.stop(id), temporary: this.temporaryConnections,
+      reacquiring: this.reacquiring, retryTimer: this.startupLeaseRetry, subscription: this.notifierSubscription, lease: this.runtimeLease,
+    });
     this.startupLeaseRetry = undefined;
-    this.notifierSubscription?.unsubscribe();
-    await this.reacquiring?.catch(() => false);
-    await Promise.all(
-      [...this.accounts.keys()].map((accountId) => this.stop(accountId)),
-    );
-    await this.runtimeLease?.release();
   }
-
   async withAccountHandle<T>(
     workspaceId: string,
     accountId: string,
@@ -131,6 +128,7 @@ export class TelegramCrmRuntimeManager
     operation: (handle: TelegramCrmMtprotoHandle) => Promise<T>,
   ) {
     await this.ensureRuntimeOwnership();
+    if (this.runtimeEnabled && !this.shuttingDown && !this.runtimeLeaseOwned && !this.runtimeHeldByAnotherInstance) await this.acquireRuntimeLease();
     return withCrmAccountHandle({
       workspaceId,
       accountId,
@@ -148,15 +146,15 @@ export class TelegramCrmRuntimeManager
             )
           : operation(handle);
       },
-      blocked: this.runtimeHeldByAnotherInstance || this.shuttingDown,
+      isBlocked: () => !this.runtimeEnabled || !this.runtimeLeaseOwned || this.runtimeHeldByAnotherInstance || this.shuttingDown,
+      temporaryConnections: this.temporaryConnections,
       sessions: this.sessions,
       adapter: this.adapter,
       getManaged: (id) => this.accounts.get(id),
     });
   }
-
   private scheduleStartupLeaseRetry() {
-    if (this.startupLeaseRetry || this.shuttingDown || !this.startupLeaseDenied)
+    if (this.startupLeaseRetry || this.shuttingDown || this.leaseLossClosing || !this.startupLeaseDenied)
       return;
     this.startupLeaseRetry = setTimeout(() => {
       this.startupLeaseRetry = undefined;
@@ -166,13 +164,13 @@ export class TelegramCrmRuntimeManager
     }, CRM_RUNTIME_LEASE_TTL_MS + 1_000);
     this.startupLeaseRetry.unref?.();
   }
-
   private async ensureRuntimeOwnership() {
     if (this.reacquiring) await this.reacquiring;
     else if (
       this.runtimeEnabled &&
       this.runtimeHeldByAnotherInstance &&
       this.startupLeaseDenied &&
+      !this.leaseLossClosing &&
       !this.shuttingDown
     ) {
       this.reacquiring = this.recoverRuntimeOwnership().finally(() => {
@@ -231,11 +229,15 @@ export class TelegramCrmRuntimeManager
   private async reconcile(accountId: string, workspaceId?: string) {
     if (this.shuttingDown || !this.runtimeEnabled) return;
     const account = await this.sessions.find(accountId, workspaceId);
+    if (this.shuttingDown) return;
     if (!account || !this.sessions.isLiveEligible(account)) {
       await this.stop(accountId);
       return;
     }
-    if (!(await this.acquireRuntimeLease())) return;
+    if (this.leaseLossClosing) return;
+    if (this.startupLeaseDenied) await this.ensureRuntimeOwnership();
+    else if (!(await this.acquireRuntimeLease())) return;
+    if (!this.runtimeLeaseOwned) return;
     const current = this.accounts.get(accountId);
     if (
       current &&
@@ -247,23 +249,27 @@ export class TelegramCrmRuntimeManager
     await this.stop(accountId);
     await this.start(account);
   }
-
-  private async acquireRuntimeLease() {
-    // Optional only for direct unit construction; Nest always provides it.
-    if (!this.runtimeLease) return true;
+  private async acquireRuntimeLease(logDenial = true) {
+    if (!this.runtimeLease) throw new Error('CRM runtime lease is unavailable');
+    if (this.shuttingDown || this.leaseLossClosing) return false;
     const acquired = await this.runtimeLease.acquire();
+    if (this.shuttingDown) { if (acquired) await this.runtimeLease.release(); return false; }
+    if (this.leaseLossClosing) return false;
     if (!acquired) {
+      this.runtimeLeaseOwned = false;
       this.runtimeHeldByAnotherInstance = true;
-      this.logger.warn(
+      this.startupLeaseDenied = true;
+      this.scheduleStartupLeaseRetry();
+      if (logDenial) this.logger.warn(
         'Telegram CRM runtime is already owned by another application instance; skipping MTProto connections.',
       );
       return false;
     }
     this.runtimeHeldByAnotherInstance = false;
+    this.runtimeLeaseOwned = true;
     this.runtimeLease.startRenewing(() => void this.handleRuntimeLeaseLost());
     return true;
   }
-
   private async recoverRuntimeOwnership() {
     if (!(await this.acquireRuntimeLease())) return false;
     try {
@@ -275,16 +281,19 @@ export class TelegramCrmRuntimeManager
         throw new Error('CRM runtime account safety limit exceeded');
       this.subscribeToAccountChanges();
       await this.connectStartupAccounts(accounts);
+      if (!this.runtimeLeaseOwned || this.shuttingDown) return false;
       this.startupLeaseDenied = false;
       if (this.startupLeaseRetry) clearTimeout(this.startupLeaseRetry);
       this.startupLeaseRetry = undefined;
       return true;
     } catch (error) {
       this.runtimeHeldByAnotherInstance = true;
-      await Promise.all(
-        [...this.accounts.keys()].map((accountId) => this.stop(accountId)),
-      );
+      this.runtimeLeaseOwned = false;
+      this.leaseLossClosing = true;
+      const stopped = await stopCrmRuntimeTransports(this.accounts.values(), (id) => this.stop(id), this.temporaryConnections);
+      if (stopped.some((result) => result.status === 'rejected')) throw error;
       await this.runtimeLease?.release();
+      this.leaseLossClosing = false;
       throw error;
     }
   }
@@ -292,26 +301,33 @@ export class TelegramCrmRuntimeManager
   private subscribeToAccountChanges() {
     if (this.notifierSubscription && !this.notifierSubscription.closed) return;
     this.notifierSubscription = this.notifier.stream.subscribe((change) => {
-      void this.reconcile(change.accountId, change.workspaceId);
+      void this.reconcile(change.accountId, change.workspaceId).catch(() => this.logger.warn('Telegram CRM account reconciliation failed.'));
     });
   }
-
   private async handleRuntimeLeaseLost() {
     if (this.shuttingDown) return;
     this.logger.error(
       'Telegram CRM runtime lease was lost; closing live MTProto connections.',
     );
     this.runtimeHeldByAnotherInstance = true;
+    this.runtimeLeaseOwned = false;
+    this.leaseLossClosing = true;
     this.notifierSubscription?.unsubscribe();
-    await Promise.all(
-      [...this.accounts.keys()].map((accountId) => this.stop(accountId)),
-    );
+    const stopped = await stopCrmRuntimeTransports(this.accounts.values(), (id) => this.stop(id), this.temporaryConnections);
+    if (stopped.some((result) => result.status === 'rejected')) {
+      this.logger.error('Telegram CRM transport did not close; ownership recovery is disabled.');
+      return;
+    }
+    try { await this.runtimeLease?.release(); } catch {
+      this.logger.error('Telegram CRM lease cleanup failed; ownership recovery is disabled.');
+      return;
+    }
+    this.leaseLossClosing = false;
     this.startupLeaseDenied = true;
     this.scheduleStartupLeaseRetry();
   }
-
   private async start(account: CrmRuntimeAccount) {
-    if (this.shuttingDown || this.accounts.has(account.id)) return;
+    if (this.shuttingDown || !this.runtimeLeaseOwned || this.accounts.has(account.id)) return;
     const managed: ManagedAccount = {
       account,
       generation: 1,
@@ -335,7 +351,6 @@ export class TelegramCrmRuntimeManager
     });
     await managed.connecting;
   }
-
   private async connect(managed: ManagedAccount) {
     const generation = managed.generation;
     const connectionAbort = new AbortController();
@@ -343,24 +358,20 @@ export class TelegramCrmRuntimeManager
     managed.abort.signal.addEventListener('abort', abortConnection, {
       once: true,
     });
-    let connectionTimedOut = false;
     let timeout: NodeJS.Timeout | undefined;
     try {
       const opening = this.adapter.open(
         this.sessions.credentials(managed.account),
         connectionAbort.signal,
       );
-      // If an adapter ignores AbortSignal, close a late handle rather than
-      // leaking it after this attempt has already moved to retry backoff.
-      void opening.then(
-        (handle) => {
-          if (connectionTimedOut) void handle.close();
-        },
-        () => undefined,
-      );
+      const openingCleanup = opening.then(async (handle) => {
+        if (connectionAbort.signal.aborted) await handle.close();
+      }, () => undefined);
+      const openings = managed.opening ? Promise.all([managed.opening, openingCleanup]).then(() => undefined) : openingCleanup;
+      managed.opening = openings;
+      void openings.then(() => { if (managed.opening === openings) managed.opening = undefined; }, () => undefined);
       const timedOut = new Promise<never>((_, reject) => {
         timeout = setTimeout(() => {
-          connectionTimedOut = true;
           connectionAbort.abort();
           reject(new Error('Telegram MTProto connection timed out'));
         }, CRM_RUNTIME_POLICY.connectTimeoutMs);
@@ -374,19 +385,25 @@ export class TelegramCrmRuntimeManager
         managed.generation !== generation ||
         this.accounts.get(managed.account.id) !== managed
       ) {
-        await handle.close();
+        if (connectionAbort.signal.aborted) await openingCleanup; else await handle.close();
         return;
       }
+      managed.openingHandle = handle;
       const priorFolderFence = this.folderFences.get(managed.account.id);
       try {
         await priorFolderFence;
       } catch (error) {
         if (this.folderFences.get(managed.account.id) === priorFolderFence)
           this.folderFences.delete(managed.account.id);
-        await handle.close();
+        await closeCrmTransport(managed);
         throw error;
       }
       await this.folderRefresh?.waitForMarkers?.(managed.account.id);
+      if (this.shuttingDown || !this.runtimeLeaseOwned || managed.generation !== generation || this.accounts.get(managed.account.id) !== managed) {
+        if (managed.openingHandle === handle) await closeCrmTransport(managed);
+        return;
+      }
+      managed.openingHandle = undefined;
       managed.handle = handle;
       managed.folderFence = priorFolderFence;
       const detachPrivate = handle.onUpdate(
@@ -430,7 +447,6 @@ export class TelegramCrmRuntimeManager
       managed.abort.signal.removeEventListener('abort', abortConnection);
     }
   }
-
   private async connectStartupAccounts(accounts: CrmRuntimeAccount[]) {
     for (
       let index = 0;
@@ -444,7 +460,6 @@ export class TelegramCrmRuntimeManager
       );
     }
   }
-
   private refreshFolders(
     managed: ManagedAccount,
     userIds?: string[],
@@ -635,7 +650,8 @@ export class TelegramCrmRuntimeManager
         // The snapshot and difference from its baseline supersede queued pre-reimport updates.
         managed.queue.clear();
         scheduleCrmReimport({
-          managed, generation, initialSync: this.initialSync,
+          managed, generation,
+          initialSync: createCrmInitialSyncResolver(this.moduleRef),
           isOwned: () => !this.shuttingDown && this.accounts.get(managed.account.id) === managed,
           onRecovered: () => void this.recover(managed),
           onFailure: (error) => this.connectionFailed(managed, error),
@@ -660,7 +676,6 @@ export class TelegramCrmRuntimeManager
       }
     }
   }
-
   private async overflow(managed: ManagedAccount) {
     await this.recoveryService.setMarker(managed.account, 'QUEUE_OVERFLOW');
     await closeCrmTransport(managed);
