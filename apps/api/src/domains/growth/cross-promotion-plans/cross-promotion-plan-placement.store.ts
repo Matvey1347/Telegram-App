@@ -380,6 +380,7 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
     id: string,
     replacement?: CreateCrossPromotionPlanDto,
     db: Pick<Prisma.TransactionClient, 'crossPromotionPlan'> = this.prisma,
+    claimToken: string = randomUUID(),
   ) {
     const interruptedBefore = new Date(Date.now() - RESCHEDULING_TIMEOUT_MS);
     const [claimed] = await db.crossPromotionPlan.updateManyAndReturn({
@@ -421,7 +422,7 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
         }),
         status: 'RESCHEDULING',
         claimType: 'RESCHEDULING',
-        claimToken: randomUUID(),
+        claimToken,
         claimPreviousStatus: null,
         scheduledBotConfirmationSentAt: null,
         lastError: null,

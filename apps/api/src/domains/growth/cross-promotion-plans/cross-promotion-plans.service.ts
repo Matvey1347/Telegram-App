@@ -271,9 +271,10 @@ export class CrossPromotionPlansService {
     id: string,
     replacement?: CreateCrossPromotionPlanDto,
     db?: Pick<Prisma.TransactionClient, 'crossPromotionPlan'>,
+    claimToken?: string,
   ) {
     return this.placements.claimRescheduling(
-      await this.workspace(userId), id, replacement, db,
+      await this.workspace(userId), id, replacement, db, claimToken,
     );
   }
 

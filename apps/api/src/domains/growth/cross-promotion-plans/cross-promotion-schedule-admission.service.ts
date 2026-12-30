@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -334,6 +334,7 @@ export class CrossPromotionScheduleAdmissionService {
     // A past placement is never recreated: the metadata flow edits it.
     if (!now) this.assertFuture(steps);
     const subject = { type: SUBJECT, id } as const;
+    const rescheduleClaimToken = randomUUID();
     // The plan is taken in the transaction that creates the job: a refused
     // job leaves the plan as it was, and a stop between the two cannot leave
     // a plan without a job. Every refusal below may come from a concurrent
@@ -345,6 +346,7 @@ export class CrossPromotionScheduleAdmissionService {
       return await this.jobs.admit({
         ...request,
         subject: { ...subject, title: dto.title },
+        payload: { rescheduleClaimToken },
         total: steps.length,
         phase: 'VALIDATING',
         deadlineAt: this.nearest(steps),
@@ -354,6 +356,7 @@ export class CrossPromotionScheduleAdmissionService {
             id,
             dto,
             db as Prisma.TransactionClient,
+            rescheduleClaimToken,
           );
           // Added to the open ones; the same form saved again adds nothing.
           if (requested.pendingPlacements?.length)
