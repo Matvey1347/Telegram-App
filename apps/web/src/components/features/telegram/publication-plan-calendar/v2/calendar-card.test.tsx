@@ -34,6 +34,17 @@ it("draws a VP on neighbouring days as one bar with one result",()=>{
   expect(open).toHaveBeenCalledWith([expect.objectContaining({id:next})]);
 });
 
+it("draws a four-day VP as one bar and opens the chosen day from its list",()=>{
+  const dates = [day,next,"2030-01-04","2030-01-05"], open = vi.fn();
+  show([],{days:dates,data:combineCalendar(dates.map((d,i)=>vp(d,i+1,4)),[],"UTC"),open});
+  const bar = card(/Partner/);
+  expect(bar).toHaveAttribute("data-days","4");
+  expect(bar).toHaveTextContent(/ВП 1–4\/4.*29,2 тыс\..*22 заявки.*5 подп\./);
+  fireEvent.click(bar);
+  fireEvent.click(card(/4 января/));
+  expect(open).toHaveBeenCalledWith([expect.objectContaining({publicationId:dates[2]})]);
+});
+
 it("keeps apart the days of a VP with a gap and shows its result once",()=>{
   const far = "2030-01-05";
   show([],{days:calendarDays("week",day),data:combineCalendar([vp(day,1,2),vp(far,2,2)],[],"UTC")});
@@ -95,6 +106,18 @@ it("shows how many channels an ad takes and its price, marking a part of the dea
   show([ad("a")]);
   expect(card(/Shop/)).toHaveTextContent(/250/);
   expect(card(/Shop/)).not.toHaveTextContent(/кан\.|часть/);
+});
+
+it("shows an ad on eight channels as one card with the whole price and few pictures",()=>{
+  const ids = [..."abcdefgh"], channels = ids.map(id=>({id,title:id,photoUrl:`/${id}.jpg`}));
+  const deal = ids.map(id=>ad(id,{dealAmount:uah("2000")}));
+  const {unmount} = show(deal,{channels});
+  expect(card(/Shop/)).toHaveTextContent(/8 кан\..*2.000.*\+5/);
+  expect(card(/Shop/)).not.toHaveTextContent("(часть)");
+  expect(pictures(card(/Shop/)).slice(-3)).toEqual(["/a.jpg","/b.jpg","/c.jpg"]);
+  unmount();
+  show(deal.slice(0,7),{channels});
+  expect(card(/Shop/)).toHaveTextContent(/7 кан\..*1.750.*\(часть\)/);
 });
 
 it("replaces the channels with their network only when the set is exactly that network",()=>{
