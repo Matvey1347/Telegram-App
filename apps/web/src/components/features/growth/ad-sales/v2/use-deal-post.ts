@@ -11,6 +11,9 @@ const PLANS: Partial<Record<PostValue["source"], TelegramAdPlacementPostPlan>> =
 export const storedPost = (draft: PlacementManagedPostDraft | null, plan?: TelegramAdPlacementPostPlan | null): PostValue =>
   ({ source: draft || !plan ? "bot" : plan === "NONE" ? "none" : "later", draft });
 
+/** «Add post» on the card has already answered «later»: it starts from the bot. */
+export const planToShow = (plan?: TelegramAdPlacementPostPlan | null, adding?: boolean) => adding && plan === "LATER" ? null : plan;
+
 /** The post of a placement of a recorded deal, or of all of them, until it is saved. `owner` also names its wait for the bot. */
 export function useDealPost({ owner, bot, context, stored }: { owner: string; bot: DealBot; context: string; stored: () => PostValue }) {
   const [answered, setValue] = useState(stored), [touched, setTouched] = useState(false);

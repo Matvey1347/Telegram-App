@@ -130,6 +130,19 @@ describe("placements of the v2 deal card", () => {
     expect(button("Edit: Where")).toBeVisible();
   });
 
+  it.each([["Add post", ["news"]], ["One post for all", ["news", "city"]]])("offers the bot at once behind «%s», also where the post was left for later", (action, ids) => {
+    open(deal(ids.map((id) => placement(id, { postPlan: "LATER" }))));
+    fireEvent.click(button(action));
+    expect(screen.getByRole("radio", { name: /^From the bot/ })).toBeChecked();
+    expect(button("Get the post from the bot")).toBeVisible();
+    fireEvent.click(button("Back"));
+    // Opened as a part of the deal, the question shows the saved answer.
+    fireEvent.click(button("Add: Post"));
+    if (ids.length > 1) fireEvent.click(button(action));
+    expect(screen.getByRole("radio", { name: /^Add later/ })).toBeChecked();
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
+
   it("does not show an empty footer when no payment or post action is available", () => {
     open(deal([placement("news", { status: "PUBLISHED", publishedAt: "2020-01-01T10:00:00.000Z", managedPostId: "m" })],
       { totalPaidAmount: "20", outstandingAmount: "0" }));

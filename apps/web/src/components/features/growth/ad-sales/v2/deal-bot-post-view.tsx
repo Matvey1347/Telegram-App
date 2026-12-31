@@ -12,7 +12,7 @@ import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
 import type { PlacementManagedPostDraft } from "../placement-post/placement-post-composer";
 import { canCancelPlacement } from "./placement-stage";
-import { storedPost, useDealPost } from "./use-deal-post";
+import { planToShow, storedPost, useDealPost } from "./use-deal-post";
 import { usePending } from "./use-pending";
 import { ViewFooter } from "./view-footer";
 
@@ -25,9 +25,10 @@ export const placementsWithoutPost = (sale: DealOverviewProps["sale"], now: numb
   canCancelPlacement(placement) && !hasLinkedPlacementPost(placement) && placement.postPlan !== "NONE" && Date.parse(placement.scheduledAt) > now);
 
 /** «Где пост?» asked once for every placement that has none. */
-export function DealBotPostView({ overview, bot, onSave, onPending }: {
+export function DealBotPostView({ overview, bot, adding, onSave, onPending }: {
   overview: DealOverviewProps; bot: DealBot; onSave: (placementIds: string[], draft?: PlacementManagedPostDraft, plan?: TelegramAdPlacementPostPlan) => Promise<boolean>;
-  onPending?: (pending: boolean) => void;
+  /** Opened by the button that adds a post. */
+  adding?: boolean; onPending?: (pending: boolean) => void;
 }) {
   const { t } = useDealText();
   const { sale, channels, saving } = overview;
@@ -35,7 +36,7 @@ export function DealBotPostView({ overview, bot, onSave, onPending }: {
   const targets = placementsWithoutPost(sale, now);
   const names = targets.map((placement) => channels.get(placement.telegramChannelId)?.title ?? t("dealCard.channelFallback"));
   const post = useDealPost({ owner: `deal-${sale.id}`, bot, context: `Ad sale · ${names[0] ?? ""}`,
-    stored: () => storedPost(null, targets.length > 0 && targets.every((placement) => placement.postPlan === "LATER") ? "LATER" : null) });
+    stored: () => storedPost(null, planToShow(targets.length > 0 && targets.every((placement) => placement.postPlan === "LATER") ? "LATER" : null, adding)) });
   const { value } = post, answer = post.answer();
   usePending(post.touched, onPending);
   return <>
