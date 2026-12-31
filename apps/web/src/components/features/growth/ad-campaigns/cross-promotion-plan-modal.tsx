@@ -412,12 +412,12 @@ export function CrossPromotionPlanModal({
       const { ready, pending } = allowPending ? splitPendingExits(candidates) : { ready: candidates, pending: [] };
       const publisherPublications = ready.map(({ id, post: itemPost, placements }, index) => ({ id: allowPending && index === 0 ? "publisher-1" : id, post: itemPost, placements }));
       const firstPublication = publisherPublications[0];
-      if (!firstPublication) return false;
-      const sentPost = allowPending ? firstPublication.post : publicationPost;
-      const sentPlacements = allowPending ? firstPublication.placements : publisherPlacements;
+      if (!firstPublication && !pending.length) return false;
+      const sentPost = allowPending ? firstPublication?.post ?? publicationPost : publicationPost;
+      const sentPlacements = allowPending ? firstPublication?.placements ?? [] : publisherPlacements;
       const scheduledAt = new Date(
         Math.min(
-          ...publisherPublications.flatMap((publication) =>
+          ...(publisherPublications.length ? publisherPublications : pending).flatMap((publication) =>
             publication.placements.map((placement) =>
               Date.parse(placement.scheduledAt),
             ),
