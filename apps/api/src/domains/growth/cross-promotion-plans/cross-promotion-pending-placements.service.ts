@@ -132,7 +132,9 @@ export class CrossPromotionPendingPlacementsService {
       if (adopted.length) await this.remember(pendingId, adopted);
       if (mine) assertFuture(dto, adopted);
       const next = planWithPublication(row, pending, dto, publications);
-      await this.plans.validateForScheduling(userId, next);
+      await this.plans.validateForScheduling(userId, next, {
+        allowExistingPartnerOnly: !mine && row.deferredOwnOnly,
+      });
       const publication = publications.find((item) => item.id === pendingId);
       const missing = publication?.placements.filter(
         (slot) =>

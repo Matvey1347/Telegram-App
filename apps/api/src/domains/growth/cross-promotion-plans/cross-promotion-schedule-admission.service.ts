@@ -12,6 +12,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { stableJson } from '../../operations/workspace-jobs/workspace-job-fingerprint';
 import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
+import { isDebtOnlySchedule } from './cross-promotion-debt-only';
 import {
   onlyPublication,
   withImmediatePublisherTimes,
@@ -93,6 +94,14 @@ export class CrossPromotionScheduleAdmissionService {
       // by an earlier copy of this request still gets its job: the job
       // reports a passed step itself and schedules the others.
       this.assertFuture(steps);
+      if (isDebtOnlySchedule(dto)) {
+        this.assertFuture([
+          { scheduledAt: dto.scheduledAt },
+          ...(dto.pendingPlacements ?? [])
+            .filter((item) => item.side === 'MINE')
+            .flatMap((item) => item.placements),
+        ]);
+      }
       plan = await this.plans
         .create(userId, dto, id)
         .catch(async (error: unknown) => {
@@ -132,7 +141,26 @@ export class CrossPromotionScheduleAdmissionService {
       // or one with a post that failed in Telegram and waits for a check.
       const { dto } = await this.plans.resumeSchedulingContext(userId, id);
       const steps = crossPromotionScheduleSteps(dto);
-      if (!steps.length) {
+      const deferred =
+        !steps.length &&
+        (await this.prisma.crossPromotionPlan.findFirst({
+          where: {
+            id,
+            workspaceId,
+            status: 'DRAFT',
+            deferredOwnOnly: true,
+            pendingPlacements: {
+              some: {
+                workspaceId,
+                side: 'MINE',
+                resolvedAt: null,
+                dismissedAt: null,
+              },
+            },
+          },
+          select: { id: true },
+        }));
+      if (!steps.length && !deferred) {
         throw badRequest(
           'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
           'This promotion has no posts to schedule',

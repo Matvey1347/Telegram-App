@@ -310,6 +310,235 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     return result;
   };
 
+  it('creates and activates a new promotion with an explicit own debt and no posts', async () => {
+    const { plans } = setup();
+    const target = { telegramChannelId: channels[2], inviteLinkId: linkId };
+    const created = await plans.create('user', {
+      kind: 'DIRECT_MUTUAL',
+      title: 'Deferred VP',
+      publisherChannelIds: [channels[0]],
+      targets: [target],
+      scheduledAt: at(30),
+      publicationPost: {
+        ...post(''),
+        publisherPublications: [],
+        publisherPlacements: [],
+        partnerPostSource: 'CUSTOM',
+        partnerPublications: [
+          { id: 'partner', target, post: post('Ready'), placements: [] },
+        ],
+      },
+      pendingPlacements: [
+        { clientId: 'later', side: 'MINE', placements: slots([channels[0]]) },
+      ],
+    });
+    const store = new CrossPromotionPlanPlacementStore(
+      db as never,
+      {} as never,
+      {} as never,
+    );
+    expect(await store.activateDebtOnly(workspaceId, created.id)).toBe(true);
+    const saved = await plan(created.id);
+    expect(saved.status).toBe('SCHEDULED');
+    expect(saved.pendingPlacements).toHaveLength(1);
+    expect(await posts()).toHaveLength(0);
+  });
+
+  it.each([false, true])(
+    'closes partner debt first in an active deferred promotion (own dismissed: %s)',
+    async (dismissed) => {
+      const { planId, pendingId } = await deferredDraft();
+      const store = new CrossPromotionPlanPlacementStore(
+        db as never,
+        {} as never,
+        {} as never,
+      );
+      expect(await store.activateDebtOnly(workspaceId, planId)).toBe(true);
+      await db.crossPromotionPlan.update({
+        where: { id: planId },
+        data: { status: 'ACTIVE', scheduledAt: new Date(at(-1)) },
+      });
+      if (dismissed)
+        await db.crossPromotionPendingPlacement.update({
+          where: { id: pendingId },
+          data: { dismissedAt: new Date() },
+        });
+      const partner = await db.crossPromotionPendingPlacement.create({
+        data: {
+          workspaceId,
+          planId,
+          clientId: 'partner-later',
+          side: 'PARTNER',
+          placements: [],
+          targetChannelId: channels[2],
+        },
+      });
+      const { service } = setup();
+      await service.addPublication(
+        'user',
+        planId,
+        partner.id,
+        {
+          post: post('New promo'),
+          placements: [],
+          target: { telegramChannelId: channels[2], inviteLinkId: linkId },
+        },
+        allowed,
+      );
+      const saved = await plan(planId);
+      expect(saved.status).toBe('ACTIVE');
+      expect(
+        saved.pendingPlacements.find((item) => item.id === partner.id)
+          ?.resolvedAt,
+      ).not.toBeNull();
+      expect(await posts()).toHaveLength(0);
+    },
+  );
+
+  it('resumes only a deferred draft with an open own debt', async () => {
+    const { planId, pendingId } = await deferredDraft();
+    const { plans } = setup();
+    const jobs = {
+      findReplay: jest.fn().mockResolvedValue(null),
+      admit: jest.fn().mockResolvedValue({ job: { id: 'job' } }),
+    };
+    const admission = new CrossPromotionScheduleAdmissionService(
+      db as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+      } as never,
+      plans,
+      jobs as never,
+    );
+    await admission.resume('user', planId, 'resume');
+    expect(jobs.admit).toHaveBeenCalledWith(
+      expect.objectContaining({ total: 0 }),
+    );
+    await db.crossPromotionPendingPlacement.update({
+      where: { id: pendingId },
+      data: { dismissedAt: new Date() },
+    });
+    await expect(admission.resume('user', planId, 'again')).rejects.toThrow(
+      'no posts to schedule',
+    );
+    await db.crossPromotionPendingPlacement.update({
+      where: { id: pendingId },
+      data: { dismissedAt: null },
+    });
+    await db.crossPromotionPlan.update({
+      where: { id: planId },
+      data: { deferredOwnOnly: false },
+    });
+    await expect(admission.resume('user', planId, 'old-draft')).rejects.toThrow(
+      'no posts to schedule',
+    );
+  });
+
+  it.each(['SCHEDULED', 'COMPLETED'] as const)(
+    'preserves lifecycle after closing partner debt in a %s deferred promotion',
+    async (status) => {
+      const { planId } = await deferredDraft();
+      const store = new CrossPromotionPlanPlacementStore(
+        db as never,
+        {} as never,
+        {} as never,
+      );
+      await store.activateDebtOnly(workspaceId, planId);
+      if (status === 'COMPLETED')
+        await db.crossPromotionPlan.update({
+          where: { id: planId },
+          data: {
+            status,
+            scheduledAt: new Date(at(-72)),
+            trackingEndsAt: new Date(at(-24)),
+          },
+        });
+      const partner = await db.crossPromotionPendingPlacement.create({
+        data: {
+          workspaceId,
+          planId,
+          clientId: 'partner-later',
+          side: 'PARTNER',
+          placements: [],
+          targetChannelId: channels[2],
+        },
+      });
+      await setup().service.addPublication(
+        'user',
+        planId,
+        partner.id,
+        {
+          post: post('New promo'),
+          placements: [],
+          target: { telegramChannelId: channels[2], inviteLinkId: linkId },
+        },
+        allowed,
+      );
+      const saved = await plan(planId);
+      expect(saved.status).toBe(status);
+      if (status === 'SCHEDULED') {
+        expect(saved.nextDueAt).not.toBeNull();
+        await new CrossPromotionPlanLifecycleService(
+          db as never,
+          {} as never,
+          {} as never,
+        ).processDueActions(new Date(at(48)), 100);
+        expect((await plan(planId)).status).toBe('ACTIVE');
+      }
+    },
+  );
+
+  it('refuses a new deferred promotion with a past start or own debt slot', async () => {
+    const { plans } = setup();
+    const jobs = {
+      findReplay: jest.fn().mockResolvedValue(null),
+      admit: jest.fn(),
+    };
+    const admission = new CrossPromotionScheduleAdmissionService(
+      db as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+      } as never,
+      plans,
+      jobs as never,
+    );
+    const target = { telegramChannelId: channels[2], inviteLinkId: linkId };
+    const form = {
+      kind: 'DIRECT_MUTUAL' as const,
+      title: 'Past',
+      publisherChannelIds: [channels[0]],
+      targets: [target],
+      scheduledAt: at(-30),
+      publicationPost: {
+        ...post(''),
+        publisherPublications: [],
+        publisherPlacements: [],
+        partnerPostSource: 'CUSTOM' as const,
+        partnerPublications: [
+          { id: 'partner', target, post: post('Ready'), placements: [] },
+        ],
+      },
+      pendingPlacements: [
+        {
+          clientId: 'later',
+          side: 'MINE' as const,
+          placements: slots([channels[0]], -30),
+        },
+      ],
+    };
+    await expect(
+      admission.createAndSchedule('user', form, 'past-start'),
+    ).rejects.toThrow();
+    await expect(
+      admission.createAndSchedule(
+        'user',
+        { ...form, scheduledAt: at(30) },
+        'past-slot',
+      ),
+    ).rejects.toThrow();
+    expect(jobs.admit).not.toHaveBeenCalled();
+  });
+
   it('activates only an explicit deferred draft and safely resumes after its debt is closed', async () => {
     const store = new CrossPromotionPlanPlacementStore(
       db as never,

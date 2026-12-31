@@ -50,6 +50,7 @@ import { saveCompletedPlan, type CompletedSaveAddition } from './cross-promotion
 import { CrossPromotionPlanHistoryService } from './cross-promotion-plan-history.service';
 import { cancelledUnsent } from './cross-promotion-placement-mappers';
 import { saveRefusal } from './cross-promotion-save-refusal';
+import { isDebtOnlySchedule } from './cross-promotion-debt-only';
 
 type CounterBaseline = {
   inviteLinkId: string;
@@ -119,15 +120,23 @@ export class CrossPromotionPlansService {
   async validateForScheduling(
     userId: string,
     dto: CreateCrossPromotionPlanDto,
+    options: { allowExistingPartnerOnly?: boolean } = {},
   ) {
     const workspaceId = await this.workspace(userId);
-    await validatePlanInput(this.prisma, workspaceId, dto);
+    await validatePlanInput(this.prisma, workspaceId, dto, options);
   }
 
   async create(userId: string, dto: ScheduleCrossPromotionPlanDto, id?: string) {
     const workspaceId = await this.workspace(userId);
-    await validatePendingPlacements(this.prisma, workspaceId, dto);
-    const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
+    const deferredOwnOnly = isDebtOnlySchedule(dto);
+    const options = { allowDeferredOwnOnly: deferredOwnOnly };
+    await validatePendingPlacements(this.prisma, workspaceId, dto, options);
+    const normalized = await validatePlanInput(
+      this.prisma,
+      workspaceId,
+      dto,
+      options,
+    );
     const publishers = await this.prisma.telegramChannel.findMany({
       where: { workspaceId, id: { in: normalized.publisherChannelIds } },
       select: { id: true, currentSubscribersCount: true },
@@ -199,6 +208,7 @@ export class CrossPromotionPlansService {
           partnerTelegramUsername: dto.partnerTelegramUsername?.trim() || null,
           createdByUserId: userId,
           kind: dto.kind,
+          deferredOwnOnly,
           title: dto.title.trim(),
           publisherChannelIds: normalized.publisherChannelIds,
           partnerChannelIds: [],
