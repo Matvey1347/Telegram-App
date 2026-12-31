@@ -13,6 +13,7 @@ import { stableJson } from '../../operations/workspace-jobs/workspace-job-finger
 import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { isDebtOnlySchedule } from './cross-promotion-debt-only';
+import { prepareDeferredDraft } from './cross-promotion-deferred-draft';
 import {
   onlyPublication,
   withImmediatePublisherTimes,
@@ -206,7 +207,59 @@ export class CrossPromotionScheduleAdmissionService {
     dto: ScheduleCrossPromotionPlanDto,
     idempotencyKey: string | undefined,
   ): Promise<WorkspaceJobAdmission> {
+    if (isDebtOnlySchedule(dto))
+      return this.startDeferredDraft(userId, id, dto, idempotencyKey);
     return this.replace(RESCHEDULE_KIND, userId, id, dto, idempotencyKey);
+  }
+
+  private async startDeferredDraft(
+    userId: string,
+    id: string,
+    dto: ScheduleCrossPromotionPlanDto,
+    idempotencyKey: string | undefined,
+  ) {
+    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const request = {
+      workspaceId,
+      actorUserId: userId,
+      kind: KIND,
+      idempotencyKey,
+      fingerprint: {
+        planId: id,
+        dto: JSON.parse(JSON.stringify(dto)) as unknown,
+      },
+    } as const;
+    const replay = await this.jobs.findReplay(request);
+    if (replay) return replay;
+    this.assertFuture([
+      { scheduledAt: dto.scheduledAt },
+      ...(dto.pendingPlacements ?? [])
+        .filter((item) => item.side === 'MINE')
+        .flatMap((item) => item.placements),
+    ]);
+    const resumeClaimToken = randomUUID();
+    try {
+      await this.jobs.assertSubjectIdle(userId, { type: SUBJECT, id });
+      return await this.jobs.admit({
+        ...request,
+        subject: { type: SUBJECT, id, title: dto.title },
+        payload: { resumeClaimToken },
+        total: 0,
+        phase: 'VALIDATING',
+        prepare: (db) =>
+          prepareDeferredDraft(
+            db as Prisma.TransactionClient,
+            workspaceId,
+            id,
+            dto,
+            resumeClaimToken,
+          ),
+      });
+    } catch (error) {
+      const raced = await this.jobs.findReplay(request);
+      if (raced) return raced;
+      throw error;
+    }
   }
 
   /**

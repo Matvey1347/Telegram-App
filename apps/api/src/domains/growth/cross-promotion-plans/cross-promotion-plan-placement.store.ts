@@ -63,7 +63,7 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
   }
 
   /** Start a deliberately deferred plan without reserving or creating a post. */
-  async activateDebtOnly(workspaceId: string, id: string) {
+  async activateDebtOnly(workspaceId: string, id: string, claimToken?: string) {
     const changed = await underPlanLock(
       this.prisma,
       workspaceId,
@@ -78,6 +78,7 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
           },
           select: {
             status: true,
+            claimToken: true,
             kind: true,
             advertiserId: true,
             partnerTelegramUsername: true,
@@ -103,6 +104,7 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
         if (!row) return false;
         // An interrupted zero-step job may resume after a user has added a post.
         if (row.status === 'SCHEDULED' || row.status === 'ACTIVE') return true;
+        if (row.claimToken !== (claimToken ?? null)) return false;
         if (!Array.isArray(row.placementPostIds) || row.placementPostIds.length)
           return false;
         const dto = {
@@ -117,18 +119,23 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
           dto,
           { allowDeferredOwnOnly: true },
         );
-        await validatePlanInput(
+        const normalized = await validatePlanInput(
           tx as unknown as PrismaService,
           workspaceId,
           dto,
           { allowDeferredOwnOnly: true },
         );
+        const publishers = await tx.telegramChannel.findMany({
+          where: { workspaceId, id: { in: normalized.publisherChannelIds } },
+          select: { id: true, currentSubscribersCount: true },
+        });
         const { count } = await tx.crossPromotionPlan.updateMany({
           where: {
             id,
             workspaceId,
             status: 'DRAFT',
             revision: row.revision,
+            claimToken: claimToken ?? null,
             deferredOwnOnly: true,
             pendingPlacements: {
               some: {
@@ -142,6 +149,15 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
           data: {
             status: 'SCHEDULED',
             nextDueAt: firstLifecycleAt(dto) ?? row.scheduledAt,
+            baselineTargetCounters: normalized.links.map((link) => ({
+              inviteLinkId: link.id,
+              joinedCount: link.joinedCount,
+              requestedCount: link.requestedCount,
+            })),
+            baselinePublisherSubscribers: publishers.map((channel) => ({
+              telegramChannelId: channel.id,
+              subscribersCount: channel.currentSubscribersCount,
+            })),
             lastError: null,
           },
         });
@@ -154,6 +170,27 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
     if (changed)
       notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return changed ?? false;
+  }
+
+  /** A failed owner may expose recovery; an outdated job cannot mark a newer draft. */
+  async noteDeferredFailure(
+    workspaceId: string,
+    id: string,
+    claimToken?: string,
+  ) {
+    await this.prisma.crossPromotionPlan.updateMany({
+      where: {
+        id,
+        workspaceId,
+        status: 'DRAFT',
+        deferredOwnOnly: true,
+        claimToken: claimToken ?? null,
+      },
+      data: {
+        lastError:
+          'The promotion could not start. Check its post and link, then try again.',
+      },
+    });
   }
 
   /** The placement fields to write and the status they imply; null if gone. */

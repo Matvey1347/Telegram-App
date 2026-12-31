@@ -88,7 +88,7 @@ export class CrossPromotionPlanDraftService {
     if (id) {
       const existing = await this.prisma.crossPromotionPlan.findFirst({
         where: { id, workspaceId, status: 'DRAFT' },
-        select: { id: true, publicationPost: true },
+        select: { id: true, publicationPost: true, claimToken: true },
       });
       if (!existing) throw new NotFoundException('Saved draft is unavailable');
       const stored = draftObject(existing.publicationPost);
@@ -97,15 +97,27 @@ export class CrossPromotionPlanDraftService {
           'This promotion already started scheduling. Continue scheduling from the existing promotion.',
         );
       }
-      const row = await this.prisma.crossPromotionPlan.update({
-        where: {
-          id: existing.id,
-          workspaceId,
-          status: 'DRAFT',
-          placementPostIds: { equals: [] },
-        },
-        data,
-      });
+      const row = await this.prisma.crossPromotionPlan
+        .update({
+          where: {
+            id: existing.id,
+            workspaceId,
+            status: 'DRAFT',
+            placementPostIds: { equals: [] },
+            claimToken: existing.claimToken,
+          },
+          data,
+        })
+        .catch((error: unknown) => {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2025'
+          )
+            throw new ConflictException(
+              'This promotion changed while the draft was being saved.',
+            );
+          throw error;
+        });
       return this.readService.shape(workspaceId, row);
     }
 

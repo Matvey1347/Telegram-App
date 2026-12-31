@@ -45,7 +45,12 @@ export type CrossPromotionScheduleJobPorts = {
     CrossPromotionPlanPlacementStore,
     'saveDraftPlacements' | 'holdsDraft' | 'channelSummaries'
   > &
-    Partial<Pick<CrossPromotionPlanPlacementStore, 'activateDebtOnly'>> & {
+    Partial<
+      Pick<
+        CrossPromotionPlanPlacementStore,
+        'activateDebtOnly' | 'noteDeferredFailure'
+      >
+    > & {
       schedulingState: (
         workspaceId: string,
         planId: string,
@@ -228,8 +233,24 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
       };
     await checkpoint();
     await progress({ phase: 'SCHEDULING', completed: 0 });
+    const payload =
+      job.payload &&
+      typeof job.payload === 'object' &&
+      !Array.isArray(job.payload)
+        ? (job.payload as Record<string, unknown>)
+        : {};
+    const token =
+      typeof payload.resumeClaimToken === 'string'
+        ? payload.resumeClaimToken
+        : undefined;
+    const noteFailure = () =>
+      store
+        .noteDeferredFailure?.(job.workspaceId, planId, token)
+        .catch(() => undefined);
     try {
-      const activated = await store.activateDebtOnly(job.workspaceId, planId);
+      const activated = token
+        ? await store.activateDebtOnly(job.workspaceId, planId, token)
+        : await store.activateDebtOnly(job.workspaceId, planId);
       if (!activated) {
         const current = await store
           .schedulingState(job.workspaceId, planId)
@@ -247,6 +268,7 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
           ['RESCHEDULING', 'SCHEDULED', 'ACTIVE'].includes(current.status)
         )
           throw new Error('Cross-promotion plan changed during activation');
+        await noteFailure();
       }
       return activated
         ? { status: 'SUCCEEDED' }
@@ -257,6 +279,7 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
     } catch (error) {
       if (!(error instanceof HttpException) || error.getStatus() >= 500)
         throw error;
+      await noteFailure();
       const { code } = structuredErrorPayload(
         error,
         'CROSS_PROMOTION_PLAN_INVALID',

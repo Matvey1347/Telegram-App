@@ -11,8 +11,13 @@ import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-sche
 import { combineHistoricalPlans } from './cross-promotion-plan-merge';
 import { CrossPromotionPlanLifecycleService } from './cross-promotion-plan-lifecycle.service';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
+import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 import { CrossPromotionScheduleJob } from './cross-promotion-schedule-job';
+import { ResponseCacheService } from '../../../common/response-cache.service';
+import { WorkspaceJobRegistry } from '../../operations/workspace-jobs/workspace-job-registry.service';
+import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
+import { activatePlanJob } from './cross-promotion-plan-lock';
 
 const connection = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connection ? describe : describe.skip;
@@ -536,6 +541,286 @@ integration('publications whose post is added later, on PostgreSQL', () => {
       ),
     ).toBe(true);
     expect(await posts()).toHaveLength(1);
+  });
+
+  it('starts a saved form draft with explicit debt atomically and keeps its link baseline', async () => {
+    await db.telegramInviteLink.update({
+      where: { id: linkId },
+      data: { joinedCount: 23, requestedCount: 4 },
+    });
+    const target = {
+      telegramChannelId: channels[2],
+      inviteLinkId: linkId,
+      promoId: null,
+      customPost: post('Ready'),
+    };
+    const draft = await db.crossPromotionPlan.create({
+      data: {
+        workspaceId,
+        createdByUserId: userId,
+        kind: 'DIRECT_MUTUAL',
+        title: 'Saved form',
+        status: 'DRAFT',
+        publisherChannelIds: [channels[0]],
+        targets: [],
+        scheduledAt: new Date(at(30)),
+        publicationPost: { ...post(''), formDraft: { title: 'Saved form' } },
+      },
+    });
+    const dto = {
+      kind: 'DIRECT_MUTUAL' as const,
+      title: 'Ready to start',
+      publisherChannelIds: [channels[0]],
+      targets: [target],
+      scheduledAt: at(30),
+      publicationPost: {
+        ...post(''),
+        publisherPublications: [],
+        publisherPlacements: [],
+        partnerPostSource: 'PROMO' as const,
+        partnerPublications: [
+          { id: 'partner', target, post: target.customPost, placements: [] },
+        ],
+      },
+      pendingPlacements: [
+        {
+          clientId: 'own',
+          side: 'MINE' as const,
+          placements: slots([channels[0]]),
+        },
+      ],
+    };
+    const registry = new WorkspaceJobRegistry();
+    registry.register({
+      kind: 'cross_promotion.schedule',
+      authorize: () => Promise.resolve(true),
+      exclusive: (item, write) => activatePlanJob(db as never, item, write),
+      run: () => Promise.resolve({ status: 'SUCCEEDED' }),
+    });
+    registry.register({
+      kind: 'cross_promotion.reschedule',
+      authorize: () => Promise.resolve(true),
+      exclusive: (item, write) => activatePlanJob(db as never, item, write),
+      run: () => Promise.resolve({ status: 'SUCCEEDED' }),
+    });
+    const workspace = {
+      resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+    };
+    const jobs = new WorkspaceJobsService(
+      db as never,
+      workspace as never,
+      registry,
+      { wake: () => undefined, notifyCancel: () => undefined } as never,
+      new ResponseCacheService(),
+    );
+    const admission = new CrossPromotionScheduleAdmissionService(
+      db as never,
+      workspace as never,
+      setup().plans,
+      jobs,
+    );
+    await expect(
+      admission.reschedule(
+        userId,
+        draft.id,
+        { ...dto, scheduledAt: at(-1) },
+        'past-debt-key',
+      ),
+    ).rejects.toThrow();
+    expect((await plan(draft.id)).deferredOwnOnly).toBe(false);
+    const alreadyStarted = await db.crossPromotionPlan.create({
+      data: {
+        workspaceId,
+        createdByUserId: userId,
+        kind: 'DIRECT_MUTUAL',
+        title: 'Started',
+        status: 'SCHEDULED',
+        publisherChannelIds: [channels[0]],
+        targets: [],
+        scheduledAt: new Date(at(30)),
+        publicationPost: { ...post('Existing') },
+        placementPostIds: [
+          { telegramChannelId: channels[0], managedPostId: 'old-post' },
+        ],
+      },
+    });
+    await expect(
+      admission.reschedule(userId, alreadyStarted.id, dto, 'started-debt-key'),
+    ).rejects.toThrow();
+    expect((await plan(alreadyStarted.id)).placementPostIds).toEqual([
+      { telegramChannelId: channels[0], managedPostId: 'old-post' },
+    ]);
+    let releaseEdit!: () => void, editRead!: () => void;
+    const editWaiting = new Promise<void>((resolve) => {
+      releaseEdit = resolve;
+    });
+    const editHasRead = new Promise<void>((resolve) => {
+      editRead = resolve;
+    });
+    const draftWriter = new CrossPromotionPlanDraftService(
+      {
+        crossPromotionPlan: {
+          findFirst: (args: Prisma.CrossPromotionPlanFindFirstArgs) =>
+            db.crossPromotionPlan.findFirst(args),
+          update: async (args: Prisma.CrossPromotionPlanUpdateArgs) => {
+            editRead();
+            await editWaiting;
+            return db.crossPromotionPlan.update(args);
+          },
+        },
+      } as never,
+      workspace as never,
+      setup().read as never,
+    );
+    const staleEdit = draftWriter.save(
+      userId,
+      { kind: 'DIRECT_MUTUAL', draft: { title: 'Stale edit' } } as never,
+      draft.id,
+    );
+    await editHasRead;
+    const [started, repeated] = await Promise.all([
+      admission.reschedule(userId, draft.id, dto, 'draft-debt-key'),
+      admission.reschedule(userId, draft.id, dto, 'draft-debt-key'),
+    ]);
+    releaseEdit();
+    await expect(staleEdit).rejects.toThrow();
+    expect(repeated.job.id).toBe(started.job.id);
+    await expect(
+      admission.reschedule(userId, draft.id, dto, 'another-key'),
+    ).rejects.toThrow();
+    const job = await db.workspaceJob.findUniqueOrThrow({
+      where: { id: started.job.id },
+    });
+    const owner = (job.payload as { resumeClaimToken: string })
+      .resumeClaimToken;
+    const saved = await plan(draft.id);
+    expect(saved.deferredOwnOnly).toBe(true);
+    expect(saved.claimToken).toBe(owner);
+    expect(saved.baselineTargetCounters).toMatchObject([
+      { inviteLinkId: linkId, joinedCount: 23, requestedCount: 4 },
+    ]);
+    expect(saved.pendingPlacements).toHaveLength(1);
+    await jobs.cancel(userId, job.id);
+    const correctedLink = await db.telegramInviteLink.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channels[2],
+        name: 'Corrected',
+        url: `https://t.me/+${randomUUID()}`,
+        joinedCount: 50,
+        requestedCount: 7,
+      },
+    });
+    const correctedTarget = { ...target, inviteLinkId: correctedLink.id };
+    const corrected = {
+      ...dto,
+      targets: [correctedTarget],
+      publicationPost: {
+        ...dto.publicationPost,
+        partnerPublications: [
+          {
+            id: 'partner',
+            target: correctedTarget,
+            post: correctedTarget.customPost,
+            placements: [],
+          },
+        ],
+      },
+      pendingPlacements: [
+        {
+          clientId: 'corrected-own',
+          side: 'MINE' as const,
+          placements: slots([channels[0]]),
+        },
+      ],
+    };
+    await db.crossPromotionPendingPlacement.update({
+      where: { id: saved.pendingPlacements[0].id },
+      data: {
+        placementPostIds: [
+          { managedPostId: 'unconfirmed', telegramChannelId: channels[0] },
+        ],
+      },
+    });
+    await expect(
+      admission.reschedule(userId, draft.id, corrected, 'unconfirmed-debt-key'),
+    ).rejects.toThrow();
+    expect(
+      (await plan(draft.id)).pendingPlacements[0].placementPostIds,
+    ).toEqual([
+      { managedPostId: 'unconfirmed', telegramChannelId: channels[0] },
+    ]);
+    await db.crossPromotionPendingPlacement.update({
+      where: { id: saved.pendingPlacements[0].id },
+      data: { placementPostIds: [] },
+    });
+    const retried = await admission.reschedule(
+      userId,
+      draft.id,
+      corrected,
+      'corrected-debt-key',
+    );
+    const retryJob = await db.workspaceJob.findUniqueOrThrow({
+      where: { id: retried.job.id },
+    });
+    const retryOwner = (retryJob.payload as { resumeClaimToken: string })
+      .resumeClaimToken;
+    const recovered = await plan(draft.id);
+    expect(recovered.pendingPlacements.map((item) => item.clientId)).toEqual([
+      'corrected-own',
+    ]);
+    expect(recovered.baselineTargetCounters).toMatchObject([
+      { inviteLinkId: correctedLink.id, joinedCount: 50, requestedCount: 7 },
+    ]);
+    const store = new CrossPromotionPlanPlacementStore(
+      db as never,
+      {} as never,
+      {} as never,
+    );
+    const runner = new CrossPromotionScheduleJob(
+      db as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const context = {
+      job: {
+        workspaceId,
+        subjectId: draft.id,
+        progressTotal: 0,
+        payload: { resumeClaimToken: owner },
+      },
+      checkpoint: jest.fn(),
+      progress: jest.fn(),
+    };
+    expect(
+      await runner.runFor(context as never, 'SCHEDULE', { store }),
+    ).toMatchObject({ status: 'FAILED' });
+    expect((await plan(draft.id)).status).toBe('DRAFT');
+    expect((await plan(draft.id)).lastError).toBeNull();
+    context.job.payload.resumeClaimToken = retryOwner;
+    await db.telegramInviteLink.update({
+      where: { id: correctedLink.id },
+      data: { isRevoked: true },
+    });
+    expect(
+      await runner.runFor(context as never, 'SCHEDULE', { store }),
+    ).toMatchObject({ status: 'FAILED' });
+    expect((await plan(draft.id)).lastError).toBeTruthy();
+    await db.telegramInviteLink.update({
+      where: { id: correctedLink.id },
+      data: { isRevoked: false, joinedCount: 60, requestedCount: 8 },
+    });
+    expect(
+      await runner.runFor(context as never, 'SCHEDULE', { store }),
+    ).toMatchObject({ status: 'SUCCEEDED' });
+    expect((await plan(draft.id)).status).toBe('SCHEDULED');
+    expect((await plan(draft.id)).lastError).toBeNull();
+    expect((await plan(draft.id)).baselineTargetCounters).toMatchObject([
+      { inviteLinkId: correctedLink.id, joinedCount: 60, requestedCount: 8 },
+    ]);
+    expect(await posts()).toHaveLength(0);
   });
 
   it('creates and activates a new promotion with an explicit own debt and no posts', async () => {
