@@ -11,7 +11,7 @@ import { CampaignMultiValueSelect } from "./campaign-multi-value-select";
 import { useAuth } from "@/hooks/use-auth";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 
-/** Types from the workspace's own list: pick any, or write a new one. */
+/** Choose types from the workspace catalog or create one. */
 export function PromoLeadTypesField({
   value,
   onChange,

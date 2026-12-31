@@ -26,6 +26,15 @@ describe("CampaignMultiValueSelect trigger height", () => {
 });
 
 describe("CampaignMultiValueSelect", () => {
+  it("returns focus to the selector when opening its action", async () => {
+    const action = vi.fn();
+    render(<CampaignMultiValueSelect value={[]} onChange={vi.fn()} options={[]} placeholder="Types" action={{ label: "Add type", onClick: action }} />);
+    const trigger = screen.getByRole("button", { name: "Types" });
+    await userEvent.click(trigger);
+    await userEvent.click(screen.getByRole("button", { name: "Add type" }));
+    expect(action).toHaveBeenCalled();
+    expect(trigger).toHaveFocus();
+  });
   it("keeps search and options inside the visible viewport when the keyboard opens", async () => {
     const viewport = new EventTarget();
     Object.defineProperties(viewport, { height: { value: 250 }, offsetTop: { value: 0 } });

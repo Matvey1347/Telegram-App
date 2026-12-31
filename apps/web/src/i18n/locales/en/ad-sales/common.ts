@@ -566,7 +566,6 @@ const messages = {
   "ads.promo_pinned_client": "Only for one client",
   "ads.promo_add_type": "Add type",
   "ads.promo_types": "Types",
-  "ads.promo_new_type": "New type",
   "ads.promo_create_type": "Create type",
   "ads.promo_type_name": "Name",
   "ads.promo_type_emoji": "Choose emoji",

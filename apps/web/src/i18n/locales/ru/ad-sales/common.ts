@@ -573,7 +573,6 @@ const messages = {
   "ads.promo_pinned_client": "Только для клиента",
   "ads.promo_add_type": "Добавить тип",
   "ads.promo_types": "Типы",
-  "ads.promo_new_type": "Новый тип",
   "ads.promo_create_type": "Создать тип",
   "ads.promo_type_name": "Название",
   "ads.promo_type_emoji": "Выбрать эмодзи",

@@ -283,7 +283,7 @@ export function CampaignMultiValueSelect({
                       {creating ? tr("ads.select_verifying", "Verifying invite link…") : createOptionLabel ?? tr("ads.select_verify", "Verify and add this invite link")}
                     </button>
                   ) : null}
-                  {action && <button type="button" className="w-full border-t border-neutral-800 px-3 py-2 text-left text-sm font-medium text-blue-300" onClick={() => { setOpen(false); setSearch(""); action.onClick(); }}>{action.label}</button>}
+                  {action && <button type="button" className="w-full border-t border-neutral-800 px-3 py-2 text-left text-sm font-medium text-blue-300" onClick={() => { setOpen(false); setSearch(""); triggerRef.current?.focus(); action.onClick(); }}>{action.label}</button>}
                   {!loading && !filteredOptions.length && !canCreate ? (
                     <p className="px-3 py-3 text-center text-sm text-neutral-500">
                       {tr("ads.select_empty", "No options found")}
