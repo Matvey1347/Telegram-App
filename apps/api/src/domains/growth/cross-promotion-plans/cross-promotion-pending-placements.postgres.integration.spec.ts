@@ -310,6 +310,234 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     return result;
   };
 
+  it('starts a deferred promotion with a custom partner post and its tracking link', async () => {
+    const { plans } = setup();
+    const target = {
+      telegramChannelId: channels[2],
+      inviteLinkId: linkId,
+      promoId: null,
+      customPost: post('Custom promo'),
+    };
+    const created = await plans.create('user', {
+      kind: 'DIRECT_MUTUAL',
+      title: 'Deferred VP',
+      publisherChannelIds: [channels[0]],
+      targets: [target],
+      scheduledAt: at(30),
+      publicationPost: {
+        ...post(''),
+        publisherPublications: [],
+        publisherPlacements: [],
+        partnerPostSource: 'PROMO',
+        partnerPublications: [
+          { id: 'partner', target, post: target.customPost, placements: [] },
+        ],
+      },
+      pendingPlacements: [
+        { clientId: 'later', side: 'MINE', placements: slots([channels[0]]) },
+      ],
+    });
+    const store = new CrossPromotionPlanPlacementStore(
+      db as never,
+      {} as never,
+      {} as never,
+    );
+    expect(await store.activateDebtOnly(workspaceId, created.id)).toBe(true);
+    expect((await plan(created.id)).status).toBe('SCHEDULED');
+    expect(await posts()).toHaveLength(0);
+  });
+
+  it('refuses a partner post not chosen on the matching target', async () => {
+    const { plans } = setup();
+    const target = {
+      telegramChannelId: channels[2],
+      inviteLinkId: linkId,
+      promoId: null,
+    };
+    await expect(
+      plans.create('user', {
+        kind: 'DIRECT_MUTUAL',
+        title: 'Unchosen',
+        publisherChannelIds: [channels[0]],
+        targets: [target],
+        scheduledAt: at(30),
+        publicationPost: {
+          ...post(''),
+          publisherPublications: [],
+          publisherPlacements: [],
+          partnerPostSource: 'PROMO',
+          partnerPublications: [
+            {
+              id: 'partner',
+              target: { ...target, customPost: post('Not selected') },
+              post: post('Not selected'),
+              placements: [],
+            },
+          ],
+        },
+        pendingPlacements: [
+          { clientId: 'later', side: 'MINE', placements: slots([channels[0]]) },
+        ],
+      }),
+    ).rejects.toThrow('Add at least one publishing slot');
+  });
+
+  it.each(['first', 'second', 'both'])(
+    'refuses an unfilled second promo sharing the same link (%s)',
+    async (which) => {
+      const { plans } = setup();
+      const first = {
+        clientId: 'one',
+        telegramChannelId: channels[2],
+        inviteLinkId: linkId,
+        promoId: null,
+        customPost: post('Ready'),
+      };
+      const second = {
+        clientId: 'two',
+        telegramChannelId: channels[2],
+        inviteLinkId: linkId,
+        promoId: null,
+      };
+      const targets =
+        which === 'both'
+          ? [first, second]
+          : [which === 'first' ? first : second];
+      await expect(
+        plans.create('user', {
+          kind: 'DIRECT_MUTUAL',
+          title: 'Unfilled',
+          publisherChannelIds: [channels[0]],
+          targets: [first, second],
+          scheduledAt: at(30),
+          publicationPost: {
+            ...post(''),
+            publisherPublications: [],
+            publisherPlacements: [],
+            partnerPostSource: 'PROMO',
+            partnerPublications: targets.map((target, i) => ({
+              id: `partner-${i}`,
+              target,
+              post: post('Ready'),
+              placements: [],
+            })),
+          },
+          pendingPlacements: [
+            {
+              clientId: 'later',
+              side: 'MINE',
+              placements: slots([channels[0]]),
+            },
+          ],
+        }),
+      ).rejects.toThrow('Add at least one publishing slot');
+    },
+  );
+
+  it.each([42, '  '])(
+    'refuses an invalid custom partner post without an internal error (%s)',
+    async (text) => {
+      const { plans } = setup();
+      const target = {
+        telegramChannelId: channels[2],
+        inviteLinkId: linkId,
+        promoId: null,
+        customPost: { text },
+      };
+      await expect(
+        plans.create('user', {
+          kind: 'DIRECT_MUTUAL',
+          title: 'Malformed',
+          publisherChannelIds: [channels[0]],
+          targets: [target],
+          scheduledAt: at(30),
+          publicationPost: {
+            ...post(''),
+            publisherPublications: [],
+            publisherPlacements: [],
+            partnerPostSource: 'PROMO',
+            partnerPublications: [
+              { id: 'partner', target, post: post('Ready'), placements: [] },
+            ],
+          },
+          pendingPlacements: [
+            {
+              clientId: 'later',
+              side: 'MINE',
+              placements: slots([channels[0]]),
+            },
+          ],
+        } as never),
+      ).rejects.toThrow('Add at least one publishing slot');
+    },
+  );
+
+  it('closes a second partner promo and then the own debt of a custom-post promotion', async () => {
+    const { plans, service } = setup();
+    const first = {
+      clientId: 'one',
+      telegramChannelId: channels[2],
+      inviteLinkId: linkId,
+      promoId: null,
+      customPost: post('First'),
+    };
+    const created = await plans.create('user', {
+      kind: 'DIRECT_MUTUAL',
+      title: 'Two promos',
+      publisherChannelIds: [channels[0]],
+      targets: [first],
+      scheduledAt: at(30),
+      publicationPost: {
+        ...post(''),
+        publisherPublications: [],
+        publisherPlacements: [],
+        partnerPostSource: 'PROMO',
+        partnerPublications: [
+          { id: 'one', target: first, post: first.customPost, placements: [] },
+        ],
+      },
+      pendingPlacements: [
+        { clientId: 'own', side: 'MINE', placements: slots([channels[0]]) },
+        {
+          clientId: 'partner',
+          side: 'PARTNER',
+          targetChannelId: channels[2],
+          placements: [],
+        },
+      ],
+    });
+    const store = new CrossPromotionPlanPlacementStore(
+      db as never,
+      {} as never,
+      {} as never,
+    );
+    expect(await store.activateDebtOnly(workspaceId, created.id)).toBe(true);
+    const pending = (await plan(created.id)).pendingPlacements;
+    const partner = pending.find((item) => item.side === 'PARTNER')!;
+    const own = pending.find((item) => item.side === 'MINE')!;
+    const second = { ...first, clientId: 'two', customPost: post('Second') };
+    await service.addPublication(
+      'user',
+      created.id,
+      partner.id,
+      { target: second, post: second.customPost, placements: [] },
+      allowed,
+    );
+    await service.addPublication(
+      'user',
+      created.id,
+      own.id,
+      { post: post('Own'), placements: slots([channels[0]]) },
+      allowed,
+    );
+    expect(
+      (await plan(created.id)).pendingPlacements.every(
+        (item) => item.resolvedAt,
+      ),
+    ).toBe(true);
+    expect(await posts()).toHaveLength(1);
+  });
+
   it('creates and activates a new promotion with an explicit own debt and no posts', async () => {
     const { plans } = setup();
     const target = { telegramChannelId: channels[2], inviteLinkId: linkId };
