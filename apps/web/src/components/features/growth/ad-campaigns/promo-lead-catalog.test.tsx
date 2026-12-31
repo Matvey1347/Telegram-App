@@ -51,12 +51,13 @@ it("creates a named type with an emoji and makes it selectable for a promo", asy
   await user.click(screen.getByRole("button", { name: "Choose emoji" }));
   await user.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(api.create.mock.calls[0]?.[0]).toEqual({ name: "Travel", iconId: "icon-1" }));
+  await user.click(within(screen.getByRole("region", { name: "Promo" })).getByRole("button", { name: /Types/ }));
   await user.click(await screen.findByRole("button", { name: /Travel/ }));
-  expect(screen.getByRole("button", { name: /Travel/ })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByRole("button", { name: /Travel/ })).toHaveTextContent("🌍");
+  await user.click(screen.getByRole("button", { name: "Close select" }));
+  expect(within(screen.getByRole("region", { name: "Promo" })).getByRole("button", { name: /Travel/ })).toHaveTextContent("🌍");
   await user.click(screen.getByRole("button", { name: "Toggle promo" }));
   await user.click(screen.getByRole("button", { name: "Toggle promo" }));
-  expect(within(screen.getByRole("region", { name: "Promo" })).getByRole("button", { name: /Travel/ })).toHaveAttribute("aria-pressed", "true");
+  expect(within(screen.getByRole("region", { name: "Promo" })).getByRole("button", { name: /Travel/ })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Types" }));
   await user.click(screen.getAllByRole("button", { name: /Travel/ }).at(-1)!);
   expect(screen.getByRole("button", { name: "Types" })).toHaveTextContent("Travel");
@@ -90,9 +91,10 @@ it("selects a returned existing type immediately when created from the promo for
   }
   render(<QueryClientProvider client={new QueryClient()}><Form /></QueryClientProvider>);
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Create type" }));
+  await user.click(screen.getByRole("button", { name: /Types/ }));
+  await user.click(screen.getByRole("button", { name: "Add type" }));
   await user.type(screen.getByRole("textbox", { name: "Name" }), "travel");
   await user.click(screen.getByRole("button", { name: "Choose emoji" }));
   await user.click(screen.getByRole("button", { name: "Create" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Travel" })).toHaveAttribute("aria-pressed", "true"));
+  await waitFor(() => expect(screen.getByRole("button", { name: /Types: Travel/ })).toBeInTheDocument());
 });

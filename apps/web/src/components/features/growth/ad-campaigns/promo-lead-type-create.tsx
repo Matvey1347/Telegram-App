@@ -19,7 +19,7 @@ export function PromoLeadTypeCreate({ onCreated }: { onCreated?: (name: string) 
   </>;
 }
 
-function CreateTypeDialog({ onClose, onCreated }: { onClose: () => void; onCreated?: (name: string) => void }) {
+export function CreateTypeDialog({ onClose, onCreated }: { onClose: () => void; onCreated?: (name: string) => void }) {
   const v2 = useAppearance().appearance.design === "v2";
   const [name, setName] = useState("");
   const [iconId, setIconId] = useState<string | null>(null);
