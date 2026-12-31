@@ -101,11 +101,21 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     expect(await service.leadTypes(user)).toContain('Каталог без креатива');
     expect(await service.leadTypes(user)).not.toContain('Чужой тип');
     expect(await listLeadCatalog(db, otherWorkspaceId)).toEqual([
-      { name: 'Чужой тип', iconId: null, iconPresentation: null },
+      { name: 'Чужой тип', iconId: null, color: null, iconPresentation: null },
     ]);
     await expect(
       service.createLeadType(user, { name: 'КАТАЛОГ БЕЗ КРЕАТИВА' }),
     ).resolves.toMatchObject({ name: 'Каталог без креатива' });
+  });
+
+  it('persists type color and keeps updates within the workspace', async () => {
+    await service.createLeadType(user, { name: 'Путешествия', color: '#3b82f6' });
+    await service.updateLeadType(user, { name: 'ПУТЕШЕСТВИЯ', color: '#ef4444' });
+    expect(await listLeadCatalog(db, workspaceId)).toContainEqual({
+      name: 'Путешествия', iconId: null, color: '#ef4444', iconPresentation: null,
+    });
+    expect(await listLeadCatalog(db, otherWorkspaceId)).toEqual([]);
+    await expect(service.updateLeadType(user, { name: 'Чужой тип', color: '#ef4444' })).rejects.toThrow('Type not found');
   });
 
   it('rejects foreign icons and accepts duplicate concurrent creates', async () => {
@@ -156,6 +166,7 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
       name: 'Старый значок',
       iconId: icon.id,
       iconPresentation: { type: 'unicode', value: '🚀', name: 'legacy-icon' },
+      color: null,
     });
     await db.promo.delete({ where: { id: promo.id } });
     await db.promoLeadType.delete({ where: { id: first.id } });

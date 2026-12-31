@@ -22,7 +22,7 @@ import { Prisma, PromoStatus } from '@prisma/client';
 import { assertImageUpload } from '../../../common/security/image-signature';
 import { adsChannelWhere } from '../ads-channel-scope';
 import { leadsFields, leadsWhere, listLeadTypes } from './promo-leads';
-import { createLeadType, listLeadCatalog } from './promo-lead-catalog';
+import { createLeadType, listLeadCatalog, updateLeadType } from './promo-lead-catalog';
 import { promoPostPlan } from './promo-post-plan';
 import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 
@@ -325,7 +325,12 @@ export class PromosService {
   async createLeadType(userId: string, dto: CreatePromoLeadTypeDto) {
     const workspaceId = await this.workspace(userId);
     const iconId = await this.resolveIconId(workspaceId, dto.iconId);
-    return createLeadType(this.prisma, workspaceId, { name: dto.name, iconId });
+    return createLeadType(this.prisma, workspaceId, { name: dto.name, iconId, color: dto.color });
+  }
+  async updateLeadType(userId: string, dto: CreatePromoLeadTypeDto) {
+    const workspaceId = await this.workspace(userId);
+    const iconId = await this.resolveIconId(workspaceId, dto.iconId);
+    return updateLeadType(this.prisma, workspaceId, { name: dto.name, iconId, color: dto.color ?? null });
   }
   async findOne(userId: string, id: string) {
     const workspaceId = await this.workspace(userId);

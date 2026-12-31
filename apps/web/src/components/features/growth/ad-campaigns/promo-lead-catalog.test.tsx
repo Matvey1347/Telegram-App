@@ -8,13 +8,13 @@ import { PromoLeadTypesField } from "./promo-lead-types-field";
 import { PromoLeadTypeFilter } from "./promo-library-filter-fields";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 
-const api = vi.hoisted(() => ({ catalog: vi.fn(), create: vi.fn(), leadTypes: vi.fn() }));
+const api = vi.hoisted(() => ({ catalog: vi.fn(), create: vi.fn(), update: vi.fn(), leadTypes: vi.fn() }));
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: {} } }) }));
 vi.mock("@/lib/features/workspace/workspace-can", () => ({ workspaceCan: () => true }));
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
-  promosApi: { leadTypeCatalog: api.catalog, createLeadType: api.create, leadTypes: api.leadTypes },
+  promosApi: { leadTypeCatalog: api.catalog, createLeadType: api.create, updateLeadType: api.update, leadTypes: api.leadTypes },
 }));
 vi.mock("@/components/icons/icon-picker", () => ({
   IconPicker: ({ onChange, onPendingChange }: { onChange: (id: string) => void; onPendingChange?: (pending: boolean) => void }) => <>
@@ -52,7 +52,7 @@ it("creates a named type with an emoji and makes it selectable for a promo", asy
   await user.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(api.create.mock.calls[0]?.[0]).toEqual({ name: "Travel", iconId: "icon-1" }));
   await user.click(within(screen.getByRole("region", { name: "Promo" })).getByRole("button", { name: /Types/ }));
-  await user.click(await screen.findByRole("button", { name: /Travel/ }));
+  await user.click(await screen.findByRole("button", { name: /^(?!Edit type).*Travel/ }));
   await user.click(screen.getByRole("button", { name: "Close select" }));
   expect(within(screen.getByRole("region", { name: "Promo" })).getByRole("button", { name: /Travel/ })).toHaveTextContent("🌍");
   await user.click(screen.getByRole("button", { name: "Toggle promo" }));
@@ -97,4 +97,18 @@ it("selects a returned existing type immediately when created from the promo for
   await user.click(screen.getByRole("button", { name: "Choose emoji" }));
   await user.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(screen.getByRole("button", { name: /Types: Travel/ })).toBeInTheDocument());
+});
+
+it("edits an existing type's emoji and color from the list", async () => {
+  api.catalog.mockResolvedValue([{ name: "Travel", iconId: null, iconPresentation: null, color: null }]);
+  api.leadTypes.mockResolvedValue(["Travel"]);
+  api.update.mockResolvedValue({ name: "Travel", iconId: "icon-1", color: "#3b82f6" });
+  render(<QueryClientProvider client={new QueryClient()}><PromoLeadTypesField value={[]} onChange={vi.fn()} /></QueryClientProvider>);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /Types/ }));
+  await user.click(await screen.findByRole("button", { name: "Edit type: Travel" }));
+  await user.click(screen.getByRole("button", { name: "Choose emoji" }));
+  await user.click(screen.getByRole("button", { name: "Blue" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(api.update).toHaveBeenCalledWith({ name: "Travel", iconId: "icon-1", color: "#3b82f6" }));
 });

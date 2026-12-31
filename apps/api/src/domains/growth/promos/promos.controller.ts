@@ -80,6 +80,13 @@ export class PromosController {
     await this.authorization.require(user.sub, 'advertising.create');
     return this.service.createLeadType(user.sub, dto);
   }
+  @Patch('lead-types') async updateLeadType(
+    @CurrentUser() user: JwtUser,
+    @Body() dto: CreatePromoLeadTypeDto,
+  ) {
+    await this.authorization.require(user.sub, 'advertising.editAny');
+    return this.service.updateLeadType(user.sub, dto);
+  }
   @Get(':id') findOne(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.service.findOne(user.sub, id);
   }

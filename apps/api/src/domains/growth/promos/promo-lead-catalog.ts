@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { listLegacyLeadTypes } from './promo-leads';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
@@ -14,6 +14,7 @@ export async function listLeadCatalog(db: CatalogDb, workspaceId: string) {
       select: {
         name: true,
         iconId: true,
+        color: true,
         icon: {
           select: {
             id: true,
@@ -33,13 +34,14 @@ export async function listLeadCatalog(db: CatalogDb, workspaceId: string) {
       {
         name: item.name,
         iconId: item.iconId,
+        color: item.color ?? null,
         iconPresentation: iconToResolvedEmoji(item.icon),
       },
     ]),
   );
   for (const name of legacy) {
     if (!byKey.has(typeKey(name)))
-      byKey.set(typeKey(name), { name, iconId: null, iconPresentation: null });
+      byKey.set(typeKey(name), { name, iconId: null, color: null, iconPresentation: null });
   }
   return [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 }
@@ -47,7 +49,7 @@ export async function listLeadCatalog(db: CatalogDb, workspaceId: string) {
 export async function createLeadType(
   db: CatalogDb,
   workspaceId: string,
-  input: { name: string; iconId?: string | null },
+  input: { name: string; iconId?: string | null; color?: string | null },
 ) {
   const name = input.name.trim();
   if (!name || name.length > 40)
@@ -63,7 +65,26 @@ export async function createLeadType(
       name: existing?.name ?? name,
       nameKey,
       iconId: input.iconId ?? null,
+      ...(input.color != null ? { color: input.color } : {}),
     },
-    update: input.iconId ? { iconId: input.iconId } : { nameKey },
+    update: { ...(input.iconId ? { iconId: input.iconId } : { nameKey }), ...(input.color != null ? { color: input.color } : {}) },
+  });
+}
+
+/** Editing never renames a type: promos store the name as a string. */
+export async function updateLeadType(
+  db: CatalogDb,
+  workspaceId: string,
+  input: { name: string; iconId: string | null; color: string | null },
+) {
+  const nameKey = typeKey(input.name);
+  const existing = (await listLeadCatalog(db, workspaceId)).find(
+    (item) => typeKey(item.name) === nameKey,
+  );
+  if (!existing) throw new NotFoundException('Type not found');
+  return db.promoLeadType.upsert({
+    where: { workspaceId_nameKey: { workspaceId, nameKey } },
+    create: { workspaceId, name: existing.name, nameKey, iconId: input.iconId, color: input.color },
+    update: { iconId: input.iconId, color: input.color },
   });
 }

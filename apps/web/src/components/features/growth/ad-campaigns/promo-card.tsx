@@ -24,6 +24,7 @@ import { TelegramPostPreview } from "@/components/features/telegram/telegram/tel
 import { PromoQuickSendModal } from "./promo-quick-send-modal";
 import { renderPromoInviteLink } from "./promo-invite-template";
 import { useUiText } from "@/i18n/ui-text";
+import type { PromoLeadType } from "@/lib/features/growth/marketing-api";
 
 /**
  * Whose creative this is, by avatar alone: the client a client promo is made
@@ -53,8 +54,10 @@ export function PromoCard({
   onToggleClient,
   botActions,
   canSend = true,
+  leadTypeCatalog = [],
 }: {
   promo: Promo;
+  leadTypeCatalog?: PromoLeadType[];
   onEdit?: () => void;
   onDelete?: () => void;
   canSend?: boolean;
@@ -89,6 +92,8 @@ export function PromoCard({
     ? renderPromoInviteLink(post, promo.defaultInviteLink.url)
     : post;
   const owner = promoOwner(promo);
+  const firstType = promo.leadTypes?.[0];
+  const typeInfo = leadTypeCatalog.find((item) => item.name.toLocaleLowerCase("ru") === firstType?.toLocaleLowerCase("ru"));
   const hasMenu = Boolean(
     onEdit || onDelete || onToggleArchive || onToggleClient || botActions || canSend,
   );
@@ -183,6 +188,11 @@ export function PromoCard({
           {promo.title}
         </p>
       </div>
+      {firstType ? <div className="flex max-w-[42%] min-w-0 shrink items-center gap-1 text-xs font-medium" title={firstType}>
+        {typeInfo?.iconPresentation && <IconAvatar icon={typeInfo.iconPresentation} size="xs" decorative plain />}
+        <span className="truncate" style={{ color: typeInfo?.color ?? "#525252" }}>{firstType}</span>
+        {promo.leadTypes && promo.leadTypes.length > 1 && <span className="shrink-0 text-neutral-600">+{promo.leadTypes.length - 1}</span>}
+      </div> : null}
       {menu ? <div className="shrink-0">{menu}</div> : null}
     </div>
   );
@@ -227,18 +237,6 @@ export function PromoCard({
         {...previewPost}
         compact
       />
-      {named && promo.leadTypes?.length ? (
-        <ul className="flex flex-wrap gap-1.5 px-3 py-2">
-          {promo.leadTypes.map((type) => (
-            <li
-              key={type}
-              className="rounded-full border border-neutral-700 px-2.5 py-0.5 text-xs text-neutral-300"
-            >
-              {type}
-            </li>
-          ))}
-        </ul>
-      ) : null}
       {quickSendOpen ? (
         <PromoQuickSendModal
           promo={promo}
