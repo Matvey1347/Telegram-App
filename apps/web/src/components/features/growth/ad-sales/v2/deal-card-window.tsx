@@ -132,6 +132,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const leave = () => {
     setAsking("");
     setPostTypedAt("");
+    setAdding(false);
     onLeaveSubview();
     if (!sharedPost) {
       const parent = placement && (view === "price" || !single) && isPart(view) ? view : view === "payment-new" ? payingFrom : view === "bot-post" ? botFrom : parentOf(view);

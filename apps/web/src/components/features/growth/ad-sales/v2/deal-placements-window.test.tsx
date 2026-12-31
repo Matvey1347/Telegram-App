@@ -143,6 +143,15 @@ describe("placements of the v2 deal card", () => {
     expect(props.onSave).not.toHaveBeenCalled();
   });
 
+  it("shows the saved answer in the list of placements after leaving the button's screen", () => {
+    open(deal([placement("news", { postPlan: "LATER" }), placement("city", { managedPostId: "m" })]));
+    fireEvent.click(button("Add post"));
+    expect(screen.getByRole("radio", { name: /^From the bot/ })).toBeChecked();
+    fireEvent.click(button("Back"));
+    fireEvent.click(button(/^News/));
+    expect(screen.getByRole("radio", { name: /^Add later/ })).toBeChecked();
+  });
+
   it("does not show an empty footer when no payment or post action is available", () => {
     open(deal([placement("news", { status: "PUBLISHED", publishedAt: "2020-01-01T10:00:00.000Z", managedPostId: "m" })],
       { totalPaidAmount: "20", outstandingAmount: "0" }));
