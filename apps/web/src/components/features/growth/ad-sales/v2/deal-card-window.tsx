@@ -71,17 +71,19 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const [payingFrom, setPayingFrom] = useState<DealView>("card");
   const [botFrom, setBotFrom] = useState<DealView>("post");
   const [fromEditor, setFromEditor] = useState(false);
+  const [adding, setAdding] = useState(false);
   const now = useMinuteClock(sale);
   const figures = dealFigures(overview);
   const overlaps = useDealOverlaps(sale, overview.drafts, overview.productsByChannelId);
   const single = sale.placements.length === 1 ? sale.placements[0].id : null;
   const open = (next: DealView) => {
     setFromEditor(next === "edit");
+    setAdding(false);
     onView(next);
     // With one placement there is nothing to choose from.
     if (single && isPart(next) && next !== "price") overview.onPlacement(single);
   };
-  const inside = sharedPost ?? (placement && isPart(view) && <PlacementView key={placement.placement.id} {...placement} part={view}
+  const inside = sharedPost ?? (placement && isPart(view) && <PlacementView key={placement.placement.id} {...placement} part={view} adding={adding}
     overlap={overlaps.get(placement.placement.id)} onCancel={() => overview.onAction("cancel", placement.placement)} onPending={setPending} />);
   const payment = overview.payments.find((item) => view === `payment:${item.id}`);
   const root = !inside && view === "card";
@@ -130,6 +132,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const leave = () => {
     setAsking("");
     setPostTypedAt("");
+    setAdding(false);
     onLeaveSubview();
     if (!sharedPost) {
       const parent = placement && (view === "price" || !single) && isPart(view) ? view : view === "payment-new" ? payingFrom : view === "bot-post" ? botFrom : parentOf(view);
@@ -156,6 +159,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const missingPosts = access.edit && !activeJob ? placementsWithoutPost(sale, now) : [];
   const addPost = missingPosts.length > 0 && <Button className="w-full" variant="secondary" onClick={() => {
     setFromEditor(false);
+    setAdding(true);
     if (missingPosts.length === 1) { onView("post"); overview.onPlacement(missingPosts[0].id); return; }
     setBotFrom("card"); onView("bot-post");
   }}>
@@ -181,7 +185,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
       {error && (root || view === "edit" || view === "when" && !inside || view === "who" || view === "where" || view === "post" && !inside) && <p role="alert" className="mb-3 text-sm text-rose-300">{error}</p>}
       <div className="contents" onChangeCapture={typingPost}>
         {inside}
-        {!inside && view === "bot-post" && <DealBotPostView overview={overview} bot={bot} onSave={onSavePost} onPending={setPending} />}
+        {!inside && view === "bot-post" && <DealBotPostView overview={overview} bot={bot} adding={adding} onSave={onSavePost} onPending={setPending} />}
       </div>
       {!inside && view === "who" && <DealClientStep key={sale.id} {...overview} />}
       {!inside && view === "edit" && ([ ["who", UserRound], ["where", MapPin], ["when", CalendarClock], ["price", Wallet], ["post", FileText] ] as const)

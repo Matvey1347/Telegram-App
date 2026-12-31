@@ -12,7 +12,7 @@ import { renderAdSaleBotPreview } from "../ad-sale-invite-template";
 import { PostMetrics } from "../ad-sale-post-metrics";
 import type { PlacementEditorProps } from "../ad-sales-sale-detail-editors";
 import { PublishedPostField, type PublishedPost } from "./published-post-field";
-import { storedPost, useDealPost } from "./use-deal-post";
+import { planToShow, storedPost, useDealPost } from "./use-deal-post";
 import { usePending } from "./use-pending";
 import { ViewFooter } from "./view-footer";
 
@@ -21,13 +21,13 @@ const SOURCES: readonly PostSource[] = ["bot", "write", "published", "later", "n
 const LINKED_SOURCES: readonly PostSource[] = ["bot", "write", "published"];
 
 /** «Где пост?» of one placement of a recorded deal. */
-export function PlacementPost({ onPending, ...props }: PlacementEditorProps & { onPending?: (pending: boolean) => void }) {
+export function PlacementPost({ adding, onPending, ...props }: PlacementEditorProps & { adding?: boolean; onPending?: (pending: boolean) => void }) {
   const { t } = useDealText();
   const { placement, draft, channelName } = props, { managedPost } = placement;
   const connected = props.systemBotConnected === true;
   const post = useDealPost({ owner: placement.id, context: `Ad sale · ${channelName}`, bot: { workspaceId: props.workspaceId, username: props.systemBotUsername, connected },
     stored: () => storedPost(managedPost ? { title: managedPost.title, text: managedPost.text ?? "", imageUrls: managedPost.imageUrls ?? [],
-      mediaItems: managedPost.mediaItems, buttonRows: managedPost.buttonRows ?? [] } : null, placement.postPlan) });
+      mediaItems: managedPost.mediaItems, buttonRows: managedPost.buttonRows ?? [] } : null, planToShow(placement.postPlan, adding)) });
   const [published, setPublished] = useState<PublishedPost>({});
   const [error, setError] = useState("");
   // A name given to the post by hand does not follow its text.
