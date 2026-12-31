@@ -42,14 +42,20 @@ export function isPartnerOnlyPlan(
           typeof publication.post.text === 'string') &&
         hasPostContent(publication.post) &&
         publication.target?.inviteLinkId &&
-        (publication.target.promoId || post.partnerPostSource === 'CUSTOM') &&
         dto.targets.some(
           (target) =>
             target &&
             target.telegramChannelId ===
               publication.target?.telegramChannelId &&
+            (target.clientId ?? null) ===
+              (publication.target.clientId ?? null) &&
             (target.promoId ?? null) === (publication.target.promoId ?? null) &&
-            target.inviteLinkId === publication.target.inviteLinkId,
+            target.inviteLinkId === publication.target.inviteLinkId &&
+            (target.promoId ||
+              post.partnerPostSource === 'CUSTOM' ||
+              ((target.customPost?.text == null ||
+                typeof target.customPost.text === 'string') &&
+                hasPostContent(target.customPost))),
         ),
       ),
     )
@@ -76,6 +82,8 @@ export function isDebtOnlySchedule(dto: ScheduleCrossPromotionPlanDto) {
           (publication) =>
             publication.target?.telegramChannelId ===
               target.telegramChannelId &&
+            (publication.target.clientId ?? null) ===
+              (target.clientId ?? null) &&
             (publication.target.promoId ?? null) === (target.promoId ?? null) &&
             publication.target.inviteLinkId === target.inviteLinkId,
         ) ||
