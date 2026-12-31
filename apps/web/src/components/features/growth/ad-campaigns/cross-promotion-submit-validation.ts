@@ -59,6 +59,7 @@ type SubmitArgs = {
   publicationPost: TelegramSystemBotPostDraft | undefined | null;
   ownPosts: ReadonlyArray<TelegramSystemBotPostDraft | undefined | null>;
   allowPending?: boolean;
+  allowDebtOnly?: boolean;
 };
 
 /** Names of the fields that block submitting, so the error can say what to fix. */
@@ -70,11 +71,12 @@ export function invalidCrossPromotionFields({
   publicationPost,
   ownPosts,
   allowPending = false,
+  allowDebtOnly = true,
 }: SubmitArgs): string[] {
   const invalid: string[] = [];
   const pendingAllowed = allowPending && kind === "DIRECT_MUTUAL";
   const ready = hasCrossPromotionPostContent(form.post) || Boolean(form.additionalPublisherPosts?.some(({ post }) => hasCrossPromotionPostContent(post)));
-  const canDefer = ready || hasReadyPartner(form.targets, form.outboundMode, form.outboundPost);
+  const canDefer = ready || allowDebtOnly && hasReadyPartner(form.targets, form.outboundMode, form.outboundPost);
   const later = (item: { post: TelegramSystemBotPostDraft; answer?: PostAnswer }) => pendingAllowed && canDefer && isExplicitLater(item);
   // "Own channels" has no format selector in the UI, so a format is never required there.
   const hasFormats = (ids: string[], settings: CrossPromotionPlacementSettingsValue) =>

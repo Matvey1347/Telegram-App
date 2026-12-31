@@ -353,6 +353,7 @@ export function CrossPromotionPlanModal({
       publicationPost,
       ownPosts,
       allowPending,
+      allowDebtOnly: !initial,
     });
     if (invalidFields.length) {
       setShowValidationErrors(true);

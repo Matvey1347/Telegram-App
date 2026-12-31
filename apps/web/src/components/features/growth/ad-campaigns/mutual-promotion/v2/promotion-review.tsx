@@ -31,7 +31,7 @@ type Input = {
 };
 
 /** What the promotion still lacks. It is saved as a draft until this list is empty. */
-export function missingParts({ copy: { say }, form, channels, sources }: Pick<Input, "copy" | "form" | "channels" | "sources">) {
+export function missingParts({ copy: { say }, form, channels, sources, allowDebtOnly = true }: Pick<Input, "copy" | "form" | "channels" | "sources"> & { allowDebtOnly?: boolean }) {
   const { exits, targets, direct } = form;
   // A default post or link that is still on its way is not missing yet.
   const arrived = (target: (typeof targets)[number]) => sources[target.clientId ?? target.telegramChannelId]?.loading === false;
@@ -39,7 +39,7 @@ export function missingParts({ copy: { say }, form, channels, sources }: Pick<In
   const parts: string[] = [];
   const placements = direct ? orderedPublications(exits) : [];
   const ready = placements.some((item) => hasCrossPromotionPostContent(item.post));
-  const canDefer = ready || direct && hasReadyPartner(targets, form.usesOwnPost ? "CUSTOM" : "PROMO", form.ownPost);
+  const canDefer = ready || allowDebtOnly && direct && hasReadyPartner(targets, form.usesOwnPost ? "CUSTOM" : "PROMO", form.ownPost);
   parts.push(...placements.flatMap((item, index) => hasCrossPromotionPostContent(item.post) || canDefer && isExplicitLater(item) ? []
     : [placements.length > 1 ? `${say("пост", "the post of")} «${publicationName({ say }, index)}»` : say("пост партнёра", "the partner post")]));
   const needsPost = direct ? targets : targets.slice(0, 1);

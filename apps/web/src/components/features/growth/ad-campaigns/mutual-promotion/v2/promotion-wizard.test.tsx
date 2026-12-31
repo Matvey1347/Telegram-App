@@ -958,6 +958,19 @@ it("schedules a restored draft with an explicit partner debt", async () => {
   expect((onSubmit.mock.calls[0][0] as never as { pendingPlacements: unknown }).pendingPlacements).toEqual([expect.objectContaining({ side: "PARTNER", targetChannelId: "b" })]);
 });
 
+it("keeps a restored draft when its only own exit is deferred", async () => {
+  const user = userEvent.setup();
+  const { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL", savedDraft([{ telegramChannelId: "b", promoId: "p-b", inviteLinkId: "l-b" }]));
+  await screen.findByRole("heading", { name: "Review" });
+  await user.click(screen.getByRole("button", { name: "Step 3" }));
+  await user.click(screen.getByRole("button", { name: /The partner post Partner text/ }));
+  await user.click(screen.getByRole("radio", { name: /Add later/ }));
+  await user.click(screen.getByRole("button", { name: "Step 4" }));
+  await next(user, "Save as a draft");
+  await waitFor(() => expect(onSaveDraft).toHaveBeenCalledOnce());
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
 it("keeps an old undecided partner post as a draft", async () => {
   const { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL", savedDraft([later({ partnerPostLater: undefined })]));
   await screen.findByRole("heading", { name: "Review" }); await settle();
