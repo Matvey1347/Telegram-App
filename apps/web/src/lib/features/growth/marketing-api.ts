@@ -65,6 +65,13 @@ export function createMarketingApi({
   const promosApi = {
     leadTypeCatalog: async () =>
       (await api.get<PromoLeadType[]>("/promos/lead-type-catalog")).data,
+    leadTypeSupportsColor: async () => {
+      try {
+        return (await api.get<{ color?: boolean }>("/promos/lead-type-capabilities", quietMutationConfig)).data.color === true;
+      } catch {
+        return false;
+      }
+    },
     createLeadType: async (payload: { name: string; iconId: string | null; color?: string | null }) =>
       (await api.post("/promos/lead-types", payload)).data,
     updateLeadType: async (payload: { name: string; iconId: string | null; color: string | null }) =>

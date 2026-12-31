@@ -261,7 +261,7 @@ export function CampaignMultiValueSelect({
                           {selectedIds.has(option.value) ? "✓" : ""}
                         </span>
                       </button>
-                      {option.edit && <button type="button" aria-label={option.edit.label} title={option.edit.label} className="shrink-0 rounded-lg p-2 text-neutral-400 hover:bg-neutral-800" onClick={() => { setOpen(false); setSearch(""); triggerRef.current?.focus(); option.edit?.onClick(); }}><Pencil size={16} aria-hidden /></button>}
+                      {option.edit && <button type="button" aria-label={option.edit.label} title={option.edit.label} className="flex size-11 shrink-0 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-800" onClick={() => { setOpen(false); setSearch(""); triggerRef.current?.focus(); option.edit?.onClick(); }}><Pencil size={16} aria-hidden /></button>}
                       </div>
                     ))}
                   {!loading && canCreate ? (

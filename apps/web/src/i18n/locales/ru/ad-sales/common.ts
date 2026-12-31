@@ -574,6 +574,7 @@ const messages = {
   "ads.promo_add_type": "Добавить тип",
   "ads.promo_edit_type": "Изменить тип",
   "ads.promo_type_color": "Цвет",
+  "ads.promo_type_no_color": "Без цвета",
   "ads.promo_type_save": "Сохранить",
   "ads.promo_types": "Типы",
   "ads.promo_create_type": "Создать тип",

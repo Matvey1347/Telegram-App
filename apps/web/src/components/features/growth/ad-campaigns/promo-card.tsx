@@ -46,6 +46,13 @@ function promoOwner(promo: Promo) {
     : null;
 }
 
+/** Darken the palette on the light preview header for readable small text. */
+function typeTextColor(color?: string | null) {
+  if (!color || !/^#[\da-f]{6}$/i.test(color)) return "#525252";
+  const channels = [1, 3, 5].map((offset) => Math.floor(parseInt(color.slice(offset, offset + 2), 16) * 0.55));
+  return `rgb(${channels.join(", ")})`;
+}
+
 export function PromoCard({
   promo,
   onEdit,
@@ -188,9 +195,9 @@ export function PromoCard({
           {promo.title}
         </p>
       </div>
-      {firstType ? <div className="flex max-w-[42%] min-w-0 shrink items-center gap-1 text-xs font-medium" title={firstType}>
+      {firstType ? <div className="flex max-w-[42%] min-w-0 shrink items-center gap-1 rounded bg-white px-1 text-xs font-medium" title={firstType}>
         {typeInfo?.iconPresentation && <IconAvatar icon={typeInfo.iconPresentation} size="xs" decorative plain />}
-        <span className="truncate" style={{ color: typeInfo?.color ?? "#525252" }}>{firstType}</span>
+        <span className="truncate" style={{ color: typeTextColor(typeInfo?.color) }}>{firstType}</span>
         {promo.leadTypes && promo.leadTypes.length > 1 && <span className="shrink-0 text-neutral-600">+{promo.leadTypes.length - 1}</span>}
       </div> : null}
       {menu ? <div className="shrink-0">{menu}</div> : null}

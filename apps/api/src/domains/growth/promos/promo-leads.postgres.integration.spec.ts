@@ -109,13 +109,38 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
   });
 
   it('persists type color and keeps updates within the workspace', async () => {
-    await service.createLeadType(user, { name: 'Путешествия', color: '#3b82f6' });
-    await service.updateLeadType(user, { name: 'ПУТЕШЕСТВИЯ', color: '#ef4444' });
+    await service.createLeadType(user, {
+      name: 'Путешествия',
+      color: '#3b82f6',
+    });
+    await service.updateLeadType(user, {
+      name: 'ПУТЕШЕСТВИЯ',
+      color: '#ef4444',
+    });
     expect(await listLeadCatalog(db, workspaceId)).toContainEqual({
-      name: 'Путешествия', iconId: null, color: '#ef4444', iconPresentation: null,
+      name: 'Путешествия',
+      iconId: null,
+      color: '#ef4444',
+      iconPresentation: null,
     });
     expect(await listLeadCatalog(db, otherWorkspaceId)).toEqual([]);
-    await expect(service.updateLeadType(user, { name: 'Чужой тип', color: '#ef4444' })).rejects.toThrow('Type not found');
+    await expect(
+      service.updateLeadType(user, { name: 'Чужой тип', color: '#ef4444' }),
+    ).rejects.toThrow('Type not found');
+  });
+
+  it('keeps the existing color when editing only the icon', async () => {
+    await service.createLeadType(user, {
+      name: 'Путешествия',
+      color: '#3b82f6',
+    });
+    await service.updateLeadType(user, { name: 'Путешествия', iconId: null });
+    expect(await listLeadCatalog(db, workspaceId)).toContainEqual({
+      name: 'Путешествия',
+      iconId: null,
+      color: '#3b82f6',
+      iconPresentation: null,
+    });
   });
 
   it('rejects foreign icons and accepts duplicate concurrent creates', async () => {
@@ -142,7 +167,7 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     );
   });
 
-  it('saves the chosen icon for a legacy type and returns it on repeat', async () => {
+  it('keeps a legacy type unchanged on duplicate creation and allows explicit editing', async () => {
     const promo = await create('Legacy icon fixture', {
       leadTypes: ['Старый значок'],
     });
@@ -156,6 +181,11 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     });
     const first = await service.createLeadType(user, {
       name: ' СТАРЫЙ ЗНАЧОК ',
+      iconId: icon.id,
+    });
+    expect(first.iconId).toBeNull();
+    await service.updateLeadType(user, {
+      name: 'Старый значок',
       iconId: icon.id,
     });
     const second = await service.createLeadType(user, {

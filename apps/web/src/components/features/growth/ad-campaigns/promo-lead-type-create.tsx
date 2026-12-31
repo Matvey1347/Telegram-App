@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import { Button, FormField, Input, Modal } from "@/components/ui/primitives";
@@ -31,10 +31,11 @@ export function CreateTypeDialog({ onClose, onCreated, existing }: { onClose: ()
   const i18n = useOptionalI18n();
   const tx = useUiText();
   const client = useQueryClient();
+  const { data: supportsColor = false } = useQuery({ queryKey: ["promos", "lead-type-capabilities"], queryFn: promosApi.leadTypeSupportsColor });
   const create = useMutation({
     mutationFn: (payload: { name: string; iconId: string | null; color: string | null }) => existing
       ? promosApi.updateLeadType(payload)
-      : promosApi.createLeadType({ name: payload.name, iconId: payload.iconId, ...(payload.color ? { color: payload.color } : {}) }),
+      : promosApi.createLeadType({ name: payload.name, iconId: payload.iconId, ...(supportsColor && payload.color ? { color: payload.color } : {}) }),
     onSuccess: async (created: { name: string }) => {
       onCreated?.(created.name);
       await Promise.all([
@@ -50,6 +51,7 @@ export function CreateTypeDialog({ onClose, onCreated, existing }: { onClose: ()
   const nameLabel = i18n?.t("ads.promo_type_name") ?? "Name";
   const emojiLabel = i18n?.t("ads.promo_type_emoji") ?? "Choose emoji";
   const colorLabel = i18n?.t("ads.promo_type_color") ?? "Color";
+  const noColorLabel = i18n?.t("ads.promo_type_no_color") ?? "No color";
   const errorLabel = i18n?.t("ads.promo_type_create_error") ?? "Could not create type.";
   const submitLabel = existing ? (i18n?.t("ads.promo_type_save") ?? "Save") : (i18n?.t("ads.promo_type_create_submit") ?? "Create");
   return <Modal open onClose={onClose} title={title} size="xs" loading={create.isPending}>
@@ -67,9 +69,12 @@ export function CreateTypeDialog({ onClose, onCreated, existing }: { onClose: ()
           <Input aria-label={nameLabel} required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
         </FormField>
         </>}
-        <fieldset><legend className="mb-2 text-sm">{colorLabel}</legend>
-          <div className="flex flex-wrap gap-2">{CRM_TAG_COLORS.map(([label, value]) => <button key={value} type="button" aria-label={tx(label)} title={tx(label)} aria-pressed={color === value} onClick={() => setColor(value)} className="size-7 rounded-full ring-offset-2 ring-offset-neutral-950 focus-visible:ring-2 aria-pressed:ring-2" style={{ backgroundColor: value }} />)}</div>
-        </fieldset>
+        {supportsColor && <fieldset><legend className="mb-2 text-sm">{colorLabel}</legend>
+          <div className="flex flex-wrap gap-1">
+            <button type="button" aria-label={noColorLabel} title={noColorLabel} aria-pressed={color === null} onClick={() => setColor(null)} className="flex size-11 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"><span className={`size-7 rounded-full border border-neutral-400 ${color === null ? "ring-2 ring-offset-2 ring-offset-neutral-950" : ""}`} /></button>
+            {CRM_TAG_COLORS.map(([label, value]) => <button key={value} type="button" aria-label={tx(label)} title={tx(label)} aria-pressed={color === value} onClick={() => setColor(value)} className="flex size-11 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"><span className={`size-7 rounded-full ${color === value ? "ring-2 ring-offset-2 ring-offset-neutral-950" : ""}`} style={{ backgroundColor: value }} /></button>)}
+          </div>
+        </fieldset>}
         {create.isError && <p role="alert">{errorLabel}</p>}
         <Button type="submit" disabled={create.isPending || iconPending || !name.trim()}>{submitLabel}</Button>
       </form>

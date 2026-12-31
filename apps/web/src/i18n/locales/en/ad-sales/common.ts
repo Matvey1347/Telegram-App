@@ -567,6 +567,7 @@ const messages = {
   "ads.promo_add_type": "Add type",
   "ads.promo_edit_type": "Edit type",
   "ads.promo_type_color": "Color",
+  "ads.promo_type_no_color": "No color",
   "ads.promo_type_save": "Save",
   "ads.promo_types": "Types",
   "ads.promo_create_type": "Create type",

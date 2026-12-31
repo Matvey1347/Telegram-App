@@ -22,7 +22,11 @@ import { Prisma, PromoStatus } from '@prisma/client';
 import { assertImageUpload } from '../../../common/security/image-signature';
 import { adsChannelWhere } from '../ads-channel-scope';
 import { leadsFields, leadsWhere, listLeadTypes } from './promo-leads';
-import { createLeadType, listLeadCatalog, updateLeadType } from './promo-lead-catalog';
+import {
+  createLeadType,
+  listLeadCatalog,
+  updateLeadType,
+} from './promo-lead-catalog';
 import { promoPostPlan } from './promo-post-plan';
 import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 
@@ -65,10 +69,23 @@ function presentPromo<
   },
 >(row: T) {
   const { advertiser } = row;
-  const invite = (row as T & { defaultInviteLink?: { creatorTelegramUserId?: string | null } | null }).defaultInviteLink;
+  const invite = (
+    row as T & {
+      defaultInviteLink?: { creatorTelegramUserId?: string | null } | null;
+    }
+  ).defaultInviteLink;
   return {
     ...row,
-    ...(invite && 'creatorTelegramUserId' in invite ? { defaultInviteLink: { ...invite, creatorIsSystemBot: isProductionBotInviteCreator(invite.creatorTelegramUserId) } } : {}),
+    ...(invite && 'creatorTelegramUserId' in invite
+      ? {
+          defaultInviteLink: {
+            ...invite,
+            creatorIsSystemBot: isProductionBotInviteCreator(
+              invite.creatorTelegramUserId,
+            ),
+          },
+        }
+      : {}),
     iconPresentation: iconToResolvedEmoji(row.icon),
     assignedMember: withWorkspaceMemberAvatar(row.assignedMember),
     advertiser: advertiser
@@ -325,12 +342,23 @@ export class PromosService {
   async createLeadType(userId: string, dto: CreatePromoLeadTypeDto) {
     const workspaceId = await this.workspace(userId);
     const iconId = await this.resolveIconId(workspaceId, dto.iconId);
-    return createLeadType(this.prisma, workspaceId, { name: dto.name, iconId, color: dto.color });
+    return createLeadType(this.prisma, workspaceId, {
+      name: dto.name,
+      iconId,
+      color: dto.color,
+    });
   }
   async updateLeadType(userId: string, dto: CreatePromoLeadTypeDto) {
     const workspaceId = await this.workspace(userId);
-    const iconId = await this.resolveIconId(workspaceId, dto.iconId);
-    return updateLeadType(this.prisma, workspaceId, { name: dto.name, iconId, color: dto.color ?? null });
+    const iconId =
+      dto.iconId === undefined
+        ? undefined
+        : await this.resolveIconId(workspaceId, dto.iconId);
+    return updateLeadType(this.prisma, workspaceId, {
+      name: dto.name,
+      iconId,
+      color: dto.color,
+    });
   }
   async findOne(userId: string, id: string) {
     const workspaceId = await this.workspace(userId);

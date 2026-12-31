@@ -41,7 +41,12 @@ export async function listLeadCatalog(db: CatalogDb, workspaceId: string) {
   );
   for (const name of legacy) {
     if (!byKey.has(typeKey(name)))
-      byKey.set(typeKey(name), { name, iconId: null, color: null, iconPresentation: null });
+      byKey.set(typeKey(name), {
+        name,
+        iconId: null,
+        color: null,
+        iconPresentation: null,
+      });
   }
   return [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 }
@@ -64,10 +69,12 @@ export async function createLeadType(
       workspaceId,
       name: existing?.name ?? name,
       nameKey,
-      iconId: input.iconId ?? null,
-      ...(input.color != null ? { color: input.color } : {}),
+      iconId: existing ? existing.iconId : (input.iconId ?? null),
+      ...((existing ? existing.color : input.color) != null
+        ? { color: existing ? existing.color : input.color }
+        : {}),
     },
-    update: { ...(input.iconId ? { iconId: input.iconId } : { nameKey }), ...(input.color != null ? { color: input.color } : {}) },
+    update: { nameKey },
   });
 }
 
@@ -75,7 +82,7 @@ export async function createLeadType(
 export async function updateLeadType(
   db: CatalogDb,
   workspaceId: string,
-  input: { name: string; iconId: string | null; color: string | null },
+  input: { name: string; iconId?: string | null; color?: string | null },
 ) {
   const nameKey = typeKey(input.name);
   const existing = (await listLeadCatalog(db, workspaceId)).find(
@@ -84,7 +91,16 @@ export async function updateLeadType(
   if (!existing) throw new NotFoundException('Type not found');
   return db.promoLeadType.upsert({
     where: { workspaceId_nameKey: { workspaceId, nameKey } },
-    create: { workspaceId, name: existing.name, nameKey, iconId: input.iconId, color: input.color },
-    update: { iconId: input.iconId, color: input.color },
+    create: {
+      workspaceId,
+      name: existing.name,
+      nameKey,
+      iconId: input.iconId === undefined ? existing.iconId : input.iconId,
+      color: input.color === undefined ? existing.color : input.color,
+    },
+    update: {
+      ...(input.iconId !== undefined ? { iconId: input.iconId } : {}),
+      ...(input.color !== undefined ? { color: input.color } : {}),
+    },
   });
 }

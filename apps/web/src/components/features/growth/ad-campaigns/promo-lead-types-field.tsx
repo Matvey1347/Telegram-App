@@ -52,9 +52,9 @@ export function PromoLeadTypesField({
             return { value: type, label: type,
               labelContent: <span style={item?.color ? { color: item.color } : undefined}>{type}</span>,
               icon: item?.iconPresentation ? <IconAvatar icon={item.iconPresentation} size="xs" decorative plain /> : undefined,
-              edit: workspaceCan(workspace?.access, "advertising.editAny") ? {
+              edit: item && "color" in item && workspaceCan(workspace?.access, "advertising.editAny") ? {
                 label: `${i18n?.t("ads.promo_edit_type") ?? "Edit type"}: ${type}`,
-                onClick: () => setEditing(item ?? { name: type, iconId: null, iconPresentation: null }),
+                onClick: () => setEditing(item),
               } : undefined,
             };
           })}
