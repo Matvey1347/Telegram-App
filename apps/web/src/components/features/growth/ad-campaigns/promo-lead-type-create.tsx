@@ -34,7 +34,9 @@ export function CreateTypeDialog({ onClose, onCreated, existing }: { onClose: ()
   const { data: supportsColor = false } = useQuery({ queryKey: ["promos", "lead-type-capabilities"], queryFn: promosApi.leadTypeSupportsColor });
   const create = useMutation({
     mutationFn: (payload: { name: string; iconId: string | null; color: string | null }) => existing
-      ? promosApi.updateLeadType(payload)
+      ? promosApi.updateLeadType({ name: payload.name,
+          ...(payload.iconId !== existing.iconId ? { iconId: payload.iconId } : {}),
+          ...(payload.color !== (existing.color ?? null) ? { color: payload.color } : {}) })
       : promosApi.createLeadType({ name: payload.name, iconId: payload.iconId, ...(supportsColor && payload.color ? { color: payload.color } : {}) }),
     onSuccess: async (created: { name: string }) => {
       onCreated?.(created.name);

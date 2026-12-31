@@ -74,7 +74,7 @@ export function createMarketingApi({
     },
     createLeadType: async (payload: { name: string; iconId: string | null; color?: string | null }) =>
       (await api.post("/promos/lead-types", payload)).data,
-    updateLeadType: async (payload: { name: string; iconId: string | null; color: string | null }) =>
+    updateLeadType: async (payload: { name: string; iconId?: string | null; color?: string | null }) =>
       (await api.patch("/promos/lead-types", payload)).data,
     leadTypes: async () =>
       (await api.get<string[]>("/promos/lead-types")).data,

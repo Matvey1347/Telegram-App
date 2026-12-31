@@ -50,7 +50,7 @@ export function PromoLeadTypesField({
           options={types.map((type) => {
             const item = catalog.data?.find((entry) => same(entry.name, type));
             return { value: type, label: type,
-              labelContent: <span style={item?.color ? { color: item.color } : undefined}>{type}</span>,
+              labelContent: <span className="inline-flex min-w-0 items-center gap-1.5">{item?.color && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />}<span className="truncate">{type}</span></span>,
               icon: item?.iconPresentation ? <IconAvatar icon={item.iconPresentation} size="xs" decorative plain /> : undefined,
               edit: item && "color" in item && workspaceCan(workspace?.access, "advertising.editAny") ? {
                 label: `${i18n?.t("ads.promo_edit_type") ?? "Edit type"}: ${type}`,

@@ -100,12 +100,13 @@ it("selects a returned existing type immediately when created from the promo for
 });
 
 it("edits an existing type's emoji and color from the list", async () => {
-  api.catalog.mockResolvedValue([{ name: "Travel", iconId: null, iconPresentation: null, color: null }]);
+  api.catalog.mockResolvedValue([{ name: "Travel", iconId: null, iconPresentation: null, color: "#ef4444" }]);
   api.leadTypes.mockResolvedValue(["Travel"]);
   api.update.mockResolvedValue({ name: "Travel", iconId: "icon-1", color: "#3b82f6" });
   render(<QueryClientProvider client={new QueryClient()}><PromoLeadTypesField value={[]} onChange={vi.fn()} /></QueryClientProvider>);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: /Types/ }));
+  expect((await screen.findByText("Travel")).style.color).toBe("");
   await user.click(await screen.findByRole("button", { name: "Edit type: Travel" }));
   await user.click(screen.getByRole("button", { name: "Choose emoji" }));
   await user.click(screen.getByRole("button", { name: "Blue" }));
@@ -115,6 +116,19 @@ it("edits an existing type's emoji and color from the list", async () => {
   await user.click(screen.getByRole("button", { name: "Blue" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(api.update).toHaveBeenCalledWith({ name: "Travel", iconId: "icon-1", color: "#3b82f6" }));
+});
+
+it("updates only the changed field so another user's color is not overwritten", async () => {
+  api.catalog.mockResolvedValue([{ name: "Travel", iconId: null, iconPresentation: null, color: "#3b82f6" }]);
+  api.leadTypes.mockResolvedValue(["Travel"]);
+  api.update.mockClear().mockResolvedValue({ name: "Travel" });
+  render(<QueryClientProvider client={new QueryClient()}><PromoLeadTypesField value={[]} onChange={vi.fn()} /></QueryClientProvider>);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /Types/ }));
+  await user.click(await screen.findByRole("button", { name: "Edit type: Travel" }));
+  await user.click(screen.getByRole("button", { name: "Choose emoji" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(api.update).toHaveBeenCalledWith({ name: "Travel", iconId: "icon-1" }));
 });
 
 it("does not offer editing until the full type catalog is available", async () => {
