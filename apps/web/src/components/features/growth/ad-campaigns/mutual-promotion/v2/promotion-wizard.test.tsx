@@ -352,7 +352,7 @@ it("keeps a publisher choice that was manually cleared before the refresh finish
   expect(channel).not.toBeChecked();
 });
 
-it("repeats the last promotion and saves it as a draft while the partner post is missing", async () => {
+it("repeats the last promotion and starts only after explicitly deferring the own exit", async () => {
   const user = userEvent.setup(), { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL", null, false, [
     { id: "n", name: "Default", isDefaultForVp: true, channels: [{ id: "b" }, { id: "c" }] },
   ]);
@@ -366,13 +366,12 @@ it("repeats the last promotion and saves it as a draft while the partner post is
   await next(user);
   expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
   expect(await screen.findByText(/Link b/)).toBeVisible();
-  expect(screen.getByText(/Missing: the partner post\./)).toBeVisible();
-  await next(user, "Save as a draft");
-  await waitFor(() => expect(onSaveDraft).toHaveBeenCalledOnce());
-  expect(onSubmit).not.toHaveBeenCalled();
-  expect(onSaveDraft.mock.calls[0][0]).toMatchObject({
-    partnerTelegram: "@partner_one", partnerAdvertiserId: "crm", publisherIds: ["a"], time: "12:00",
-    publisherSettings: { formatIds: { a: "a-148" } }, targets: [{ telegramChannelId: "b", promoId: "p-b", inviteLinkId: "l-b" }],
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(onSaveDraft).not.toHaveBeenCalled();
+  expect(onSubmit.mock.calls[0][0]).toMatchObject({
+    publisherChannelIds: ["a"], targets: [{ telegramChannelId: "b", promoId: "p-b", inviteLinkId: "l-b" }],
+    pendingPlacements: [{ side: "MINE" }],
   });
 });
 
@@ -476,6 +475,27 @@ it("schedules every publication with its own time, format and post, and names th
   const sent = onSubmit.mock.calls[0][0].publicationPost.publisherPublications!;
   expect(sent.map((item) => [item.post.text, item.placements[0].telegramAdProductId])).toEqual([["Text 1", "a-124"], ["Text 2", "a-148"]]);
   expect(sent[1].placements[0].scheduledAt).toBe(zonedDateTimeToUtc(localDay(Date.now() + 3 * 86_400_000), "09:15", "Europe/Warsaw").toISOString());
+});
+
+it("schedules an explicit own debt with a ready partner promo and tracking link", async () => {
+  const user = userEvent.setup(), { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await addPromo(user, "a");
+  await next(user);
+  await chooseMine(user, "a");
+  await openPost(user);
+  await user.click(screen.getByRole("radio", { name: /Add later/ }));
+  await next(user);
+  expect(screen.getByRole("button", { name: "Schedule" })).toBeVisible();
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(onSaveDraft).not.toHaveBeenCalled();
+  const payload = onSubmit.mock.calls[0][0] as typeof onSubmit.mock.calls[0][0] & { pendingPlacements: Array<{ side: string; placements: unknown[] }> };
+  expect(payload.publicationPost.publisherPublications).toEqual([]);
+  expect(payload.publicationPost.publisherPlacements).toEqual([]);
+  expect(payload.publicationPost.partnerPublications).toMatchObject([{ target: { telegramChannelId: "a", inviteLinkId: "l-a" }, post: { text: "Read p-a" } }]);
+  expect(payload.pendingPlacements).toMatchObject([{ side: "MINE", placements: [{ telegramChannelId: "a" }] }]);
 });
 
 it("schedules a ready post and saves an explicitly deferred exit without scheduling it", async () => {
@@ -936,6 +956,19 @@ it("schedules a restored draft with an explicit partner debt", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Schedule" }));
   await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
   expect((onSubmit.mock.calls[0][0] as never as { pendingPlacements: unknown }).pendingPlacements).toEqual([expect.objectContaining({ side: "PARTNER", targetChannelId: "b" })]);
+});
+
+it("keeps a restored draft when its only own exit is deferred", async () => {
+  const user = userEvent.setup();
+  const { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL", savedDraft([{ telegramChannelId: "b", promoId: "p-b", inviteLinkId: "l-b" }]));
+  await screen.findByRole("heading", { name: "Review" });
+  await user.click(screen.getByRole("button", { name: "Step 3" }));
+  await user.click(screen.getByRole("button", { name: /The partner post Partner text/ }));
+  await user.click(screen.getByRole("radio", { name: /Add later/ }));
+  await user.click(screen.getByRole("button", { name: "Step 4" }));
+  await next(user, "Save as a draft");
+  await waitFor(() => expect(onSaveDraft).toHaveBeenCalledOnce());
+  expect(onSubmit).not.toHaveBeenCalled();
 });
 
 it("keeps an old undecided partner post as a draft", async () => {

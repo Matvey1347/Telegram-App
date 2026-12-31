@@ -150,7 +150,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
     clearCurrentDraft: () => { forgetImports(); drafts.clearCurrentDraft(); },
     deleteDraft: (draft) => { forgetImports(draft.id); drafts.deleteDraft(draft); },
   };
-  const missing = missingParts({ copy, form, channels, sources });
+  const missing = missingParts({ copy, form, channels, sources, allowDebtOnly: !plan });
   const review = promotionReview({ copy, form, channels, networks, products, sources,
     partner: findPartner(plans, base.data?.items ?? [], form) ?? (picked && picked.advertiserId === form.advertiserId && picked.username === form.username ? picked : undefined),
     onPreview: (post, channel) => setPreview({ post, channel }) });
