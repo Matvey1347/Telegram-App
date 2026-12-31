@@ -4,7 +4,10 @@ import type { CrossPromotionPlacementPost } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CreateCrossPromotionPlanDto } from './dto';
 import { hasPostContent } from './cross-promotion-post-content';
-import { isDebtOnlySchedule } from './cross-promotion-debt-only';
+import {
+  isDebtOnlySchedule,
+  isPartnerOnlyPlan,
+} from './cross-promotion-debt-only';
 
 export const RESCHEDULING_TIMEOUT_MS = 5 * 60_000;
 
@@ -123,7 +126,10 @@ export async function validatePlanInput(
   prisma: PrismaService,
   workspaceId: string,
   dto: CreateCrossPromotionPlanDto,
-  options: { allowDeferredOwnOnly?: boolean } = {},
+  options: {
+    allowDeferredOwnOnly?: boolean;
+    allowExistingPartnerOnly?: boolean;
+  } = {},
 ) {
   const publisherChannelIds = normalizePlanIds(dto.publisherChannelIds);
   if (!publisherChannelIds.length)
@@ -237,7 +243,9 @@ export async function validatePlanInput(
   }
   const publicationPost = dto.publicationPost;
   const publisherPublications = publicationPost.publisherPublications;
-  const deferred = options.allowDeferredOwnOnly && isDebtOnlySchedule(dto);
+  const deferred =
+    (options.allowDeferredOwnOnly && isDebtOnlySchedule(dto)) ||
+    (options.allowExistingPartnerOnly && isPartnerOnlyPlan(dto));
   if (
     publisherPublications?.length
       ? publisherPublications.some(
