@@ -7,6 +7,7 @@ describe('PromosController write authorization', () => {
     const service = {
       create: jest.fn().mockResolvedValue({}),
       createLeadType: jest.fn().mockResolvedValue({}),
+      updateLeadType: jest.fn().mockResolvedValue({}),
       update: jest.fn().mockResolvedValue({}),
       setArchived: jest.fn().mockResolvedValue({}),
       remove: jest.fn().mockResolvedValue({}),
@@ -77,6 +78,7 @@ describe('PromosController write authorization', () => {
       ['advertising.create', (c) => c.createLeadType(user, d)],
       ['advertising.create', (c) => c.uploadImage(user, {} as never)],
       ['advertising.editAny', (c) => c.update(user, 'p1', d)],
+      ['advertising.editAny', (c) => c.updateLeadType(user, d)],
       ['advertising.editAny', (c) => c.archive(user, 'p1', true)],
       ['advertising.deleteAny', (c) => c.remove(user, 'p1')],
     ];
