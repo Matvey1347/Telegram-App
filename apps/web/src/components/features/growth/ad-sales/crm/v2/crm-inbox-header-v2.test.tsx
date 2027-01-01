@@ -32,6 +32,7 @@ describe("v2 chat list header", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: search }), { target: { value: "anna" } });
     expect(handlers.onSearch).toHaveBeenCalledWith("anna");
     expect(screen.getByText("Tag picker")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: unread })).toHaveClass("w-full");
     fireEvent.click(screen.getByRole("button", { name: unread }));
     expect(handlers.onUnread).toHaveBeenCalledTimes(1);
   });
