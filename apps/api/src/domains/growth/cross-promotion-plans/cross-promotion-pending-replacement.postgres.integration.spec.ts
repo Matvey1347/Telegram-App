@@ -343,6 +343,88 @@ integration('a saved plan with deferred own posts, on PostgreSQL', () => {
     expect((await plan(id)).status).toBe('DRAFT');
   });
 
+  it.each([
+    [
+      'replaced by another window',
+      async (id: string, pendingId: string) => {
+        await setup().admission.reschedule(
+          userId,
+          id,
+          form([], {
+            pendingPlacements: [mine('other')],
+            replacedPendingIds: [pendingId],
+          }),
+          'other',
+        );
+        await store().finishCleanup(workspaceId, id, (await plan(id)).revision);
+        return [pendingId];
+      },
+    ],
+    [
+      'added after the form was opened',
+      async (id: string, pendingId: string) => {
+        await db.crossPromotionPendingPlacement.create({
+          data: { ...mine('added'), workspaceId, planId: id },
+        });
+        return [pendingId];
+      },
+    ],
+    [
+      'saved by the first try under a changed client id',
+      async (id: string, pendingId: string) => {
+        await db.crossPromotionPendingPlacement.update({
+          where: { id: pendingId },
+          data: { clientId: `publisher-1-${randomUUID()}` },
+        });
+        return ['publisher-1'];
+      },
+    ],
+  ])('refuses a form that misses a debt %s', async (_, change) => {
+    const { admission } = setup();
+    const { id, pendingId } = await cancelled();
+    const replacedPendingIds = await change(id, pendingId);
+    const before = await open(id);
+
+    await expect(
+      admission.reschedule(
+        userId,
+        id,
+        form(['Own post'], { replacedPendingIds }),
+        'stale',
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_PLAN_CHANGED' },
+    });
+    expect(await open(id)).toEqual(before);
+    expect((await plan(id)).status).toBe('DRAFT');
+  });
+
+  it('keeps a new partner deferral that carries the client id of a dropped one', async () => {
+    const { admission } = setup();
+    const { id, pendingId } = await cancelled();
+    const partner = {
+      clientId: 'partner-1',
+      side: 'PARTNER' as const,
+      targetChannelId: target.telegramChannelId,
+      placements: [],
+    };
+    await db.crossPromotionPendingPlacement.create({
+      data: { ...partner, workspaceId, planId: id, dismissedAt: new Date() },
+    });
+
+    await admission.reschedule(
+      userId,
+      id,
+      form(['Own post'], {
+        pendingPlacements: [partner],
+        replacedPendingIds: [pendingId],
+      }),
+      'partner',
+    );
+
+    expect(await open(id)).toMatchObject([{ side: 'PARTNER' }]);
+  });
+
   it('refuses to replace a debt whose post may still go out', async () => {
     const { admission } = setup();
     const { id, pendingId } = await cancelled();
