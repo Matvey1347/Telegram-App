@@ -1204,6 +1204,7 @@ describe("AiPostingTestConsole", () => {
 
   it.each([
     ["AI_POSTING_REVIEW_REJECTED", "Текст не прошёл редакционную проверку после нескольких попыток."],
+    ["AI_POSTING_REVIEW_ALREADY_CHECKED", "Этот текст уже проверялся за последние 24 часа. Измените текст или повторите позже."],
     ["AI_CAPACITY_EXHAUSTED", "ИИ временно не может принять запрос на этом этапе. Попробуйте повторить генерацию позже."],
   ])("explains %s and offers full regeneration", async (code, message) => {
     vi.mocked(api.get).mockResolvedValue({

@@ -1,3 +1,4 @@
+import { regenerateTestRunText } from './telegram-ai-posting-test-run-regenerate-text';
 import { telegramMarkupToHtml } from '@api/telegram/shared/markup/telegram-markup';
 import { BadGatewayException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } from './telegram-ai-posting-generation-invoke';
@@ -312,6 +313,14 @@ describe('TelegramAiPostingGeneratorService', () => {
     const result = await service.generate('user-1', 'channel-1', 1);
     const review = gateway.execute.mock.calls.find(([call]) => call.category === 'TELEGRAM_POSTING_REVIEW');
     expect(review?.[0].input).not.toContain('two-reaction');
+    if (boldHeading) {
+      const rewrittenItem: any = { topic: 'Licensing plans', title: 'old', text: 'old', imagePrompt: '', operations: [], costs: { text: '0', review: '0' } };
+      const regenerationGateway = { execute: jest.fn().mockResolvedValueOnce({ operation: { category: 'TELEGRAM_POSTING_TEXT', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'KNOWN' }, result: { title: 'Choose a plan', text } }).mockResolvedValueOnce({ operation: { category: 'TELEGRAM_POSTING_REVIEW', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'KNOWN' }, result: { reply: '{"approved":true}' } }) };
+      const regenerationPrisma = { telegramChannel: { findFirst: jest.fn().mockResolvedValue(null) }, telegramAiPostingSettings: { findFirst: jest.fn().mockResolvedValue({ configuration: { language: 'en', imageMode: 'ai', boldHeading } }) }, telegramAiPostingLanguage: { findFirst: jest.fn().mockResolvedValue(null) }, telegramAiPostingTestRun: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) } };
+      await regenerateTestRunText({ prisma: regenerationPrisma, gateway: regenerationGateway } as any, { userId: 'user-1', workspaceId: 'workspace-1', channelId: 'channel-1', index: 0, expectedVersion: 1, textLimit: 4096, run: { id: 'run', failures: [], operations: [] }, item: rewrittenItem, publications: [rewrittenItem], sourceDiagnostics: undefined });
+      expect(regenerationGateway.execute.mock.calls[1][0].postingReviewText).toBe(review?.[0].postingReviewText);
+    }
+
     expect(result.generated[0].text).toBe(boldHeading
       ? `${expected}\n\nChoices?\nА — License\nБ — Subscribe.\n\nRead the [source](https://example.com/Research_%282026%29).`
       : expected);
@@ -676,6 +685,17 @@ describe('TelegramAiPostingGeneratorService', () => {
     await expect(invocation.invoke('planning', 'TELEGRAM_POSTING_PLAN', 'prompt')).rejects.toThrow(code);
     expect(operations).toMatchObject([{ status: 'FAILED', pricingStatus }]);
     expect(telegramAiPostingRunCosts(operations).planning?.toString() ?? null).toBe(cost);
+  });
+
+  it('passes the channel daily budget into generation admission', async () => {
+    const execute = jest.fn().mockResolvedValue({ operation: { status: 'SUCCEEDED' }, result: { reply: 'plan' } });
+    const invocation = createTelegramAiPostingInvocation({
+      userId: 'user', workspaceId: 'workspace', channelId: 'channel', testRunId: 'run',
+      mode: 'MANUAL', dailyBudget: '0.25', monthlyBudget: null, operations: [],
+      progress: { emit: jest.fn() }, checkpoint: jest.fn(), execute,
+    });
+    await invocation.invoke('planning', 'TELEGRAM_POSTING_PLAN', 'prompt');
+    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ aiPosting: expect.objectContaining({ dailyBudget: '0.25' }) }));
   });
 
   it('records the operation that did the work when the gateway moved on to the API', async () => {
@@ -1360,7 +1380,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(textRequests[1][0].input).toContain('Revise the previous draft');
   });
 
-  it('retries malformed review JSON instead of dropping the publication', async () => {
+  it('fails after one malformed editorial review without repeating the paid check', async () => {
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       configuration: { imageMode: 'ai', formats: [], categories: [] },
       configurationVersion: 1,
@@ -1404,16 +1424,12 @@ describe('TelegramAiPostingGeneratorService', () => {
       readiness: 'READY',
     });
 
-    const result = await service.generate('user-1', 'channel-1', 1);
-
-    expect(result.generated).toHaveLength(1);
-    expect(result.generated[0].title).toBe('A title');
-    expect(result.generated[0].mediaReadiness).toBe('READY');
+    await expect(service.generate('user-1', 'channel-1', 1)).rejects.toMatchObject({ response: expect.objectContaining({ code: 'AI_POSTING_NO_DRAFTS_CREATED', failures: [expect.objectContaining({ code: 'AI_POSTING_REVIEW_INVALID' })] }) });
     const calls = gateway.execute.mock.calls.map(([call]) => call);
     expect(calls.filter((call) => call.category === 'TELEGRAM_POSTING_TEXT')).toHaveLength(1);
     const checks = calls.filter((call) => call.category === 'TELEGRAM_POSTING_REVIEW');
-    expect(checks).toHaveLength(2);
-    expect(checks.every((call) => call.postingReview && call.input.includes('A short caption'))).toBe(true);
+    expect(checks).toHaveLength(1);
+    expect(checks[0].input).toContain('A short caption');
   });
 
   it('preserves generated text and records a failed image operation and its cost', async () => {

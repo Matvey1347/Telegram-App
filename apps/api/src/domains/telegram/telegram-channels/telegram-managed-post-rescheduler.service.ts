@@ -37,6 +37,7 @@ import {
   loadTelegramPublishedHistory,
   loadTelegramScheduledQueues,
 } from './telegram-managed-post-rescheduler.remote';
+import { UNCERTAIN_SEND_STATUSES } from './managed-post-unknown-check';
 
 @Injectable()
 export class TelegramManagedPostReschedulerService {
@@ -281,7 +282,7 @@ export class TelegramManagedPostReschedulerService {
             updatedAt: post.updatedAt,
             scheduleTargetAt: null,
             sendOperations: {
-              none: { status: { in: ['STARTED', 'UNKNOWN'] } },
+              none: { status: { in: UNCERTAIN_SEND_STATUSES } },
             },
             AND: [
               {
@@ -289,7 +290,7 @@ export class TelegramManagedPostReschedulerService {
                   { nativeRecovery: { is: null } },
                   {
                     nativeRecovery: {
-                      is: { status: { notIn: ['STARTED', 'UNKNOWN'] } },
+                      is: { status: { notIn: UNCERTAIN_SEND_STATUSES } },
                     },
                   },
                 ],

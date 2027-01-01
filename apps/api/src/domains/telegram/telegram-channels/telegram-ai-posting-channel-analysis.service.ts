@@ -56,7 +56,7 @@ export class TelegramAiPostingChannelAnalysisService {
         .then((urls) => this.images.prepareReferenceSheet(urls)),
       this.prisma.telegramAiPostingSettings.findFirst({
         where: { workspaceId, telegramChannelId: channelId },
-        select: { aiDailyBudget: true, aiMonthlyBudget: true },
+        select: { aiDailyBudget: true, aiDailyBudgetEnabled: true, aiMonthlyBudget: true },
       }),
     ]);
     const configuration = telegramAiPostingAnalysisInput(settings.configuration);
@@ -69,7 +69,7 @@ export class TelegramAiPostingChannelAnalysisService {
         businessObjectId: channelId,
         aiPosting: {
           channelId, postingMode: 'TEST',
-          dailyBudget: budget?.aiDailyBudget?.toString(),
+          dailyBudget: (budget?.aiDailyBudgetEnabled ? budget.aiDailyBudget?.toString() : undefined),
           monthlyBudget: budget?.aiMonthlyBudget?.toString(),
         },
         instructions: `${evidencePolicy} ${instructions}`,

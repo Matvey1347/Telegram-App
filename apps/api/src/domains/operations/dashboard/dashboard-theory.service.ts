@@ -15,6 +15,7 @@ import {
   DEFAULT_INTAKE_CHANNELS,
   readIntakeTest,
 } from './dashboard-intake-test';
+import { readIntakeTable } from './dashboard-intake-table';
 import { dashboardReadAccess } from './dashboard-surface';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
@@ -124,12 +125,7 @@ export class DashboardTheoryService {
 
   /** Test 2: channels by name (default three, `names` overrides), see INTAKE_TEST.md. */
   async intakeTest(userId: string, names?: string, since?: string) {
-    const access = await this.authorization.require(userId, 'dashboard.view');
-    const read = dashboardReadAccess(
-      access.featureIds,
-      access.permissionKeys,
-      access.isOwner,
-    );
+    const { workspaceId, channels } = await this.intakeChannels(userId);
     const groups = names?.trim()
       ? names
           .split('|')
@@ -138,28 +134,44 @@ export class DashboardTheoryService {
           .slice(0, 6)
           .map((n) => [n])
       : DEFAULT_INTAKE_CHANNELS;
-    const channels = read.traffic
-      ? await this.prisma.telegramChannel.findMany({
-          where: {
-            workspaceId: access.workspaceId,
-            archivedAt: null,
-            adminLinks: { some: { workspaceId: access.workspaceId } },
-          },
-          select: {
-            id: true,
-            title: true,
-            photoUrl: true,
-          },
-        })
-      : [];
     return readIntakeTest(
       this.prisma,
-      access.workspaceId,
+      workspaceId,
       channels,
       groups,
       new Date(),
       intakeSince(since),
     );
+  }
+
+  /** The same admissions for every own channel, without views and reactions. */
+  async intakeTable(userId: string) {
+    const { workspaceId, channels } = await this.intakeChannels(userId);
+    return readIntakeTable(
+      this.prisma,
+      workspaceId,
+      channels,
+      new Date(),
+      intakeSince(),
+    );
+  }
+
+  /** Own channels, or none without access to traffic figures. */
+  private async intakeChannels(userId: string) {
+    const { workspaceId, featureIds, permissionKeys, isOwner } =
+      await this.authorization.require(userId, 'dashboard.view');
+    const channels = dashboardReadAccess(featureIds, permissionKeys, isOwner)
+      .traffic
+      ? await this.prisma.telegramChannel.findMany({
+          where: {
+            workspaceId,
+            archivedAt: null,
+            adminLinks: { some: { workspaceId } },
+          },
+          select: { id: true, title: true, photoUrl: true },
+        })
+      : [];
+    return { workspaceId, channels };
   }
 
   async create(userId: string, input: { title: string; startedOn: string }) {

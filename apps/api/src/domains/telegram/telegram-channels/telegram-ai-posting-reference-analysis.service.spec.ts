@@ -43,6 +43,24 @@ describe('TelegramAiPostingReferenceAnalysisService', () => {
     }));
   });
 
+  it('passes the channel daily limit to admission before analysis', async () => {
+    const { service, prisma, gateway } = setup();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ aiDailyBudget: '0', aiDailyBudgetEnabled: true, aiMonthlyBudget: null });
+    gateway.execute.mockImplementation(async (request) => {
+      if (request.aiPosting.dailyBudget === '0') throw new Error('AI_BUDGET_EXHAUSTED');
+      return { operation: { status: 'SUCCEEDED' }, result: { reply: '[GENERATION]\nA\n[SEARCH]\nB' } };
+    });
+    await expect(service.analyze('user', 'channel', input)).rejects.toThrow('AI_BUDGET_EXHAUSTED');
+    expect(prisma.telegramAiPostingSettings.findFirst).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ aiDailyBudget: true }) }));
+  });
+
+  it('ignores a legacy daily amount until the channel enables it', async () => {
+    const { service, prisma, gateway } = setup();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ aiDailyBudget: '0', aiDailyBudgetEnabled: false, aiMonthlyBudget: null });
+    await service.analyze('user', 'channel', input);
+    expect(gateway.execute).toHaveBeenCalledWith(expect.objectContaining({ aiPosting: expect.objectContaining({ dailyBudget: null }) }));
+  });
+
   it('does not fetch images for a channel outside the workspace', async () => {
     const { service, prisma, images, gateway } = setup();
     prisma.telegramChannel.findFirst.mockResolvedValue(null);

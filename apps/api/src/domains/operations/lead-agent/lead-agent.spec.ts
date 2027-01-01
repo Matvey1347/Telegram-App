@@ -1,7 +1,7 @@
 import type { AgentRunContext } from '../agents/agent-registry';
 import { leadAlarms } from './lead-agent-alarms';
 import { leadFacts, unknownNumbers } from './lead-agent-facts';
-import type { PlanDraft } from './lead-agent-plan';
+import type { PlanDraft } from '../agents/agent-plan.service';
 import { leadPrompt, parseLeadAdvice } from './lead-agent-prompts';
 import type {
   LeadChannel,

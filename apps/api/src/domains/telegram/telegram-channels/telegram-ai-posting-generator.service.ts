@@ -53,7 +53,7 @@ import { telegramAiPostingOperationFromError } from './telegram-ai-posting-test-
 import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import {
   assertTelegramAiPostingRunActive, claimTelegramAiPostingRetrySlot, createTelegramAiPostingGenerationRun, readTelegramAiPostingGenerationSettings,
-  settleTelegramAiPostingRetrySlot, type TelegramAiPostingRetrySlot,
+  settleTelegramAiPostingRetrySlot, trackTelegramAiPostingReadySaves, type TelegramAiPostingReadySaver, type TelegramAiPostingRetrySlot,
 } from './telegram-ai-posting-generation-store';
 import { readAiPostingEditorialHistory } from './telegram-ai-posting-editorial-history';
 import { readTelegramAiPostingVisualDirection, telegramAiPostingVisualDirection, telegramAiPostingVisualMotif } from './telegram-ai-posting-visual-direction';
@@ -92,6 +92,8 @@ export class TelegramAiPostingGeneratorService {
     retrySlot?: TelegramAiPostingRetrySlot,
     onAccepted?: (runId: string) => void,
     recoveryRubricIds?: readonly string[],
+    /** Saves one approved publication at once, so a killed run keeps its finished posts. */
+    onReady?: TelegramAiPostingReadySaver,
   ) {
     if (
       !Number.isInteger(count) ||
@@ -138,6 +140,7 @@ export class TelegramAiPostingGeneratorService {
       );
       return { ...result, ...settlement, runId: run.id, version: run.version + 1 };
     }
+    const ready = trackTelegramAiPostingReadySaves(run, onReady);
     try {
       const result = await this.generateRunContent(
         userId,
@@ -157,12 +160,12 @@ export class TelegramAiPostingGeneratorService {
         undefined,
         Boolean(onAccepted),
         recoveryRubricIds,
+        ready.save,
       );
       const publications = result.generated.map((item) => ({
         ...item,
-        status: 'PENDING',
+        ...ready.state(item.publicationIndex),
         rejectionReason: null,
-        savedPostId: null,
       }));
       const costs = telegramAiPostingRunCosts(result.operations);
       if (result.unknownImageCost) costs.image = null;
@@ -186,7 +189,7 @@ export class TelegramAiPostingGeneratorService {
       return {
         ...result,
         runId: run.id,
-        version: run.version + 1,
+        version: ready.version() + 1,
         generated: publications,
       };
     } catch (error) {
@@ -227,6 +230,7 @@ export class TelegramAiPostingGeneratorService {
       configuration: Prisma.JsonValue;
       configurationVersion: number;
       aiDailyBudget: Prisma.Decimal | null;
+      aiDailyBudgetEnabled: boolean;
       aiMonthlyBudget: Prisma.Decimal | null;
     },
     mode: 'MANUAL' | 'AUTOMATIC',
@@ -253,6 +257,7 @@ export class TelegramAiPostingGeneratorService {
     retrySlot?: TelegramAiPostingRetrySlot,
     background = false,
     recoveryRubricIds?: readonly string[],
+    saveReady?: ReturnType<typeof trackTelegramAiPostingReadySaves>['save'],
   ) {
     const assertActive = background
       ? () => assertTelegramAiPostingRunActive(this.prisma, workspaceId, testRunId)
@@ -423,6 +428,7 @@ export class TelegramAiPostingGeneratorService {
     }, assertActive);
     const invocationContext = {
       userId, workspaceId, channelId, testRunId, autopilotRunId, mode,
+      dailyBudget: settings.aiDailyBudgetEnabled ? settings.aiDailyBudget?.toString() ?? null : null,
       monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
       progress, checkpoint, execute,
     };
@@ -694,7 +700,7 @@ export class TelegramAiPostingGeneratorService {
               testRunId,
               autopilotRunId,
               publicationIndex,
-              aiDailyBudget: settings.aiDailyBudget?.toString() ?? null,
+              aiDailyBudget: settings.aiDailyBudgetEnabled ? settings.aiDailyBudget?.toString() ?? null : null,
               aiMonthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
             },
             { images: this.images, costs: telegramAiPostingRunCosts },
@@ -713,6 +719,19 @@ export class TelegramAiPostingGeneratorService {
               code: generated.mediaFailureCode ?? 'AI_POSTING_IMAGE_MISSING',
             });
           if (background) checkpointPublications.publications.push(publication);
+          else if (saveReady && mediaReady) {
+            const stored = { ...publication, status: 'APPROVED', savedPostId: null as string | null };
+            const index = checkpointPublications.publications.push(stored) - 1;
+            await checkpoint();
+            // In the checkpoint queue: a checkpoint between reading and writing the run would undo the save.
+            const saving = pendingCheckpoint.then(async () => {
+              stored.savedPostId = await saveReady(stored, index);
+              stored.status = 'SAVED_DRAFT';
+            });
+            // A refused save is tried once more when the whole run is stored.
+            pendingCheckpoint = saving.catch(() => { stored.status = 'PENDING'; });
+            await pendingCheckpoint;
+          }
         } catch (error) {
           if (error instanceof TelegramAiPostingRunStopped) throw error;
           const code = telegramAiPostingGenerationErrorCode(error);

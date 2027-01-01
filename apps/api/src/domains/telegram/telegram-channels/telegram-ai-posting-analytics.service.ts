@@ -152,7 +152,7 @@ export class TelegramAiPostingAnalyticsService {
             AND "createdAt" >= ${sevenDaysAgo} AND "createdAt" < ${new Date(utcDate(today).getTime() + DAY_MS)}`),
       this.prisma.telegramAiPostingSettings.findFirst({
         where: { workspaceId, telegramChannelId: channelId },
-        select: { aiDailyBudget: true, aiMonthlyBudget: true },
+        select: { aiDailyBudget: true, aiDailyBudgetEnabled: true, aiMonthlyBudget: true },
       }),
       this.prisma.aiBudgetPeriod.findMany({
         where: {
@@ -228,7 +228,7 @@ export class TelegramAiPostingAnalyticsService {
         basisDays: 7,
       },
       budgets: {
-        daily: budgetView(daily, settings?.aiDailyBudget?.toString() ?? null),
+        daily: budgetView(daily, settings?.aiDailyBudgetEnabled ? settings.aiDailyBudget?.toString() ?? null : null),
         monthly: budgetView(
           monthly,
           settings?.aiMonthlyBudget?.toString() ?? null,

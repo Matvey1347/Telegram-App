@@ -194,6 +194,7 @@ export async function generateTelegramAiPostingDraft(
       prompt: string,
       attempt?: number,
       postingDraft?: boolean,
+      postingReviewText?: string,
     ) => Promise<string>;
     operations: Run[];
     mode: 'MANUAL' | 'AUTOMATIC';
@@ -255,7 +256,6 @@ export async function generateTelegramAiPostingDraft(
   let lengthRepair: { value: NonNullable<ReturnType<typeof parseTelegramAiPostingDraft>>; prompt: string } | null = null;
   const hasChannelStyle = typeof input.config.style === 'string' && Boolean(input.config.style.trim());
   let reviewAttempt = 0;
-  let remainingReviewRetries = 1;
   const maxTextRequests = input.config.editorialSelection?.lengths?.length === 1 ? 3 : 2;
   for (; attempt < maxTextRequests; attempt++) {
     const reply = await input.invoke(
@@ -514,8 +514,8 @@ export async function generateTelegramAiPostingDraft(
     }
     const reviewText = renderTelegramAiPostingText(authoredText, {
       ...input.config,
-      articleFormat: Boolean(articleTitle),
-      ending: '',
+      articleFormat: true,
+      omitEnding: true,
       hashtags: 'disabled',
     });
     const visibleText = telegramAiPostingVisibleText(reviewText);
@@ -602,25 +602,19 @@ export async function generateTelegramAiPostingDraft(
       `Required reader-facing language: ${lang}. Title: ${draft.title}\nProposed authored post text (without configured ending or hashtags): ${reviewText}`,
     ].filter(Boolean).join('\n');
     let verdict: Record<string, unknown> | null = null;
-    while (!verdict) {
-      try {
-        const reply = await input.invoke('review', 'TELEGRAM_POSTING_REVIEW', reviewPrompt, ++reviewAttempt);
-        const parsed = parseTelegramAiPostingJson(reply);
-        if (parsed && typeof parsed.approved === 'boolean' && Array.isArray(parsed.reasons)) {
-          verdict = parsed;
-          break;
-        }
-      } catch (error) {
-        if (!/^AI_POSTING_REVIEW_OUTPUT_(INVALID(?:_JSON)?|SCHEMA_INVALID)$/u.test(telegramAiPostingGenerationErrorCode(error)))
-          throw error;
-      }
+    try {
+      const reply = await input.invoke('review', 'TELEGRAM_POSTING_REVIEW', reviewPrompt, ++reviewAttempt, false, reviewText);
+      const parsed = parseTelegramAiPostingJson(reply);
+      if (parsed && typeof parsed.approved === 'boolean' && Array.isArray(parsed.reasons)) verdict = parsed;
+    } catch (error) {
+      if (!/^AI_POSTING_REVIEW_OUTPUT_(INVALID(?:_JSON)?|SCHEMA_INVALID)$/u.test(telegramAiPostingGenerationErrorCode(error)))
+        throw error;
+    }
+    if (!verdict) {
       const operation = input.operations.at(-1);
       if (operation?.stage === 'review') operation.editorialOutcome = 'INVALID';
-      if (remainingReviewRetries === 0) break;
-      remainingReviewRetries--;
-    }
-    if (!verdict)
       throw new BadGatewayException('AI_POSTING_REVIEW_INVALID');
+    }
     const reviewOperation = input.operations.at(-1);
     if (verdict.approved) {
       if (reviewOperation) reviewOperation.editorialOutcome = 'APPROVED';
@@ -701,7 +695,7 @@ export async function generateTelegramAiPostingDraft(
       publicationIndex: input.publicationIndex,
       attempt: 1,
       postingMode: input.mode === 'AUTOMATIC' ? 'AUTOMATIC' : 'MANUAL',
-      dailyBudget: null,
+      dailyBudget: input.aiDailyBudget,
       monthlyBudget: input.aiMonthlyBudget,
     },
   });

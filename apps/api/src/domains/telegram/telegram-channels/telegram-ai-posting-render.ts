@@ -12,6 +12,7 @@ type RenderOptions = {
   ending?: string;
   hashtags?: string;
   singleSourceFooter?: boolean;
+  omitEnding?: boolean;
 };
 
 function escapeHtml(value: string) {
@@ -194,10 +195,9 @@ export function telegramAiPostingVisibleText(markup: string) {
 }
 
 function visibleSuffixStart(markup: string, suffix: string) {
-  if (!suffix) return -1;
-  const minimum = Math.max(0, markup.length - suffix.length * 4 - 32);
-  for (let index = minimum; index < markup.length; index++) {
-    if (visibleText(markup.slice(index)).trimEnd() === suffix) return index;
+  if (!suffix || !visibleText(markup).replace(/[ \t]{2,}/g, ' ').trimEnd().endsWith(suffix)) return -1;
+  for (let index = 0; index < markup.length; index++) {
+    if (visibleText(markup.slice(index)).replace(/[ \t]{2,}/g, ' ').trimEnd() === suffix) return index;
   }
   return -1;
 }
@@ -238,8 +238,8 @@ export function renderTelegramAiPostingText(
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   const ending = options.ending ?? '';
-  const endingVisible = visibleText(ending).trim();
-  if (endingVisible && visibleText(markup).trimEnd().endsWith(endingVisible)) {
+  const endingVisible = visibleText(ending).replace(/[ \t]{2,}/g, ' ').trim();
+  if (endingVisible) {
     const duplicateStart = visibleSuffixStart(markup, endingVisible);
     if (duplicateStart >= 0) markup = markup.slice(0, duplicateStart).trimEnd();
   }
@@ -251,15 +251,21 @@ export function renderTelegramAiPostingText(
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+  if (options.omitEnding && endingVisible) {
+    const candidate = hashtags.length ? markup.replace(/\s*\|\s*$/u, '').trimEnd() : markup;
+    const duplicateStart = visibleSuffixStart(candidate, endingVisible);
+    if (duplicateStart >= 0) markup = candidate.slice(0, duplicateStart).trimEnd();
+  }
   markup = formatTelegramAiPostingVote(markup);
 
   const body =
     options.hashtags === 'start' && hashtags.length
       ? [hashtags.join(' '), markup].filter(Boolean).join('\n\n')
       : markup;
+  const outputEnding = options.omitEnding ? '' : ending;
   const inlineEnding = options.hashtags === 'ending_inline' && hashtags.length
-    ? [ending, hashtags[0]].filter(Boolean).join(' | ')
-    : ending;
+    ? [outputEnding, hashtags[0]].filter(Boolean).join(' | ')
+    : outputEnding;
   const withEnding = [body, inlineEnding].filter(Boolean).join('\n\n');
   return options.hashtags === 'end' && hashtags.length
     ? [withEnding, hashtags.join(' ')].filter(Boolean).join('\n\n')
