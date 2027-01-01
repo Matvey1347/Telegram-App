@@ -56,6 +56,8 @@ import { TelegramInvitePreviewService } from '@api/telegram/shared/invites/teleg
 import { TelegramInvitePreviewLease } from '@api/telegram/shared/invites/telegram-invite-preview-lease';
 import { ScheduledTaskLockService } from '../../operations/scheduled-tasks/scheduled-task-lock.service';
 import { telegramInvitePreviewConfig } from '../../../config/telegram-invite-preview-config';
+import { TelegramAdvertiserChannelCreativesController } from './telegram-advertiser-channel-creatives.controller';
+import { TelegramAdvertiserChannelCreativesService } from './telegram-advertiser-channel-creatives.service';
 import { TelegramAdvertiserChannelChoiceService } from './telegram-advertiser-channel-choice.service';
 import {
   TelegramAdvertiserChannelsController,
@@ -88,6 +90,7 @@ import { RegionalGridDraftService } from './regional-grid-draft.service';
     TelegramAdvertiserLinksController,
     RegionalGridController,
     TelegramAdvertiserChannelsController,
+    TelegramAdvertiserChannelCreativesController,
     TelegramAdvertiserLeadPriceController,
     TelegramAdSalesPlacementController,
     TelegramAdSalesController,
@@ -132,6 +135,7 @@ import { RegionalGridDraftService } from './regional-grid-draft.service';
     RegionalGridDraftService,
     TelegramAdvertiserChannelChoiceService,
     TelegramAdvertiserChannelsService,
+    TelegramAdvertiserChannelCreativesService,
     TelegramInvitePageService,
     ScheduledTaskLockService,
     {
