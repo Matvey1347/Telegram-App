@@ -40,6 +40,29 @@ function read(row: object, links: object[] = [link('1', 't.me/+AbC_1-x', 'Mirror
 }
 
 describe('the channel a deal per request advertises (#228)', () => {
+  it('can resolve an ordinary advertising deal when explicitly requested', async () => {
+    const row = placement({ managedPost: post('t.me/one') });
+    const db = {
+      telegramAdSalePlacement: { findMany: ({ where }: { where: { sale?: object } }) => Promise.resolve(where.sale ? [] : [row]) },
+      telegramAdvertiserLink: { findMany: () => Promise.resolve([link('1', 't.me/one', 'Target')]) },
+      telegramAdvertiserChannel: { findMany: () => Promise.resolve([]) },
+      telegramCrmPeer: { findMany: () => Promise.resolve([]) },
+    };
+    expect(await readDealAdvertisedChannels(db as never, 'ws', ['p'], { scope: {} })).toEqual([]);
+    expect(await readDealAdvertisedChannels(db as never, 'ws', ['p'], { scope: {}, includeAllKinds: true })).toMatchObject([{ title: 'Target' }]);
+  });
+  it('can show an explicitly chosen client channel before a post exists', async () => {
+    const row = placement({ advertiserLinkId: '1' });
+    const db = {
+      telegramAdSalePlacement: { findMany: () => Promise.resolve([row]) },
+      telegramAdvertiserLink: { findMany: () => Promise.resolve([link('1', 't.me/one', 'Target')]) },
+      telegramAdvertiserChannel: { findMany: () => Promise.resolve([]) },
+      telegramCrmPeer: { findMany: () => Promise.resolve([]) },
+    };
+    expect(await readDealAdvertisedChannels(db as never, 'ws', ['p'], { scope: {}, includeSelectedWithoutPost: true })).toMatchObject([{ title: 'Target' }]);
+    db.telegramAdSalePlacement.findMany = () => Promise.resolve([placement({ advertiserLinkId: '1', managedPost: post('t.me/other') })]);
+    expect(await readDealAdvertisedChannels(db as never, 'ws', ['p'], { scope: {}, includeSelectedWithoutPost: true })).toEqual([]);
+  });
   it('does not trust an old chosen link when the current post points elsewhere', async () => {
     expect(await read(placement({ advertiserLinkId: '1', managedPost: post('t.me/other') }))).toBeUndefined();
   });

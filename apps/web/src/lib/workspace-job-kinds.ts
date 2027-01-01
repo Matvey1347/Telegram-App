@@ -55,6 +55,7 @@ const adSaleCheckout: WorkspaceJobKindPresentation = {
     subject ? telegramAdSalesKeys.detail(subject.id) : telegramAdSalesKeys.detailRoot(),
     telegramAdSalesKeys.availabilityRoot(),
     telegramAdSalesKeys.analyticsRoot(),
+    telegramCrmKeys.purchasesRoot(),
     telegramPostKeys.managedRoot(),
     telegramPostKeys.managedCalendarRoot(),
     telegramChannelKeys.lists(),
@@ -80,7 +81,6 @@ const adSaleCancellation: WorkspaceJobKindPresentation = {
     networkKeys.list(),
     telegramChannelKeys.financialSummaries(),
     telegramChannelKeys.analyticsRoot(),
-    telegramCrmKeys.purchasesRoot(),
     telegramCrmKeys.contactLists(),
     telegramCrmKeys.analytics(),
   ],
@@ -91,6 +91,8 @@ const adSaleEdit: WorkspaceJobKindPresentation = {
   title: "workspaceJobs.kind.ad_sale.edit",
   refresh: (job) => [
     ...adSaleCancellation.refresh(job),
+    // The job does not include both the old and new advertiser IDs.
+    telegramCrmKeys.contactDetails(),
     accountKeys.accounts(),
     memberFinanceKeys.all(),
   ],
