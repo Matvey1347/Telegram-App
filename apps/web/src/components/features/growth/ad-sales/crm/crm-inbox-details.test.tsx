@@ -47,9 +47,9 @@ describe("CRM inbox details permissions", () => {
     expect(screen.queryByText("Заметки и история")).not.toBeInTheDocument();
     expect(screen.queryByText("Workflow controls")).not.toBeInTheDocument();
     await screen.findByRole("button", { name: "Edit tags" });
-    await waitFor(() => expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("button", { name: "Deals · 2" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("No linked sales recorded.")).not.toBeInTheDocument();
-    expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledTimes(1);
+    expect(crmSalesWorkflowApi.purchases).not.toHaveBeenCalled();
     expect(telegramCrmApi.getContact).toHaveBeenCalled();
     expect(screen.queryByText(/Open client profile/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Packages|Пакеты/ })).not.toBeInTheDocument();
@@ -77,16 +77,17 @@ describe("CRM inbox details permissions", () => {
     expect(crmSalesWorkflowApi.purchases).not.toHaveBeenCalled();
   });
 
-  it("shows purchases immediately and offers recovery for failure", async () => {
+  it("loads purchases on expansion and offers recovery for failure", async () => {
     vi.mocked(crmSalesWorkflowApi.purchases).mockRejectedValueOnce(new Error("Sales temporarily unavailable"));
     renderDetails({ canViewSales: true });
     await screen.findByText(contact.displayName);
+    await userEvent.click(await screen.findByRole("button", { name: "Deals · 2" }));
     expect(screen.queryByText("Paid: 2500 UAH")).not.toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Purchase history could not be loaded");
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledTimes(2));
     expect(screen.queryByText("No linked sales recorded.")).not.toBeInTheDocument();
-    expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledWith(contact.id, null, expect.any(AbortSignal), undefined);
+    expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledWith(contact.id, null, expect.any(AbortSignal), undefined, "compact");
     expect(screen.queryByText("Заметки и история")).not.toBeInTheDocument();
   });
 });

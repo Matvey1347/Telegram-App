@@ -175,6 +175,7 @@ const ru: Record<string, string> = {
   "Channel": "Канал",
   "Revenue": "Выручка",
   "Paid": "Оплачено",
+  "{count} of {total}": "{count} из {total}",
   "Plan / sold": "План / продано",
   "No channel analytics for the selected channels.": "По выбранным каналам аналитики нет.",
   "Active alerts": "Активные предупреждения",

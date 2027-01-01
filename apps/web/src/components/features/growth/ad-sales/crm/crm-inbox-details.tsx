@@ -74,11 +74,13 @@ export function CrmInboxDetails({
           {tagContact.data ? <CrmContactTagsEditor key={tagContact.data.id} contact={tagContact.data} canEdit={canEdit} inline />
             : tagContact.error ? <ErrorState text={tx("Could not load tags")} onRetry={() => void tagContact.refetch()} />
             : <p role="status">{tx("Loading tags…")}</p>}
-          {canViewSales ? (
+          {canViewSales && tagContact.data ? (
             <CrmInboxPurchases
+                key={`${conversation.id}:${contactId}`}
                 contactId={contactId}
                 conversationId={conversation.id}
                 workspaceId={conversation.workspaceId}
+                dealCount={tagContact.data.counts.deals}
               />
           ) : null}
         </>
