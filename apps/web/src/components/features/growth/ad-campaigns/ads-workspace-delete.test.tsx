@@ -126,3 +126,17 @@ it("shows a loader on the promo card while its delete is in flight, and no actio
   answer();
   await waitFor(() => expect(screen.queryByRole("status", { name: "Deleting…" })).toBeNull());
 });
+
+it("shows the error and clears the promo loader when deleting the promo is rejected", async () => {
+  route.query = "section=promo";
+  vi.mocked(promosApi.listPage).mockResolvedValue(page([{ id: "promo-1", title: "Delete promo", text: "Promo text" }]) as never);
+  vi.mocked(promosApi.remove).mockRejectedValue(new Error("boom"));
+  renderWithProviders(<AdsPage />);
+  await screen.findByText("Promo preview");
+  fireEvent.click(screen.getAllByRole("button", { name: /Actions for|ads\.promo_actions_for/ })[0]);
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Delete|ads\.promo_action_delete/ }));
+  await waitFor(() => expect(promosApi.remove).toHaveBeenCalledWith("promo-1"));
+  await waitFor(() => expect(screen.getByText("Failed to delete promo.")).toBeInTheDocument());
+  expect(screen.queryByRole("status", { name: "Deleting…" })).toBeNull();
+  expect(screen.getByRole("button", { name: /Actions for|ads\.promo_actions_for/ })).toBeInTheDocument();
+});
