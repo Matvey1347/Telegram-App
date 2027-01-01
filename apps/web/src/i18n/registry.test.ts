@@ -7,6 +7,9 @@ import {
 } from "./registry";
 
 describe("feature i18n registry", () => {
+  it("loads promo translations on the dedicated page", () => {
+    expect(namespacesForPath("/promos")).toContain("ad-sales/common");
+  });
   it("loads the isolated auth namespace on public identity routes", () => {
     expect(namespacesForPath("/login")).toEqual(["common", "auth"]);
     expect(namespacesForPath("/reset-password")).toEqual(["common", "auth"]);

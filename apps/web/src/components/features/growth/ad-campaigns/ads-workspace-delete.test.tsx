@@ -2,15 +2,16 @@ import type { PropsWithChildren } from "react";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import AdsPage from "@/app/(internal)/(growth)/ad-campaigns/page";
+import PromosPage from "@/app/(internal)/(growth)/promos/page";
 import { adCampaignsApi, adHypothesesApi, promosApi } from "@/lib/api";
 import { renderWithProviders } from "@/test/render-with-providers";
 
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }),
 }));
-const route = vi.hoisted(() => ({ query: "" }));
+const route = vi.hoisted(() => ({ query: "", pathname: "/ad-campaigns" }));
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/ad-campaigns",
+  usePathname: () => route.pathname,
   useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(route.query),
 }));
@@ -60,6 +61,7 @@ afterEach(() => {
   vi.clearAllMocks();
   language.russian = false;
   route.query = "";
+  route.pathname = "/ad-campaigns";
 });
 
 async function clickDelete() {
@@ -112,11 +114,11 @@ it("says in Russian that there are no campaigns or that they did not load", asyn
 });
 
 it("shows a loader on the promo card while its delete is in flight, and no actions until the server answers", async () => {
-  route.query = "section=promo";
+  route.pathname = "/promos";
   vi.mocked(promosApi.listPage).mockResolvedValue(page([{ id: "promo-1", title: "Delete promo", text: "Promo text" }]) as never);
   let answer!: () => void;
   vi.mocked(promosApi.remove).mockReturnValue(new Promise<void>((resolve) => { answer = resolve; }) as never);
-  renderWithProviders(<AdsPage />);
+  renderWithProviders(<PromosPage />);
   await screen.findByText("Promo preview");
   fireEvent.click(screen.getAllByRole("button", { name: /Actions for|ads\.promo_actions_for/ })[0]);
   fireEvent.click(await screen.findByRole("menuitem", { name: /Delete|ads\.promo_action_delete/ }));
@@ -128,10 +130,10 @@ it("shows a loader on the promo card while its delete is in flight, and no actio
 });
 
 it("shows the error and clears the promo loader when deleting the promo is rejected", async () => {
-  route.query = "section=promo";
+  route.pathname = "/promos";
   vi.mocked(promosApi.listPage).mockResolvedValue(page([{ id: "promo-1", title: "Delete promo", text: "Promo text" }]) as never);
   vi.mocked(promosApi.remove).mockRejectedValue(new Error("boom"));
-  renderWithProviders(<AdsPage />);
+  renderWithProviders(<PromosPage />);
   await screen.findByText("Promo preview");
   fireEvent.click(screen.getAllByRole("button", { name: /Actions for|ads\.promo_actions_for/ })[0]);
   fireEvent.click(await screen.findByRole("menuitem", { name: /Delete|ads\.promo_action_delete/ }));
