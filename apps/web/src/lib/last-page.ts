@@ -16,6 +16,7 @@ const STATIC_SECTIONS = [
   "/telegram-channel-networks",
   "/ad-sales",
   "/ad-campaigns",
+  "/promos",
   "/settings",
   "/scheduled-tasks",
   "/trash",

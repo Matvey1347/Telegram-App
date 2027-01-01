@@ -1,20 +1,30 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AgentPlanDecision } from "@telegram-system/shared";
-import { agentKeys, leadPlanApi } from "@/lib/features/operations/agents-api";
+import { agentKeys, leadPlanApi, salesPlanApi } from "@/lib/features/operations/agents-api";
 
 type PlanChange = {
   send: () => ReturnType<typeof leadPlanApi.items>;
   starts: boolean;
 };
 
-/** The plan of the lead agent and the owner's decisions about it. */
-export function useLeadPlan(workspaceId: string, reportId?: string) {
+/** The agents that suggest and wait for the owner's decision. */
+export type PlanAgentKey = "lead" | "sales";
+export const hasPlan = (key: string): key is PlanAgentKey =>
+  key === "lead" || key === "sales";
+
+/** The plan of an agent and the owner's decisions about it. */
+export function useAgentPlan(
+  workspaceId: string,
+  agentKey: PlanAgentKey,
+  reportId?: string,
+) {
   const client = useQueryClient();
-  const queryKey = agentKeys.plan(workspaceId);
+  const plans = agentKey === "lead" ? leadPlanApi : salesPlanApi;
+  const queryKey = agentKeys.plan(workspaceId, agentKey);
   const query = useQuery({
     queryKey,
-    queryFn: leadPlanApi.items,
+    queryFn: plans.items,
     enabled: !!workspaceId,
     staleTime: 15_000,
     refetchOnWindowFocus: true,
@@ -24,8 +34,10 @@ export function useLeadPlan(workspaceId: string, reportId?: string) {
   useEffect(() => {
     if (seen.current === reportId) return;
     seen.current = reportId;
-    void client.invalidateQueries({ queryKey: agentKeys.plan(workspaceId) });
-  }, [client, reportId, workspaceId]);
+    void client.invalidateQueries({
+      queryKey: agentKeys.plan(workspaceId, agentKey),
+    });
+  }, [agentKey, client, reportId, workspaceId]);
   const change = useMutation({
     mutationFn: async ({ send }: PlanChange) => {
       await client.cancelQueries({ queryKey });
@@ -48,7 +60,7 @@ export function useLeadPlan(workspaceId: string, reportId?: string) {
     isPending: change.isPending,
     isError: change.isError,
     decide: (id: string, decision: AgentPlanDecision, starts: boolean) =>
-      change.mutate({ starts, send: () => leadPlanApi.decide(id, decision) }),
+      change.mutate({ starts, send: () => plans.decide(id, decision) }),
     add: (line: { title: string; reason: string }) =>
       change.mutate({ starts: false, send: () => leadPlanApi.add(line) }),
   };

@@ -40,7 +40,7 @@ export class TelegramAiPostingStructureService {
       }),
       this.prisma.telegramAiPostingSettings.findFirst({
         where: { workspaceId, telegramChannelId: channelId },
-        select: { aiMonthlyBudget: true },
+        select: { aiDailyBudget: true, aiDailyBudgetEnabled: true, aiMonthlyBudget: true },
       }),
       this.prisma.telegramPost.findMany({
         where: { workspaceId, telegramChannelId: channelId },
@@ -70,7 +70,7 @@ export class TelegramAiPostingStructureService {
       aiPosting: {
         channelId,
         postingMode: 'TEST',
-        dailyBudget: null,
+        dailyBudget: settings?.aiDailyBudgetEnabled ? settings.aiDailyBudget?.toString() ?? null : null,
         monthlyBudget: settings?.aiMonthlyBudget?.toString() ?? null,
       },
       instructions:

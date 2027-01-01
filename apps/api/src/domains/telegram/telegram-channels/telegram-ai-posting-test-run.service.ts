@@ -210,6 +210,7 @@ export class TelegramAiPostingTestRunService {
           configuration: true,
           configurationVersion: true,
           aiDailyBudget: true,
+          aiDailyBudgetEnabled: true,
           aiMonthlyBudget: true,
           telegramChannel: {
             select: { photoUrl: true, username: true, title: true },
@@ -316,7 +317,7 @@ export class TelegramAiPostingTestRunService {
               .filter((operation) => operation.stage === 'image')
               .map((operation) => operation.attempt)) + 1,
             postingMode: 'MANUAL',
-            dailyBudget: null,
+            dailyBudget: settings.aiDailyBudgetEnabled ? settings.aiDailyBudget?.toString() ?? null : null,
             monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
           },
         });

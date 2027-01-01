@@ -37,6 +37,7 @@ import {
 } from "./ai-posting-media-preferences";
 import { AiPostingTestConsole } from "./ai-posting-test-console";
 import { AiPostingReviewQueue } from "./ai-posting-review-queue";
+import { AiPostingDailyBudget } from "./ai-posting-daily-budget";
 import { AiPostingAutopilot } from "./ai-posting-autopilot";
 import { useAppearance } from "@/providers/appearance-provider";
 import { useI18n } from "@/providers/i18n-provider";
@@ -57,6 +58,8 @@ import { useUiText } from "@/i18n/ui-text";
 const BOT_PREVIEW_MESSAGE_LIMIT = 4_096;
 
 type Config = {
+  aiDailyBudget?: string | null;
+  aiDailyBudgetEnabled?: boolean;
   language: string;
   topic: string;
   style?: string;
@@ -118,6 +121,8 @@ const initial: Config = {
 function comparableConfig(value?: Config): Config {
   const config = value ?? initial;
   return {
+    aiDailyBudget: config.aiDailyBudget ?? null,
+    aiDailyBudgetEnabled: config.aiDailyBudgetEnabled === true,
     language: config.language ?? "",
     topic: config.topic ?? "",
     style: config.style ?? "",
@@ -192,6 +197,8 @@ export function AiPostingPage({
 }) {
   const tx = useUiText();
   const client = useQueryClient();
+  const [budgetVersion, setBudgetVersion] = useState<Record<string, number>>({});
+  const [budgetEdited, setBudgetEdited] = useState<Record<string, boolean>>({});
   const [configs, setConfigs] = useState<Record<string, Config>>({});
   const { t } = useI18n();
   const [requestedTab, setSettingsTab] = useState<AiPostingSettingsTab>("autopilot");
@@ -284,21 +291,30 @@ export function AiPostingPage({
       channelId,
       local: configs[channelId],
       configuration,
+      expectedVersion: budgetEdited[channelId] ? budgetVersion[channelId] : settings.data?.configurationVersion,
     }),
     mutationFn: async (configuration: Config = effectiveConfig) =>
       (
         await api.put(`/telegram-channels/${channelId}/ai-posting`, {
-          configuration: v2 ? withoutBotApiChoice(configuration) : configuration,
-          expectedConfigurationVersion: settings.data?.configurationVersion,
+          configuration: (() => {
+            const value = v2 ? withoutBotApiChoice(configuration) : { ...configuration };
+            if (!budgetEdited[channelId]) {
+              delete value.aiDailyBudget;
+              delete value.aiDailyBudgetEnabled;
+            } else if (value.aiDailyBudget === "") value.aiDailyBudget = null;
+            return value;
+          })(),
+          expectedConfigurationVersion: budgetEdited[channelId] ? budgetVersion[channelId] : settings.data?.configurationVersion,
         })
       ).data,
-    onSuccess: async (_result, _variables, snapshot) => {
+    onSuccess: async (result, _variables, snapshot) => {
       if (!snapshot) return;
+      if (typeof result?.configurationVersion === "number") setBudgetVersion((current) =>
+        current[snapshot.channelId] === snapshot.expectedVersion ? { ...current, [snapshot.channelId]: result.configurationVersion } : current);
       await client.invalidateQueries({ queryKey: telegramPostKeys.managedLists(snapshot.channelId) });
-      await client.invalidateQueries(
-        { queryKey: key(snapshot.channelId) },
-        { throwOnError: true },
-      );
+      await client.invalidateQueries({ queryKey: key(snapshot.channelId) }, { throwOnError: true });
+      if (configs[snapshot.channelId] === snapshot.local)
+        setBudgetEdited((edited) => ({ ...edited, [snapshot.channelId]: false }));
       setConfigs((current) => {
         if (current[snapshot.channelId] !== snapshot.local) return current;
         const next = { ...current };
@@ -323,6 +339,10 @@ export function AiPostingPage({
       mediaPreferences,
     });
   };
+  const budgetInvalid = budgetEdited[channelId] && (
+    (config.aiDailyBudgetEnabled === true && !config.aiDailyBudget) ||
+    Boolean(config.aiDailyBudget && !/^\d{1,12}(?:\.\d{1,12})?$/.test(config.aiDailyBudget))
+  );
   const settingsReady =
     Boolean(settings.data) &&
     !isAiPostingConfigDirty(effectiveConfig, settings.data?.configuration) &&
@@ -649,6 +669,9 @@ export function AiPostingPage({
                     label={t("telegram.posts.aiPostingAutopilot.viaBot")}
                     description={t("telegram.posts.aiPostingAutopilot.viaBotDescription")}
                   />}
+                  <AiPostingDailyBudget enabled={config.aiDailyBudgetEnabled === true}
+                    amount={config.aiDailyBudget ?? ""} invalid={Boolean(budgetInvalid)}
+                    onChange={(value) => { if (!budgetEdited[channelId]) setBudgetVersion((current) => ({ ...current, [channelId]: settings.data?.configurationVersion ?? 1 })); setBudgetEdited((current) => ({ ...current, [channelId]: true })); patch(value); }} />
                   <AiPostingAutopilot key={channelId} channelId={channelId} />
                 </>
               ) : null}
@@ -658,14 +681,13 @@ export function AiPostingPage({
                     channelId={channelId}
                     configuration={effectiveConfig}
                     onImported={async () => {
+                      setBudgetEdited((current) => ({ ...current, [channelId]: false }));
                       setConfigs((current) => {
                         const next = { ...current };
                         delete next[channelId];
                         return next;
                       });
-                      await client.invalidateQueries({
-                        queryKey: key(channelId),
-                      });
+                      await client.invalidateQueries({ queryKey: key(channelId) });
                     }}
                   />
                 </Card>
@@ -674,7 +696,7 @@ export function AiPostingPage({
                 <div className="flex justify-end border-t border-neutral-800 pt-3">
                   <Button
                     disabled={
-                      save.isPending ||
+                      save.isPending || budgetInvalid ||
                       !isAiPostingConfigDirty(
                         effectiveConfig,
                         settings.data?.configuration,

@@ -3,18 +3,19 @@ import type { PropsWithChildren } from "react";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import AdsPage from "@/app/(internal)/(growth)/ad-campaigns/page";
+import PromosPage from "@/app/(internal)/(growth)/promos/page";
 import { adCampaignsApi, adHypothesesApi, promosApi, telegramAdSalesApi } from "@/lib/api";
 import { FinanceDisplayProvider, useFinanceDisplay } from "@/providers/finance-display-provider";
 import { renderWithProviders } from "@/test/render-with-providers";
 
-const route = vi.hoisted(() => ({ section: "", design: "classic" }));
+const route = vi.hoisted(() => ({ section: "", design: "classic", pathname: "/ad-campaigns" }));
 
 vi.mock("@/providers/appearance-provider", () => ({
   useAppearance: () => ({ appearance: { design: route.design } }),
 }));
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/ad-campaigns",
+  usePathname: () => route.pathname,
   useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams({ section: route.section }),
 }));
@@ -79,14 +80,15 @@ const emptyPage = {
 };
 
 it("applies the v2 Promo tab selectors to the server list and clears the active client", async () => {
-  route.section = "promo";
+  route.section = "";
   route.design = "v2";
+  route.pathname = "/promos";
   vi.mocked(promosApi.listPage).mockResolvedValue(emptyPage);
   vi.mocked(promosApi.leadTypes).mockResolvedValue(["Sports"]);
   vi.mocked(telegramAdSalesApi.searchAdvertisers).mockResolvedValue([
     { id: "client-1", displayName: "Anna", telegramUsername: "anna" } as never,
   ]);
-  renderWithProviders(<AdsPage />);
+  renderWithProviders(<PromosPage />);
   const trigger = screen.getByRole("button", { name: "common.filters" });
   fireEvent.click(screen.getByRole("tab", { name: "ads.promo_tab_client" }));
   fireEvent.click(trigger);
@@ -133,6 +135,7 @@ it("groups every page of «Заливы» by type, with counts of the whole list
 it("retains the Hypotheses channel control and applies search through the v2 dialog", async () => {
   route.section = "hypotheses";
   route.design = "v2";
+  route.pathname = "/ad-campaigns";
   vi.mocked(adHypothesesApi.listPage).mockResolvedValue(emptyPage);
   renderWithProviders(<AdsPage />);
   fireEvent.click(screen.getByRole("button", { name: "common.filters" }));

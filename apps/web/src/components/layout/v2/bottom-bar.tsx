@@ -62,7 +62,7 @@ export function BottomBar({ pathname, workspaceId, userId, isOwner, access, crea
   const items = bottomBarItems(access);
   const middle = Math.ceil(items.length / 2);
   const renderItem = ({ href, label, icon: Icon }: (typeof items)[number]) => {
-    const active = routeIsActive(pathname, href);
+    const active = routeIsActive(pathname, href) || (href === "/ad-campaigns" && routeIsActive(pathname, "/promos"));
     const tab = lastCrm ? crmTabFromPathname(lastCrm.split("?")[0]) : null;
     const permissions = access.effectivePermissionKeys;
     const allowed = !permissions || isOwner || (tab === "leads" ? permissions.includes("adSales.leads.view") : tab === "sales" ? permissions.includes("adSales.sales.view") : permissions.some((p) => p === "adSales.crm.viewOwn" || p === "adSales.crm.viewAny"));

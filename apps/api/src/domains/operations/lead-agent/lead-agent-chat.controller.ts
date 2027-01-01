@@ -14,7 +14,7 @@ import {
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
-import { requireLeadOwner } from './lead-agent-owner';
+import { requireAgentOwner } from '../agents/agent-owner';
 import { LeadAgentChatService } from './lead-agent-chat.service';
 
 class LeadMessageDto {
@@ -36,7 +36,7 @@ export class LeadAgentChatController {
   ) {}
 
   private owner(userId: string) {
-    return requireLeadOwner(this.authorization, userId);
+    return requireAgentOwner(this.authorization, userId);
   }
 
   @Get() async list(@CurrentUser() user: JwtUser) {

@@ -1,8 +1,8 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 
-/** The lead agent talks about money and clients, so it belongs to the workspace owner. */
-export async function requireLeadOwner(
+/** Agents that talk about money and clients belong to the workspace owner. */
+export async function requireAgentOwner(
   authorization: WorkspaceAuthorizationService,
   userId: string,
 ) {

@@ -121,6 +121,8 @@ export const failureMessage: Record<string, string> = {
     "The model returned no readable text. Try to generate again.",
   AI_POSTING_TEXT_PROVIDER_ERROR:
     "The AI provider could not prepare the text. Check the settings and that the chosen model is available.",
+  AI_POSTING_REVIEW_ALREADY_CHECKED: "This text was already reviewed in the last 24 hours. Change the text or try again later.",
+  AI_POSTING_CHANNEL_DAILY_BUDGET_EXHAUSTED: "The channel daily AI budget is exhausted. Try again after midnight UTC.",
   AI_POSTING_REVIEW_REJECTED:
     "The text did not pass the editorial review after several attempts.",
   AI_POSTING_TELEGRAM_LENGTH: "The text does not fit in a Telegram media caption.",
