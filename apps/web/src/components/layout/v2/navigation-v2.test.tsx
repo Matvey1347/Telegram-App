@@ -22,15 +22,15 @@ describe("NavigationV2", () => {
     window.localStorage.clear();
   });
 
-  it("keeps the section routes and unfolds the sub-pages of the open section", () => {
-    route.search = "section=promo";
-    show("/ad-campaigns");
-    expect(link("ADS")).toHaveAttribute("aria-current", "page");
+  it("offers Promo between CRM and ADS as a direct, active section", () => {
+    show("/promos");
+    const growth = within(screen.getByRole("region", { name: "Growth" }));
+    expect(growth.getAllByRole("link").map((item) => item.textContent).filter((name) => ["CRM", "Promo", "ADS"].includes(name ?? ""))).toEqual(["CRM", "Promo", "ADS"]);
+    expect(link("Promo")).toHaveAttribute("href", "/promos");
     expect(link("Promo")).toHaveAttribute("aria-current", "page");
-    expect(link("Campaigns")).not.toHaveAttribute("aria-current");
-    expect(link("Mutual promotion")).toHaveAttribute("href", "/ad-campaigns?section=mutual-promotion");
-    expect(subPages("ADS")).toHaveAttribute("aria-expanded", "true");
-    expect(subPages("CRM")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /^Promo:/ })).toBeNull();
+    fireEvent.click(subPages("ADS"));
+    expect(screen.getAllByRole("link", { name: "Promo" })).toHaveLength(1);
   });
 
   it("does not offer the removed analytics page", () => {
@@ -87,6 +87,7 @@ describe("NavigationV2", () => {
     expect(activeSubPage("/ad-sales", "/ad-sales/clients/1", none, "campaigns")).toBe("contacts");
     expect(activeSubPage("/ad-sales", "/ad-sales/inbox", none, "campaigns")).toBe("inbox");
     expect(activeSubPage("/ad-campaigns", "/ad-campaigns", none, "own-promotion")).toBe("mutual-promotion");
+    expect(activeSubPage("/ad-campaigns", "/ad-campaigns", none, "promo")).toBe("campaigns");
   });
 
   it("opens resources without sub-pages and keeps the item lit on every old tab link", () => {

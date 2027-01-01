@@ -128,6 +128,10 @@ function itemAllowed(item: NavigationItem, access: NavigationAccess) {
 /** True when the sidebar section owning `path` is visible for this workspace access (used to validate a restored page). */
 export function canOpenNavigationPath(path: string, access: NavigationAccess) {
   const items = [...primaryItems, ...groups.flatMap((group) => group.children)];
+  if (routeIsActive(path, "/promos")) {
+    const ads = items.find((item) => item.href === "/ad-campaigns");
+    return Boolean(ads && itemAllowed(ads, access));
+  }
   const owner = items
     .filter((item) => item.href !== "/" && routeIsActive(path, item.href))
     .sort((a, b) => b.href.length - a.href.length)[0];
