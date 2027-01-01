@@ -20,6 +20,8 @@ export type CampaignSelectOption = {
   description?: string;
   searchText?: string;
   badgeClassName?: string;
+  /** `labelContent` is a badge already: no frame around the chosen one. */
+  plainChip?: boolean;
   edit?: { label: string; onClick: () => void };
 };
 
@@ -179,7 +181,7 @@ export function CampaignMultiValueSelect({
           selected.map((option) => (
             <span
               key={option.value}
-              className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-neutral-600 px-2 py-0.5 text-xs"
+              className={`inline-flex min-w-0 max-w-full items-center gap-1.5 text-xs ${option.plainChip ? "" : "rounded-full border border-neutral-600 px-2 py-0.5"}`}
             >
               <SelectOptionVisual option={option} />
               <span

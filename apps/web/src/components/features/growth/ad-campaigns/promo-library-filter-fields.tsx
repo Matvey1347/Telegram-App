@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CustomSelect, FormField } from "@/components/ui/primitives";
 import { promosApi, telegramAdSalesApi } from "@/lib/api";
 import { useI18n } from "@/providers/i18n-provider";
-import { PromoTypeLabel } from "./promo-type-label";
+import { PromoTypeBadge, findPromoType, promoTypeKey } from "./promo-type-badge";
 import { CrmClientField } from "../crm/crm-client-field";
 import type { PromoClient } from "./promo-form-model";
 
@@ -49,7 +49,6 @@ export function PromoLeadTypeFilter({ value, onChange }: {
   const catalog = useQuery({ queryKey: ["promos", "lead-type-catalog"], queryFn: promosApi.leadTypeCatalog });
   const label = t("ads.promo_types");
   const names = [...(catalog.data ?? []).map((item) => item.name), ...(types.data ?? []), ...(value ? [value] : [])];
-  const key = (name: string) => name.toLocaleLowerCase("ru");
   return (
     <FormField label={label}>
       <CustomSelect
@@ -59,12 +58,11 @@ export function PromoLeadTypeFilter({ value, onChange }: {
         loading={types.isPending}
         options={[
           { value: "", label: t("common.clear") },
-          ...names.filter((name, index) => names.findIndex((other) => key(other) === key(name)) === index)
+          ...names.filter((name, index) => names.findIndex((other) => promoTypeKey(other) === promoTypeKey(name)) === index)
             .map((type) => ({
               value: type,
               label: type,
-              labelContent: <PromoTypeLabel name={type} color={catalog.data?.find((item) => key(item.name) === key(type))?.color} />,
-              iconPresentation: catalog.data?.find((item) => key(item.name) === key(type))?.iconPresentation ?? undefined,
+              labelContent: <PromoTypeBadge name={type} type={findPromoType(catalog.data, type)} />,
             })),
         ]}
       />
