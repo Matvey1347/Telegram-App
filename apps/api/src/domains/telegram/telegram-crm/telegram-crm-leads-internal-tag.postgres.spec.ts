@@ -141,6 +141,7 @@ if (database) {
         expect(
           (
             await tags.setTags(userId, contact.id, { tagIds: [external.id] })
+          ).map(
             ({ id }) => id,
           ),
         ).toEqual([external.id]);
