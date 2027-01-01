@@ -26,6 +26,29 @@ describe("CampaignMultiValueSelect trigger height", () => {
 });
 
 describe("CampaignMultiValueSelect", () => {
+  it("returns focus to the selector when opening its action", async () => {
+    const action = vi.fn();
+    render(<CampaignMultiValueSelect value={[]} onChange={vi.fn()} options={[]} placeholder="Types" action={{ label: "Add type", onClick: action }} />);
+    const trigger = screen.getByRole("button", { name: "Types" });
+    await userEvent.click(trigger);
+    await userEvent.click(screen.getByRole("button", { name: "Add type" }));
+    expect(action).toHaveBeenCalled();
+    expect(trigger).toHaveFocus();
+  });
+  it("keeps search and options inside the visible viewport when the keyboard opens", async () => {
+    const viewport = new EventTarget();
+    Object.defineProperties(viewport, { height: { value: 250 }, offsetTop: { value: 0 } });
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+    try {
+      render(<CampaignMultiValueSelect value={[]} onChange={vi.fn()} options={[{ value: "a", label: "Travel" }]} placeholder="Types" />);
+      await userEvent.click(screen.getByRole("button", { name: "Types" }));
+      const menu = screen.getByRole("textbox", { name: "Search..." }).closest("[style*='max-height']");
+      expect(menu).toHaveStyle({ maxHeight: "218px" });
+      expect(screen.getByRole("button", { name: "Travel" })).toBeVisible();
+    } finally {
+      Object.defineProperty(window, "visualViewport", { configurable: true, value: undefined });
+    }
+  });
   it("is read as its field with the chosen values, and its search keeps its own name", async () => {
     render(<FormField label="Promos" required error="Choose a promo">
       <CampaignMultiValueSelect value={["a"]} onChange={vi.fn()} options={[{ value: "a", label: "First promo" }]} placeholder="Select promos" />

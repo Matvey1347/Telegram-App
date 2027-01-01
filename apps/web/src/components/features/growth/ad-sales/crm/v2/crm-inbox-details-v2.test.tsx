@@ -17,7 +17,7 @@ vi.mock("../crm-client-links", () => ({ CrmClientLinks: ({ advertiserId, canEdit
 
 const tag = (id: string, name: string) => ({ id, name, color: null, assignmentMode: "MANUAL", isSystem: false, systemKey: null, emojiPresentation: null });
 const contact = { id: "client-a", workspaceId: "w", displayName: "Анна", ownerMemberId: "me", manualSalesStatus: "VP", salesStatusChangedAt: null,
-  lastInboundAt: null, lastOutboundAt: null, tags: [tag("t1", "Постоянный")] } as unknown as CrmContactDetail;
+  lastInboundAt: null, lastOutboundAt: null, tags: [tag("t1", "Постоянный")], counts: { deals: 2 } } as unknown as CrmContactDetail;
 const conversation = { id: "chat", workspaceId: "w", contactId: "client-a", telegramCrmPeerId: "p", state: "ACTIVE", peer: { id: "p", username: "anna_test", firstName: "Анна" } } as CrmConversationListItem;
 
 function mount({ chat = conversation, item, locale = "ru" as "ru" | "en", canManage = true, canEditOwn = false, currentMemberId = "me" }: {

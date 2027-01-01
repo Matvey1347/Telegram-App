@@ -148,16 +148,27 @@ export type TelegramAdSaleCacheChange =
   | { type: "delete"; saleId: string };
 
 /** Financial/placement changes invalidate only linked CRM purchase projections. */
-function invalidateCrmPurchasesForSale(client: QueryClient, saleId: string, nextContactId?: string | null) {
+export function invalidateCrmPurchasesForSale(client: QueryClient, saleId: string, nextContactId?: string | null) {
+  return invalidateCrmPurchasesForSales(client, [saleId], nextContactId);
+}
+
+export function invalidateCrmPurchasesForSales(client: QueryClient, saleIds: string[], nextContactId?: string | null) {
+  const changed = new Set(saleIds);
   const contactIds = new Set<string>();
-  for (const [, previous] of client.getQueriesData<TelegramAdSale>({ queryKey: telegramAdSalesKeys.detail(saleId) })) {
-    if (previous?.advertiserId) contactIds.add(previous.advertiserId);
+  for (const [key, previous] of client.getQueriesData<TelegramAdSale>({ queryKey: telegramAdSalesKeys.detailRoot() })) {
+    if (typeof key[1] === "string" && changed.has(key[1]) && previous?.advertiserId) contactIds.add(previous.advertiserId);
+  }
+  for (const [, page] of client.getQueriesData<PaginatedResponse<TelegramAdSaleListItem>>({ queryKey: telegramAdSalesKeys.listRoot() })) {
+    for (const sale of page?.items ?? []) if (changed.has(sale.id) && sale.advertiserId) contactIds.add(sale.advertiserId);
   }
   if (nextContactId) contactIds.add(nextContactId);
   for (const [key, data] of client.getQueriesData<InfiniteData<CrmPurchasesPage>>({ queryKey: telegramCrmKeys.purchasesRoot() })) {
-    if (typeof key[2] === "string" && data?.pages.some(page => page.items.some(sale => sale.id === saleId))) contactIds.add(key[2]);
+    if (typeof key[2] === "string" && data?.pages.some(page => page.items.some(sale => changed.has(sale.id)))) contactIds.add(key[2]);
   }
-  return Promise.all([...contactIds].map(id => client.invalidateQueries({ queryKey: telegramCrmKeys.purchases(id) })));
+  return Promise.all([...contactIds].flatMap(id => [
+    client.invalidateQueries({ queryKey: telegramCrmKeys.purchases(id) }),
+    client.invalidateQueries({ queryKey: telegramCrmKeys.contactDetail(id) }),
+  ]));
 }
 
 /** Reconciles only pages whose membership is knowable from the cached row. */

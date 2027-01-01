@@ -67,6 +67,7 @@ export async function saveCompletedPlan(
     select: {
       id: true,
       status: true,
+      deferredOwnOnly: true,
       scheduledAt: true,
       baselineTargetCounters: true,
       placementPostIds: true,
@@ -105,12 +106,24 @@ export async function saveCompletedPlan(
     [],
   );
   const emptyPlan = hasNoStoredPublisherPosts(
-    json<CrossPromotionPlacementPost>(existing.publicationPost, {} as CrossPromotionPlacementPost),
+    json<CrossPromotionPlacementPost>(
+      existing.publicationPost,
+      {} as CrossPromotionPlacementPost,
+    ),
     existing.placementPostIds,
+  );
+  const deferredPartnerAddition = Boolean(
+    existing.deferredOwnOnly &&
+    claim &&
+    addition.pendingId &&
+    !addition.links.length,
   );
   if (
     existing.status === 'DRAFT' ||
-    (existing.status === 'ACTIVE' && !storedPlacements.length && !(emptyPlan && addition.links.length))
+    (existing.status === 'ACTIVE' &&
+      !storedPlacements.length &&
+      !(emptyPlan && addition.links.length) &&
+      !deferredPartnerAddition)
   ) {
     throw new BadRequestException(
       'This promotion has no scheduled posts. Activate it to create the publications first',
@@ -125,7 +138,9 @@ export async function saveCompletedPlan(
     addition.links,
     addition.applied,
   );
-  const normalized = await validatePlanInput(prisma, workspaceId, dto);
+  const normalized = await validatePlanInput(prisma, workspaceId, dto, {
+    allowExistingPartnerOnly: deferredPartnerAddition,
+  });
   const nextDeletionAt = nextPublisherDeletionAt(dto.publicationPost);
   const livePlacements = [...storedPlacements, ...addition.links];
   const managedPosts = livePlacements.length
@@ -156,7 +171,11 @@ export async function saveCompletedPlan(
   // a removal that is due already must not be lost here.
   const overdue = overduePostIds({ ...dto, placementPostIds: links }, now);
   const removalPending = livePosts.some((post) => overdue.has(post.id));
-  const remainsActive = Boolean(nextDeletionAt || hasLiveManagedPost);
+  const remainsActive = Boolean(
+    nextDeletionAt ||
+    hasLiveManagedPost ||
+    (deferredPartnerAddition && emptyPlan && existing.status !== 'COMPLETED'),
+  );
   const previousBaselines = new Map(
     json<CounterBaseline[]>(existing.baselineTargetCounters, []).map(
       (baseline) => [baseline.inviteLinkId, baseline],
@@ -192,7 +211,12 @@ export async function saveCompletedPlan(
             ? ('ACTIVE' as const)
             : ('SCHEDULED' as const),
         scheduledAt: firstOwnPublicationAt(dto) ?? existing.scheduledAt,
-        nextDueAt: removalPending ? now : firstLifecycleAt(dto),
+        nextDueAt: removalPending
+          ? now
+          : (firstLifecycleAt(dto) ??
+            (deferredPartnerAddition && emptyPlan
+              ? existing.scheduledAt
+              : null)),
       }
     : {
         status: remainsActive ? ('ACTIVE' as const) : ('COMPLETED' as const),

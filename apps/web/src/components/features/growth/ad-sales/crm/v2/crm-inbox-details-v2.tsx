@@ -62,7 +62,7 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
         <ClientLeadPrice advertiserId={contactId} canEdit={canEdit} compact />
         <ChannelsRow contactId={contactId} name={name} canEdit={canEdit} />
       </div> : !contact.isError && <p role="status" className="text-xs text-neutral-400">{t("crmDetails.loading")}</p>}
-      {canViewSales && <CrmInboxPurchases contactId={contactId} conversationId={conversation.id} workspaceId={conversation.workspaceId} />}
+      {canViewSales && contact.data && <CrmInboxPurchases key={`${conversation.id}:${contactId}`} contactId={contactId} conversationId={conversation.id} workspaceId={conversation.workspaceId} dealCount={contact.data.counts.deals} />}
     </>}
   </div>;
 }

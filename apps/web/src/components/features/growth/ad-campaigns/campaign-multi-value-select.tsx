@@ -56,6 +56,7 @@ export function CampaignMultiValueSelect({
   normalizeSearch,
   onCreateOption,
   createOptionLabel,
+  action,
 }: {
   value: string[];
   onChange: (value: string[]) => void;
@@ -69,6 +70,7 @@ export function CampaignMultiValueSelect({
   normalizeSearch?: (input: string) => string;
   onCreateOption?: (input: string) => void | Promise<void>;
   createOptionLabel?: string;
+  action?: { label: string; onClick: () => void };
 }) {
   const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
@@ -84,6 +86,7 @@ export function CampaignMultiValueSelect({
     top: number;
     left: number;
     width: number;
+    maxHeight: number;
   } | null>(null);
   const selectedIds = new Set(value || []);
   const selected = options.filter((option) => selectedIds.has(option.value));
@@ -111,27 +114,32 @@ export function CampaignMultiValueSelect({
         Math.max(viewportPadding, rect.left),
         window.innerWidth - width - viewportPadding,
       );
-      const estimatedHeight = 360;
-      const spaceBelow = window.innerHeight - rect.bottom - viewportPadding;
+      const viewport = window.visualViewport;
+      const viewportTop = viewport?.offsetTop ?? 0;
+      const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+      const estimatedHeight = Math.min(360, Math.max(0, viewportBottom - viewportTop - viewportPadding * 2));
+      const spaceBelow = viewportBottom - rect.bottom - viewportPadding;
       const showAbove =
         spaceBelow < 220 && rect.top > estimatedHeight + viewportPadding;
       setMenuStyle({
         left,
         width,
+        maxHeight: estimatedHeight,
         top: showAbove
-          ? Math.max(viewportPadding, rect.top - estimatedHeight - 8)
-          : Math.min(
-              window.innerHeight - estimatedHeight - viewportPadding,
-              rect.bottom + 8,
-            ),
+          ? Math.max(viewportTop + viewportPadding, rect.top - estimatedHeight - 8)
+          : Math.max(viewportTop + viewportPadding, Math.min(viewportBottom - estimatedHeight - viewportPadding, rect.bottom + 8)),
       });
     };
     updatePosition();
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
+    window.visualViewport?.addEventListener("resize", updatePosition);
+    window.visualViewport?.addEventListener("scroll", updatePosition);
     return () => {
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
+      window.visualViewport?.removeEventListener("resize", updatePosition);
+      window.visualViewport?.removeEventListener("scroll", updatePosition);
     };
   }, [open]);
 
@@ -199,8 +207,8 @@ export function CampaignMultiValueSelect({
                 }}
               />
               <div
-                className="absolute overflow-hidden rounded-xl border border-neutral-700 bg-neutral-900 shadow-2xl"
-                style={{ ...menuStyle, maxHeight: 360 }}
+                className="absolute flex flex-col overflow-hidden rounded-xl border border-neutral-700 bg-neutral-900 shadow-2xl"
+                style={menuStyle}
                 onClick={(event) => event.stopPropagation()}
               >
                 <div className="border-b border-neutral-800 p-2">
@@ -220,7 +228,7 @@ export function CampaignMultiValueSelect({
                     className="bg-neutral-950"
                   /></FieldLabelScope>
                 </div>
-                <div className="max-h-[300px] overflow-auto p-1">
+                <div className="min-h-0 overflow-auto p-1">
                   {loading ? (
                     <div className="flex items-center justify-center gap-2 px-3 py-4 text-sm text-neutral-400">
                       <LoaderCircle size={15} className="animate-spin" />
@@ -275,6 +283,7 @@ export function CampaignMultiValueSelect({
                       {creating ? tr("ads.select_verifying", "Verifying invite link…") : createOptionLabel ?? tr("ads.select_verify", "Verify and add this invite link")}
                     </button>
                   ) : null}
+                  {action && <button type="button" className="w-full border-t border-neutral-800 px-3 py-2 text-left text-sm font-medium text-blue-300" onClick={() => { setOpen(false); setSearch(""); triggerRef.current?.focus(); action.onClick(); }}>{action.label}</button>}
                   {!loading && !filteredOptions.length && !canCreate ? (
                     <p className="px-3 py-3 text-center text-sm text-neutral-500">
                       {tr("ads.select_empty", "No options found")}

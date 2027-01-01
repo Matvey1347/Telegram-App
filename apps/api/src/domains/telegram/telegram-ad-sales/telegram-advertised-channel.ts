@@ -52,13 +52,15 @@ async function readAdvertisedLinks(
   workspaceId: string,
   placementIds: string[],
   scope?: { ownerMemberId?: string },
+  includeAllKinds = false,
+  includeSelectedWithoutPost = false,
 ): Promise<Map<string, AdvertisedLink[]>> {
   if (!placementIds.length) return new Map();
   const placements = await db.telegramAdSalePlacement.findMany({
     where: {
       workspaceId,
       id: { in: placementIds },
-      sale: { dealKind: 'LEADS' },
+      ...(!includeAllKinds ? { sale: { dealKind: 'LEADS' } } : {}),
     },
     select: {
       id: true,
@@ -211,6 +213,16 @@ async function readAdvertisedLinks(
           });
       if (matched.length) break;
     }
+    if (
+      !matched.length &&
+      includeSelectedWithoutPost &&
+      scope &&
+      !placement.managedPost &&
+      !placement.telegramPost &&
+      !placement.creativeSnapshot
+    ) {
+      matched = own.filter((link) => link.id === placement.advertiserLinkId);
+    }
     if (matched.length) channels.set(placement.id, matched);
   }
   return channels;
@@ -224,13 +236,20 @@ export async function readDealAdvertisedChannels(
   db: PrismaService,
   workspaceId: string,
   placementIds: string[],
-  options?: { scope?: { ownerMemberId?: string }; includePhotos?: boolean },
+  options?: {
+    scope?: { ownerMemberId?: string };
+    includePhotos?: boolean;
+    includeAllKinds?: boolean;
+    includeSelectedWithoutPost?: boolean;
+  },
 ): Promise<TelegramAdvertisedChannel[]> {
   const links = await readAdvertisedLinks(
     db,
     workspaceId,
     placementIds,
     options?.scope,
+    options?.includeAllKinds,
+    options?.includeSelectedWithoutPost,
   );
   const found = new Map<string, TelegramAdvertisedChannel & { id?: string }>();
   const candidates = new Map<string, Set<string>>();
