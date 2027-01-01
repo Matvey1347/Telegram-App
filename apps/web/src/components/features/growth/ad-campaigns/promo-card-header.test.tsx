@@ -60,6 +60,7 @@ describe("promo card header", () => {
     expect(header).toHaveTextContent("+1");
     expect(screen.getByText("Travel")).toHaveStyle({ color: "rgb(32, 71, 135)" });
     expect(screen.getAllByText("Travel")).toHaveLength(1);
+    expect(screen.getByText("Travel").parentElement).toHaveClass("shrink-0");
   });
   it("shows a neutral type when the catalog comes from an older API", () => {
     renderWithI18n(<PromoCard promo={{ ...promo, isLeads: true, leadTypes: ["Travel"] }} leadTypeCatalog={[
