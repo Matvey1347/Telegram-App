@@ -25,33 +25,8 @@ import { PromoQuickSendModal } from "./promo-quick-send-modal";
 import { renderPromoInviteLink } from "./promo-invite-template";
 import { useUiText } from "@/i18n/ui-text";
 import type { PromoLeadType } from "@/lib/features/growth/marketing-api";
-
-/**
- * Whose creative this is, by avatar alone: the client a client promo is made
- * for, otherwise our channel. The name is a hint, not a line of the card.
- */
-function promoOwner(promo: Promo) {
-  if ((promo.isClient || promo.isLeads) && promo.advertiser)
-    return {
-      kind: "person" as const,
-      name: promo.advertiser.displayName,
-      photoUrl: promo.advertiser.photoUrl,
-    };
-  return promo.telegramChannel
-    ? {
-        kind: "channel" as const,
-        name: promo.telegramChannel.title,
-        photoUrl: promo.telegramChannel.photoUrl,
-      }
-    : null;
-}
-
-/** Darken the palette on the light preview header for readable small text. */
-function typeTextColor(color?: string | null) {
-  if (!color || !/^#[\da-f]{6}$/i.test(color)) return "#525252";
-  const channels = [1, 3, 5].map((offset) => Math.floor(parseInt(color.slice(offset, offset + 2), 16) * 0.55));
-  return `rgb(${channels.join(", ")})`;
-}
+import { promoOwner } from "./promo-groups";
+import { PromoTypeBadge, findPromoType } from "./promo-type-badge";
 
 export function PromoCard({
   promo,
@@ -100,7 +75,6 @@ export function PromoCard({
     : post;
   const owner = promoOwner(promo);
   const firstType = promo.leadTypes?.[0];
-  const typeInfo = leadTypeCatalog.find((item) => item.name.toLocaleLowerCase("ru") === firstType?.toLocaleLowerCase("ru"));
   const hasMenu = Boolean(
     onEdit || onDelete || onToggleArchive || onToggleClient || botActions || canSend,
   );
@@ -195,9 +169,8 @@ export function PromoCard({
           {promo.title}
         </p>
       </div>
-      {firstType ? <div className="flex max-w-[42%] min-w-0 shrink-0 items-center gap-1 rounded bg-white px-1 text-xs font-medium" title={promo.leadTypes?.join(", ")}>
-        {typeInfo?.iconPresentation && <IconAvatar icon={typeInfo.iconPresentation} size="xs" decorative plain />}
-        <span className="min-w-0 truncate" style={{ color: typeTextColor(typeInfo?.color) }}>{firstType}</span>
+      {firstType ? <div className="flex max-w-[42%] min-w-0 shrink-0 items-center gap-1 text-xs font-medium" title={promo.leadTypes?.join(", ")}>
+        <PromoTypeBadge name={firstType} type={findPromoType(leadTypeCatalog, firstType)} />
         {promo.leadTypes && promo.leadTypes.length > 1 && <span className="shrink-0" style={{ color: "#525252" }}>+{promo.leadTypes.length - 1}</span>}
       </div> : null}
       {menu ? <div className="shrink-0">{menu}</div> : null}

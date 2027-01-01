@@ -30,7 +30,7 @@ import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
 import type { TranslationKey } from "@/i18n/catalog";
-import { PromoLibraryTabs, usePromoLibraryTab } from "./promo-library-tabs";
+import { PromoLibraryTabs, promoLibraryGrouping, usePromoLibraryTab } from "./promo-library-tabs";
 import { type AdCampaignsViewMode } from "@/components/features/growth/ad-campaigns/ad-campaign-route-state";
 import { Pagination, THREE_COLUMN_GRID_PAGE_SIZES } from "@/components/ui/pagination";
 import { usePagination } from "@/hooks/use-pagination";
@@ -502,6 +502,8 @@ const requestedPromoId = searchParams.get("promoId") || "";
       {viewMode === "promos" ? (
         <PromosSection
           access={authWorkspace?.access}
+          grouping={promoLibraryGrouping(promoTab)}
+          onlyType={filterPromoByType ? promoLeadType : undefined}
           promos={showPromosLoading ? [] : visiblePromos}
           loading={showPromosLoading}
           error={promosError}
@@ -531,7 +533,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
           }}
         />
       ) : null}
-      {viewMode === "promos" && promosPage ? (
+      {viewMode === "promos" && promosPage?.pagination ? (
         <Pagination
           {...promosPage.pagination}
           pageSizeOptions={THREE_COLUMN_GRID_PAGE_SIZES}

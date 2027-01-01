@@ -39,6 +39,7 @@ const promo = {
 } as unknown as Promo;
 const zone = () =>
   document.querySelector(".telegram-preview-wallpaper") as HTMLElement;
+const typeBadge = () => screen.getByText("Travel").closest("[data-promo-type]");
 const ru = (node: React.ReactNode) =>
   render(
     <I18nProvider
@@ -58,23 +59,21 @@ describe("promo card header", () => {
     expect(header).toContainElement(screen.getByText("Travel"));
     expect(header).toHaveTextContent("🌍");
     expect(header).toHaveTextContent("+1");
-    expect(screen.getByText("Travel")).toHaveStyle({ color: "rgb(32, 71, 135)" });
+    expect(typeBadge()).toHaveStyle({ backgroundColor: "#3b82f6", color: "#ffffff" });
     expect(screen.getAllByText("Travel")).toHaveLength(1);
-    expect(screen.getByText("Travel").parentElement).toHaveClass("shrink-0");
+    expect(typeBadge()?.parentElement).toHaveClass("shrink-0");
   });
   it("shows a neutral type when the catalog comes from an older API", () => {
     renderWithI18n(<PromoCard promo={{ ...promo, isLeads: true, leadTypes: ["Travel"] }} leadTypeCatalog={[
       { name: "Travel", iconId: null, iconPresentation: null },
     ]} />);
-    expect(screen.getByText("Travel")).toHaveStyle({ color: "rgb(82, 82, 82)" });
+    expect(typeBadge()).toHaveStyle({ backgroundColor: "#525252", color: "#ffffff" });
   });
-  it.each(CRM_TAG_COLORS)("keeps %s type text readable on the white header", (_label, color) => {
+  it.each(CRM_TAG_COLORS)("fills the whole badge with the %s of the type, with white text", (_label, color) => {
     renderWithI18n(<PromoCard promo={{ ...promo, isLeads: true, leadTypes: ["Travel"] }} leadTypeCatalog={[
       { name: "Travel", iconId: null, iconPresentation: null, color },
     ]} />);
-    const rgb = screen.getByText("Travel").style.color.match(/\d+/g)!.map(Number);
-    const luminance = rgb.map((v) => v / 255).map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-    expect(1.05 / (0.2126 * luminance[0] + 0.7152 * luminance[1] + 0.0722 * luminance[2] + 0.05)).toBeGreaterThanOrEqual(4.5);
+    expect(typeBadge()).toHaveStyle({ backgroundColor: color, color: "#ffffff" });
   });
   it("shows the channel avatar, the promo emoji and the promo title, with the menu beside them in the preview zone", () => {
     const onEdit = vi.fn();
@@ -159,7 +158,7 @@ describe("promo library in Russian", () => {
       <PromosSection promos={[typed, { ...typed, id: "promo-2" }]} loading={false} error={null} access={null} onEdit={vi.fn()} onDelete={vi.fn()} onToggleArchive={vi.fn()} onToggleClient={vi.fn()} />
     </QueryClientProvider>);
     expect(await screen.findAllByText("Travel")).toHaveLength(2);
-    await vi.waitFor(() => expect(screen.getAllByText("Travel")[0]).toHaveStyle({ color: "rgb(32, 71, 135)" }));
+    await vi.waitFor(() => expect(screen.getAllByText("Travel")[0].closest("[data-promo-type]")).toHaveStyle({ backgroundColor: "#3b82f6" }));
     expect(catalog).toHaveBeenCalledTimes(1);
     catalog.mockRestore();
   });

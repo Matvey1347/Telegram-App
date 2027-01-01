@@ -16,7 +16,9 @@ import { useUiText } from "@/i18n/ui-text";
 import { useQuery } from "@tanstack/react-query";
 import { promosApi } from "@/lib/api";
 import type { PromoLeadType } from "@/lib/features/growth/marketing-api";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { groupPromos, type PromoGrouping } from "./promo-groups";
+import { PromoGroupList } from "./promo-group-list";
 
 function TypeCatalog({ children }: { children: (catalog: PromoLeadType[]) => ReactNode }) {
   const { data } = useQuery({ queryKey: ["promos", "lead-type-catalog"], queryFn: promosApi.leadTypeCatalog });
@@ -36,7 +38,13 @@ export function PromosSection({
   onToggleArchive,
   onToggleClient,
   access,
+  grouping,
+  onlyType,
 }: {
+  /** Splits the list into groups with counts; `promos` must then be the whole list. */
+  grouping?: PromoGrouping;
+  /** The type the list is filtered by: a promo of two types stays under this one only. */
+  onlyType?: string;
   access: Pick<EffectiveWorkspaceAccess, "isOwner" | "permissionKeys"> | null | undefined;
   promos: Promo[];
   loading: boolean;
@@ -47,13 +55,14 @@ export function PromosSection({
   onToggleClient: (promo: Promo) => void;
 }) {
   const tx = useUiText();
+  const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(new Set());
   const i18n = useOptionalI18n();
   const v2 = useAppearance().appearance.design === "v2";
-  const cards = (catalog: PromoLeadType[]) => <MasonryGrid
+  const grid = (shown: Promo[], catalog: PromoLeadType[]) => <MasonryGrid
     columnsClassName={v2 ? PROMO_GRID_COLUMNS : undefined}
     className={v2 ? "" : "xl:grid-cols-4"}
   >
-    {promos.map((promo) => <PromoCard
+    {shown.map((promo) => <PromoCard
       key={promo.id}
       promo={promo}
       leadTypeCatalog={catalog}
@@ -64,6 +73,11 @@ export function PromosSection({
       canSend={workspaceCan(access, "posts.create")}
     />)}
   </MasonryGrid>;
+  const cards = (catalog: PromoLeadType[]) => grouping
+    ? <PromoGroupList groups={groupPromos(promos, grouping, onlyType)} catalog={catalog} closed={closedGroups} onClosedChange={setClosedGroups}>
+      {(shown) => grid(shown, catalog)}
+    </PromoGroupList>
+    : grid(promos, catalog);
   return (
     <div className={v2 ? "@container" : undefined}>
       {loading ? <LoadingState /> : null}

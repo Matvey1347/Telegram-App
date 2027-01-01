@@ -5,13 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { FormField } from "@/components/ui/primitives";
 import { promosApi } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { IconAvatar } from "@/components/icons/icon-avatar";
 import { CreateTypeDialog } from "./promo-lead-type-create";
 import { CampaignMultiValueSelect } from "./campaign-multi-value-select";
 import { useAuth } from "@/hooks/use-auth";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import type { PromoLeadType } from "@/lib/features/growth/marketing-api";
-import { PromoTypeLabel } from "./promo-type-label";
+import { PromoTypeBadge } from "./promo-type-badge";
 import { PromoLeadTypeManager } from "./promo-lead-type-manager";
 
 /** Choose types from the workspace catalog or create one. */
@@ -53,8 +52,8 @@ export function PromoLeadTypesField({
           options={types.map((type) => {
             const item = catalog.data?.find((entry) => same(entry.name, type));
             return { value: type, label: type,
-              labelContent: <PromoTypeLabel name={type} color={item?.color} />,
-              icon: item?.iconPresentation ? <IconAvatar icon={item.iconPresentation} size="xs" decorative plain /> : undefined,
+              labelContent: <PromoTypeBadge name={type} type={item} />,
+              plainChip: true,
               edit: item && "color" in item && workspaceCan(workspace?.access, "advertising.editAny") ? {
                 label: `${i18n?.t("ads.promo_edit_type") ?? "Edit type"}: ${type}`,
                 onClick: () => setEditing(item),

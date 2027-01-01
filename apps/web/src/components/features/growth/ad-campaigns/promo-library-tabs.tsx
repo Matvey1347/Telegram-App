@@ -6,6 +6,7 @@ import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
 import { PromoLeadTypeManager } from "./promo-lead-type-manager";
+import type { PromoGrouping } from "./promo-groups";
 import { useState } from "react";
 import { Button } from "@/components/ui/primitives";
 
@@ -28,6 +29,12 @@ export function usePromoLibraryTab(workspaceId: string | null | undefined) {
     allowedValues: v2 ? PROMO_LIBRARY_TABS : PROMO_LIBRARY_TABS.filter((tab) => tab !== "leads"),
     defaultValue: "active",
   });
+}
+
+/** Clients are grouped by client and «Заливы» by type; the other tabs stay one list. */
+export function promoLibraryGrouping(tab: PromoLibraryTab): PromoGrouping | undefined {
+  if (tab === "client") return "client";
+  return tab === "leads" ? "type" : undefined;
 }
 
 /** The filter is part of the paginated server read, not a client-side slice. */

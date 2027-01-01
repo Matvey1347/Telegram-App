@@ -16,7 +16,8 @@ import { adCampaignKeys, adHypothesisKeys, networkKeys, telegramChannelKeys } fr
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { type AdCampaignsViewMode } from "@/components/features/growth/ad-campaigns/ad-campaign-route-state";
 import { usePagination } from "@/hooks/use-pagination";
-import { promoLibraryFilter, type PromoLibraryTab } from "./promo-library-tabs";
+import { promoLibraryFilter, promoLibraryGrouping, type PromoLibraryTab } from "./promo-library-tabs";
+import { listAllPromos } from "./all-promos";
 
 const CAMPAIGN_READ_MODEL_VERSION = "campaign-metrics-v6";
 
@@ -167,16 +168,19 @@ export function useAdsWorkspaceReads({
         promoLeadType,
       },
     ],
-    queryFn: () =>
-      promosApi.listPage({
-        page: promosPagination.page,
-        pageSize: promosPagination.pageSize,
+    queryFn: async () => {
+      const filters = {
         search: deferredSearch || undefined,
         telegramChannelIds: channelScopeFilter || undefined,
         ...promoLibraryFilter(promoTab),
         advertiserId: promoAdvertiserId,
         leadType: promoLeadType,
-      }),
+      };
+      // Groups show how many promos they have, so they need the whole list and no pages.
+      if (promoLibraryGrouping(promoTab))
+        return { items: await listAllPromos(filters), pagination: undefined };
+      return promosApi.listPage({ page: promosPagination.page, pageSize: promosPagination.pageSize, ...filters });
+    },
     enabled: viewMode === "promos",
   });
 

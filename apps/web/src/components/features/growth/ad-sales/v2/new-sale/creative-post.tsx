@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Select } from "@/components/ui/v2/primitives";
+import { Select } from "@/components/ui/v2/primitives";
 import { StepField } from "@/components/ui/v2/step-parts";
 import { promosApi, type Promo } from "@/lib/api";
 import { useI18n } from "@/providers/i18n-provider";
 import { creativeKey, type CreativeClient } from "../../ad-sale-client-link";
+import { listAllPromos } from "../../../ad-campaigns/all-promos";
 import { postFromPromo } from "../../../ad-campaigns/promo-form-model";
+import { PromoTypeBadge, findPromoType } from "../../../ad-campaigns/promo-type-badge";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 import { linkAddress, postAddresses, postLeadsTo, withAllPostLinks } from "./post-link";
 
@@ -23,12 +25,7 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
   const promos = useQuery({
     queryKey: ["promos", "sale", workspaceId, advertiserId],
     // Every page: the creative pinned to this client may be anywhere in the list.
-    queryFn: async () => {
-      const read = (page: number) => promosApi.listPage({ isLeads: true, forAdvertiserId: advertiserId, archived: false, page, pageSize: 100 });
-      const first = await read(1);
-      const rest = await Promise.all(Array.from({ length: Math.max(0, (first.pagination?.totalPages ?? 1) - 1) }, (_, index) => read(index + 2)));
-      return [first, ...rest].flatMap(page => page.items);
-    },
+    queryFn: () => listAllPromos({ isLeads: true, forAdvertiserId: advertiserId, archived: false }),
   });
   const links = useSaleLinks(advertiserId);
   const chosenLink = links.data?.find(link => link.id === client.linkId);
@@ -40,6 +37,8 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
 
   const usable = (promos.data ?? []).filter(item => postFromPromo(item).text.trim() || postFromPromo(item).mediaItems?.length);
   const types = [...new Set(usable.filter(item => !item.advertiserId).flatMap(item => item.leadTypes ?? []))];
+  const catalog = useQuery({ queryKey: ["promos", "lead-type-catalog"], queryFn: promosApi.leadTypeCatalog, enabled: usable.some(item => item.leadTypes?.length) });
+  const badge = ([name]: string[] = []) => name && <span className="ml-auto flex max-w-[45%] shrink-0"><PromoTypeBadge name={name} type={findPromoType(catalog.data, name)} /></span>;
   const shown = [...usable.filter(item => item.advertiserId),
     ...usable.filter(item => !item.advertiserId && (!type || item.leadTypes?.includes(type)))];
   const chosen = usable.find(item => item.id === draft?.promoId);
@@ -54,8 +53,10 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
 
   return <div>
     {types.length > 0 && <div className="mb-2.5 flex flex-wrap gap-2" role="group" aria-label={t("newSale.creativeTypes")}>
-      {types.map(item => <Button key={item} variant={type === item ? "primary" : "secondary"} aria-pressed={type === item}
-        onClick={() => setType(type === item ? "" : item)}>{item}</Button>)}
+      {types.map(item => <button key={item} type="button" aria-pressed={type === item} onClick={() => setType(type === item ? "" : item)}
+        className={`inline-flex min-h-11 max-w-full items-center rounded-lg p-1 ${type === item ? "ring-2 ring-blue-500" : type ? "opacity-60" : ""}`}>
+        <PromoTypeBadge name={item} type={findPromoType(catalog.data, item)} className="min-h-9 px-3 text-sm" />
+      </button>)}
     </div>}
     <StepField label={t("postChoice.creative")} plain hint={promos.isError ? <span role="alert" className="text-rose-300">{t("postChoice.creativesFailed")}</span>
       : client.mixed ? <span role="alert" className="text-amber-300">{t("newSale.creativeMixedLinks")}</span>
@@ -66,7 +67,7 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
         if (item) choose(item);
       }}>
         <option value="" disabled hidden>{t("postChoice.chooseCreative")}</option>
-        {shown.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+        {shown.map(item => <option key={item.id} value={item.id} data-icon={item.iconPresentation} data-badge={badge(item.leadTypes)}>{item.title}</option>)}
       </Select>
     </StepField>
     {lacking && !postAddresses(lacking).length && <p role="alert" className="mt-2 break-all text-[13px] text-amber-300">{t("newSale.creativeLinkAbsent")} {clientUrl}</p>}
