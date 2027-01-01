@@ -52,6 +52,18 @@ const channelsV2 = {
   "channelsV2.trafficSources": "Traffic sources",
   "channelsV2.channelSettings": "Channel settings",
   "channelsV2.deleteChannel": "Delete channel",
+  "channelsV2.intake": "Admission test",
+  "channelsV2.intakeAbout": "who joined, left and stayed in 24, 48 and 72 hours",
+  "channelsV2.intakeChannel": "Channel",
+  "channelsV2.intakeWindow": "{hours} hours",
+  "channelsV2.intakeRunning": "running",
+  "channelsV2.intakeJoined": "Joined",
+  "channelsV2.intakeLeft": "Left",
+  "channelsV2.intakeStayed": "Stayed",
+  "channelsV2.intakeMethod": "Counted are joins by a request or an invite link since {since}. The windows of a channel start at its first such join. A dash means no data yet.",
+  "channelsV2.intakeFailed": "Could not load the admission test",
+  "channelsV2.intakeEmpty": "No own channels whose ad traffic you can see",
+  "channelsV2.close": "Close",
 } as const;
 
 export default channelsV2;

@@ -27,6 +27,7 @@ import { TelegramInviteLinkRegistrationService } from '../../telegram/telegram-c
 import {
   assertReplaceable,
   type ReplacementPost,
+  unsettledSendWhere,
 } from '../../telegram/telegram-channels/telegram-managed-post-replacement-preflight';
 import { CrossPromotionPublicationPostResolverService } from './cross-promotion-publication-post-resolver.service';
 import {
@@ -622,7 +623,7 @@ export class CrossPromotionPlansService {
         await tx.telegramManagedPost.deleteMany({
           where: {
             ...linkedPosts,
-            NOT: unsettledPublication,
+            NOT: unsettledSendWhere,
             OR: [
               { telegramRemoteStatus: 'AUTO_DELETED' },
               {
@@ -742,9 +743,3 @@ export class CrossPromotionPlansService {
     };
   }
 }
-
-const unsettledPublication: Prisma.TelegramManagedPostWhereInput = { OR: [
-  { status: 'PUBLISHING' },
-  { sendOperations: { some: { status: { in: ['STARTED', 'UNKNOWN'] } } } },
-  { nativeRecovery: { is: { status: { in: ['STARTED', 'UNKNOWN'] } } } },
-] };

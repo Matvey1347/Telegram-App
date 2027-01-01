@@ -40,6 +40,7 @@ export async function readTelegramAiPostingGenerationSettings(
         configuration: true,
         configurationVersion: true,
         aiDailyBudget: true,
+        aiDailyBudgetEnabled: true,
         aiMonthlyBudget: true,
       },
     }),
@@ -101,6 +102,36 @@ export async function createTelegramAiPostingGenerationRun(
     );
     return create(tx);
   });
+}
+
+/** Turns one approved publication of a working run into a draft; `index` is its place in the stored run. */
+export type TelegramAiPostingReadySaver = (ready: {
+  runId: string;
+  index: number;
+  version: number;
+  publication: Record<string, unknown>;
+}) => Promise<{ version: number; savedPostId: string }>;
+
+/** Follows the run's version through its own saves, which the final write must not undo. */
+export function trackTelegramAiPostingReadySaves(
+  run: { id: string; version: number },
+  onReady?: TelegramAiPostingReadySaver,
+) {
+  const savedPostIds = new Map<number, string>();
+  let version = run.version;
+  return {
+    version: () => version,
+    state: (publicationIndex: number) => ({
+      status: savedPostIds.has(publicationIndex) ? 'SAVED_DRAFT' : 'PENDING',
+      savedPostId: savedPostIds.get(publicationIndex) ?? null,
+    }),
+    save: onReady && (async (publication: Record<string, unknown> & { publicationIndex: number }, index: number) => {
+      const saved = await onReady({ runId: run.id, index, version, publication });
+      version = saved.version;
+      savedPostIds.set(publication.publicationIndex, saved.savedPostId);
+      return saved.savedPostId;
+    }),
+  };
 }
 
 export type TelegramAiPostingRetrySlot = {

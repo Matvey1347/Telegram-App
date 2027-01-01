@@ -7,12 +7,17 @@ import {
   TelegramManagedPostStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
+import {
+  normalizeTelegramPostMediaItems,
+  type TelegramManagedPostSendCheck,
+} from '@telegram-system/shared';
 import {
   buildStableTelegramPostUrl,
   parseTelegramPostUrl,
 } from '@api/telegram/shared/imports/telegram-post-url';
 import { ManagedPostLinkTargetsQueryDto } from './dto';
+import { confirmNotPublished } from './managed-post-confirm-not-published';
+import { sendChecksSelect, sendChecksStopped } from './managed-post-unknown-check';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
@@ -76,6 +81,54 @@ export class TelegramManagedPostLinksService {
       },
     },
   } as const;
+
+  /** Whether only a person can tell now if this post went out. */
+  async managedPostSendCheck(
+    userId: string,
+    channelId: string,
+    postId: string,
+  ): Promise<TelegramManagedPostSendCheck> {
+    const workspaceId =
+      await this.telegramChannelsSupportService.workspace(userId);
+    const post = await this.prisma.telegramManagedPost.findFirst({
+      where: { id: postId, workspaceId, telegramChannelId: channelId },
+      select: sendChecksSelect,
+    });
+    if (!post) throw managedPostNotFound();
+    return { checksStopped: sendChecksStopped(post) };
+  }
+
+  /** The person's answer to a send the automatic checks could not resolve. */
+  async confirmManagedPostNotPublished(
+    userId: string,
+    channelId: string,
+    postId: string,
+  ) {
+    const workspaceId =
+      await this.telegramChannelsSupportService.workspace(userId);
+    await requireNonBatchManagedPosts(this.prisma, {
+      workspaceId,
+      channelId,
+      postIds: [postId],
+    });
+    const post = await this.prisma.$transaction(async (tx) => {
+      await confirmNotPublished(
+        tx,
+        this.telegramManagedPostRevisionStore,
+        { id: postId, workspaceId, telegramChannelId: channelId },
+        userId,
+      );
+      return tx.telegramManagedPost.findUniqueOrThrow({
+        where: { id: postId },
+        include: this.managedPostInclude,
+      });
+    });
+    const [hydrated] =
+      await this.telegramManagedPostGroupPresentationService.attachManagedPostIcons(
+        [post],
+      );
+    return hydrated;
+  }
 
   async setManagedPostTelegramUrl(
     userId: string,

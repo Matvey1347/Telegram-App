@@ -19,7 +19,6 @@ const SUB_PAGES: Record<string, readonly SubPage[]> = {
   "/ad-campaigns": [
     { id: "campaigns", label: "navigation.sub.campaigns", href: "/ad-campaigns?section=campaigns" },
     { id: "hypotheses", label: "navigation.sub.hypotheses", href: "/ad-campaigns?section=hypotheses" },
-    { id: "promo", label: "navigation.sub.promo", href: "/ad-campaigns?section=promo" },
     { id: "mutual-promotion", label: "navigation.sub.mutual", href: "/ad-campaigns?section=mutual-promotion" },
   ],
 };
@@ -48,7 +47,7 @@ export function activeSubPage(
 ): string | null {
   if (section === "/ad-campaigns") {
     const ads = ADS_SECTION_IDS.find((id) => id === params.get("section")) ?? rememberedAds;
-    return ads === "own-promotion" ? "mutual-promotion" : ads;
+    return ads === "own-promotion" ? "mutual-promotion" : ads === "promo" ? "campaigns" : ads;
   }
   if (section !== "/ad-sales") return null;
   const page = pathname.split("/")[2];

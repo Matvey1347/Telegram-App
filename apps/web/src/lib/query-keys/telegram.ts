@@ -170,6 +170,8 @@ export const telegramPostKeys = {
     ["telegram-managed-posts-calendar", channelId] as const,
   managedHistories: (channelId: string) =>
     ["telegram-managed-post-history", channelId] as const,
+  managedSendCheck: (channelId: string, postId: string) =>
+    ["telegram-managed-post-send-check", channelId, postId] as const,
   managedHistory: (channelId: string, postId: string) =>
     ["telegram-managed-post-history", channelId, postId] as const,
   plannerFormats: (channelId: string) =>

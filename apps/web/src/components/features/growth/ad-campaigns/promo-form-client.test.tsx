@@ -186,4 +186,8 @@ describe("client of a client promo", () => {
       normalizePromoModalDraft({ ...draft, client: undefined })?.client,
     ).toBeNull();
   });
+
+  it("leaves no draft of a form that only chose the current member by itself", () => {
+    expect(isMeaningfulPromoModalDraft({ ...emptyPromoModalDraft(), assignedMemberId: "member-me" })).toBe(false);
+  });
 });

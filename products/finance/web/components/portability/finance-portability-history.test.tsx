@@ -25,9 +25,33 @@ function renderHistory() {
   };
 }
 
+/** WCAG contrast on the white Groshly card for a `text-[#rrggbb]` element. */
+function contrastOnWhite(element: HTMLElement) {
+  const hex = /(?:^|\s)text-\[#([0-9a-f]{6})\]/u.exec(element.className)?.[1];
+  if (!hex) return 0;
+  const [r, g, b] = [0, 2, 4].map((at) => {
+    const channel = parseInt(hex.slice(at, at + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+}
+
 describe("FinancePortabilityHistory", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("keeps its notes readable on the white card", async () => {
+    api.portabilityHistory.mockResolvedValue({ items: [] });
+    renderHistory();
+    expect(contrastOnWhite(await screen.findByText("No imports or exports yet."))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("explains a failed load in a readable colour", async () => {
+    api.portabilityHistory.mockRejectedValue(new Error("offline"));
+    renderHistory();
+    const note = (await screen.findByRole("alert")).querySelector("p")!;
+    expect(contrastOnWhite(note)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("shows both import and export history and rolls an import back after confirmation", async () => {

@@ -166,13 +166,15 @@ export class TelegramAiPostingTestRunService {
       | 'regenerate-text'
       | 'regenerate-image',
     value?: string,
+    /** The run that generates the publication saves it itself, before the others are ready. */
+    duringRun = false,
   ) {
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
     const run = await this.prisma.telegramAiPostingTestRun.findFirst({
       where: { id: runId, workspaceId, telegramChannelId: channelId },
     });
     if (!run) throw new NotFoundException('AI Posting test run not found');
-    if (run.version !== expectedVersion || run.status === 'RUNNING')
+    if (run.version !== expectedVersion || (run.status === 'RUNNING' && !duringRun))
       throw new ConflictException('AI_POSTING_TEST_RUN_CHANGED');
     const decoded = decodeAiPostingRunPublications(run.publications);
     const publications = decoded.publications.map((value) => {
@@ -208,6 +210,7 @@ export class TelegramAiPostingTestRunService {
           configuration: true,
           configurationVersion: true,
           aiDailyBudget: true,
+          aiDailyBudgetEnabled: true,
           aiMonthlyBudget: true,
           telegramChannel: {
             select: { photoUrl: true, username: true, title: true },
@@ -314,7 +317,7 @@ export class TelegramAiPostingTestRunService {
               .filter((operation) => operation.stage === 'image')
               .map((operation) => operation.attempt)) + 1,
             postingMode: 'MANUAL',
-            dailyBudget: null,
+            dailyBudget: settings.aiDailyBudgetEnabled ? settings.aiDailyBudget?.toString() ?? null : null,
             monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
           },
         });

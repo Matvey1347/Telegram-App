@@ -1,4 +1,7 @@
-import { readVpPeriodViews } from './dashboard-vp-period-views';
+import {
+  readVpPeriodViews,
+  readVpViewsByChannel,
+} from './dashboard-vp-period-views';
 
 describe('VP period views from cross-promotion plans', () => {
   const from = new Date('2026-12-12T00:00:00Z');
@@ -95,6 +98,13 @@ describe('VP period views from cross-promotion plans', () => {
       asked,
       run: () =>
         readVpPeriodViews(prisma as never, 'w', ['postcard'], from, to, now),
+      runBoth: async (channels: string[]) => {
+        const args = [prisma as never, 'w', channels, from, to, now] as const;
+        return {
+          total: await readVpPeriodViews(...args),
+          byChannel: await readVpViewsByChannel(...args),
+        };
+      },
     };
   };
 
@@ -325,6 +335,54 @@ describe('VP period views from cross-promotion plans', () => {
       reason: 'missing_snapshots',
       postsCounted: 0,
       postsTotal: 1,
+    });
+  });
+
+  it('gives channels the same views as the total of the period on the same posts', async () => {
+    const t = build(
+      [
+        // Every post advertises one channel, so the channels add up to the total.
+        plan('a', [
+          ['a1', 'partner'],
+          ['a2', 'partner'],
+          ['own', 'a'],
+        ]),
+        plan('b', [
+          ['b1', 'partner'],
+          ['gone', 'partner'],
+        ]),
+      ],
+      [
+        managed('a1', at(13), 'tp-a1'),
+        managed('a2', at(10), 'tp-a2'),
+        managed('own', at(13), 'tp-own'),
+        managed('b1', at(15), 'tp-b1'),
+        managed('gone', at(15), null),
+      ],
+      [
+        { telegramPostId: 'tp-a1', collectedAt: to, viewsCount: 100 },
+        // Published before the period: only the views gained inside it count.
+        { telegramPostId: 'tp-a2', collectedAt: from, viewsCount: 40 },
+        { telegramPostId: 'tp-a2', collectedAt: to, viewsCount: 65 },
+        { telegramPostId: 'tp-own', collectedAt: to, viewsCount: 999 },
+        { telegramPostId: 'tp-b1', collectedAt: to, viewsCount: 7 },
+      ],
+    );
+    const { total, byChannel } = await t.runBoth(['a', 'b']);
+    expect(byChannel.get('a')).toMatchObject({
+      views: 125,
+      postsCounted: 2,
+      postsTotal: 2,
+    });
+    expect(byChannel.get('b')).toMatchObject({
+      views: 7,
+      postsCounted: 1,
+      postsTotal: 2,
+    });
+    expect(total).toMatchObject({
+      views: 132,
+      postsCounted: 3,
+      postsTotal: 4,
     });
   });
 });

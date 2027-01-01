@@ -1947,6 +1947,7 @@ model TelegramAiPostingSettings {
   targetCoverageDays   Int             @default(14)
   criticalCoverageDays Int             @default(7)
   aiDailyBudget        Decimal?        @db.Decimal(24, 12)
+  aiDailyBudgetEnabled Boolean         @default(false)
   aiMonthlyBudget      Decimal?        @db.Decimal(24, 12)
   autopilotNextRunAt   DateTime?
   autopilotRetryOfRunId String?
@@ -7408,6 +7409,7 @@ model AiOperation {
   aiPostingAttempt Int?
   aiPostingMode String? @db.VarChar(16)
   aiPostingManagedPostId String? @db.VarChar(100)
+  reviewTextHash String? @db.VarChar(64)
   configurationSnapshot Json
   pricingSnapshot Json
   pricingVersion String?
@@ -7423,6 +7425,7 @@ model AiOperation {
   @@unique([workspaceId, operationId])
   @@index([workspaceId, createdAt, id])
   @@index([workspaceId, category, createdAt, id])
+  @@index([workspaceId, aiPostingChannelId, reviewTextHash, createdAt], map: "AiOperation_posting_review_hash_idx")
   @@index([workspaceId, aiPostingChannelId, createdAt])
   @@index([workspaceId, aiPostingTestRunId, aiPostingPublicationIndex])
   @@index([workspaceId, aiPostingAutopilotRunId, aiPostingPublicationIndex])

@@ -109,7 +109,7 @@ export function AdsSectionTabs({ value, trailing }: { value: AdsSection; trailin
 
   if (v2) {
     const current = value === "own-promotion" ? "mutual-promotion" : value;
-    const tabs = ADS_SECTIONS.map((section) => ({
+    const tabs = ADS_SECTIONS.filter((section) => section.value !== "promo").map((section) => ({
       id: section.value, label: t(section.labelKey), href: section.href, active: section.value === current,
     }));
     // The action slot stays right of the tabs even when they scroll on a phone.

@@ -7,20 +7,16 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import type { AgentPlanDecision } from '@telegram-system/shared';
-import { IsIn, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsString, MaxLength, MinLength } from 'class-validator';
 import {
   CurrentUser,
   type JwtUser,
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
-import { requireLeadOwner } from './lead-agent-owner';
+import { requireAgentOwner } from '../agents/agent-owner';
+import { PlanDecisionDto } from '../agents/agent-plan.dto';
 import { LeadAgentPlanService } from './lead-agent-plan.service';
-
-class PlanDecisionDto {
-  @IsIn(['ACCEPT', 'REJECT', 'DONE']) decision!: AgentPlanDecision;
-}
 
 class PlanLineDto {
   @IsString() @MinLength(1) @MaxLength(300) title!: string;
@@ -36,7 +32,7 @@ export class LeadAgentPlanController {
   ) {}
 
   @Get() async list(@CurrentUser() user: JwtUser) {
-    const workspaceId = await requireLeadOwner(this.authorization, user.sub);
+    const workspaceId = await requireAgentOwner(this.authorization, user.sub);
     return { items: await this.plan.items(workspaceId) };
   }
 
@@ -44,7 +40,7 @@ export class LeadAgentPlanController {
     @CurrentUser() user: JwtUser,
     @Body() { title, reason }: PlanLineDto,
   ) {
-    const workspaceId = await requireLeadOwner(this.authorization, user.sub);
+    const workspaceId = await requireAgentOwner(this.authorization, user.sub);
     await this.plan.add(workspaceId, user.sub, { title, reason });
     return { items: await this.plan.items(workspaceId) };
   }
@@ -54,7 +50,7 @@ export class LeadAgentPlanController {
     @Param('id') id: string,
     @Body() { decision }: PlanDecisionDto,
   ) {
-    const workspaceId = await requireLeadOwner(this.authorization, user.sub);
+    const workspaceId = await requireAgentOwner(this.authorization, user.sub);
     await this.plan.decide(workspaceId, user.sub, id, decision);
     return { items: await this.plan.items(workspaceId) };
   }
