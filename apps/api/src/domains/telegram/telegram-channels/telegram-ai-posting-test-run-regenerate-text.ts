@@ -9,6 +9,9 @@ import {
 import { parseTelegramAiPostingJson } from './telegram-ai-posting-test-run-errors';
 import { resolveTelegramAiPostingLanguage } from './telegram-ai-posting-language';
 import { publicationEmojiInstruction } from './telegram-ai-posting-prompts';
+import { renderTelegramAiPostingText } from './telegram-ai-posting-render';
+import { channelPostEnding } from './telegram-managed-post-ending';
+import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
 import {
   addKnownCost,
   writeTelegramAiPostingTestRun,
@@ -56,6 +59,7 @@ export async function regenerateTestRunText(
     select: {
       configuration: true,
       aiDailyBudget: true,
+      aiDailyBudgetEnabled: true,
       aiMonthlyBudget: true,
     },
   });
@@ -87,7 +91,7 @@ export async function regenerateTestRunText(
       publicationIndex: index,
       attempt: textAttempt,
       postingMode: 'MANUAL',
-      dailyBudget: null,
+      dailyBudget: settings.aiDailyBudgetEnabled ? settings.aiDailyBudget?.toString() ?? null : null,
       monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
     },
   });
@@ -153,15 +157,29 @@ export async function regenerateTestRunText(
     throw new BadGatewayException('AI_POSTING_TEXT_REGENERATION_INVALID');
   }
   item.title = rewritten.title.trim();
-  item.text = applyTelegramAiPostingTestRunFormatting(
-    preserveTelegramAiPostingReferences(
-      rewritten.text,
-      item.text,
-      config,
-      value,
-    ),
-    config,
+  const channel = !String(config.ending ?? '').trim() ? await deps.prisma.telegramChannel.findFirst({
+    where: { id: channelId, workspaceId },
+    select: { title: true, username: true, description: true, inviteLink: true,
+      defaultInviteLink: { select: { url: true, isRevoked: true } },
+      publicInviteLink: { select: { url: true, isRevoked: true } }, presentationIcon: true },
+  }) : null;
+  const effectiveConfig = {
+    ...config,
+    ending: await normalizeChannelAvatarEmojiAlt(deps.prisma, channelPostEnding(config.ending, channel)),
+  };
+  const revisedText = preserveTelegramAiPostingReferences(
+    rewritten.text,
+    item.text,
+    effectiveConfig,
+    value,
   );
+  const reviewText = renderTelegramAiPostingText(revisedText, {
+    ...effectiveConfig,
+    articleFormat: true,
+    omitEnding: true,
+    hashtags: 'disabled',
+  });
+  item.text = applyTelegramAiPostingTestRunFormatting(revisedText, effectiveConfig);
   if (item.text.length > textLimit)
     throw new BadGatewayException('AI_POSTING_TELEGRAM_LENGTH');
   if (typeof rewritten.imagePrompt === 'string')
@@ -176,9 +194,10 @@ export async function regenerateTestRunText(
     workspaceId,
     category: 'TELEGRAM_POSTING_REVIEW',
     simple: true,
+    postingReviewText: reviewText,
     operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`,
     mode: 'MANUAL',
-    input: `Return only JSON {"approved":boolean,"reasons":string[]}. Review this text for Telegram length, duplication and configured editorial rules. Rules: ${JSON.stringify(config).slice(0, 5000)}. Text: ${item.text}`,
+    input: `Return only JSON {"approved":boolean,"reasons":string[]}. Review this text for Telegram length, duplication and configured editorial rules. Rules: ${JSON.stringify(config).slice(0, 5000)}. Text: ${reviewText}`,
     businessObjectId: channelId,
     aiPosting: {
       channelId,
@@ -186,7 +205,7 @@ export async function regenerateTestRunText(
       publicationIndex: index,
       attempt: reviewAttempt,
       postingMode: 'MANUAL',
-      dailyBudget: null,
+      dailyBudget: settings.aiDailyBudgetEnabled ? settings.aiDailyBudget?.toString() ?? null : null,
       monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
     },
   });

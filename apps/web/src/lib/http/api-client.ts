@@ -150,6 +150,8 @@ function defaultErrorMessage(error: unknown) {
 
 function aiLimitMessage(raw: string) {
   if (raw === "AI_BUDGET_RATE_LIMITED") return currentUiCopy().aiRateLimited;
+  if (raw === "AI_POSTING_CHANNEL_DAILY_BUDGET_EXHAUSTED") return currentUiCopy().aiChannelDailyBudgetExhausted;
+  if (raw === "AI_POSTING_REVIEW_ALREADY_CHECKED") return currentUiCopy().aiReviewAlreadyChecked;
   if (raw === "AI_BUDGET_EXHAUSTED") return currentUiCopy().aiBudgetExhausted;
   return raw;
 }
