@@ -43,6 +43,18 @@ async function render(hash, selector = "#view", property = "innerHTML", data = s
   return el(selector)[property];
 }
 
+test("budget and history keep wide tables inside scrollable regions", async () => {
+  const data = structuredClone(snapshot);
+  data.budget = { trend: [{ week: "2026-W50", tasks: 2, tokensPerTask: 1000, usdPerTask: 1, inputShare: 0.9, outputShare: 0.1 }], overBudget: [{ id: 2, title: "Task", reason: "Over budget", tokens: 2000, budget: 1000 }] };
+  data.health = { rows: [{ id: 2, title: "Task", flags: [], spent: 3, estimate: 1 }], stages: [{ stage: 1, spent: 3, estimate: 1, ratio: 3 }] };
+  for (const hash of ["#budget", "#history"]) {
+    const view = await render(hash, "#view", "innerHTML", data);
+    const tables = [...view.matchAll(/<table\b/g)];
+    assert.ok(tables.length > 0);
+    assert.equal((view.match(/<div class="scroll"><table\b/g) || []).length, tables.length, hash);
+  }
+});
+
 test("completed tasks are absent from task and expense lists", async () => {
   const data = structuredClone(snapshot);
   data.tasks.forEach((item) => { item.section = "fix"; });
