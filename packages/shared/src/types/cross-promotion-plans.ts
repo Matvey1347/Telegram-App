@@ -91,6 +91,11 @@ export type CrossPromotionPendingPlacementInput = {
 export type ScheduleCrossPromotionPlanPayload =
   CreateCrossPromotionPlanPayload & {
     pendingPlacements?: CrossPromotionPendingPlacementInput[];
+    /**
+     * `:id/reschedule-jobs`: my open ones the form shows itself, by id or by the
+     * client id sent before. What the form holds now comes instead of them.
+     */
+    replacedPendingIds?: string[];
   };
 
 /** An open one, as a plan shows it. Its id becomes the id of the added publication. */

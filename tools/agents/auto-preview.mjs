@@ -34,7 +34,10 @@ export async function autoPreview({ issues, pulls, refs, state, previewHead, fil
   state.migrations = [];
   const waiting = [];
   const prs = prsOf(open, own);
-  const rows = open.flatMap((issue) => prs.get(taskIdOf(issue)).open.map(({ number }) => ({ issue: issue.number, pr: byNumber.get(number) })));
+  // A PR shared by several Issues is one row, under the first of them.
+  const issueOf = new Map();
+  for (const issue of open) for (const { number } of prs.get(taskIdOf(issue)).open) if (!issueOf.has(number)) issueOf.set(number, issue.number);
+  const rows = [...issueOf].map(([number, issue]) => ({ issue, pr: byNumber.get(number) }));
   // Kept before any request, so a failure in the middle loses nothing.
   for (const { pr } of rows) {
     const { sha, migration, failedAt, ...kept } = before[pr.number] ?? {};

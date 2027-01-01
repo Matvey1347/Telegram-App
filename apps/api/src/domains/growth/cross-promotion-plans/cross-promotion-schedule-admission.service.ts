@@ -22,10 +22,8 @@ import {
   storedPublications,
 } from './cross-promotion-publication-update';
 import { crossPromotionScheduleSteps } from './cross-promotion-schedule-job';
-import {
-  pendingPlacementRows,
-  validatePendingPlacements,
-} from './cross-promotion-pending-placement';
+import { validatePendingPlacements } from './cross-promotion-pending-placement';
+import { savePendingOfReschedule } from './cross-promotion-pending-replacement';
 import type {
   CreateCrossPromotionPlanDto,
   ScheduleCrossPromotionPlanDto,
@@ -94,14 +92,7 @@ export class CrossPromotionScheduleAdmissionService {
       // by an earlier copy of this request still gets its job: the job
       // reports a passed step itself and schedules the others.
       this.assertFuture(steps);
-      if (isDebtOnlySchedule(dto)) {
-        this.assertFuture([
-          { scheduledAt: dto.scheduledAt },
-          ...(dto.pendingPlacements ?? [])
-            .filter((item) => item.side === 'MINE')
-            .flatMap((item) => item.placements),
-        ]);
-      }
+      if (isDebtOnlySchedule(dto)) this.assertDeferredFuture(dto);
       plan = await this.plans
         .create(userId, dto, id)
         .catch(async (error: unknown) => {
@@ -382,6 +373,10 @@ export class CrossPromotionScheduleAdmissionService {
     const steps = crossPromotionScheduleSteps(dto);
     // A past placement is never recreated: the metadata flow edits it.
     if (!now) this.assertFuture(steps);
+    // No own post is ready, each is deferred on purpose: the job has no steps.
+    const debtOnly = !now && isDebtOnlySchedule(requested);
+    if (debtOnly) this.assertDeferredFuture(requested);
+    const options = { allowDeferredOwnOnly: debtOnly };
     const subject = { type: SUBJECT, id } as const;
     const rescheduleClaimToken = randomUUID();
     // The plan is taken in the transaction that creates the job: a refused
@@ -390,8 +385,13 @@ export class CrossPromotionScheduleAdmissionService {
     // copy of this request that already started the job: answer with it.
     try {
       await this.jobs.assertSubjectIdle(userId, subject);
-      await this.plans.validateForScheduling(userId, dto);
-      await validatePendingPlacements(this.prisma, workspaceId, requested);
+      await this.plans.validateForScheduling(userId, dto, options);
+      await validatePendingPlacements(
+        this.prisma,
+        workspaceId,
+        requested,
+        options,
+      );
       return await this.jobs.admit({
         ...request,
         subject: { ...subject, title: dto.title },
@@ -407,17 +407,12 @@ export class CrossPromotionScheduleAdmissionService {
             db as Prisma.TransactionClient,
             rescheduleClaimToken,
           );
-          // Added to the open ones; the same form saved again adds nothing.
-          if (requested.pendingPlacements?.length)
-            await (
-              db as Prisma.TransactionClient
-            ).crossPromotionPendingPlacement.createMany({
-              data: pendingPlacementRows(
-                workspaceId,
-                requested.pendingPlacements,
-              ).map((row) => ({ ...row, planId: id })),
-              skipDuplicates: true,
-            });
+          await savePendingOfReschedule(
+            db as Prisma.TransactionClient,
+            workspaceId,
+            id,
+            requested,
+          );
         },
       });
     } catch (error) {
@@ -426,6 +421,15 @@ export class CrossPromotionScheduleAdmissionService {
       if (raced) return raced;
       throw error;
     }
+  }
+
+  private assertDeferredFuture(dto: ScheduleCrossPromotionPlanDto) {
+    this.assertFuture([
+      { scheduledAt: dto.scheduledAt },
+      ...(dto.pendingPlacements ?? [])
+        .filter((item) => item.side === 'MINE')
+        .flatMap((item) => item.placements),
+    ]);
   }
 
   private assertFuture(steps: { scheduledAt: string }[]) {
