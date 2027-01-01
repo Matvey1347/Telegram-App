@@ -280,6 +280,24 @@ describe('TelegramAiPostingImageService', () => {
     expect(media.persistImageBytes).toHaveBeenCalledTimes(1);
   });
 
+  it.each([true, false])('checks found photos against the evergreen rule whole, after a long brief (postcard %s)', async (isPostcard) => {
+    sources.searchOpenImages.mockResolvedValue([
+      { url: 'https://example.org/winter.png', sourceId: 'openverse', sourceType: 'image-search' },
+    ]);
+    const evergreenRule = 'Show no sign of a season.';
+    const review = async (rule?: string) => {
+      gateway.execute.mockClear();
+      await service.resolve({
+        ...request('found'), prompt: 'A quiet kitchen scene. '.repeat(40), referenceImage: imageBytes,
+        fallbackToGeneration: false, evergreenRule: rule,
+        ...(isPostcard ? { postcard: { profile: 'loved' as const, wish: 'На добраніч!', ordinal: 0 } } : {}),
+      });
+      return gateway.execute.mock.calls.map(([sent]) => String((sent as { input: string }).input)).join('\n');
+    };
+    expect(await review(evergreenRule)).toContain(evergreenRule);
+    expect(await review()).not.toContain('Reject a candidate that breaks this rule');
+  });
+
   it('generates after all search rounds fail when fallback is allowed', async () => {
     const result = await service.resolve({
       ...request('found'),

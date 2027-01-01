@@ -1,3 +1,5 @@
+import { telegramAiPostingEvergreenImageRule } from './telegram-ai-posting-evergreen';
+import { buildTelegramAiPostingImagePrompt } from './telegram-ai-posting-visual-direction';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
 
 /** Everything the models are asked for in one run: plan, text, review and the picture. */
@@ -5,6 +7,7 @@ async function prompts(
   configuration: Record<string, unknown>,
   mode: 'MANUAL' | 'AUTOMATIC',
   title = 'Editorial',
+  greeting = 'Доброго ранку! Нехай день буде лагідним 🌞',
 ) {
   const sent: Record<string, string> = {};
   const prisma = {
@@ -52,20 +55,23 @@ async function prompts(
                 ? '{"topics":["Тиха розмова за столом"]}'
                 : category === 'TELEGRAM_POSTING_REVIEW'
                   ? '{"approved":true,"reasons":[]}'
-                  : '{"title":"Доброго ранку","text":"Доброго ранку! Нехай день буде лагідним 🌞","imagePrompt":"A cup on a table"}',
+                  : `{"title":"Доброго ранку","text":"${greeting}","imagePrompt":"A cup on a table"}`,
           },
         });
       },
     ),
   };
   const images = {
-    resolve: jest.fn((input: { prompt: string }) => {
-      sent.IMAGE = input.prompt;
-      return Promise.resolve({
-        image: { url: 'https://media.example/card.jpg' },
-        readiness: 'READY',
-      });
-    }),
+    resolve: jest.fn(
+      (input: Parameters<typeof buildTelegramAiPostingImagePrompt>[0]) => {
+        // The request the picture model receives, built by the real code.
+        sent.IMAGE = buildTelegramAiPostingImagePrompt(input, false);
+        return Promise.resolve({
+          image: { url: 'https://media.example/card.jpg' },
+          readiness: 'READY',
+        });
+      },
+    ),
     prepareReferenceSheet: jest
       .fn()
       .mockResolvedValue({ image: null, failed: false }),
@@ -133,7 +139,7 @@ describe('AI Posting evergreen drafts', () => {
     async (configuration, mode) => {
       const sent = await prompts(configuration, mode);
       expect(marked(sent)).toEqual([]);
-      expect(sent.IMAGE).toBe('A cup on a table');
+      expect(sent.IMAGE).toContain('A cup on a table');
     },
   );
 
@@ -150,4 +156,24 @@ describe('AI Posting evergreen drafts', () => {
         .TELEGRAM_POSTING_TEXT,
     ).not.toContain('Greetings by time of day');
   });
+
+  const seasonal = /snow|season|foliage/iu;
+  it.each([
+    ['Улюблені листівки', 'На добраніч! Нехай насняться теплі сни 🌙'],
+    ['Улюблені листівки', 'Доброго ранку! Нехай день буде лагідним 🌞'],
+    ['Листівки Привітання щодня', 'Доброго ранку! Нехай день буде лагідним'],
+  ])(
+    'asks for an undated card picture in «%s» for «%s»',
+    async (title, greeting) => {
+      const image = async (autopilotEvergreen: boolean) =>
+        (await prompts({ autopilotEvergreen }, 'AUTOMATIC', title, greeting))
+          .IMAGE;
+      const undated = await image(true);
+      expect(undated).toContain(telegramAiPostingEvergreenImageRule);
+      expect(
+        undated.replace(telegramAiPostingEvergreenImageRule, ''),
+      ).not.toMatch(seasonal);
+      expect(await image(false)).toMatch(seasonal);
+    },
+  );
 });

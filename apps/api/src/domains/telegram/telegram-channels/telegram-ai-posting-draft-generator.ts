@@ -647,6 +647,7 @@ export async function generateTelegramAiPostingDraft(
     cache.set(referenceKey, reference);
     selectedReference = await reference;
   }
+  const lettering = postcardLettering(input.channelTitle, draft.cardWish, input.postcardOrdinal ?? input.publicationIndex, Boolean(selectedPreference?.generationDescription));
   const resolvedImage = await dependencies.images.resolve({
     userId: input.userId,
     workspaceId: input.workspaceId,
@@ -655,7 +656,7 @@ export async function generateTelegramAiPostingDraft(
     channelTitle: input.channelTitle,
     topic: input.topic,
     language: lang,
-    postcard: postcardLettering(input.channelTitle, draft.cardWish, input.postcardOrdinal ?? input.publicationIndex, Boolean(selectedPreference?.generationDescription)),
+    postcard: lettering && evergreen ? { ...lettering, undated: true } : lettering,
     publicationText: telegramAiPostingVisibleText(draft.text).slice(0, 950),
     imageMode,
     imageSearchSources: input.config.imageSearchSources ?? [],
@@ -683,7 +684,8 @@ export async function generateTelegramAiPostingDraft(
     watermarkOpacityPercent: input.watermarkOpacityPercent,
     watermarkGlass: input.watermarkGlass,
     watermarkLook: input.watermarkLook,
-    prompt: evergreen ? `${draft.imagePrompt ?? ''} ${telegramAiPostingEvergreenImageRule}` : draft.imagePrompt,
+    prompt: draft.imagePrompt,
+    ...(evergreen ? { evergreenRule: telegramAiPostingEvergreenImageRule } : {}),
     searchQuery: draft.imageSearchQuery || [input.topic, selectedPreference?.name].filter(Boolean).join(" "),
     mode: input.mode,
     aiPosting: {

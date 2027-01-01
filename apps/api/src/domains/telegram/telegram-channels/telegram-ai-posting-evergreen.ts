@@ -26,5 +26,5 @@ export function telegramAiPostingEvergreenRule(isPostcard = false) {
     .join(' ');
 }
 
-/** For the picture itself: short, because the image brief already carries the scene. */
+/** For the picture itself and for choosing among found photos. */
 export const telegramAiPostingEvergreenImageRule = `${undated} Show no sign of a season, weather, holiday or date: no snow, autumn leaves, blossom, festive decorations, calendars or price tags.`;

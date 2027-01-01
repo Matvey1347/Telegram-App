@@ -90,7 +90,12 @@ describe('AI Posting Autopilot with a horizon of up to a year', () => {
             return inRange(range);
           }
           if (where.status?.in) {
-            queries.push({ kind: 'votes', days: days(where.scheduledAt) });
+            // Days whose posts are really read: every range of the OR, without overlaps.
+            const read = new Set<number>();
+            for (const { scheduledAt } of where.OR as { scheduledAt: Range }[])
+              for (let at = +scheduledAt.gte; at < +scheduledAt.lt; at += DAY)
+                read.add(at);
+            queries.push({ kind: 'votes', days: read.size });
             return [];
           }
           return Array.from({ length: 60 }, () => ({
@@ -239,5 +244,13 @@ describe('AI Posting Autopilot with a horizon of up to a year', () => {
     expect(of('schedule').length).toBeLessThanOrEqual(8);
     expect(Math.max(...of('votes'))).toBeLessThan(15);
     expect(queries.length).toBeLessThanOrEqual(12);
+  });
+
+  it('does not read the votes of the months between a freed slot and the open tail', async () => {
+    const posts = filled(330);
+    posts.splice(20, 1);
+    const { run, queries } = channel({ autopilotCoverageDays: 400 }, posts);
+    expect((await run()).scheduled).toBe(40);
+    expect(queries.find(({ kind }) => kind === 'votes')!.days).toBeLessThan(20);
   });
 });

@@ -270,6 +270,10 @@ export class TelegramAiPostingAutopilotChannelService {
             gte: new Date(Date.parse(slots[0].scheduledAt) - DAY_MS),
             lt: new Date(Date.parse(slots.at(-1)!.scheduledAt) + DAY_MS),
           },
+          // A slot freed this week must not bring in the months up to the next open one.
+          OR: [...new Set(slots.map(({ scheduledAt }) => Math.floor(Date.parse(scheduledAt) / DAY_MS)))].map((day) => ({
+            scheduledAt: { gte: new Date((day - 1) * DAY_MS), lt: new Date((day + 2) * DAY_MS) },
+          })),
           aiPostingGeneration: { isNot: null },
         },
         select: { scheduledAt: true, aiPostingGeneration: { select: { modelUsage: true } } },
