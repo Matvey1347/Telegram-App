@@ -103,7 +103,9 @@ describe('advice about deals', () => {
       }),
     );
     expect(drafts.map(({ title }) => title)).toEqual([
-      'Уточнить оплату у «Первый» за рекламу 3 января',
+      expect.stringMatching(
+        /^Уточнить оплату 5\s000 UAH у «Первый» за рекламу 3 января$/,
+      ),
       'Перенести рекламу «Второй» с 5 января, 18:00 в канале «Канал А»',
     ]);
     expect(drafts[1].reason).toContain('Ближайший день с местом: 4 января');
@@ -129,6 +131,18 @@ describe('advice about deals', () => {
     ]);
   });
 
+  it('keeps two deals of one client on one day apart', () => {
+    const at = new Date('2030-01-03T08:00:00.000Z');
+    const deal = (amount: number) => ({
+      client: 'Первый',
+      amounts: [{ amount, currency: 'UAH' }],
+      at,
+    });
+    expect(salesDrafts(data({ unpaid: [deal(500), deal(700)] }))).toHaveLength(
+      2,
+    );
+  });
+
   it('reports the load and the crowded day', () => {
     const snapshot = data({ loads: loads(crowd) });
     const { report } = salesReport(snapshot, salesDrafts(snapshot), false);
@@ -147,6 +161,7 @@ describe('SalesAgentWorker', () => {
   const run = async (
     plan: Pick<AgentPlanItemView, 'title' | 'status'>[],
     context: Partial<AgentRunContext> = {},
+    snapshot = data({ loads: loads(crowd) }),
   ) => {
     const refresh = jest.fn().mockResolvedValue(undefined);
     const complete = jest.fn().mockResolvedValue(undefined);
@@ -156,7 +171,7 @@ describe('SalesAgentWorker', () => {
         $transaction: (write: (tx: object) => Promise<void>) => write({}),
       } as unknown as PrismaService,
       {
-        snapshot: () => Promise.resolve(data({ loads: loads(crowd) })),
+        snapshot: () => Promise.resolve(snapshot),
       } as unknown as SalesAgentDataService,
       {
         items: () => Promise.resolve(plan),
@@ -198,6 +213,23 @@ describe('SalesAgentWorker', () => {
       expect(result.report.summary).toContain('Предложений нет');
     },
   );
+
+  it('gives the places of decided lines to new advice', async () => {
+    const unpaid = Array.from({ length: 15 }, (_, index) => ({
+      client: `Клиент ${index}`,
+      amounts: [{ amount: 500, currency: 'UAH' }],
+      at: new Date('2030-01-03T08:00:00.000Z'),
+    }));
+    const snapshot = data({ loads: loads(crowd), unpaid });
+    const first = salesDrafts(snapshot);
+    expect(first).toHaveLength(15);
+    const { refresh } = await run(
+      first.map((draft) => ({ title: draft.title, status: 'REJECTED' })),
+      {},
+      snapshot,
+    );
+    expect(refresh.mock.calls).toMatchObject([[{}, 'w', [{ title }]]]);
+  });
 
   it('writes nothing in a preview', async () => {
     const { refresh, complete, result } = await run([], {

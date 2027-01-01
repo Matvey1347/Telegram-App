@@ -26,7 +26,7 @@ export class SalesAgentWorker implements AgentWorker {
     ]);
     const decided = (title: string) =>
       plan.some((item) => item.title === title && item.status !== 'PROPOSED');
-    const drafts = salesDrafts(snapshot).filter(({ title }) => !decided(title));
+    const drafts = salesDrafts(snapshot, decided);
     const fresh = drafts.some(
       ({ title }) => !plan.some((item) => item.title === title),
     );

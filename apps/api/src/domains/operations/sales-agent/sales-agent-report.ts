@@ -4,7 +4,7 @@ import { type AdMove, adMoves, type ChannelAdLoad } from './sales-agent-load';
 
 export const LOAD_DAYS = 14;
 export const HISTORY_DAYS = 90;
-/** A longer list is not read; the rest comes back on the next day. */
+/** A longer list is not read; the rest comes as soon as the owner has answered these. */
 const MAX_DRAFTS = 15;
 
 /** A deal with no recorded payment whose ad is close or already out. */
@@ -56,9 +56,13 @@ function dates(timezone: string) {
 
 /**
  * What to do with deals. Every line is advice: a person writes to the client and
- * changes the deal, so no line has a command.
+ * changes the deal, so no line has a command. A decided line must leave before the
+ * list is cut, or old decisions would take the places of new advice.
  */
-export function salesDrafts(data: SalesSnapshot): PlanDraft[] {
+export function salesDrafts(
+  data: SalesSnapshot,
+  decided: (title: string) => boolean = () => false,
+): PlanDraft[] {
   const { now, loads, unpaid, history } = data;
   const text = dates(data.timezone);
   const draft = (title: string, reason: string, evidence: string[]) => ({
@@ -70,7 +74,8 @@ export function salesDrafts(data: SalesSnapshot): PlanDraft[] {
   });
   const payments = unpaid.map((deal) =>
     draft(
-      `Уточнить оплату у ${name(deal.client)} за рекламу ${text.day(deal.at)}`,
+      // Two deals of one client may fall on one day, the sum tells them apart.
+      `Уточнить оплату ${money(deal)} у ${name(deal.client)} за рекламу ${text.day(deal.at)}`,
       `${deal.at > now ? 'Реклама выходит' : 'Реклама вышла'} ${text.day(deal.at)}, а оплата в сделке не записана.`,
       [`Сумма сделки: ${money(deal)}`],
     ),
@@ -107,6 +112,7 @@ export function salesDrafts(data: SalesSnapshot): PlanDraft[] {
   return [...payments, ...moves, ...empty]
     .filter(
       ({ title }, index, all) =>
+        !decided(title) &&
         all.findIndex((other) => other.title === title) === index,
     )
     .slice(0, MAX_DRAFTS);
