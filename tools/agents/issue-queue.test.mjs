@@ -232,3 +232,37 @@ test("the link command adds a PR to the pr line once and keeps the text", async 
   assert.equal(body, "<!-- task: 9857 -->\n\ntext\n\n<!-- pr: 2698, 2710 -->");
   await assert.rejects(linkPr(gh, { number: 7, body }, NaN), /PR number/);
 });
+
+// Tasks 20006 and 20007 (and on) share the open PR 2698.
+const sharing = (statuses, { labels = [], prs = [2698], ...input } = {}) => {
+  const tasks = statuses.map((status, i) => issueToTask(issue(6 + i, status, { body: "<!-- pr: 2698 -->", labels: ["queue", `status:${status}`, ...(labels[i] ?? [])] })));
+  const pulls = withNamedTask(prs.map((number) => ({ number, title: "x", head: "t3/shared" })), tasks);
+  return plan({ tasks, threads: [], prs: pulls, ...input }).launch.map((l) => `${l.lane}:${l.task.id}`);
+};
+
+test("two started tasks with one open PR get one finisher", () => {
+  assert.deepEqual(sharing(["in-progress", "in-progress"]), ["finish:20006"]);
+});
+
+test("a blocked task does not hide the one that can finish the shared PR", () => {
+  for (const blocked of ["needs-owner", "backlog"]) assert.deepEqual(sharing([blocked, "new"]), ["finish:20007"], blocked);
+  assert.deepEqual(sharing(["new", "in-progress"]), ["finish:20007"]);
+});
+
+test("a live thread or a manual chat of any task of the shared PR holds the whole group", () => {
+  for (const title of ["R20007 · x", "V20007 · x"]) assert.deepEqual(sharing(["new", "in-progress"], { threads: [{ title, status: "running" }] }), [], title);
+  assert.deepEqual(sharing(["new", "in-progress"], { labels: [[], ["manual"]] }), []);
+});
+
+test("a recent attempt on one task of the shared PR is not repeated through another", () => {
+  const now = Date.now();
+  assert.deepEqual(sharing(["new", "in-progress"], { now, state: { "finish:20006": now - 1000 } }), []);
+  assert.deepEqual(sharing(["new", "new"], { now, state: { "fail:finish:20007": now - 1000 } }), []);
+});
+
+test("the report does not ask to link a PR that is linked and still open", () => {
+  const prs = new Map([[20007, { open: [{ number: 12 }], merged: [] }], [20008, { open: [], merged: [] }]]);
+  const section = reportBody({ issues: [issue(7, "merged"), issue(8, "merged")], prs, repo: "o/r", now: 0 }).split("## ").find((s) => s.startsWith("Влитый PR не найден"));
+  assert.match(section, /#7 .*PR 12 ещё открыт/);
+  assert.match(section, /#8 .*<!-- pr: N -->/);
+});

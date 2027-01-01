@@ -20,7 +20,7 @@ import { weeklyPace } from "./limits-policy.mjs";
 import { keepQuotaGuard } from "./quota-guard.mjs";
 import { join } from "node:path";
 import { cleanupNote, finishedThreads } from "./thread-cleanup.mjs";
-import { TITLE_ID, prTaskId, withNamedTask } from "./issue-queue.mjs";
+import { TITLE_ID, heldBySharedPr, prTaskId, withNamedTask } from "./issue-queue.mjs";
 import { writeQueueSnapshot } from "./progress-queue.mjs";
 import { oneLine } from "./one-line.mjs";
 
@@ -90,9 +90,11 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
   const verifyFree = (t) => !liveIds.has(t.id) && !failing("verify", t.id) &&
     !resting(state[`verify:${t.id}`] ?? 0, state[`n:verify:${t.id}`] ?? (state[`verify:${t.id}`] ? 1 : 0));
   const okIds = new Set(tasks.filter((t) => t.status === "done" || t.status === "accepting").map((t) => t.id));
-  const free = (lane, t) => !liveIds.has(t.id) && !cool(t.id) && !failing(lane, t.id);
-  const leads = new Set(prs.filter((pr) => !pr.shared).map(prTaskId));
-  const open = (t) => prIds.has(t.id) && leads.has(t.id) && ["queued", "in_progress", "accepting"].includes(t.status);
+  // A live thread, a manual chat or a recent attempt on one task of a shared PR counts for all.
+  const held = heldBySharedPr(tasks, prs, (t) => liveIds.has(t.id) || (t.status !== "done" && t.labels?.includes("manual")) ||
+    cool(t.id) || failing("build", t.id) || failing("finish", t.id));
+  const free = (lane, t) => !held.has(t.id) && !liveIds.has(t.id) && !cool(t.id) && !failing(lane, t.id);
+  const open = (t) => prIds.has(t.id) && ["queued", "in_progress", "accepting"].includes(t.status);
   const lanes = {
     verify: tasks.filter((t) => t.status === "accepting" && !t.waitDeploy && !prIds.has(t.id) && verifyFree(t)),
     finish: tasks.filter((t) => (t.status === "in_progress" || open(t)) && free("finish", t)),

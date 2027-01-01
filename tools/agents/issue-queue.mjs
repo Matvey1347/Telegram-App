@@ -54,11 +54,33 @@ const namedBy = (rows, idOf) => {
   for (const row of rows) for (const n of prsNamed(row)) out.set(n, [...(out.get(n) ?? []), idOf(row)]);
   return out;
 };
-// Open PRs for the dispatcher, once per task whose Issue names it. A shared PR has one
-// leader (the first task not done); `shared` marks the others, which get no finisher for it.
+// Open PRs for the dispatcher, once per task whose Issue names it.
 export function withNamedTask(pulls, tasks) {
-  const named = namedBy(tasks.filter((t) => t.issue).sort((a, b) => (a.status === "done") - (b.status === "done")), (t) => t.id);
-  return pulls.flatMap((pr) => named.get(pr.number)?.map((taskId, i) => ({ ...pr, taskId, ...(i && { shared: true }) })) ?? [pr]);
+  const named = namedBy(tasks.filter((t) => t.issue), (t) => t.id);
+  return pulls.flatMap((pr) => named.get(pr.number)?.map((taskId) => ({ ...pr, taskId })) ?? [pr]);
+}
+
+const WORKABLE = ["in_progress", "queued", "accepting"];
+// Tasks connected by a shared open PR are one piece of work: at most one of them may
+// build or finish it. Returns the ids to hold. A group holds all of them while any
+// member is `busy`; otherwise one leader is free: started work first, then new work.
+export function heldBySharedPr(tasks, prs, busy) {
+  const byPr = new Map();
+  for (const pr of prs) if (pr.number && pr.taskId) byPr.set(pr.number, [...(byPr.get(pr.number) ?? []), pr.taskId]);
+  let groups = [];
+  for (const ids of byPr.values()) {
+    const linked = groups.filter((g) => ids.some((id) => g.has(id)));
+    groups = [...groups.filter((g) => !linked.includes(g)), new Set([...ids, ...linked.flatMap((g) => [...g])])];
+  }
+  const rank = (t) => [WORKABLE.indexOf(t.status), t.stage ?? 9, t.order ?? 0, t.id];
+  const held = new Set();
+  for (const group of groups.filter((g) => g.size > 1)) {
+    const members = tasks.filter((t) => group.has(t.id));
+    const leader = members.some(busy) ? null : members.filter((t) => WORKABLE.includes(t.status))
+      .sort((a, b) => rank(a).reduce((diff, value, i) => diff || value - rank(b)[i], 0))[0];
+    for (const id of group) if (id !== leader?.id) held.add(id);
+  }
+  return held;
 }
 // {[task id]: {open, merged}} for the given Issues; a PR closed without a merge is left out.
 export function prsOf(issues, pulls) {
@@ -174,9 +196,13 @@ export function reportBody({ issues, times = {}, costs = {}, missing = [], migra
     ? ["| Правка | localhost | Прод | Стоимость |", "|---|---|---|---|", ...rows.map((i) =>
       `| #${i.number} ${cell(i.title)} | ${when(times[i.number]?.localhost)} | ${when(times[i.number]?.prod)} | ${costs[i.number] ? usd(costs[i.number].total) : "—"} |`)].join("\n")
     : empty;
-  const list = (rows, empty) => (rows.length ? rows.map((i) => `- #${i.number} ${i.title}`).join("\n") : empty);
+  const list = (rows, empty, note = () => "") => (rows.length ? rows.map((i) => `- #${i.number} ${i.title}${note(i)}`).join("\n") : empty);
   // Merged by its status, but no PR is linked: sync can never move it.
   const unlinked = by("merged", "on-localhost").filter((i) => prs?.get(taskIdOf(i))?.merged.length === 0);
+  const why = (i) => {
+    const open = prs.get(taskIdOf(i)).open.map((pr) => pr.number);
+    return open.length ? `: PR ${open.join(", ")} ещё открыт, его надо влить` : ": допишите в текст Issue строку `<!-- pr: N -->`";
+  };
   const link = (text, q) => `[${text}](https://github.com/${repo}/issues?q=${encodeURIComponent(q)})`;
   const expensive = queue.filter((i) => costs[i.number]).sort((a, b) => costs[b.number].total - costs[a.number].total).slice(0, 10);
   const share = (c) => `${Math.round((100 * (c.coordination + c.review)) / c.total)}%`;
@@ -184,7 +210,7 @@ export function reportBody({ issues, times = {}, costs = {}, missing = [], migra
     `Обновлено ${when(now)}. Пишет скрипт, без AI.`,
     `${link("В работе", "is:open label:queue label:status:in-progress")} · ${link("Все текущие", "is:open label:queue")} · ${link("Сделано давно", "is:closed label:archived")}`,
     "## Ждут вас", list(by("needs-owner"), "Ничего."),
-    ...(unlinked.length ? ["## Влитый PR не найден", "Статус сам не сдвинется: допишите в текст Issue строку `<!-- pr: N -->`.", list(unlinked)] : []),
+    ...(unlinked.length ? ["## Влитый PR не найден", "Статус сам не сдвинется.", list(unlinked, "", why)] : []),
     `## Сделано за ${days} дней`, table(done, "Пока ничего."),
     "## Уже на проде, идёт проверка", table(by("on-prod"), "Ничего."),
     "## На localhost", table(by("on-localhost"), "Ничего."),
