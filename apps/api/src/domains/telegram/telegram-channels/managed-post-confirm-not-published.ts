@@ -9,6 +9,9 @@ import {
 } from './telegram-posts.errors';
 import type { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 
+const CONFIRMED_ABSENT_MESSAGE =
+  'The post is not in the channel, as a person confirmed. Publish it by hand';
+
 /**
  * A person looked into the channel and the post is not there. Taken only after
  * the automatic checks ended, and only while nothing proves a delivery. The
@@ -28,10 +31,12 @@ export async function confirmNotPublished(
         select: { status: true, startedAt: true, createdAt: true },
       },
       nativeRecovery: { select: { status: true } },
+      mutualPromotionDelivery: { select: { stoppedAt: true } },
     },
   });
   if (!post) throw managedPostNotFound();
-  const { sendOperations, nativeRecovery, ...row } = post;
+  const { sendOperations, nativeRecovery, mutualPromotionDelivery, ...row } =
+    post;
   const changed = () =>
     telegramPostsConflict(
       'TELEGRAM_POST_RECOVERY_CHANGED',
@@ -45,10 +50,10 @@ export async function confirmNotPublished(
     )
   )
     throw changed();
-  if (!sendChecksStopped({ ...row, sendOperations, nativeRecovery }))
+  if (!sendChecksStopped(post))
     throw telegramPostsConflict(
       'TELEGRAM_POST_SEND_UNCONFIRMED',
-      'Telegram is still being checked for this post. Wait for the automatic check.',
+      'Telegram is still being checked for this post. Try again in a few minutes.',
     );
   await revisions.createManagedPostRevision(
     tx,
@@ -62,13 +67,30 @@ export async function confirmNotPublished(
       status: row.status,
       updatedAt: row.updatedAt,
       deliveryClaimOwner: null,
+      deliveryNextAttemptAt: row.deliveryNextAttemptAt,
+    },
+    data: {
+      telegramRemoteStatus: 'NONE',
+      lastError: null,
       deliveryNextAttemptAt: null,
     },
-    data: { telegramRemoteStatus: 'NONE', lastError: null },
   });
   if (count !== 1) throw changed();
   await tx.telegramManagedPostSendOperation.updateMany({
     where: { postId: row.id, status: { in: UNCERTAIN_SEND_STATUSES } },
     data: { status: 'BLOCKED', retryAt: null },
+  });
+  // A publication by hand clears the journal before it sends, so the journal
+  // alone would not keep the folder VP from sending this post by itself.
+  await tx.mutualPromotionPostDelivery.updateMany({
+    where: {
+      managedPostId: row.id,
+      status: { in: ['PENDING', 'PUBLISHING', 'FAILED'] },
+    },
+    data: {
+      status: 'FAILED',
+      stoppedAt: new Date(),
+      lastError: CONFIRMED_ABSENT_MESSAGE,
+    },
   });
 }

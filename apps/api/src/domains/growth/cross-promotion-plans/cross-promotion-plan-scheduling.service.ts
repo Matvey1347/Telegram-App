@@ -27,6 +27,7 @@ import {
   MANAGED_POST_MOVE_LIMIT_MESSAGE,
   TelegramManagedPostMoveRequestService,
 } from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
+import { unsettledSendCode } from '../../telegram/telegram-channels/telegram-managed-post-replacement-preflight';
 import { rollbackPlacements } from './cross-promotion-placement-rollback';
 import { publicScheduleFailure } from './cross-promotion-save-refusal';
 
@@ -226,7 +227,9 @@ export class CrossPromotionPlanSchedulingService {
     removals: UnsentRemoval[],
   ) {
     const removed: UnsentRemoval[] = [];
-    const failed: Array<UnsentRemoval & { error: string }> = [];
+    const failed: Array<
+      UnsentRemoval & { error: string; reason?: 'send-unconfirmed' }
+    > = [];
     for (const slot of removals) {
       // Fence: a deletion cannot be undone, so each one needs the claim still held.
       if (!(await this.plans.claimedSnapshot(userId, id, revision))) {
@@ -247,6 +250,9 @@ export class CrossPromotionPlanSchedulingService {
           failed.push({
             ...slot,
             error: 'Telegram did not confirm the deletion',
+            ...(unsettledSendCode(error) && {
+              reason: 'send-unconfirmed' as const,
+            }),
           });
       }
     }

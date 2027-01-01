@@ -2,6 +2,8 @@ import type { BulkActionResult } from "./post-groups";
 import type { ResolvedEmoji } from "./resolved-emoji";
 
 export type TelegramManagedPostSendCheck = {
+  /** A send of this post has no answer from Telegram. */
+  unconfirmed: boolean;
   /** Telegram never answered and no automatic check will run again: a person decides. */
   checksStopped: boolean;
 };

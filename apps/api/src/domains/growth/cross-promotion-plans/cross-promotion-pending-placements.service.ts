@@ -13,6 +13,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { planUnavailable, underPlanLock } from './cross-promotion-plan-lock';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
+import { unsettledSendCode } from '../../telegram/telegram-channels/telegram-managed-post-replacement-preflight';
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
 import {
   checkPendingPublication,
@@ -120,7 +121,7 @@ export class CrossPromotionPendingPlacementsService {
       const left = await this.settle(userId, workspaceId, current, (post) =>
         scheduledAsAsked(post, row.title, dto),
       );
-      if (left.stuck) throw unconfirmed();
+      if (left.stuck) throw left.stuck;
       const { publications, links: adopted } = pendingPublications(
         pendingId,
         row.title,
@@ -232,7 +233,8 @@ export class CrossPromotionPendingPlacementsService {
           workspaceId,
           await this.find(workspaceId, planId, pendingId),
         );
-        if (left.stuck || left.kept.length) throw unconfirmed();
+        if (left.stuck) throw left.stuck;
+        if (left.kept.length) throw unconfirmed();
       }
       const dismiss = (client: Prisma.TransactionClient) =>
         client.crossPromotionPendingPlacement.updateMany({
@@ -352,9 +354,10 @@ export class CrossPromotionPendingPlacementsService {
           { rollback: true, onlyUnpublished: true },
         );
         removed.add(post);
-      } catch {
+      } catch (error) {
+        const reason = unsettledSendCode(error);
         this.logger.error(
-          `Post ${post.managedPostId} of an unrecorded pending publication could not be removed`,
+          `Post ${post.managedPostId} of an unrecorded pending publication could not be removed${reason ? `: ${reason}` : ''}`,
         );
       }
     }
@@ -407,8 +410,8 @@ export class CrossPromotionPendingPlacementsService {
 
   /**
    * Sorts out the posts of an attempt that stopped halfway: an unsent one is
-   * removed, one that is out (or `suits`) is kept as done. `stuck`: Telegram
-   * did not let an unsent one go, or its outcome is not known yet.
+   * removed, one that is out (or `suits`) is kept as done. `stuck`: why an
+   * unsent one stays: Telegram did not let it go, or never confirmed its send.
    */
   private async settle(
     userId: string,
@@ -419,7 +422,8 @@ export class CrossPromotionPendingPlacementsService {
     const left = links(pending.placementPostIds);
     const kept: KeptPost[] = [];
     const stuck: ScheduledPost[] = [];
-    if (!left.length) return { kept, stuck: false };
+    let refusal: HttpException | undefined;
+    if (!left.length) return { kept, stuck: refusal };
     const rows = await this.prisma.telegramManagedPost.findMany({
       where: {
         workspaceId,
@@ -442,7 +446,10 @@ export class CrossPromotionPendingPlacementsService {
           { onlyUnpublished: true },
         );
       } catch (error) {
-        if (!(error instanceof NotFoundException)) stuck.push(link);
+        if (error instanceof NotFoundException) continue;
+        stuck.push(link);
+        if (unsettledSendCode(error)) refusal = error as HttpException;
+        else refusal ??= unconfirmed();
       }
     }
     // As the publisher continues the list from the kept ones.
@@ -450,7 +457,7 @@ export class CrossPromotionPendingPlacementsService {
       ...kept.map(({ link }) => link),
       ...stuck,
     ]);
-    return { kept, stuck: stuck.length > 0 };
+    return { kept, stuck: refusal };
   }
 }
 

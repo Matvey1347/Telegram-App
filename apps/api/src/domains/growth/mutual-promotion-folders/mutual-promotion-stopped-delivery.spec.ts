@@ -4,9 +4,25 @@ import { TelegramManagedPostDeliveryDispatcherService } from '../../telegram/tel
 const HOUR = 3_600_000;
 
 // Real lifecycle and real dispatcher: only persistence is faked.
-function setup(channels: ('stopped' | 'waiting')[]) {
+function setup(channels: ('stopped' | 'absent' | 'waiting')[]) {
+  const rows = channels.map((channel) => ({
+    id: `delivery-${channel}`,
+    managedPostId: channel,
+    workspaceId: 'workspace',
+    telegramChannelId: `channel-${channel}`,
+    managedPost: { status: 'FAILED', scheduleMode: 'LOCAL' },
+  }));
+  let journalCleared = false;
   const workUpdate = jest.fn().mockResolvedValue({});
-  const deliveryUpdate = jest.fn().mockResolvedValue({});
+  const deliveryUpdate = jest.fn(
+    (input: { where: { id: string }; data: object }) =>
+      Promise.resolve(
+        Object.assign(
+          rows.find(({ id }) => id === input.where.id)!,
+          input.data,
+        ),
+      ),
+  );
   const prisma = {
     mutualPromotionFolder: {
       findUnique: jest.fn().mockResolvedValue({
@@ -15,15 +31,7 @@ function setup(channels: ('stopped' | 'waiting')[]) {
       }),
     },
     mutualPromotionPostDelivery: {
-      findMany: jest.fn().mockResolvedValue(
-        channels.map((channel) => ({
-          id: `delivery-${channel}`,
-          managedPostId: channel,
-          workspaceId: 'workspace',
-          telegramChannelId: `channel-${channel}`,
-          managedPost: { status: 'FAILED', scheduleMode: 'LOCAL' },
-        })),
-      ),
+      findMany: jest.fn(() => Promise.resolve(rows)),
       update: deliveryUpdate,
     },
     mutualPromotionWorkItem: { update: workUpdate },
@@ -41,7 +49,11 @@ function setup(channels: ('stopped' | 'waiting')[]) {
       Promise.resolve(
         postId === 'stopped'
           ? { state: 'UNKNOWN', since: new Date(Date.now() - 25 * HOUR) }
-          : { state: 'READY' },
+          : // A person confirmed that the post is not in the channel.
+            {
+              state:
+                postId === 'absent' && !journalCleared ? 'BLOCKED' : 'READY',
+            },
       ),
     ),
   };
@@ -72,7 +84,13 @@ function setup(channels: ('stopped' | 'waiting')[]) {
       new Date(),
       { completed: 0, retried: 0, failed: 0 },
     );
-  return { run, workUpdate, deliveryUpdate };
+  return {
+    run,
+    workUpdate,
+    deliveryUpdate,
+    claim: prisma.telegramManagedPost.updateMany,
+    failedByHand: () => (journalCleared = true),
+  };
 }
 
 describe('VP publication after uncertain checks stopped', () => {
@@ -90,6 +108,7 @@ describe('VP publication after uncertain checks stopped', () => {
       data: {
         status: 'FAILED',
         lastError: expect.stringContaining('after 24 hours') as unknown,
+        stoppedAt: expect.any(Date) as unknown,
       },
     });
   });
@@ -98,5 +117,40 @@ describe('VP publication after uncertain checks stopped', () => {
     const test = setup(['stopped', 'waiting']);
     await test.run();
     expect(test.workUpdate).toHaveBeenCalledWith(workStatus('RETRY'));
+  });
+
+  // #287: a channel that was never claimed lost its publication.
+  it('brings the other channels to the end after a post was confirmed absent', async () => {
+    const both = setup(['absent', 'waiting']);
+    await both.run();
+    expect(both.workUpdate).toHaveBeenCalledWith(workStatus('RETRY'));
+    expect(both.deliveryUpdate).toHaveBeenCalledWith({
+      where: { id: 'delivery-absent' },
+      data: {
+        status: 'FAILED',
+        lastError: expect.stringContaining('permanently rejected') as unknown,
+        stoppedAt: expect.any(Date) as unknown,
+      },
+    });
+
+    const alone = setup(['absent']);
+    await alone.run();
+    expect(alone.workUpdate).toHaveBeenCalledWith(workStatus('FAILED'));
+  });
+
+  // #287: "Publish now" clears the journal, so a failed one left no trace there.
+  it('never sends a confirmed absent post again after a failed publication by hand', async () => {
+    const test = setup(['absent', 'waiting']);
+    await test.run();
+    test.failedByHand();
+    test.claim.mockClear();
+    await test.run();
+    expect(test.claim).toHaveBeenCalledTimes(1);
+    expect(test.claim).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: 'waiting' }) as unknown,
+      }),
+    );
+    expect(test.workUpdate).toHaveBeenLastCalledWith(workStatus('RETRY'));
   });
 });

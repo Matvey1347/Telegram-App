@@ -76,11 +76,13 @@ claimed. It refuses an old post whose send is `STARTED`/`UNKNOWN` (409
 `TELEGRAM_POST_SEND_UNCONFIRMED`, the post and its journal stay) and a new post
 without content, with unusable media or a dead link, or identical to one already scheduled at that
 time. The row delete repeats the send condition (`onlySettled`), so a send that
-became uncertain meanwhile also keeps the post. Moving a whole plan
-(`removeLinkedPosts`) deletes with the same flag.
+became uncertain meanwhile also keeps the post. `onlyUnpublished` implies it, so
+moving a whole plan (`removeLinkedPosts`), saving a started plan, a pending
+publication and an ad cancellation keep such a post too, and name this reason.
 
-Automatic checks of an uncertain send end 24 hours after it. From then on the
-refusal is `TELEGRAM_POST_SEND_CHECKS_STOPPED`, and a person decides in the post's
+Automatic checks of an uncertain send end 24 hours after it. A post published by
+hand or returned to drafts has no such checks: there a person decides 15 minutes
+after the send started. From then on the refusal is `TELEGRAM_POST_SEND_CHECKS_STOPPED`, and a person decides in the post's
 Telegram link window: save the link of the published message, or confirm that it
 is not in the channel (`POST …/confirm-not-published`). Whether the
 checks ended is the server's answer (`GET …/send-check`), never the text of
@@ -88,6 +90,11 @@ checks ended is the server's answer (`GET …/send-check`), never the text of
 refused while checks still run or when Telegram accepted any part. It turns the
 send into `BLOCKED`, so the post can be replaced, deleted or published by hand,
 and no automatic delivery sends it again.
+A folder VP keeps that delivery `FAILED` with its reason and brings the
+other channels of the post to the end before its work item ends; the folder
+status does not change. `MutualPromotionPostDelivery.stoppedAt` marks such a
+delivery: a publication by hand clears the journal, and no automatic lane may
+send the post after it fails.
 
 ## Recovering a missing future native schedule
 

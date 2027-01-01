@@ -1,7 +1,6 @@
 import {
   TelegramManagedPostDeliveryDispatcherService,
   ManagedPostDeliveryBlockedError,
-  ManagedPostChecksStoppedError,
 } from '../../telegram/telegram-channels/telegram-managed-post-delivery-dispatcher.service';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import {
@@ -305,6 +304,8 @@ export class MutualPromotionLifecycleService {
         workspaceId: true,
         telegramChannelId: true,
         managedPostId: true,
+        stoppedAt: true,
+        lastError: true,
         managedPost: {
           select: {
             status: true,
@@ -316,7 +317,6 @@ export class MutualPromotionLifecycleService {
       },
     });
     const errors: string[] = [];
-    let blocked: Error | undefined;
     let stopped: Error | undefined;
     await runMutualPromotionBounded(deliveries, 5, async (delivery) => {
       if (delivery.managedPost?.status === 'PUBLISHED') {
@@ -339,6 +339,13 @@ export class MutualPromotionLifecycleService {
         );
         return;
       }
+      // Stopped for good: whatever a person does with it, it is never sent here.
+      if (delivery.stoppedAt) {
+        stopped = new ManagedPostDeliveryBlockedError(
+          delivery.lastError ?? 'Publication needs a person',
+        );
+        return;
+      }
       await this.prisma.mutualPromotionPostDelivery.update({
         where: { id: delivery.id },
         data: { status: 'PUBLISHING', lastError: null },
@@ -356,21 +363,23 @@ export class MutualPromotionLifecycleService {
         );
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        if (error instanceof ManagedPostChecksStoppedError) stopped = error;
-        else {
-          if (error instanceof ManagedPostDeliveryBlockedError) blocked = error;
-          errors.push(message);
-        }
+        // Only a person can move this post on; the other channels still go out.
+        const final = error instanceof ManagedPostDeliveryBlockedError;
+        if (final) stopped = error;
+        else errors.push(message);
         await this.prisma.mutualPromotionPostDelivery.update({
           where: { id: delivery.id },
-          data: { status: 'FAILED', lastError: message },
+          data: {
+            status: 'FAILED',
+            lastError: message,
+            ...(final && { stoppedAt: now }),
+          },
         });
       }
     });
     // Confirmation runs in reconciliation maintenance; it must never occupy
     // delivery capacity or prevent another logical post meeting its deadline.
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
-    if (blocked) throw blocked;
     if (errors.length)
       throw new MutualPromotionFinishDeferredError(
         new Date(Date.now() + 30_000),

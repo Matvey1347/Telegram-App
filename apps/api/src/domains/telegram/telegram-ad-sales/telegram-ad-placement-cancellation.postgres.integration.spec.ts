@@ -361,6 +361,43 @@ integration('Cancelling a placement with PostgreSQL', () => {
   });
   const conflict = { status: 409 };
 
+  // #287: the post was deleted together with the only trace of its send.
+  it('keeps the ad and its post while the send is not confirmed', async () => {
+    const post = await createPost();
+    await db.telegramManagedPostSendOperation.create({
+      data: {
+        postId: post.id,
+        workspaceId,
+        channelId,
+        sourceType: 'BOT',
+        sourceId: 'synthetic-bot',
+        ordinal: 0,
+        payloadHash: 'fixture',
+        status: 'STARTED',
+        startedAt: new Date(),
+      },
+    });
+    const placement = await createPlacement(post.id);
+    const t = setup(post);
+    const { telegramAdSaleId } = placement;
+    for (const cancel of [
+      () => t.cancel(placement),
+      () =>
+        cancelPublication(t.operations, userId, telegramAdSaleId, placement.id),
+    ])
+      await expect(cancel()).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'TELEGRAM_POST_SEND_UNCONFIRMED' },
+      });
+    expect(await stored(placement, post.id)).toEqual(waitingUnpaid(post.id));
+    expect(
+      await db.telegramManagedPostSendOperation.count({
+        where: { postId: post.id },
+      }),
+    ).toBe(1);
+    expect(t.remote.queue.size).toBe(1);
+  });
+
   describe('one payment against one cancellation', () => {
     it('paid first: the cancellation is refused and the post stays', async () => {
       const post = await createPost();

@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -34,6 +35,19 @@ export const unsettledSendWhere = {
   ],
 } satisfies Prisma.TelegramManagedPostWhereInput;
 
+/** The code of an `assertSettledSends` refusal, null for any other error. */
+export function unsettledSendCode(error: unknown) {
+  const response = error instanceof HttpException && error.getResponse();
+  const code =
+    response && typeof response === 'object' && 'code' in response
+      ? response.code
+      : null;
+  return code === 'TELEGRAM_POST_SEND_CHECKS_STOPPED' ||
+    code === 'TELEGRAM_POST_SEND_UNCONFIRMED'
+    ? code
+    : null;
+}
+
 /** Deleting such a post would drop the only trace of what Telegram got. */
 export async function assertSettledSends(
   prisma: PrismaService,
@@ -48,11 +62,11 @@ export async function assertSettledSends(
   if (unsettled.some((post) => sendChecksStopped(post)))
     throw telegramPostsConflict(
       'TELEGRAM_POST_SEND_CHECKS_STOPPED',
-      'Automatic checks stopped without an answer from Telegram. The current post was kept. Check the channel: in the post, save the link of the published message or confirm that it is not there, then replace it.',
+      'Automatic checks stopped without an answer from Telegram. The current post was kept. Check the channel: in the post, save the link of the published message or confirm that it is not there, then try again.',
     );
   throw telegramPostsConflict(
     'TELEGRAM_POST_SEND_UNCONFIRMED',
-    'Telegram has not confirmed yet whether the current post was published. It was kept. Wait for the automatic check, then replace it.',
+    'Telegram has not confirmed yet whether the current post was published. It was kept. Try again in a few minutes.',
   );
 }
 

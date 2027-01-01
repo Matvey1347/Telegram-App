@@ -252,12 +252,10 @@ export class CrossPromotionPublicationNowJob implements OnModuleInit {
         previousPostIds.includes(id),
       ),
     };
-    if (
-      old.placements.length &&
-      !(await removeLinkedPosts(context, removal, old))
-    ) {
-      return { status: 'FAILED', errorCode: 'CROSS_PROMOTION_CLEANUP_FAILED' };
-    }
+    const errorCode = old.placements.length
+      ? await removeLinkedPosts(context, removal, old)
+      : null;
+    if (errorCode) return { status: 'FAILED', errorCode };
     return publish(context);
   }
 }

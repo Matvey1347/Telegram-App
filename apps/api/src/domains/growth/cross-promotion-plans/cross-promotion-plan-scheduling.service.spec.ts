@@ -1,3 +1,4 @@
+import { telegramPostsConflict } from '../../telegram/telegram-channels/telegram-posts.errors';
 import 'reflect-metadata';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
@@ -609,6 +610,19 @@ describe('CrossPromotionPlanSchedulingService', () => {
         expect(third?.placements.map((item) => item.telegramChannelId)).toEqual(['channel-1']);
         expect(result).toMatchObject({
           saveReport: { removed: [{ managedPostId: 'p2' }], failed: [{ managedPostId: 'p1', error: 'Telegram did not confirm the deletion' }] },
+        });
+      });
+
+      it('keeps a removed post whose send is not confirmed, and names the reason (#287)', async () => {
+        const { service, telegram } = arrange();
+        telegram.deleteManagedPost.mockRejectedValueOnce(
+          telegramPostsConflict('TELEGRAM_POST_SEND_UNCONFIRMED', 'kept'),
+        );
+
+        const result = await service.addPlacements('user-1', 'plan-1', withoutThird);
+
+        expect(result).toMatchObject({
+          saveReport: { failed: [{ managedPostId: 'p1', reason: 'send-unconfirmed' }] },
         });
       });
 

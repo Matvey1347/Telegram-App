@@ -13,7 +13,10 @@ const mocks = vi.hoisted(() => ({
   verify: vi.fn(),
   absent: vi.fn(),
   check: vi.fn(),
+  access: { edit: true },
 }));
+
+vi.mock("./use-posts-access", () => ({ usePostsAccess: () => mocks.access }));
 
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: mocks.pushToast }),
@@ -120,6 +123,37 @@ describe("ManagedPostTelegramLink save UX", () => {
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     expect(mocks.check).toHaveBeenCalledWith("c1", "p1");
     expect(mocks.absent).toHaveBeenCalledWith("c1", "p1");
+  });
+
+  it.each([true, false])("opens the link window from a draft only when an earlier send has no answer: %s", async (unconfirmed) => {
+    mocks.check.mockReset().mockResolvedValue({ unconfirmed, checksStopped: unconfirmed });
+    mocks.absent.mockReset().mockResolvedValue({ ...post, status: "DRAFT" });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ManagedPostTelegramLink channelId="c1" post={{ ...post, status: "DRAFT" }} canManage={false} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(mocks.check).toHaveBeenCalledWith("c1", "p1"));
+    if (!unconfirmed) {
+      expect(screen.queryByRole("button")).toBeNull();
+      return;
+    }
+    await userEvent.click(await screen.findByRole("button", { name: /set or verify/i }));
+    expect(screen.getByRole("textbox")).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Not in the channel" }));
+    await waitFor(() => expect(mocks.absent).toHaveBeenCalledWith("c1", "p1"));
+  });
+
+  it("asks nothing about a draft for a reader who may not edit posts", () => {
+    mocks.check.mockReset();
+    mocks.access.edit = false;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ManagedPostTelegramLink channelId="c1" post={{ ...post, status: "DRAFT" }} canManage={false} />
+      </QueryClientProvider>,
+    );
+    mocks.access.edit = true;
+    expect(mocks.check).not.toHaveBeenCalled();
   });
 
   it("does not offer that answer while the checks still run", async () => {

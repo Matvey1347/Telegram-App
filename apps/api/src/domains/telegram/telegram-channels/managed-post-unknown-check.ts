@@ -31,9 +31,14 @@ export function nextUnknownCheckAt(since: Date, now = new Date()) {
   );
 }
 
+/** A send nobody will check again has surely ended this long after it started. */
+const UNCHECKED_SEND_SETTLES_MS = 15 * MINUTE_MS;
+
 /** What `sendChecksStopped` reads of a post. */
 export const sendChecksSelect = {
   status: true,
+  scheduledAt: true,
+  mutualPromotionDelivery: { select: { stoppedAt: true } },
   deliveryClaimOwner: true,
   deliveryNextAttemptAt: true,
   sendOperations: {
@@ -44,6 +49,8 @@ export const sendChecksSelect = {
 
 type UncertainPost = {
   status: string;
+  scheduledAt: Date | null;
+  mutualPromotionDelivery: { stoppedAt: Date | null } | null;
   deliveryClaimOwner: string | null;
   deliveryNextAttemptAt: Date | null;
   sendOperations: {
@@ -54,20 +61,41 @@ type UncertainPost = {
   nativeRecovery: { status: string } | null;
 };
 
-/** No automatic check of this uncertain send will run again: a person decides. */
+/** A send of this post has no answer from Telegram yet. */
+export const sendUnconfirmed = (
+  post: Pick<UncertainPost, 'sendOperations' | 'nativeRecovery'>,
+) =>
+  [...post.sendOperations, post.nativeRecovery].some(
+    (send) => send && UNCERTAIN_SEND_STATUSES.includes(send.status),
+  );
+
+/**
+ * No automatic check of this uncertain send will run again: a person decides.
+ * Without a next attempt only a folder VP still re-checks its due posts; a post
+ * that was published by hand, or is a draft now, was never going to be checked.
+ */
 export function sendChecksStopped(post: UncertainPost, now = new Date()) {
   const uncertain = post.sendOperations.filter(({ status }) =>
     UNCERTAIN_SEND_STATUSES.includes(status),
   );
+  const delivery = post.mutualPromotionDelivery;
+  const folderChecks = delivery && !delivery.stoppedAt && post.scheduledAt;
+  // A next attempt left on a draft or on a stopped folder delivery never comes.
+  const planned =
+    post.deliveryNextAttemptAt &&
+    post.status !== 'DRAFT' &&
+    !delivery?.stoppedAt;
   return (
     uncertain.length > 0 &&
     (post.status === 'FAILED' || post.status === 'DRAFT') &&
     !post.deliveryClaimOwner &&
-    !post.deliveryNextAttemptAt &&
+    !planned &&
     !UNCERTAIN_SEND_STATUSES.includes(post.nativeRecovery?.status ?? '') &&
-    uncertain.every(
-      ({ startedAt, createdAt }) =>
-        !nextUnknownCheckAt(startedAt ?? createdAt, now),
-    )
+    uncertain.every(({ startedAt, createdAt }) => {
+      const since = startedAt ?? createdAt;
+      return folderChecks
+        ? !nextUnknownCheckAt(since, now)
+        : now.getTime() - since.getTime() >= UNCHECKED_SEND_SETTLES_MS;
+    })
   );
 }
