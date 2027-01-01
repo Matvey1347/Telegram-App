@@ -296,12 +296,38 @@ describe('AI locked admission and settlement', () => {
     await expect(h.admission.admit(request('A draft'))).resolves.toBeDefined();
   });
 
+  it.each([
+    ['SUCCEEDED', 'PRICED', true],
+    ['UNKNOWN', 'UNKNOWN', true],
+    ['FAILED', 'NOT_SENT', false],
+  ] as const)('handles repeat review after %s / %s', async (status, pricingStatus, blocked) => {
+    const h = harness();
+    h.workspace.monthlyBudget = null;
+    h.workspace.aiPostingUnlimited = true;
+    Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_REVIEW'), { enabled: true });
+    const request = () => ({ ...h.request(), category: 'TELEGRAM_POSTING_REVIEW' as const,
+      businessObjectId: 'channel', postingReview: true, postingReviewText: 'same body',
+      aiPosting: { channelId: 'channel', postingMode: 'MANUAL' as const } });
+    const first = await h.admission.admit(request());
+    const result = await h.settlement.settle(first.operation, {
+      generationStarted: pricingStatus !== 'NOT_SENT',
+      errorCategory: status === 'SUCCEEDED' ? null : 'PROVIDER_ERROR',
+      providerModel: status === 'SUCCEEDED' ? first.operation.model : null,
+      providerRequestId: null,
+      usage: status === 'SUCCEEDED' ? { inputTokens: 10, outputTokens: 10, cachedInputTokens: 0, cacheWriteTokens: 0, totalTokens: 20, reasoningTokens: 0 } : null,
+      result: status === 'SUCCEEDED' ? { reply: '{"approved":true}' } : undefined,
+    });
+    expect(result).toMatchObject({ status, pricingStatus });
+    if (blocked) await expect(h.admission.admit(request())).rejects.toThrow('AI_POSTING_REVIEW_ALREADY_CHECKED');
+    else await expect(h.admission.admit(request())).resolves.toBeDefined();
+  });
+
   it('rejects a paid posting operation when the channel daily budget is exhausted even in an unlimited workspace', async () => {
     const h = harness();
     h.workspace.aiPostingUnlimited = true;
     h.workspace.monthlyBudget = null;
     await expect(h.admission.admit({ ...posting(h, 'TELEGRAM_POSTING_TEXT'), aiPosting: { channelId: 'channel', postingMode: 'TEST', dailyBudget: '0' } }))
-      .rejects.toThrow('AI_BUDGET_EXHAUSTED');
+      .rejects.toThrow('AI_POSTING_CHANNEL_DAILY_BUDGET_EXHAUSTED');
   });
 
   it.each([

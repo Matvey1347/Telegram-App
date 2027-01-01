@@ -91,6 +91,22 @@ describe('regenerateTestRunText', () => {
     expect(gateway.execute.mock.calls[1][0]).toMatchObject({ postingReviewText: 'new text', aiPosting: { dailyBudget: '0.25' } });
   });
 
+  it.each(['start', 'end', 'ending_inline'])('reviews the authored body without the configured ending or hashtags (%s)', async (hashtags) => {
+    const { prisma, gateway, ctx, item } = setup({ title: 'New', text: 'new text #topic' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'English', ending: 'Channel signature', hashtags }, aiDailyBudget: null, aiMonthlyBudget: null });
+    await regenerateTestRunText({ prisma, gateway } as any, ctx);
+    expect(item.text).toContain('Channel signature');
+    expect(gateway.execute.mock.calls[1][0].postingReviewText).toBe('new text');
+    expect(gateway.execute.mock.calls[1][0].input).toContain('Text: new text');
+  });
+
+  it('removes a repeated signature followed by a hashtag from review text', async () => {
+    const { prisma, gateway, ctx } = setup({ title: 'New', text: 'new text\n\nChannel signature #topic' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'English', ending: 'Channel signature', hashtags: 'ending_inline' }, aiDailyBudget: null, aiMonthlyBudget: null });
+    await regenerateTestRunText({ prisma, gateway } as any, ctx);
+    expect(gateway.execute.mock.calls[1][0].postingReviewText).toBe('new text');
+  });
+
   it('saves PARTIAL and throws when the rewrite is invalid', async () => {
     const { prisma, gateway, ctx, updateMany } = setup({
       title: 'x',

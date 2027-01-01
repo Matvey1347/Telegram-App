@@ -508,7 +508,7 @@ export async function generateTelegramAiPostingDraft(
     const reviewText = renderTelegramAiPostingText(authoredText, {
       ...input.config,
       articleFormat: Boolean(articleTitle),
-      ending: '',
+      omitEnding: true,
       hashtags: 'disabled',
     });
     const visibleText = telegramAiPostingVisibleText(reviewText);

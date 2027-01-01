@@ -12,6 +12,7 @@ type RenderOptions = {
   ending?: string;
   hashtags?: string;
   singleSourceFooter?: boolean;
+  omitEnding?: boolean;
 };
 
 function escapeHtml(value: string) {
@@ -251,15 +252,20 @@ export function renderTelegramAiPostingText(
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+  if (options.omitEnding && endingVisible && visibleText(markup).trimEnd().endsWith(endingVisible)) {
+    const duplicateStart = visibleSuffixStart(markup, endingVisible);
+    if (duplicateStart >= 0) markup = markup.slice(0, duplicateStart).replace(/\s*\|\s*$/u, '').trimEnd();
+  }
   markup = formatTelegramAiPostingVote(markup);
 
   const body =
     options.hashtags === 'start' && hashtags.length
       ? [hashtags.join(' '), markup].filter(Boolean).join('\n\n')
       : markup;
+  const outputEnding = options.omitEnding ? '' : ending;
   const inlineEnding = options.hashtags === 'ending_inline' && hashtags.length
-    ? [ending, hashtags[0]].filter(Boolean).join(' | ')
-    : ending;
+    ? [outputEnding, hashtags[0]].filter(Boolean).join(' | ')
+    : outputEnding;
   const withEnding = [body, inlineEnding].filter(Boolean).join('\n\n');
   return options.hashtags === 'end' && hashtags.length
     ? [withEnding, hashtags.join(' ')].filter(Boolean).join('\n\n')

@@ -157,7 +157,7 @@ const url = process.env.AI_POSTING_GUARDS_TEST_DATABASE_URL;
         });
         await expect(
           generator.generate('synthetic', channel.id, 1),
-        ).rejects.toThrow('AI_BUDGET_EXHAUSTED');
+        ).rejects.toThrow('AI_POSTING_CHANNEL_DAILY_BUDGET_EXHAUSTED');
         expect(await db.aiOperation.count({ where: { workspaceId } })).toBe(4);
       } finally {
         await db.workspace.deleteMany({ where: { id: workspaceId } });

@@ -1,4 +1,6 @@
 const ru: Record<string, string> = {
+  "This text was already reviewed in the last 24 hours. Change the text or try again later.": "Этот текст уже проверялся за последние 24 часа. Измените текст или повторите позже.",
+  "The channel daily AI budget is exhausted. Try again after midnight UTC.": "Дневной бюджет ИИ канала исчерпан. Повторите после полуночи UTC.",
   "subscription, not charged": "подписка, не списано",
   "partly on subscription, not charged": "часть по подписке, не списана",
   "Shared by the batch": "Общая операция пачки",

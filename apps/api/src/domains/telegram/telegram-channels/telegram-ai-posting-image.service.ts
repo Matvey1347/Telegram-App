@@ -410,7 +410,7 @@ export class TelegramAiPostingImageService {
           if (error instanceof TelegramAiPostingRunStopped) throw error;
           const code = imageGatewayErrorCode(error);
           if (code === 'AI_SETTLEMENT_UNCERTAIN') throw error;
-          if (['AI_DISABLED', 'AI_AUTOMATIC_DISABLED', 'AI_BUDGET_EXHAUSTED', 'AI_REQUEST_BUDGET_EXCEEDED'].includes(code)) paidSearchBlocked = true;
+          if (['AI_DISABLED', 'AI_AUTOMATIC_DISABLED', 'AI_BUDGET_EXHAUSTED', 'AI_POSTING_CHANNEL_DAILY_BUDGET_EXHAUSTED', 'AI_REQUEST_BUDGET_EXCEEDED'].includes(code)) paidSearchBlocked = true;
           return { query: { ...query, candidates: 0, unavailable: true }, candidates: [] };
         }
       }));
@@ -565,7 +565,7 @@ export class TelegramAiPostingImageService {
       const code = imageGatewayErrorCode(error);
       if (code === 'AI_SETTLEMENT_UNCERTAIN')
         return { failureCode: 'AI_POSTING_IMAGE_PROVIDER_FAILED', costUnknown: true };
-      if (code === 'AI_REQUEST_BUDGET_EXCEEDED' || code === 'AI_BUDGET_EXHAUSTED' || code === 'AI_AUTOMATIC_DISABLED')
+      if (code === 'AI_REQUEST_BUDGET_EXCEEDED' || (code === 'AI_BUDGET_EXHAUSTED' || code === 'AI_POSTING_CHANNEL_DAILY_BUDGET_EXHAUSTED') || code === 'AI_AUTOMATIC_DISABLED')
         return { failureCode: code };
       return { reviewUnavailable: true };
     }
@@ -626,7 +626,7 @@ export class TelegramAiPostingImageService {
         image: null,
         readiness: 'FAILED',
         failureCode:
-          ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED', 'AI_BUDGET_RATE_LIMITED'].includes(errorCode)
+          ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_POSTING_CHANNEL_DAILY_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED', 'AI_BUDGET_RATE_LIMITED'].includes(errorCode)
             ? errorCode
             : 'AI_POSTING_IMAGE_PROVIDER_FAILED',
         ...(errorCode === 'AI_SETTLEMENT_UNCERTAIN'
@@ -745,7 +745,7 @@ export class TelegramAiPostingImageService {
       if (error instanceof TelegramAiPostingRunStopped) throw error;
       const code = imageGatewayErrorCode(error);
       if (code === 'AI_SETTLEMENT_UNCERTAIN') return { ...unchecked, costUnknown: true };
-      return ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED', 'AI_BUDGET_RATE_LIMITED'].includes(code)
+      return ['AI_REQUEST_BUDGET_EXCEEDED', 'AI_BUDGET_EXHAUSTED', 'AI_POSTING_CHANNEL_DAILY_BUDGET_EXHAUSTED', 'AI_AUTOMATIC_DISABLED', 'AI_BUDGET_RATE_LIMITED'].includes(code)
         ? { passed: false, failureCode: code }
         : unchecked;
     }

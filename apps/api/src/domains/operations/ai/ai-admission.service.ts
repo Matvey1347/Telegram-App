@@ -436,7 +436,7 @@ export class AiAdmissionService {
             bucket.spent.add(bucket.reserved).add(reservedCost)
               .gt(new Prisma.Decimal(request.aiPosting.dailyBudget))
           )
-            throw new ConflictException('AI_BUDGET_EXHAUSTED');
+            throw new ConflictException('AI_POSTING_CHANNEL_DAILY_BUDGET_EXHAUSTED');
           await tx.aiBudgetPeriod.update({
             where: { id: bucket.id },
             data: { reserved: { increment: reservedCost } },

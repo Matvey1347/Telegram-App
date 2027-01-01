@@ -9,6 +9,7 @@ import {
 import { parseTelegramAiPostingJson } from './telegram-ai-posting-test-run-errors';
 import { resolveTelegramAiPostingLanguage } from './telegram-ai-posting-language';
 import { publicationEmojiInstruction } from './telegram-ai-posting-prompts';
+import { renderTelegramAiPostingText } from './telegram-ai-posting-render';
 import {
   addKnownCost,
   writeTelegramAiPostingTestRun,
@@ -153,15 +154,18 @@ export async function regenerateTestRunText(
     throw new BadGatewayException('AI_POSTING_TEXT_REGENERATION_INVALID');
   }
   item.title = rewritten.title.trim();
-  item.text = applyTelegramAiPostingTestRunFormatting(
-    preserveTelegramAiPostingReferences(
-      rewritten.text,
-      item.text,
-      config,
-      value,
-    ),
+  const revisedText = preserveTelegramAiPostingReferences(
+    rewritten.text,
+    item.text,
     config,
+    value,
   );
+  const reviewText = renderTelegramAiPostingText(revisedText, {
+    ...config,
+    omitEnding: true,
+    hashtags: 'disabled',
+  });
+  item.text = applyTelegramAiPostingTestRunFormatting(revisedText, config);
   if (item.text.length > textLimit)
     throw new BadGatewayException('AI_POSTING_TELEGRAM_LENGTH');
   if (typeof rewritten.imagePrompt === 'string')
@@ -176,10 +180,10 @@ export async function regenerateTestRunText(
     workspaceId,
     category: 'TELEGRAM_POSTING_REVIEW',
     simple: true,
-    postingReviewText: item.text,
+    postingReviewText: reviewText,
     operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`,
     mode: 'MANUAL',
-    input: `Return only JSON {"approved":boolean,"reasons":string[]}. Review this text for Telegram length, duplication and configured editorial rules. Rules: ${JSON.stringify(config).slice(0, 5000)}. Text: ${item.text}`,
+    input: `Return only JSON {"approved":boolean,"reasons":string[]}. Review this text for Telegram length, duplication and configured editorial rules. Rules: ${JSON.stringify(config).slice(0, 5000)}. Text: ${reviewText}`,
     businessObjectId: channelId,
     aiPosting: {
       channelId,
