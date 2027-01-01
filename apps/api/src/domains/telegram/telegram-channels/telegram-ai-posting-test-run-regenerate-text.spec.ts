@@ -83,6 +83,14 @@ describe('regenerateTestRunText', () => {
     expect(result.status).toBe('COMPLETED');
   });
 
+  it('uses the channel limit and identifies the revised text for paid review', async () => {
+    const { prisma, gateway, ctx } = setup({ title: 'New', text: 'new text' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'English' }, aiDailyBudget: '0.25', aiMonthlyBudget: null });
+    await regenerateTestRunText({ prisma, gateway } as any, ctx);
+    expect(gateway.execute.mock.calls[0][0].aiPosting.dailyBudget).toBe('0.25');
+    expect(gateway.execute.mock.calls[1][0]).toMatchObject({ postingReviewText: 'new text', aiPosting: { dailyBudget: '0.25' } });
+  });
+
   it('saves PARTIAL and throws when the rewrite is invalid', async () => {
     const { prisma, gateway, ctx, updateMany } = setup({
       title: 'x',

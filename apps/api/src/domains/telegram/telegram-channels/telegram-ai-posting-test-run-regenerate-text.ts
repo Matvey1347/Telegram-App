@@ -87,7 +87,7 @@ export async function regenerateTestRunText(
       publicationIndex: index,
       attempt: textAttempt,
       postingMode: 'MANUAL',
-      dailyBudget: null,
+      dailyBudget: settings.aiDailyBudget?.toString() ?? null,
       monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
     },
   });
@@ -176,6 +176,7 @@ export async function regenerateTestRunText(
     workspaceId,
     category: 'TELEGRAM_POSTING_REVIEW',
     simple: true,
+    postingReviewText: item.text,
     operationId: `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`,
     mode: 'MANUAL',
     input: `Return only JSON {"approved":boolean,"reasons":string[]}. Review this text for Telegram length, duplication and configured editorial rules. Rules: ${JSON.stringify(config).slice(0, 5000)}. Text: ${item.text}`,
@@ -186,7 +187,7 @@ export async function regenerateTestRunText(
       publicationIndex: index,
       attempt: reviewAttempt,
       postingMode: 'MANUAL',
-      dailyBudget: null,
+      dailyBudget: settings.aiDailyBudget?.toString() ?? null,
       monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
     },
   });

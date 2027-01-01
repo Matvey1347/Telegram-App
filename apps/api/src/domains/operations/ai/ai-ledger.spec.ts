@@ -71,9 +71,11 @@ function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED'
         operations.find((o) => o.id === where.id),
       ),
       findFirst: jest.fn(async ({ where }) =>
-        operations.find(
-          (o) => o.id === where.id && o.workspaceId === where.workspaceId,
-        ),
+        operations.find((o) => where.reviewTextHash
+          ? o.workspaceId === where.workspaceId && o.aiPostingChannelId === where.aiPostingChannelId &&
+            o.reviewTextHash === where.reviewTextHash && o.createdAt >= where.createdAt.gte &&
+            o.pricingStatus !== 'NOT_SENT' && o.reservedCost.gt(0)
+          : o.id === where.id && o.workspaceId === where.workspaceId),
       ),
       count: jest.fn(
         async ({ where }) =>
@@ -269,16 +271,43 @@ describe('AI locked admission and settlement', () => {
         channelId: 'channel',
         ...(autopilot ? { autopilotRunId: 'autopilot-run' } : {}),
         postingMode: autopilot ? 'AUTOMATIC' as const : 'TEST' as const,
-        dailyBudget: '0',
+        dailyBudget: null,
         monthlyBudget: '0',
       },
     };
   };
 
+  it('blocks another paid review of unchanged channel text for 24 hours', async () => {
+    const h = harness();
+    h.workspace.aiPostingUnlimited = true;
+    h.workspace.monthlyBudget = null;
+    Object.assign(h.config, h.registry.category('TELEGRAM_POSTING_REVIEW'), { enabled: true });
+    const request = (text: string) => ({
+      ...h.request(), category: 'TELEGRAM_POSTING_REVIEW' as const,
+      businessObjectId: 'channel', postingReview: true, postingReviewText: text,
+      aiPosting: { channelId: 'channel', postingMode: 'MANUAL' as const },
+    });
+    const first = await h.admission.admit(request('A draft'));
+    first.operation.status = 'FAILED';
+    await expect(h.admission.admit(request('A draft'))).rejects.toThrow('AI_POSTING_REVIEW_ALREADY_CHECKED');
+    const changed = await h.admission.admit(request('A changed draft'));
+    changed.operation.status = 'FAILED';
+    first.operation.createdAt = new Date(Date.now() - 24 * 60 * 60 * 1000 - 1000);
+    await expect(h.admission.admit(request('A draft'))).resolves.toBeDefined();
+  });
+
+  it('rejects a paid posting operation when the channel daily budget is exhausted even in an unlimited workspace', async () => {
+    const h = harness();
+    h.workspace.aiPostingUnlimited = true;
+    h.workspace.monthlyBudget = null;
+    await expect(h.admission.admit({ ...posting(h, 'TELEGRAM_POSTING_TEXT'), aiPosting: { channelId: 'channel', postingMode: 'TEST', dailyBudget: '0' } }))
+      .rejects.toThrow('AI_BUDGET_EXHAUSTED');
+  });
+
   it.each([
     ['TELEGRAM_POSTING_TEXT', true], ['TELEGRAM_POSTING_IMAGE', true],
     ['TELEGRAM_POSTING_TEXT', false], ['TELEGRAM_POSTING_IMAGE', false],
-  ] as const)('ignores hidden daily, per-request, category and channel limits for %s (autopilot: %s)', async (category, autopilot) => {
+  ] as const)('ignores hidden daily, per-request and category limits for %s (autopilot: %s)', async (category, autopilot) => {
     for (const unlimited of [true, false]) {
       const h = harness();
       h.workspace.automaticEnabled = true;

@@ -314,7 +314,7 @@ export class TelegramAiPostingTestRunService {
               .filter((operation) => operation.stage === 'image')
               .map((operation) => operation.attempt)) + 1,
             postingMode: 'MANUAL',
-            dailyBudget: null,
+            dailyBudget: settings.aiDailyBudget?.toString() ?? null,
             monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
           },
         });
