@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CustomSelect, FormField } from "@/components/ui/primitives";
 import { promosApi, telegramAdSalesApi } from "@/lib/api";
 import { useI18n } from "@/providers/i18n-provider";
+import { PromoTypeLabel } from "./promo-type-label";
 import { CrmClientField } from "../crm/crm-client-field";
 import type { PromoClient } from "./promo-form-model";
 
@@ -62,6 +63,7 @@ export function PromoLeadTypeFilter({ value, onChange }: {
             .map((type) => ({
               value: type,
               label: type,
+              labelContent: <PromoTypeLabel name={type} color={catalog.data?.find((item) => key(item.name) === key(type))?.color} />,
               iconPresentation: catalog.data?.find((item) => key(item.name) === key(type))?.iconPresentation ?? undefined,
             })),
         ]}
