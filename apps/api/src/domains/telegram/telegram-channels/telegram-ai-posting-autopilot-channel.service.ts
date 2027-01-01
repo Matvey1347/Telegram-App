@@ -20,6 +20,8 @@ import { slotsOutsideAdTops } from './telegram-ad-tops';
 import { draftLengthId } from './telegram-ai-posting-slot-lengths';
 import { readAutopilotBatchRequest, trackAutopilotBatchRequest, withAutopilotLease } from './telegram-ai-posting-autopilot-batch-request';
 import { readAutopilotOccurrences } from './telegram-ai-posting-autopilot-occurrences';
+import { missingHolidays, placeHolidayDrafts } from './telegram-ai-posting-autopilot-holidays';
+import { draftDateWindow, fitsDateWindow, isHolidayWindow, seasonTargets, seasonWindow, slotLocalDay, type TelegramAiPostingDateWindow } from './telegram-ai-posting-date-window';
 import { readWantedSlotLengths } from './telegram-ai-posting-slot-length-plan';
 import { publicationScheduleLocalDateFormatter, publicationScheduleLocalDateParts } from './telegram-publication-schedule-times';
 import { noteScheduleAttempt } from './telegram-ai-posting-autopilot-run-progress';
@@ -246,7 +248,37 @@ export class TelegramAiPostingAutopilotChannelService {
     const used = new Set<string>(sharedBatch?.triedPostIds);
     const freshIds: string[] = [];
     const scheduledIds: string[] = [];
-    const slots = sharedBatch ? vacancies : vacancies.slice(0, MAX_SCHEDULE_PER_RUN);
+    const holidayErrors: string[] = [];
+    const placeHolidays = async () => {
+      if (reviewOnly || stopped) return;
+      const errors = await placeHolidayDrafts({
+        prisma: this.prisma, publication: this.publication, scope, userId,
+        viaBot: autopilotScheduleViaBot, draftWhere: stockWhere, slots: planned, allowed,
+        before: async (draftId) => {
+          stopped ||= !(await lease());
+          if (!stopped) await noteScheduleAttempt(this.prisma, runId, draftId);
+          return !stopped;
+        },
+        placed: (draftId, scheduledAt, scheduleMode) => {
+          used.add(draftId);
+          noteScheduled(draftId, scheduledAt, scheduleMode);
+        },
+      });
+      holidayErrors.push(...errors.map((error) => classifyAutopilotError(error)));
+      summary.schedulingErrorCount += errors.length;
+    };
+    const noteScheduled = (draftId: string, scheduledAt: string, scheduleMode?: string | null) => {
+      occupied.add(scheduledAt);
+      summary.scheduleMode =
+        summary.scheduleMode === 'NO_SCHEDULE' || summary.scheduleMode === scheduleMode
+          ? (scheduleMode ?? 'NO_SCHEDULE')
+          : 'MIXED';
+      summary.scheduled++;
+      scheduledIds.push(draftId);
+    };
+    await placeHolidays();
+    const unfilled = vacancies.filter(({ scheduledAt }) => !occupied.has(scheduledAt));
+    const slots = sharedBatch ? unfilled : unfilled.slice(0, MAX_SCHEDULE_PER_RUN);
     const attemptedSlots = new Set<string>();
     const localDay = (scheduledAt: string, timezone: string) => {
       const { year, month, day } = publicationScheduleLocalDateParts(
@@ -308,7 +340,7 @@ export class TelegramAiPostingAutopilotChannelService {
           const row = rowById.get(id);
           const modelUsage = row?.aiPostingGeneration?.modelUsage;
           return {
-            id, vote: draftIsEmojiVote(modelUsage),
+            id, vote: draftIsEmojiVote(modelUsage), window: draftDateWindow(modelUsage),
             lengthId: draftLengthId(settings.configuration, modelUsage, row?.text ?? ''),
           };
         });
@@ -316,9 +348,10 @@ export class TelegramAiPostingAutopilotChannelService {
           this.schedule, userId, telegramChannelId, settings.configuration,
           new Date(availableSlots[0].scheduledAt), Date.parse(availableSlots.at(-1)!.scheduledAt), slotDay,
         );
-        const pending = queue.filter(({ id }) => !used.has(id));
+        const pending = queue.filter(({ id, window }) => !used.has(id) && !isHolidayWindow(window));
         return (slot: (typeof slots)[number]) =>
-          takeDraftForSlot(pending, slot, slotDay, voteDays, (at) => wanted.get(at.scheduledAt));
+          takeDraftForSlot(pending, slot, slotDay, voteDays, (at) => wanted.get(at.scheduledAt),
+            ({ window }, at) => fitsDateWindow(window, slotLocalDay(at.scheduledAt, at.timezone)));
       };
       const nextDraft = postcardAutopilot
         ? await loadAutopilotPostcardStock(this.prisma, stockWhere, used)
@@ -347,14 +380,7 @@ export class TelegramAiPostingAutopilotChannelService {
               undefined,
               autopilotScheduleViaBot,
             );
-            occupied.add(slot.scheduledAt);
-            summary.scheduleMode =
-              summary.scheduleMode === 'NO_SCHEDULE' ||
-              summary.scheduleMode === scheduled.scheduleMode
-                ? (scheduled.scheduleMode ?? 'NO_SCHEDULE')
-                : 'MIXED';
-            summary.scheduled++;
-            scheduledIds.push(draft);
+            noteScheduled(draft, slot.scheduledAt, scheduled.scheduleMode);
             break;
           } catch (error) {
             if (retryBrokenLinks && error instanceof UnresolvedManagedPostLinksError) {
@@ -425,11 +451,15 @@ export class TelegramAiPostingAutopilotChannelService {
     });
     // At the limit no slot waits for new drafts: ready ones take them all at once,
     // even while the ChatGPT subscription can still write more.
-    const monthSpent = needsRefill && await monthlyAiLimitReached(this.prisma, workspaceId, now);
+    const holidays = reviewOnly || stockOnly || batchRequest > 0 ? []
+      : await missingHolidays(this.prisma, scope, now, new Date(through), summary.timezone);
+    const wantsDrafts = needsRefill || holidays.length > 0;
+    const monthSpent = wantsDrafts && await monthlyAiLimitReached(this.prisma, workspaceId, now);
     const limitReached = monthSpent && !(await postsOnSubscription(this.prisma, workspaceId, now));
-    const canGenerate = needsRefill && !limitReached && !stopped && !summary.errors.length &&
+    const mayGenerate = wantsDrafts && !limitReached && !stopped && !summary.errors.length &&
       await lease() &&
       await automaticPostingAiAvailable(this.prisma, workspaceId);
+    const canGenerate = needsRefill && mayGenerate;
     // Keep capacity for fresh posts without waiting on AI to secure all slots.
     const freshSlotTarget = !postcardAutopilot && canGenerate && !monthSpent && slots.length > 1
       ? Math.min(Math.floor(slots.length / 2), MAX_TELEGRAM_AI_POSTING_BATCH_SIZE)
@@ -438,6 +468,20 @@ export class TelegramAiPostingAutopilotChannelService {
       slots[Math.floor((index + 0.5) * slots.length / freshSlotTarget)].scheduledAt));
     if (!postcardAutopilot) await fill(slots.filter(({ scheduledAt }) => !reservedSlots.has(scheduledAt)));
     const remaining = slots.filter((slot) => !attemptedSlots.has(slot.scheduledAt));
+    // Before the long top-up: a stopped run must not lose the nearest holidays.
+    for (let index = 0; mayGenerate && !stopped && !summary.errors.length && index < holidays.length &&
+        await lease(); index += MAX_TELEGRAM_AI_POSTING_BATCH_SIZE) {
+      const batch = holidays.slice(index, index + MAX_TELEGRAM_AI_POSTING_BATCH_SIZE);
+      try {
+        const { failures } = await withAutopilotLease(this.prisma, leaseWhere, () =>
+          this.generator.generate(userId, telegramChannelId, batch.length, 'AUTOMATIC', runId,
+            undefined, undefined, undefined, undefined, undefined, saveReady, batch));
+        holidayErrors.push(...failures.map(({ code }) => classifyAutopilotError(new Error(code))));
+      } catch (error) {
+        holidayErrors.push(classifyAutopilotError(error));
+      }
+    }
+    if (holidays.length) await placeHolidays();
     const stockAfterScheduling = readyBefore - summary.scheduled;
     // A batch request ignores the stock cap and aims at N fresh drafts; rejected attempts are replaced
     // until N are saved or the attempt budget (twice N) is spent.
@@ -461,6 +505,17 @@ export class TelegramAiPostingAutopilotChannelService {
             stockTarget: targetReadyDrafts,
           });
           const targets = (batchRequest === 0 ? recoveryPlan : []).values();
+          // Cards are drawn for the season of the slots they will fill, not for today's.
+          const seasons = postcardAutopilot && (batchRequest > 0 || !recoveryPlan.length)
+            ? seasonTargets({
+                amount, perDay: cadence.plannedPerDay,
+                openDays: remaining.map(({ scheduledAt, timezone }) => slotLocalDay(scheduledAt, timezone)),
+                nextDay: slotLocalDay(new Date(Math.max(through, horizon)), summary.timezone),
+                stock: (await this.prisma.telegramManagedPost.findMany({
+                  where: draftWhere, select: { aiPostingGeneration: { select: { modelUsage: true } } },
+                })).map((post) => draftDateWindow(post.aiPostingGeneration?.modelUsage)),
+              })
+            : [];
           let emptyBatches = 0;
           // An owner batch keeps its own rule: the first wholly empty batch ends it.
           const emptyLimit = batchRequest > 0 ? 1 : MAX_EMPTY_BATCHES;
@@ -491,13 +546,17 @@ export class TelegramAiPostingAutopilotChannelService {
               amount - attempted,
               missing,
             );
+            const windows: TelegramAiPostingDateWindow[] = target
+              ? target.slots.map((at) => seasonWindow(slotLocalDay(at, summary.timezone)))
+              : seasons.slice(attempted, attempted + count);
             attempted += count;
             const readyBeforeBatch = freshIds.length;
             let generated: Awaited<ReturnType<TelegramAiPostingGeneratorService['generate']>>;
             try {
               generated = await withAutopilotLease(this.prisma, leaseWhere, () =>
                 this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId,
-                  undefined, undefined, undefined, undefined, target?.rubricIds, saveReady));
+                  undefined, undefined, undefined, undefined, target?.rubricIds, saveReady,
+                  ...(windows.length ? [windows] : [])));
             } catch (error) {
               const code = telegramAiPostingGenerationErrorCode(error);
               if ((!target && batchRequest > 0) || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
@@ -575,6 +634,7 @@ export class TelegramAiPostingAutopilotChannelService {
         }
       }
     }
+    summary.errors.push(...holidayErrors);
     summary.readyDrafts = await this.prisma.telegramManagedPost.count({
       where: draftWhere,
     });

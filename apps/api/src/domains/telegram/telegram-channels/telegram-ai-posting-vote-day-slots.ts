@@ -1,3 +1,4 @@
+import type { TelegramAiPostingDateWindow } from './telegram-ai-posting-date-window';
 import {
   emojiVoteRubric,
   isPlainReactionsRubric,
@@ -22,7 +23,7 @@ export function draftIsEmojiVote(modelUsage: unknown) {
   return isEmojiVoteRubric(rubric?.name);
 }
 
-type QueuedDraft = { id: string; vote: boolean; lengthId?: string };
+type QueuedDraft = { id: string; vote: boolean; lengthId?: string; window?: TelegramAiPostingDateWindow };
 
 /**
  * Takes the draft for one slot out of `pending`, in queue order. At most one vote
@@ -38,9 +39,11 @@ export function takeDraftForSlot<Slot>(
   votedDays: Set<string>,
   /** The lengths a slot asks for. A preference: it never changes which slots get a post. */
   wantedLengths: (slot: Slot) => string[] | undefined = () => undefined,
+  /** A rule, unlike the lengths: a draft outside its dates never takes the slot. */
+  inWindow: (item: QueuedDraft, slot: Slot) => boolean = () => true,
 ): string | undefined {
   const day = dayOf(slot);
-  const index = pending.findIndex(({ vote }) => !vote || !votedDays.has(day));
+  const index = pending.findIndex((item) => (!item.vote || !votedDays.has(day)) && inWindow(item, slot));
   if (index < 0) return undefined;
   let draft = pending[index];
   const wanted = wantedLengths(slot);
@@ -48,7 +51,7 @@ export function takeDraftForSlot<Slot>(
   if (wanted?.length && !fits(draft)) {
     // Only a draft of the same kind (vote or not) may step in, and the displaced one takes its
     // place in the queue, so the daily vote cap meets exactly the same sequence as without lengths.
-    const other = pending.findIndex((item, at) => at > index && item.vote === draft.vote && fits(item));
+    const other = pending.findIndex((item, at) => at > index && item.vote === draft.vote && fits(item) && inWindow(item, slot));
     if (other >= 0) [draft, pending[other]] = [pending[other], draft];
   }
   pending.splice(index, 1);

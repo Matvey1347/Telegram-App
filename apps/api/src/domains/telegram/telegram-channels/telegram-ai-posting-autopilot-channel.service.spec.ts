@@ -116,8 +116,9 @@ describe('AI Posting Autopilot channel execution', () => {
         telegramManagedPost: {
           ...prisma.telegramManagedPost,
           // Stock fixtures are drafts, not the organic bookings read for the daily limit.
-          findMany: (args: { select?: { revisions?: unknown } }) =>
-            args.select?.revisions
+          // Holiday posts have their own spec.
+          findMany: (args: { select?: { revisions?: unknown }; where?: { aiPostingGeneration?: { is?: unknown } } }) =>
+            args.select?.revisions || args.where?.aiPostingGeneration?.is
               ? Promise.resolve([])
               : (prisma.telegramManagedPost.findMany(args) as Promise<unknown[]>),
         },
@@ -355,7 +356,9 @@ describe('AI Posting Autopilot channel execution', () => {
           ['new', kyivAt('16')],
         ]);
         expect(generator.generate.mock.calls).toEqual([
-          ['owner', 'channel', 1, 'AUTOMATIC', 'run', undefined, undefined, undefined, undefined, ['day'], expect.any(Function)],
+          ['owner', 'channel', 1, 'AUTOMATIC', 'run', undefined, undefined, undefined, undefined, ['day'], expect.any(Function),
+            // The card knows the month of its slot.
+            [date === '2026-07-23' ? { season: 'summer', month: 7 } : { season: 'winter', month: 12 }]],
         ]);
       } finally {
         jest.useRealTimers();

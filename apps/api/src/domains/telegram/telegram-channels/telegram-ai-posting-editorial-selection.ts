@@ -1,3 +1,4 @@
+import type { TelegramAiPostingDateWindow } from './telegram-ai-posting-date-window';
 import type { TelegramAiPostingVisualDirection } from './telegram-ai-posting-visual-direction';
 import { telegramAiPostingSphereWeights } from './telegram-ai-posting-analysis-configuration';
 import { telegramAiPostingVisibleText } from './telegram-ai-posting-render';
@@ -162,6 +163,7 @@ export type TelegramAiPostingEditorialAssignment = {
   visualDirection?: TelegramAiPostingVisualDirection;
   visualMotif?: string;
   postcardOrdinal?: number;
+  dateWindow?: TelegramAiPostingDateWindow;
   mediaPreferenceId?: string;
   sphereId?: string;
   rubricId?: string;

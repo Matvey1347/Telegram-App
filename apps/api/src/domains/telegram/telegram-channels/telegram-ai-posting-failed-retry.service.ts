@@ -1,3 +1,4 @@
+import { readDateWindow } from './telegram-ai-posting-date-window';
 import {
   ConflictException,
   Injectable,
@@ -63,6 +64,7 @@ export class TelegramAiPostingFailedRetryService {
         visualMotif: typeof assignment.visualMotif === 'string' ? assignment.visualMotif.slice(0, 240) : undefined,
         postcardOrdinal: typeof assignment.postcardOrdinal === 'number' && Number.isSafeInteger(assignment.postcardOrdinal) && assignment.postcardOrdinal >= 0
           ? assignment.postcardOrdinal : undefined,
+        ...(readDateWindow(assignment.dateWindow) ? { dateWindow: readDateWindow(assignment.dateWindow) } : {}),
         mediaPreferenceId: typeof assignment.mediaPreferenceId === 'string' ? assignment.mediaPreferenceId : undefined,
         sphereId: typeof assignment.sphereId === 'string' ? assignment.sphereId : undefined,
         rubricId: typeof assignment.rubricId === 'string' ? assignment.rubricId : undefined,
