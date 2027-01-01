@@ -58,6 +58,7 @@ export function CampaignMultiValueSelect({
   onCreateOption,
   createOptionLabel,
   action,
+  secondaryAction,
 }: {
   value: string[];
   onChange: (value: string[]) => void;
@@ -72,6 +73,7 @@ export function CampaignMultiValueSelect({
   onCreateOption?: (input: string) => void | Promise<void>;
   createOptionLabel?: string;
   action?: { label: string; onClick: () => void };
+  secondaryAction?: { label: string; onClick: () => void };
 }) {
   const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
@@ -287,6 +289,7 @@ export function CampaignMultiValueSelect({
                     </button>
                   ) : null}
                   {action && <button type="button" className="w-full border-t border-neutral-800 px-3 py-2 text-left text-sm font-medium text-blue-300" onClick={() => { setOpen(false); setSearch(""); triggerRef.current?.focus(); action.onClick(); }}>{action.label}</button>}
+                  {secondaryAction && <button type="button" className="w-full border-t border-neutral-800 px-3 py-2 text-left text-sm font-medium text-blue-300" onClick={() => { setOpen(false); setSearch(""); triggerRef.current?.focus(); secondaryAction.onClick(); }}>{secondaryAction.label}</button>}
                   {!loading && !filteredOptions.length && !canCreate ? (
                     <p className="px-3 py-3 text-center text-sm text-neutral-500">
                       {tr("ads.select_empty", "No options found")}

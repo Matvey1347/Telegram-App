@@ -5,7 +5,9 @@ import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
-import { PromoLeadTypeCreate } from "./promo-lead-type-create";
+import { PromoLeadTypeManager } from "./promo-lead-type-manager";
+import { useState } from "react";
+import { Button } from "@/components/ui/primitives";
 
 const tabs = [
   { id: "active", label: "Active", key: "ads.promo_tab_active", Icon: CheckCircle2 },
@@ -40,14 +42,20 @@ export function PromoLibraryTabs({
   value,
   onChange,
   canCreateType = false,
+  canManageType = false,
+  onTypeRenamed,
 }: {
   value: PromoLibraryTab;
   onChange: (tab: PromoLibraryTab) => void;
   canCreateType?: boolean;
+  canManageType?: boolean;
+  onTypeRenamed?: (oldName: string, newName: string) => void;
 }) {
   const tx = useUiText();
   const i18n = useOptionalI18n();
   const v2 = useAppearance().appearance.design === "v2";
+  const [managing, setManaging] = useState(false);
+  const typesLabel = i18n?.t("ads.promo_types") ?? "Types";
   return (
     <div className="mb-4 flex flex-wrap items-start gap-2">
       <div
@@ -69,7 +77,8 @@ export function PromoLibraryTabs({
           </button>
         ))}
       </div>
-      {v2 && canCreateType && <PromoLeadTypeCreate />}
+      {v2 && (canCreateType || canManageType) && <Button type="button" variant="secondary" onClick={() => setManaging(true)}>{typesLabel}</Button>}
+      {managing && <PromoLeadTypeManager onClose={() => setManaging(false)} onRenamed={onTypeRenamed} />}
     </div>
   );
 }

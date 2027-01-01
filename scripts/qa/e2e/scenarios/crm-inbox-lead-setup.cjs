@@ -18,7 +18,7 @@ module.exports = {
     await page.goto(`${ORIGIN}/new/ad-sales/inbox`);
     const row = page.getByRole('option', { name: new RegExp(marker) });
     await row.waitFor({ timeout: 60000 });
-    await row.getByText('Не настроено').waitFor();
+    await row.getByRole('img', { name: 'Не настроено' }).waitFor();
     await row.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, clientX: 100, clientY: 400 });
     await page.getByRole('menuitem', { name: 'Каналы и цена за заявку' }).waitFor();
     await row.dispatchEvent('pointerup', { pointerType: 'touch', isPrimary: true, clientX: 100, clientY: 400 });

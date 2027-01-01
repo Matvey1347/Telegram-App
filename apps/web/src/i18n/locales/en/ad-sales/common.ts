@@ -566,6 +566,8 @@ const messages = {
   "ads.promo_pinned_client": "Only for one client",
   "ads.promo_add_type": "Add type",
   "ads.promo_edit_type": "Edit type",
+  "ads.promo_manage_types": "Manage types",
+  "ads.promo_types_empty": "No types yet.",
   "ads.promo_type_color": "Color",
   "ads.promo_type_no_color": "No color",
   "ads.promo_type_save": "Save",

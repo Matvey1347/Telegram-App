@@ -66,6 +66,7 @@ export function TelegramPostDraftEditor({
   titleField = "visible",
   previewFooter,
   previewSide,
+  previewActionsBelow,
   parts,
   textPlaceholder,
   copy,
@@ -92,6 +93,7 @@ export function TelegramPostDraftEditor({
   previewFooter?: ReactNode;
   /** Buttons beside the preview; under it where there is no room. */
   previewSide?: ReactNode;
+  previewActionsBelow?: boolean;
   /** The parts of the editor that are open; both without it. */
   parts?: { text?: boolean; media?: boolean };
   textPlaceholder?: string;
@@ -212,9 +214,9 @@ export function TelegramPostDraftEditor({
   return (
     <TelegramPostDraftEditorLayout
       stacked={stacked}
-      preview={previewSide ? <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-        <div className="min-w-0 flex-1">{previewPart}</div>
-        <div className="grid shrink-0 gap-2 sm:w-48">{previewSide}</div>
+      preview={previewSide ? <div className={`flex flex-col gap-3 ${previewActionsBelow ? "" : "sm:flex-row sm:items-start"}`}>
+        <div className={previewActionsBelow ? "min-w-0 w-full max-w-md" : "min-w-0 flex-1"}>{previewPart}</div>
+        <div className={previewActionsBelow ? "flex max-w-md flex-wrap gap-2" : "grid shrink-0 gap-2 sm:w-48"}>{previewSide}</div>
       </div> : previewPart}
       editor={
         <>
