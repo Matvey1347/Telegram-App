@@ -198,7 +198,7 @@ function visibleSuffixStart(markup: string, suffix: string) {
   if (!suffix) return -1;
   const minimum = Math.max(0, markup.length - suffix.length * 4 - 32);
   for (let index = minimum; index < markup.length; index++) {
-    if (visibleText(markup.slice(index)).trimEnd() === suffix) return index;
+    if (visibleText(markup.slice(index)).replace(/[ \t]{2,}/g, ' ').trimEnd() === suffix) return index;
   }
   return -1;
 }
@@ -239,7 +239,7 @@ export function renderTelegramAiPostingText(
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   const ending = options.ending ?? '';
-  const endingVisible = visibleText(ending).trim();
+  const endingVisible = visibleText(ending).replace(/[ \t]{2,}/g, ' ').trim();
   if (endingVisible && visibleText(markup).trimEnd().endsWith(endingVisible)) {
     const duplicateStart = visibleSuffixStart(markup, endingVisible);
     if (duplicateStart >= 0) markup = markup.slice(0, duplicateStart).trimEnd();
@@ -252,9 +252,10 @@ export function renderTelegramAiPostingText(
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  if (options.omitEnding && endingVisible && visibleText(markup).trimEnd().endsWith(endingVisible)) {
-    const duplicateStart = visibleSuffixStart(markup, endingVisible);
-    if (duplicateStart >= 0) markup = markup.slice(0, duplicateStart).replace(/\s*\|\s*$/u, '').trimEnd();
+  if (options.omitEnding && endingVisible) {
+    const candidate = hashtags.length ? markup.replace(/\s*\|\s*$/u, '').trimEnd() : markup;
+    const duplicateStart = visibleSuffixStart(candidate, endingVisible);
+    if (duplicateStart >= 0) markup = candidate.slice(0, duplicateStart).trimEnd();
   }
   markup = formatTelegramAiPostingVote(markup);
 

@@ -25,6 +25,7 @@ function setup(
         aiMonthlyBudget: null,
       }),
     },
+    telegramChannel: { findFirst: jest.fn().mockResolvedValue({ title: 'Channel', username: 'channel', description: null, inviteLink: null, defaultInviteLink: null, publicInviteLink: null, presentationIcon: null }) },
     telegramAiPostingTestRun: { updateMany },
     telegramAiPostingLanguage: { findFirst: jest.fn().mockResolvedValue(null) },
   };
@@ -103,6 +104,16 @@ describe('regenerateTestRunText', () => {
   it('removes a repeated signature followed by a hashtag from review text', async () => {
     const { prisma, gateway, ctx } = setup({ title: 'New', text: 'new text\n\nChannel signature #topic' });
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'English', ending: 'Channel signature', hashtags: 'ending_inline' }, aiDailyBudget: null, aiMonthlyBudget: null });
+    await regenerateTestRunText({ prisma, gateway } as any, ctx);
+    expect(gateway.execute.mock.calls[1][0].postingReviewText).toBe('new text');
+  });
+
+  it.each([
+    ['Channel signature', 'new text\n\nChannel signature | #topic'],
+    ['', 'new text\n\n📣  [Channel](https://t.me/channel) | #topic'],
+  ])('reviews only the body when the inline ending is %p', async (ending, text) => {
+    const { prisma, gateway, ctx } = setup({ title: 'New', text });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'English', ending, hashtags: 'ending_inline' }, aiDailyBudget: null, aiMonthlyBudget: null });
     await regenerateTestRunText({ prisma, gateway } as any, ctx);
     expect(gateway.execute.mock.calls[1][0].postingReviewText).toBe('new text');
   });

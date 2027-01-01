@@ -50,8 +50,8 @@ vi.mock("@/providers/toast-provider", () => ({
   }),
 }));
 vi.mock("../telegram/managed-posts-import-source", () => ({
-  ManagedPostsImportSource: () => (
-    <div data-testid="managed-posts-import-source" />
+  ManagedPostsImportSource: ({ onContent }: { onContent: (value: string) => void }) => (
+    <textarea data-testid="managed-posts-import-source" onChange={(event) => onContent(event.target.value)} />
   ),
 }));
 
@@ -150,6 +150,44 @@ describe("AiPostingPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
     await waitFor(() => expect(mocks.put).toHaveBeenCalled());
     expect(mocks.put.mock.calls[0][1].configuration).toMatchObject({ aiDailyBudget: "2.25", aiDailyBudgetEnabled: true });
+  });
+
+  it("uses the new version when a budget edit continues while saving", async () => {
+    let version = 1;
+    let finish!: (value: unknown) => void;
+    mocks.get.mockImplementation(async (url?: string) => ({ data: url?.includes("/test-runs") ? [] : { ...settings, configurationVersion: version, configuration: { ...settings.configuration, aiDailyBudget: "3.5", aiDailyBudgetEnabled: true } } }));
+    mocks.put.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValue({ data: { ...settings, configurationVersion: 3 } });
+    renderPage(false, "Channel", "classic", TestI18nProvider);
+    const amount = await screen.findByLabelText("Daily AI budget (USD)");
+    fireEvent.change(amount, { target: { value: "4" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1));
+    fireEvent.change(amount, { target: { value: "5" } });
+    version = 2;
+    await act(async () => finish({ data: { ...settings, configurationVersion: 2 } }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Save settings/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(2));
+    expect(mocks.put.mock.calls[1][1]).toMatchObject({ expectedConfigurationVersion: 2, configuration: { aiDailyBudget: "5" } });
+  });
+
+  it("uses the imported version for a new budget edit after discarding the old draft", async () => {
+    let version = 1;
+    mocks.get.mockImplementation(async (url?: string) => ({ data: url?.includes("/test-runs") ? [] : { ...settings, configurationVersion: version, configuration: { ...settings.configuration, aiDailyBudget: "3.5", aiDailyBudgetEnabled: true } } }));
+    mocks.post.mockImplementation(async () => { version = 2; return { data: {} }; });
+    renderPage(false, "Channel", "classic", TestI18nProvider);
+    fireEvent.change(await screen.findByLabelText("Daily AI budget (USD)"), { target: { value: "4" } });
+    fireEvent.click(screen.getByRole("link", { name: /Import/ }));
+    fireEvent.change(screen.getByTestId("managed-posts-import-source"), { target: { value: '{"topic":"Imported"}' } });
+    fireEvent.click(screen.getByRole("button", { name: /Apply/ }));
+    await waitFor(() => expect(mocks.post).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.get.mock.calls.filter(([url]) => url?.endsWith('/ai-posting')).length).toBeGreaterThan(1));
+    fireEvent.click(screen.getByRole("link", { name: /Autopilot/ }));
+    fireEvent.change(screen.getByLabelText("Daily AI budget (USD)"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+    expect(mocks.put.mock.calls[0][1]).toMatchObject({ expectedConfigurationVersion: 2, configuration: { aiDailyBudget: "5" } });
+    window.history.replaceState(window.history.state, "", "/");
   });
 
   it("does not send an untouched legacy budget while saving other settings", async () => {

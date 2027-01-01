@@ -10,6 +10,7 @@ import { parseTelegramAiPostingJson } from './telegram-ai-posting-test-run-error
 import { resolveTelegramAiPostingLanguage } from './telegram-ai-posting-language';
 import { publicationEmojiInstruction } from './telegram-ai-posting-prompts';
 import { renderTelegramAiPostingText } from './telegram-ai-posting-render';
+import { channelPostEnding } from './telegram-managed-post-ending';
 import {
   addKnownCost,
   writeTelegramAiPostingTestRun,
@@ -155,19 +156,26 @@ export async function regenerateTestRunText(
     throw new BadGatewayException('AI_POSTING_TEXT_REGENERATION_INVALID');
   }
   item.title = rewritten.title.trim();
+  const channel = !String(config.ending ?? '').trim() ? await deps.prisma.telegramChannel.findFirst({
+    where: { id: channelId, workspaceId },
+    select: { title: true, username: true, description: true, inviteLink: true,
+      defaultInviteLink: { select: { url: true, isRevoked: true } },
+      publicInviteLink: { select: { url: true, isRevoked: true } }, presentationIcon: true },
+  }) : null;
+  const effectiveConfig = { ...config, ending: channelPostEnding(config.ending, channel) };
   const revisedText = preserveTelegramAiPostingReferences(
     rewritten.text,
     item.text,
-    config,
+    effectiveConfig,
     value,
   );
   const reviewText = renderTelegramAiPostingText(revisedText, {
-    ...config,
+    ...effectiveConfig,
     articleFormat: true,
     omitEnding: true,
     hashtags: 'disabled',
   });
-  item.text = applyTelegramAiPostingTestRunFormatting(revisedText, config);
+  item.text = applyTelegramAiPostingTestRunFormatting(revisedText, effectiveConfig);
   if (item.text.length > textLimit)
     throw new BadGatewayException('AI_POSTING_TELEGRAM_LENGTH');
   if (typeof rewritten.imagePrompt === 'string')

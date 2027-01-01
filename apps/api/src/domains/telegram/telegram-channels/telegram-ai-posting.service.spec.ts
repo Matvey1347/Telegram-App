@@ -82,6 +82,15 @@ describe('TelegramAiPostingService', () => {
     });
   });
 
+  it.each([[true, false], [false, true]])('ignores imported daily budget while preserving the current setting (%p to %p)', async (currentEnabled, importedEnabled) => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configurationVersion: 1, aiDailyBudget: '3.50', aiDailyBudgetEnabled: currentEnabled });
+    prisma.$queryRaw.mockResolvedValueOnce([{ configurationVersion: 1, aiDailyBudget: '3.50', aiDailyBudgetEnabled: currentEnabled }]);
+    const result = await service.importSettings('user-a', 'channel-a', { schemaVersion: 2, configuration: { topic: 'New', aiDailyBudget: '9', aiDailyBudgetEnabled: importedEnabled } });
+    expect(result.report.ignoredFields).toEqual(expect.arrayContaining(['aiDailyBudget', 'aiDailyBudgetEnabled']));
+    expect(prisma.telegramAiPostingSettings.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.objectContaining({ aiDailyBudget: '3.5', aiDailyBudgetEnabled: currentEnabled }) }));
+  });
+
   it('imports a channel stock target and serves it in AI Posting settings', async () => {
     prisma.telegramChannel.findFirst.mockResolvedValue({
       id: 'channel-a',

@@ -291,6 +291,7 @@ export function AiPostingPage({
       channelId,
       local: configs[channelId],
       configuration,
+      expectedVersion: budgetEdited[channelId] ? budgetVersion[channelId] : settings.data?.configurationVersion,
     }),
     mutationFn: async (configuration: Config = effectiveConfig) =>
       (
@@ -306,13 +307,12 @@ export function AiPostingPage({
           expectedConfigurationVersion: budgetEdited[channelId] ? budgetVersion[channelId] : settings.data?.configurationVersion,
         })
       ).data,
-    onSuccess: async (_result, _variables, snapshot) => {
+    onSuccess: async (result, _variables, snapshot) => {
       if (!snapshot) return;
+      if (typeof result?.configurationVersion === "number") setBudgetVersion((current) =>
+        current[snapshot.channelId] === snapshot.expectedVersion ? { ...current, [snapshot.channelId]: result.configurationVersion } : current);
       await client.invalidateQueries({ queryKey: telegramPostKeys.managedLists(snapshot.channelId) });
-      await client.invalidateQueries(
-        { queryKey: key(snapshot.channelId) },
-        { throwOnError: true },
-      );
+      await client.invalidateQueries({ queryKey: key(snapshot.channelId) }, { throwOnError: true });
       if (configs[snapshot.channelId] === snapshot.local)
         setBudgetEdited((edited) => ({ ...edited, [snapshot.channelId]: false }));
       setConfigs((current) => {
@@ -681,14 +681,13 @@ export function AiPostingPage({
                     channelId={channelId}
                     configuration={effectiveConfig}
                     onImported={async () => {
+                      setBudgetEdited((current) => ({ ...current, [channelId]: false }));
                       setConfigs((current) => {
                         const next = { ...current };
                         delete next[channelId];
                         return next;
                       });
-                      await client.invalidateQueries({
-                        queryKey: key(channelId),
-                      });
+                      await client.invalidateQueries({ queryKey: key(channelId) });
                     }}
                   />
                 </Card>

@@ -309,7 +309,7 @@ export class TelegramAiPostingService {
     if (!Object.keys(imported).some((key) => supportedFields.has(key)))
       throw new BadRequestException('AI_POSTING_IMPORT_NO_SUPPORTED_FIELDS');
     const existing = current.configuration as Record<string, unknown>;
-    const configuration = { ...existing, ...imported };
+    const configuration: Record<string, unknown> = { ...existing, ...imported, aiDailyBudget: existing.aiDailyBudget, aiDailyBudgetEnabled: existing.aiDailyBudgetEnabled };
     if (Array.isArray(imported.mediaPreferences)) {
       const previous = Array.isArray(existing.mediaPreferences) ? existing.mediaPreferences : [];
       configuration.mediaPreferences = imported.mediaPreferences.map((item) => {
