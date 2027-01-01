@@ -189,6 +189,7 @@ export async function syncPurchasedCrmTags(
   db: Prisma.TransactionClient,
   workspaceId: string,
   advertiserId: string,
+  deferAudience = false,
 ) {
   const placements = await db.telegramAdSalePlacement.findMany({
     where: {
@@ -314,7 +315,13 @@ export async function syncPurchasedCrmTags(
         select: { id: true, name: true, audienceKey: true, systemKey: true },
       })
     : null;
-  if (audienceSide(configuredTag)) {
+  if (audienceSide(configuredTag) && deferAudience) {
+    await db.telegramCrmAudiencePurchaseEvent.create({
+      data: { workspaceId, advertiserId, tagId: configuredTag!.id },
+    });
+    wakeAudienceRepairAfterCommit();
+    configuredTag = null;
+  } else if (audienceSide(configuredTag)) {
     // Sales may already hold a contact row lock: never wait for tag edits here.
     const [lock] = await db.$queryRaw<Array<{ locked: boolean }>>`
       SELECT pg_try_advisory_xact_lock(hashtextextended(${`crm-tag-settings:${workspaceId}`}, 0)) AS locked

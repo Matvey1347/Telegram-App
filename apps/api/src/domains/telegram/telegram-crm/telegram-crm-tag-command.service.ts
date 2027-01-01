@@ -224,7 +224,7 @@ export class TelegramCrmTagCommandService {
       }
       const previous = await tx.telegramCrmConversationTagAssignment.findMany({
         where: { workspaceId, conversationId },
-        select: { tagId: true, tag: { select: { name: true, audienceKey: true, systemKey: true } } },
+        select: { tagId: true, assignedByUserId: true, tag: { select: { name: true, audienceKey: true, systemKey: true } } },
       });
       const currentIds = new Set(previous.map(({ tagId }) => tagId));
       tags = exclusiveAudience(tags, currentIds);
@@ -255,10 +255,17 @@ export class TelegramCrmTagCommandService {
       }
       if (append.length) {
         await tx.telegramCrmConversationTagAssignment.createMany({
-          data: append.map((tagId) => ({ workspaceId, conversationId, tagId })),
+          data: append.map((tagId) => ({ workspaceId, conversationId, tagId, assignedByUserId: userId })),
           skipDuplicates: true,
         });
       }
+      const manuallySelectedExisting = previous
+        .filter(({ tagId, assignedByUserId }) => tagIds.includes(tagId) && assignedByUserId === null)
+        .map(({ tagId }) => tagId);
+      if (manuallySelectedExisting.length) await tx.telegramCrmConversationTagAssignment.updateMany({
+        where: { workspaceId, conversationId, tagId: { in: manuallySelectedExisting }, assignedByUserId: null },
+        data: { assignedByUserId: userId },
+      });
       const assigned = keep || previous.some(({ tagId }) => !desired.has(tagId) && !remove.includes(tagId))
         ? await tx.telegramAdvertiserTag.findMany({
             where: { workspaceId, id: { in: [...new Set([...current, ...tagIds])].filter((id) => !remove.includes(id)) }, systemKey: null },
@@ -321,6 +328,7 @@ export class TelegramCrmTagCommandService {
           where: { workspaceId: contact.workspaceId, advertiserId: contact.id },
           select: {
             tagId: true,
+            assignedByUserId: true,
             tag: { select: { name: true, audienceKey: true, systemKey: true } },
           },
         });
@@ -330,6 +338,13 @@ export class TelegramCrmTagCommandService {
         );
         const selectedIds = new Set(selected.map((tag) => tag.id));
         tagIds = tagIds.filter((id) => selectedIds.has(id));
+        const manuallySelectedExisting = previous
+          .filter(({ tagId, assignedByUserId }) => tagIds.includes(tagId) && assignedByUserId === null)
+          .map(({ tagId }) => tagId);
+        if (manuallySelectedExisting.length) await tx.telegramAdvertiserTagAssignment.updateMany({
+          where: { workspaceId: contact.workspaceId, advertiserId: contact.id, tagId: { in: manuallySelectedExisting }, assignedByUserId: null },
+          data: { assignedByUserId: userId },
+        });
         internal = selected.find(isInternalAudienceTag);
         external = selected.find((tag) => audienceSide(tag) === 'внеш');
         const opposite = previous

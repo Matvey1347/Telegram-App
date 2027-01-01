@@ -1,5 +1,15 @@
 # Runtime cost efficiency
 
+### CRM purchase audience delivery
+
+Each audience-configured purchase statistics update appends one independent event
+in the existing transaction. A worker checks the indexed event queue at startup,
+after purchase wakes, and every five minutes for crash recovery: at most 288 idle
+indexed reads per day per API instance. Each pass processes at most 50 events;
+a full batch schedules the next pass after 250 ms. Processing and deletion are atomic, and
+the worker does not call Telegram or the publication lane. Events are removed
+after processing, including when their contact or tag no longer exists.
+
 ### CRM audience tag conflict repair
 
 The migration queues workspaces that have both audience tag definitions. Each
@@ -8,9 +18,8 @@ the rollout; an empty queue causes no writes or polling after the startup reads.
 A claimed workspace processes at most 50 conflicts or deferred purchase tags
 per batch, with workspace-scoped reads and a renewable five-minute lease.
 Errors use a due timer with exponential backoff from 30 seconds to one hour;
-shutdown cancels the timer. A purchase tag that cannot take the audience lock
-is retained as one deduplicated retry row per contact and wakes the worker twice
-after the surrounding transaction; successful work deletes its queue rows.
+shutdown cancels the timer. The worker also drains legacy purchase retry rows
+left by earlier versions; successful work deletes its queue rows.
 Price comparison runs only for an existing conflict, with one channel pricing
 read per plausible outgoing offer and indexed nearest-post lookups when the
 message date has no view sample. The job never calls Telegram or the
@@ -22,8 +31,8 @@ for either 1 workspace/2 channels or 1 workspace/100 channels, and about 160 for
 price to classify: the pricing calculation uses at most 60 posts per channel
 from an indexed 50-day window; an additional indexed nearest-snapshot lookup
 may scan older posts if that window is empty.
-Contention creates at most one retry row per contact and two delayed in-process
-wakes; retries remove rows after success, with no recurring idle wake.
+Legacy contention creates at most one retry row per contact; retries remove rows
+after success, with no recurring idle wake for this repair worker.
 
 ### CRM runtime startup diagnostics
 

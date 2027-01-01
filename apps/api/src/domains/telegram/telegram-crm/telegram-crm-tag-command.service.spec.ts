@@ -73,6 +73,9 @@ describe('TelegramCrmTagCommandService', () => {
       tagIds: ['internal', 'external'],
     });
     expect(result.map(({ id }) => id)).toEqual(['external']);
+    expect(tx.telegramCrmConversationTagAssignment.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: [expect.objectContaining({ tagId: 'external', assignedByUserId: 'user' })] }),
+    );
   });
 
   it('replaces the external audience tag when adding internal to an unlinked conversation', async () => {
@@ -291,7 +294,7 @@ describe('TelegramCrmTagCommandService', () => {
     expect(assigned.map(({ id }) => id)).toEqual(['tag-a', 'tag-b']);
     expect(tx.telegramCrmConversationTagAssignment.deleteMany).not.toHaveBeenCalled();
     expect(tx.telegramCrmConversationTagAssignment.createMany).toHaveBeenCalledWith({
-      data: [{ workspaceId: 'workspace-1', conversationId: 'dialog', tagId: 'tag-b' }],
+      data: [{ workspaceId: 'workspace-1', conversationId: 'dialog', tagId: 'tag-b', assignedByUserId: 'user-1' }],
       skipDuplicates: true,
     });
   });

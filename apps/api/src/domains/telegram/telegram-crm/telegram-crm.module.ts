@@ -122,6 +122,7 @@ import { TelegramChannelAdPricingReadService } from '../telegram-channels/telegr
 import { TelegramCrmAudienceOfferService } from './telegram-crm-audience-offer.service';
 import { TelegramCrmAudienceRepairService } from './telegram-crm-audience-repair.service';
 import { TelegramCrmAudienceRepairJobService } from './telegram-crm-audience-repair-job.service';
+import { TelegramCrmAudiencePurchaseEventService } from './telegram-crm-audience-purchase-event.service';
 
 @Module({
   imports: [OperationsNotificationsModule, AiModule, WorkspaceJobsModule],
@@ -146,6 +147,7 @@ import { TelegramCrmAudienceRepairJobService } from './telegram-crm-audience-rep
     TelegramCrmAudienceOfferService,
     TelegramCrmAudienceRepairService,
     TelegramCrmAudienceRepairJobService,
+    TelegramCrmAudiencePurchaseEventService,
     TelegramCrmStreamAccessService,
     TelegramCrmManualSendIntentService,
     TelegramCrmChatAccess,

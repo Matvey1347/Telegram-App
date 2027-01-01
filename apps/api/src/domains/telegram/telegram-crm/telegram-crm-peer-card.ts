@@ -111,7 +111,6 @@ export async function ensureCrmPeerCard(
         workspaceId,
         telegramCrmPeerId: peer.id,
         contactId: contact.id,
-        userId: createdByUserId,
         transferStatus:
           !existingId ||
           (contact.manualSalesStatus === null &&
@@ -153,11 +152,10 @@ async function findFreeCard(
 
 async function moveChatOrganization(
   tx: Prisma.TransactionClient,
-  { workspaceId, telegramCrmPeerId, contactId, userId, transferStatus }: {
+  { workspaceId, telegramCrmPeerId, contactId, transferStatus }: {
     workspaceId: string;
     telegramCrmPeerId: string;
     contactId: string;
-    userId: string | null;
     transferStatus: boolean;
   },
 ) {
@@ -176,10 +174,10 @@ async function moveChatOrganization(
     select: {
       tagId: true,
       createdAt: true,
+      assignedByUserId: true,
       tag: { select: { name: true, audienceKey: true, systemKey: true } },
     },
     orderBy: { createdAt: 'desc' },
-    distinct: ['tagId'],
   });
   if (assignments.length) {
     const existing = await tx.telegramAdvertiserTagAssignment.findMany({
@@ -193,13 +191,26 @@ async function moveChatOrganization(
     const manualExisting = existing.find(
       (row) => row.assignedByUserId && audienceSide(row.tag),
     );
+    const manualDialog = assignments.find(
+      (row) => row.assignedByUserId && audienceSide(row.tag),
+    );
     let selectedSide =
       audienceSide(manualExisting?.tag) ??
+      audienceSide(manualDialog?.tag) ??
       existing.map(({ tag }) => audienceSide(tag)).find(Boolean) ??
       null;
+    if (!manualExisting && manualDialog) {
+      const stale = existing
+        .filter(({ tag }) => audienceSide(tag) && audienceSide(tag) !== selectedSide)
+        .map(({ tagId }) => tagId);
+      if (stale.length)
+        await tx.telegramAdvertiserTagAssignment.deleteMany({
+          where: { workspaceId, advertiserId: contactId, tagId: { in: stale } },
+        });
+    }
     // Before automated price classification exists, an external dialog tag is a manual choice.
     if (
-      !manualExisting &&
+      !manualExisting && !manualDialog &&
       selectedSide === 'внут' &&
       assignments.some(({ tag }) => audienceSide(tag) === 'внеш')
     ) {
@@ -220,14 +231,21 @@ async function moveChatOrganization(
       return true;
     });
     await tx.telegramAdvertiserTagAssignment.createMany({
-      data: transferable.map(({ tagId }) => ({
+      data: transferable.map(({ tagId, assignedByUserId }) => ({
         workspaceId,
         advertiserId: contactId,
         tagId,
-        assignedByUserId: userId,
+        assignedByUserId,
       })),
       skipDuplicates: true,
     });
+    for (const assignment of transferable) {
+      if (!assignment.assignedByUserId) continue;
+      await tx.telegramAdvertiserTagAssignment.updateMany({
+        where: { workspaceId, advertiserId: contactId, tagId: assignment.tagId, assignedByUserId: null },
+        data: { assignedByUserId: assignment.assignedByUserId },
+      });
+    }
     await tx.telegramCrmConversationTagAssignment.deleteMany({
       where: { workspaceId, conversation: conversations },
     });

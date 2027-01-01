@@ -993,6 +993,7 @@ model User {
   createdTelegramAdSalePayments             TelegramAdSalePayment[]               @relation("TelegramAdSalePaymentCreatedBy")
   createdTelegramAdvertisers                TelegramAdvertiser[]                  @relation("TelegramAdvertiserCreatedBy")
   assignedTelegramAdvertiserTags            TelegramAdvertiserTagAssignment[]
+  assignedTelegramCrmConversationTags       TelegramCrmConversationTagAssignment[]
   telegramAdvertiserActivities              TelegramAdvertiserActivity[]          @relation("TelegramAdvertiserActivityActorUser")
   createdTelegramAdvertiserTasks            TelegramAdvertiserTask[]              @relation("TelegramAdvertiserTaskCreatedBy")
   createdTelegramPlacementAdvertiserResults TelegramAdPlacementAdvertiserResult[] @relation("TelegramAdPlacementAdvertiserResultCreatedBy")
@@ -3230,10 +3231,12 @@ model TelegramCrmConversationTagAssignment {
   conversationId String
   tagId          String
   workspaceId    String
+  assignedByUserId String?
   createdAt      DateTime @default(now())
 
   conversation TelegramCrmConversation @relation(fields: [conversationId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "CrmConversationTag_conversation_workspace_fkey")
   tag TelegramAdvertiserTag @relation(fields: [tagId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "CrmConversationTag_tag_workspace_fkey")
+  assignedByUser User? @relation(fields: [assignedByUserId], references: [id], onDelete: SetNull)
 
   @@id([conversationId, tagId])
   @@index([workspaceId, tagId], map: "CrmConversationTag_workspace_tag_idx")
@@ -3377,6 +3380,18 @@ model TelegramCrmAudiencePurchaseRetry {
   advertiser   TelegramAdvertiser @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "TelegramCrmAudiencePurchaseRetry_advertiser_fkey")
 
   @@id([workspaceId, advertiserId])
+}
+
+/// Immutable post-commit purchase audience events; processed outside payment transactions.
+model TelegramCrmAudiencePurchaseEvent {
+  id           String   @id @default(uuid())
+  workspaceId  String
+  advertiserId String
+  tagId        String
+  createdAt    DateTime @default(now())
+  availableAt  DateTime @default(now())
+
+  @@index([availableAt, createdAt, id])
 }
 
 model TelegramAdCrmWorkspaceSettings {

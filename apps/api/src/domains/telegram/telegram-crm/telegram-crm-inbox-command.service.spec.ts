@@ -123,12 +123,13 @@ describe('TelegramCrmInboxCommandService', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 2 }),
       },
       telegramCrmConversationTagAssignment: {
-        findMany: jest.fn().mockResolvedValue([{ tagId: 'preferred' }]),
+        findMany: jest.fn().mockResolvedValue([{ tagId: 'preferred', assignedByUserId: 'user-1' }]),
         deleteMany: jest.fn(),
       },
         telegramAdvertiserTagAssignment: {
           findMany: jest.fn().mockResolvedValue([]),
           createMany: jest.fn(),
+          updateMany: jest.fn(),
         },
     };
     const prisma = {

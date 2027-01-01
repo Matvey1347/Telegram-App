@@ -267,7 +267,7 @@ export async function recalculateAdvertiserStats(
       repeatCustomerAt,
     },
   });
-  await syncPurchasedCrmTags(tx, workspaceId, advertiserId);
+  await syncPurchasedCrmTags(tx, workspaceId, advertiserId, true);
 }
 
 export async function resolveAdvertiserForSale(

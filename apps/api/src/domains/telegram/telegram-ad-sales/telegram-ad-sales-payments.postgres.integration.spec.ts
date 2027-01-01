@@ -21,6 +21,8 @@ import { payLeads } from './telegram-ad-sales-lead-payments';
 import { updatePlacement } from './telegram-ad-sales-placement-editing';
 import { updatePaymentNotes } from './telegram-ad-sale-payment-write';
 import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
+import { lockCrmTagSettings } from '../telegram-crm/telegram-crm-system-tags.service';
+import { TelegramCrmAudiencePurchaseEventService } from '../telegram-crm/telegram-crm-audience-purchase-event.service';
 
 const connectionString = resolveAdSalesTestDatabaseUrl(process.env);
 const integration = connectionString ? describe : describe.skip;
@@ -205,6 +207,54 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
       throw error;
     }
   }
+
+  it('commits a payment while preserving an audience tag chosen after its snapshot', async () => {
+    const f = await fixture();
+    const { workspaceId, sale, user } = f;
+    let release!: () => void;
+    let ready!: () => void;
+    const paymentReady = new Promise<void>((resolve) => { ready = resolve; });
+    const manualDone = new Promise<void>((resolve) => { release = resolve; });
+    let payment: Promise<unknown> | undefined;
+    try {
+      const advertiser = await db.telegramAdvertiser.create({ data: { workspaceId, displayName: f.marker } });
+      await db.telegramAdSale.update({ where: { id: sale.id }, data: { advertiserId: advertiser.id } });
+      const internal = await db.telegramAdvertiserTag.create({ data: { workspaceId, name: 'внут', audienceKey: 'внут' } });
+      const external = await db.telegramAdvertiserTag.create({ data: { workspaceId, name: 'внеш', audienceKey: 'внеш' } });
+      await db.telegramAdCrmWorkspaceSettings.create({ data: { workspaceId, purchaseTagId: internal.id } });
+      const ops = {
+        ...f.operationSet(db),
+        recalculateAdvertiserStats: async (scope: string, id: string, tx: Prisma.TransactionClient) => {
+          ready();
+          await manualDone;
+          await recalculateAdvertiserStats({ prisma: db as PrismaService }, scope, id, tx);
+        },
+      };
+      payment = createPayment(ops, user.id, sale.id, {
+        accountId: f.account.id, amount: 100, currency: 'PLN', paidAt: f.paidAt.toISOString(),
+        allocations: [{ placementId: f.placement.id, amount: 100 }], idempotencyKey: f.marker,
+      });
+      await paymentReady;
+      await second.$transaction(async (tx) => {
+        await lockCrmTagSettings(tx, workspaceId);
+        await tx.telegramAdvertiserTagAssignment.create({
+          data: { workspaceId, advertiserId: advertiser.id, tagId: external.id, assignedByUserId: user.id },
+        });
+      });
+      release();
+      await payment;
+      await new TelegramCrmAudiencePurchaseEventService(db as PrismaService).drain();
+      expect(await db.telegramAdSalePayment.count({ where: { workspaceId } })).toBe(1);
+      expect(await db.telegramAdvertiserTagAssignment.findMany({
+        where: { workspaceId, advertiserId: advertiser.id, tagId: { in: [internal.id, external.id] } }, select: { tagId: true },
+      })).toEqual([{ tagId: external.id }]);
+    } finally {
+      release?.();
+      if (payment) await payment.catch(() => undefined);
+      await db.telegramCrmAudiencePurchaseEvent.deleteMany({ where: { workspaceId } });
+      await f.cleanup();
+    }
+  }, 30_000);
 
   it('rolls back failed stats and repairs stale revenue on payment replay', async () => {
     const f = await fixture();
