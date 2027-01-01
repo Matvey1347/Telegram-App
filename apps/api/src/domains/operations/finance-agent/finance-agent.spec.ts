@@ -49,6 +49,34 @@ describe('financeReport', () => {
     ]);
   });
 
+  it('flags expenses and ad spend that appear after a zero period', () => {
+    const before = { ...period, expenses: 0, adSpend: 0, profit: 1000 };
+    const now = { ...period, expenses: 600, adSpend: 100, profit: 1000 };
+    expect(risks(snapshot({ current: now, previous: before }))).toEqual([
+      'Появились расходы: 600 USD, раньше их не было',
+      'Появилась трата на рекламу: 100 USD, а доход от рекламы не вырос',
+    ]);
+  });
+
+  it('does not call unknown ad spend a new one', () => {
+    const previous = { ...period, adSpend: null };
+    expect(risks(snapshot({ previous }))).toEqual([]);
+  });
+
+  it('reports money that is not paid back even without operations', () => {
+    const empty = { income: 0, expenses: 0, profit: 0, adRevenue: 0, adSpend: 0 };
+    const data = snapshot({
+      current: empty,
+      previous: empty,
+      remaining: 2000,
+      paybackMonths: null,
+    });
+    expect(financeReport(data).quiet).toBeFalsy();
+    expect(risks(data)).toEqual([
+      'При нынешней прибыли вложения не окупаются',
+    ]);
+  });
+
   it('stays quiet without any money movement', () => {
     const empty = { income: 0, expenses: 0, profit: 0, adRevenue: 0, adSpend: null };
     expect(financeReport(snapshot({ current: empty, previous: empty })).quiet).toBe(true);

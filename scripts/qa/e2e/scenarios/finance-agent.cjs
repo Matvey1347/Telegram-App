@@ -10,8 +10,8 @@ module.exports = {
       workspaceId, accountId: account.id, type, amount, currency: 'USD', amountInPrimaryCurrency: amount, exchangeRateToPrimary: 1,
       category: 'services', date: new Date(addDays(today, -daysAgo) + 'T12:00:00Z'),
     });
-    // 28 days before: 1000 in, 100 out. The last 28 days: 500 in, 900 out.
-    await db.transaction.createMany({ data: [row('income', 1000, 40), row('expense', 100, 40), row('income', 500, 5), row('expense', 900, 5)] });
+    // 28 days before: 1000 in, nothing out. The last 28 days: 500 in, 900 out.
+    await db.transaction.createMany({ data: [row('income', 1000, 40), row('income', 500, 5), row('expense', 900, 5)] });
     // Far in the future: the scheduler of the stack must not start anything by itself.
     await db.agentState.create({ data: { workspaceId, agentKey: 'finance', enabled: true, nextRunAt: new Date(Date.now() + 6048e5) } });
     try {
@@ -25,10 +25,10 @@ module.exports = {
         (run) => run?.status === 'SUCCEEDED', 'the finance report');
       assert.equal(Number(done.cost), 0, 'the finance agent spent model money');
       const { report } = done;
-      assert.match(report.summary, /Прибыль за 28 дней: -400 USD \(было 900\)/);
+      assert.match(report.summary, /Прибыль за 28 дней: -400 USD \(было 1\s000\)/);
       const risks = report.sections.find(({ title }) => title === 'Риски').items;
-      assert.ok(risks.includes('Доход упал на 50%') && risks.includes('Расходы выросли на 800%'), risks.join('; '));
-      assert.equal(await db.transaction.count({ where: { workspaceId } }), 4, 'the agent wrote money');
+      assert.ok(risks.includes('Доход упал на 50%') && risks.includes('Появились расходы: 900 USD, раньше их не было'), risks.join('; '));
+      assert.equal(await db.transaction.count({ where: { workspaceId } }), 3, 'the agent wrote money');
       await page.reload();
       await card.getByText(/Прибыль за 28 дней/).first().waitFor();
     } finally {

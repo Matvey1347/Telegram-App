@@ -32,6 +32,10 @@ function financeRisks(data: FinanceSnapshot) {
   const expenses = change(current.expenses, previous.expenses);
   const profit = change(current.profit, previous.profit);
   const adSpend = change(current.adSpend ?? 0, previous.adSpend ?? 0);
+  // A share of zero means nothing; null spend is unknown, not zero.
+  const newExpenses = previous.expenses === 0 && current.expenses > 0;
+  const newAdSpend = previous.adSpend === 0 && (current.adSpend ?? 0) > 0;
+  const noNewRevenue = current.adRevenue <= previous.adRevenue;
   return [
     current.profit < 0 &&
       `Убыток за 28 дней: расходы больше дохода на ${reportNumber(-current.profit)} ${currency}`,
@@ -40,8 +44,13 @@ function financeRisks(data: FinanceSnapshot) {
       `Прибыль упала на ${percent(profit)}`,
     income <= -NOTABLE && `Доход упал на ${percent(income)}`,
     expenses >= NOTABLE && `Расходы выросли на ${percent(expenses)}`,
+    newExpenses &&
+      `Появились расходы: ${reportNumber(current.expenses)} ${currency}, раньше их не было`,
+    newAdSpend &&
+      noNewRevenue &&
+      `Появилась трата на рекламу: ${reportNumber(current.adSpend ?? 0)} ${currency}, а доход от рекламы не вырос`,
     adSpend >= NOTABLE &&
-      current.adRevenue <= previous.adRevenue &&
+      noNewRevenue &&
       `Трата на рекламу выросла на ${percent(adSpend)}, а доход от рекламы не вырос`,
     balance < current.expenses && 'На счетах меньше, чем расходы за 28 дней',
     data.remaining > 0 &&
@@ -77,7 +86,9 @@ export function financeReport(data: FinanceSnapshot): AgentRunResult {
   const moved = [current, previous].some(
     ({ income, expenses }) => income || expenses,
   );
-  if (!moved)
+  const risks = financeRisks(data);
+  // Money not paid back is a risk even when nothing moved.
+  if (!moved && !risks.length)
     return {
       title: TITLE,
       quiet: true,
@@ -85,7 +96,6 @@ export function financeReport(data: FinanceSnapshot): AgentRunResult {
     };
   const money = (label: string, pick: (period: FinancePeriod) => number) =>
     compared(`${label}, ${currency}`, pick(current), pick(previous));
-  const risks = financeRisks(data);
   // The lead agent reads only the summary, so the conclusion has to fit in it.
   const summary = [
     `Прибыль за 28 дней: ${reportNumber(current.profit)} ${currency} (было ${reportNumber(previous.profit)}).`,
