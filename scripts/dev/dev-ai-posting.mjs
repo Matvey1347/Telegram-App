@@ -30,7 +30,8 @@ import {
   syncSkipReason,
 } from "./dev-ai-posting-sync.mjs";
 import { assertPortAvailable } from "./dev-port-availability.mjs";
-import { registerDevLauncher, stopRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
+import { registerDevLauncher, stopOrphanedDevChildren, stopRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
+import { stopPreviewServiceOf } from "./dev-ai-posting-preview-service.mjs";
 import { terminateDevChildren } from "./dev-process-termination.mjs";
 import { waitForHttpReady } from "./dev-service-readiness.mjs";
 
@@ -41,6 +42,7 @@ const children = new Set();
 let stopping = false;
 let apiChild;
 let syncing = false;
+let recordChild = () => undefined;
 
 function runStep(label, args, env) {
   const result = spawnSync("pnpm", args, { cwd: process.cwd(), env, encoding: "utf8", timeout: 10 * 60_000 });
@@ -74,6 +76,7 @@ function start(name, args, env) {
     detached: process.platform !== "win32",
   });
   children.add(child);
+  recordChild(child.pid);
   child.once("exit", (code, signal) => {
     children.delete(child);
     if (stopping || child.expected) return;
@@ -87,6 +90,7 @@ async function main() {
   process.chdir(fileURLToPath(new URL("../../", import.meta.url)));
   const ports = resolveAiPostingPorts();
   if (process.argv.includes("--stop")) {
+    await stopPreviewServiceOf(process.cwd());
     await stopRegisteredDevLaunchers([ports.api, ports.web]);
     return;
   }
@@ -97,6 +101,8 @@ async function main() {
   const databaseName = process.env.NEXELOQ_LOCAL_DATABASE_NAME || DEFAULT_AI_POSTING_DATABASE;
   const databaseUrl = isolatedDatabaseUrl(sourceDatabaseUrl, databaseName);
   const dbUser = decodeURIComponent(new URL(databaseUrl).username) || "postgres";
+  // A launcher that was killed outright leaves its API and web on the ports.
+  await stopOrphanedDevChildren();
   await Promise.all([
     assertPortAvailable(ports.api, "Nexeloq AI-posting API"),
     assertPortAvailable(ports.web, "Nexeloq AI-posting Web"),
@@ -133,9 +139,12 @@ async function main() {
   runStep("prisma generate", ["--filter", "api", "exec", "prisma", "generate"], base);
 
   for (const signal of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? [] : ["SIGHUP"])]) {
-    process.on(signal, () => void stop());
+    process.on(signal, () => {
+      if (!stopping) console.error(`[ai-posting] ${new Date().toISOString()} launcher ${process.pid} got ${signal}; stopping.`);
+      void stop();
+    });
   }
-  registerDevLauncher([ports.api, ports.web], process.cwd(), { database: databaseName });
+  recordChild = registerDevLauncher([ports.api, ports.web], process.cwd(), { database: databaseName });
   const apiUrl = `http://127.0.0.1:${ports.api}/api`;
   const startApi = async () => {
     const status = process.env.NEXELOQ_LOCAL_PREVIEW === "1" ? { API_DEV_STATUS_FILE: apiBuildStatusFile() } : {};

@@ -21,6 +21,7 @@ import {
   worktreeExists,
   writeState,
 } from "./dev-ai-posting-preview-git.mjs";
+import { isPreviewServiceLoaded, previewServicePlist, startPreviewService, stopPreviewService, usesPreviewService } from "./dev-ai-posting-preview-service.mjs";
 import { assertPreviewWorktree, conflictLines, previewWebCache, removeWebCache, settle as settleSteps } from "./dev-ai-posting-preview-steps.mjs";
 import { apiBuildProblem, readApiBuild, readLastApiBuild, rejectOnApiFailure, requestApiRestart, waitForApiBuild } from "./dev-api-build-status.mjs";
 import { stopRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
@@ -96,6 +97,42 @@ function mainCheckoutEnvFile() {
   return existsSync(candidate) ? candidate : "";
 }
 
+function assertPortFree() {
+  const left = runningStackRoot();
+  if (left) throw new Error(`Порт ${ports.web} всё ещё занят (${left}), стек превью не запущен. Останови этот процесс и повтори --start`);
+}
+
+/** Stops the stand for good: unloads its service and ends a launcher started without one. */
+async function stopStack(worktree) {
+  if (usesPreviewService(HOME)) await stopPreviewService();
+  await stopRegisteredDevLaunchers([ports.api, ports.web], worktree);
+}
+
+/** The owner's stand runs as a launchd service, so it outlives the agent that starts it; any other home gets a detached process. */
+async function launchStack(worktree) {
+  const env = {
+    ...process.env,
+    NEXELOQ_LOCAL_PREVIEW: "1",
+    NEXELOQ_LOCAL_STATE_DIR: HOME,
+    NEXELOQ_LOCAL_PREVIEW_HOME: HOME,
+    NEXELOQ_LOCAL_SYNC_HOURS: String(scheduledSyncHours()),
+    ...(mainCheckoutEnvFile() ? { NEXELOQ_LOCAL_ENV_FILE: mainCheckoutEnvFile() } : {}),
+  };
+  if (usesPreviewService(HOME)) {
+    // A launcher outside the service would hold the ports the service needs.
+    if (!isPreviewServiceLoaded()) {
+      await stopRegisteredDevLaunchers([ports.api, ports.web], worktree);
+      assertPortFree();
+    }
+    await startPreviewService(previewServicePlist({ home: HOME, worktree: WORKTREE, env }));
+    return;
+  }
+  await stopRegisteredDevLaunchers([ports.api, ports.web], worktree);
+  assertPortFree();
+  const log = openSync(join(HOME, "stack.log"), "a");
+  spawn(process.execPath, ["scripts/dev/dev-ai-posting.mjs"], { cwd: WORKTREE, detached: true, stdio: ["ignore", log, log], env }).unref();
+}
+
 /**
  * Starts (or restarts) the hot-reload stack from the preview worktree. Only
  * launchers registered for this very worktree are stopped. Another checkout is
@@ -111,25 +148,8 @@ async function startStack({ takeover = false } = {}) {
     say(`--start: останавливаю лаунчер AI-постинга другой копии (${root}); незакоммиченное там не трогаю`);
     await stopRegisteredDevLaunchers([ports.api, ports.web], realpathSync(root));
   }
-  await stopRegisteredDevLaunchers([ports.api, ports.web], worktree);
-  const left = runningStackRoot();
-  if (left) throw new Error(`Порт ${ports.web} всё ещё занят (${left}), стек превью не запущен. Останови этот процесс и повтори --start`);
   const since = Date.now();
-  const log = openSync(join(HOME, "stack.log"), "a");
-  const child = spawn(process.execPath, ["scripts/dev/dev-ai-posting.mjs"], {
-    cwd: WORKTREE,
-    detached: true,
-    stdio: ["ignore", log, log],
-    env: {
-      ...process.env,
-      NEXELOQ_LOCAL_PREVIEW: "1",
-      NEXELOQ_LOCAL_STATE_DIR: HOME,
-      NEXELOQ_LOCAL_PREVIEW_HOME: HOME,
-      NEXELOQ_LOCAL_SYNC_HOURS: String(scheduledSyncHours()),
-      ...(mainCheckoutEnvFile() ? { NEXELOQ_LOCAL_ENV_FILE: mainCheckoutEnvFile() } : {}),
-    },
-  });
-  child.unref();
+  await launchStack(worktree);
   say(`стек запускается из превью (лог ${join(HOME, "stack.log")})`);
   // The launcher starts the web only after the API answers, so a failed API build ends the wait.
   const waiting = new AbortController();
@@ -145,7 +165,7 @@ async function startStack({ takeover = false } = {}) {
 async function cleanWeb() {
   previewWebCache(HOME);
   assertPortNotForeign("ничего не тронуто");
-  await stopRegisteredDevLaunchers([ports.api, ports.web], assertPreviewWorktree(HOME));
+  await stopStack(assertPreviewWorktree(HOME));
   say((await removeWebCache(HOME, { inUse: webCacheInUse })) ? "удалён apps/web/.next превью" : "apps/web/.next превью уже нет");
   await startStack();
 }
