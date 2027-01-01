@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { renderAdSaleInviteLink } from "../../ad-sale-invite-template";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
+import { createAppQueryClient } from "@/providers/query-provider";
 import { CreativePost } from "./creative-post";
 
 const api = vi.hoisted(() => ({ list: vi.fn(), links: vi.fn(), catalog: vi.fn(), types: vi.fn(), channel: vi.fn(), setType: vi.fn() }));
@@ -31,10 +32,10 @@ beforeEach(() => {
     { id: "link-2", url: "t.me/+second", channelName: "Second" }]);
 });
 
-function Picker({ mixed = false }: { mixed?: boolean }) {
+function Picker({ mixed = false, app }: { mixed?: boolean; app?: QueryClient }) {
   const [draft, setDraft] = useState<PlacementManagedPostDraft | null>(null);
   const [linkId, setLinkId] = useState("link-1");
-  const [queries] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  const [queries] = useState(() => app ?? new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   return <QueryClientProvider client={queries}>
     <button type="button" onClick={() => setLinkId("link-2")}>Other link</button>
     <output data-testid="post">{`${draft?.promoId ?? ""}|${draft?.text ?? ""}`}</output>
@@ -241,5 +242,36 @@ describe("the type of the client's channel", () => {
     expect(titles().slice(-3)).toEqual(["Dima only", "Food", "Sport"]);
     expect(row("Food")).not.toHaveTextContent("used");
     expect(screen.queryByRole("button", { name: /Type of the client's channel/ })).toBeNull();
+  });
+
+  // The application's own client: it shows the previous key's data and keeps an answer for minutes.
+  it.each([["has not answered", "other"], ["is not known", null]])("forgets the previous channel at once when the next one %s", async (_, channelId) => {
+    api.links.mockResolvedValue([{ id: "link-1", url: "t.me/+client", channelName: "Client", channelId: "sales" },
+      { id: "link-2", url: "t.me/+second", channelName: "Second", channelId }]);
+    api.channel.mockImplementation((_client: string, id: string) => id === "sales"
+      ? Promise.resolve(answer({ promoType: "Спорт", used: [{ promoId: "sport", lastUsedAt: "2024-12-20T12:00:00.000Z", plannedAt: null }] })) : new Promise(() => undefined));
+    renderWithI18n(<Picker app={createAppQueryClient()} />);
+    await screen.findByText("Only creatives of this type are shown.");
+    fireEvent.click(screen.getByRole("button", { name: "Other link" }));
+    await waitFor(() => expect(screen.queryByText("Only creatives of this type are shown.")).toBeNull());
+    const field = screen.getByRole("button", { name: /Saved creative/ });
+    if (channelId) return expect(field).toBeDisabled();
+    await waitFor(() => expect(field).toBeEnabled());
+    expect(screen.getByRole("group", { name: "Types of creatives" })).toBeInTheDocument();
+    fireEvent.click(field);
+    expect(options().slice(-3)).toEqual(["Dima only", "Food", "Sport"]);
+  });
+
+  it("reads the marks again for the next sale", async () => {
+    const app = createAppQueryClient();
+    api.channel.mockResolvedValue(answer());
+    const { unmount } = renderWithI18n(<Picker app={app} />);
+    await list();
+    expect(row("Food")).toHaveTextContent("not used yet");
+    unmount();
+    api.channel.mockResolvedValue(answer({ used: [{ promoId: "food", lastUsedAt: null, plannedAt: "2024-12-25T12:00:00.000Z" }] }));
+    renderWithI18n(<Picker app={app} />);
+    await open();
+    await waitFor(() => expect(row("Food")).toHaveTextContent("planned for 25 Dec 2024"));
   });
 });

@@ -16,6 +16,9 @@ export function useChannelCreatives(advertiserId: string, channelId?: string | n
     queryFn: () => telegramAdSalesApi.getAdvertiserChannelCreatives(advertiserId, channelId!),
     enabled: Boolean(advertiserId && channelId),
     retry: false,
+    // A sale or a renamed type changes the answer from elsewhere, and another channel's answer is never this one's.
+    staleTime: 0,
+    placeholderData: undefined,
   });
 }
 
