@@ -92,7 +92,7 @@ async function run(sales: Sale[]) {
   const findMany = jest.fn().mockResolvedValue(sales);
   const tx = { telegramAdSale: { findMany }, telegramAdvertiser: { update } };
   await recalculateAdvertiserStats(
-    { prisma: tx } as never,
+    { prisma: {} } as never,
     'w',
     'a',
     tx as never,
@@ -101,6 +101,24 @@ async function run(sales: Sale[]) {
 }
 
 describe('recalculateAdvertiserStats', () => {
+  it('uses a transaction when called with the root client', async () => {
+    const tx = {
+      telegramAdSale: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramAdvertiser: { update: jest.fn() },
+    };
+    const prisma = {
+      $transaction: jest.fn((work: (value: typeof tx) => unknown) =>
+        Promise.resolve(work(tx)),
+      ),
+    };
+    await recalculateAdvertiserStats(
+      { prisma } as never,
+      'w',
+      'a',
+      prisma as never,
+    );
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
   it.each([5, 12, 1000])(
     'matches the reference result on %i mixed-status sales',
     async (n) => {

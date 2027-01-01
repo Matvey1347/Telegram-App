@@ -10,7 +10,11 @@ import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 
 type Target = { contactId: string } | { conversationId: string };
 type Db = PrismaService | Prisma.TransactionClient;
-const select = { tagId: true, createdAt: true, tag: { select: { name: true, audienceKey: true, systemKey: true } } } as const;
+const select = {
+  tagId: true,
+  createdAt: true,
+  tag: { select: { name: true, audienceKey: true, systemKey: true } },
+} as const;
 
 @Injectable()
 export class TelegramCrmAudienceRepairService {
@@ -23,13 +27,31 @@ export class TelegramCrmAudienceRepairService {
 
   private assignments(db: Db, workspaceId: string, target: Target) {
     return 'contactId' in target
-      ? db.telegramAdvertiserTagAssignment.findMany({ where: { workspaceId, advertiserId: target.contactId, tag: AUDIENCE_TAG_WHERE }, select })
-      : db.telegramCrmConversationTagAssignment.findMany({ where: { workspaceId, conversationId: target.conversationId, tag: AUDIENCE_TAG_WHERE }, select });
+      ? db.telegramAdvertiserTagAssignment.findMany({
+          where: {
+            workspaceId,
+            advertiserId: target.contactId,
+            tag: AUDIENCE_TAG_WHERE,
+          },
+          select,
+        })
+      : db.telegramCrmConversationTagAssignment.findMany({
+          where: {
+            workspaceId,
+            conversationId: target.conversationId,
+            tag: AUDIENCE_TAG_WHERE,
+          },
+          select,
+        });
   }
 
-  async repair(workspaceId: string, target: Target): Promise<boolean> {
+  async repair(
+    workspaceId: string,
+    target: Target,
+    renew?: () => Promise<void>,
+  ): Promise<boolean> {
     const original = await this.assignments(this.prisma, workspaceId, target);
-    const side = (row: typeof original[number]) => audienceSide(row.tag);
+    const side = (row: (typeof original)[number]) => audienceSide(row.tag);
     const internal = original.filter((row) => side(row) === 'внут');
     const external = original.filter((row) => side(row) === 'внеш');
     if (!internal.length || !external.length) return false;
@@ -38,47 +60,128 @@ export class TelegramCrmAudienceRepairService {
     let cursor: string | undefined;
     for (;;) {
       const messages = await this.prisma.telegramCrmMessage.findMany({
-        where: { workspaceId, direction: 'OUTBOUND', deletedAt: null, hiddenByHistoryDeletion: false, text: { not: null },
-          ...('contactId' in target ? { conversation: { workspaceId, contactId: target.contactId } } : { conversationId: target.conversationId }) },
-        select: { id: true, text: true, sentAt: true }, orderBy: [{ sentAt: 'desc' }, { id: 'desc' }],
-        take: 100, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        where: {
+          workspaceId,
+          direction: 'OUTBOUND',
+          deletedAt: null,
+          hiddenByHistoryDeletion: false,
+          text: { not: null },
+          ...('contactId' in target
+            ? { conversation: { workspaceId, contactId: target.contactId } }
+            : { conversationId: target.conversationId }),
+        },
+        select: { id: true, text: true, sentAt: true },
+        orderBy: [{ sentAt: 'desc' }, { id: 'desc' }],
+        take: 100,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
       for (const message of messages) {
-        if (!message.text || !/(?:реклам|advertis|размещен|розміщ|канал)/iu.test(message.text) || !/\d/u.test(message.text)) continue;
-        const result = await this.offers.classify(workspaceId, message.text, message.sentAt);
-        if (result) { priceSide = result.side; priceMessage = { id: message.id, text: message.text, sentAt: message.sentAt }; break; }
+        await renew?.();
+        if (
+          !message.text ||
+          !/(?:реклам|advertis|размещен|розміщ|канал)/iu.test(message.text) ||
+          !/\d/u.test(message.text)
+        )
+          continue;
+        const result = await this.offers.classify(
+          workspaceId,
+          message.text,
+          message.sentAt,
+        );
+        if (result) {
+          priceSide = result.side;
+          priceMessage = {
+            id: message.id,
+            text: message.text,
+            sentAt: message.sentAt,
+          };
+          break;
+        }
       }
       if (priceSide || messages.length < 100) break;
       cursor = messages[messages.length - 1].id;
     }
-    const latest = (rows: typeof original) => new Date(Math.max(...rows.map((row) => row.createdAt.getTime())));
-    const winner = resolveConflictingAudience(priceSide, latest(internal), latest(external));
+    const latest = (rows: typeof original) =>
+      new Date(Math.max(...rows.map((row) => row.createdAt.getTime())));
+    const winner = resolveConflictingAudience(
+      priceSide,
+      latest(internal),
+      latest(external),
+    );
     if (!winner) return false;
-    const losers = (winner === 'внут' ? external : internal).map((row) => row.tagId);
+    const losers = (winner === 'внут' ? external : internal).map(
+      (row) => row.tagId,
+    );
     const changed = await this.prisma.$transaction(async (tx) => {
       await lockCrmTagSettings(tx, workspaceId);
       const current = await this.assignments(tx, workspaceId, target);
-      const signature = (rows: typeof original) => rows.map((row) => `${row.tagId}:${row.createdAt.toISOString()}:${side(row)}`).sort().join('|');
+      const signature = (rows: typeof original) =>
+        rows
+          .map(
+            (row) => `${row.tagId}:${row.createdAt.toISOString()}:${side(row)}`,
+          )
+          .sort()
+          .join('|');
       if (signature(original) !== signature(current)) return false;
       if (priceMessage) {
         const stillCurrent = await tx.telegramCrmMessage.findFirst({
-          where: { id: priceMessage.id, workspaceId, direction: 'OUTBOUND', text: priceMessage.text, sentAt: priceMessage.sentAt, deletedAt: null, hiddenByHistoryDeletion: false }, select: { id: true },
+          where: {
+            id: priceMessage.id,
+            workspaceId,
+            direction: 'OUTBOUND',
+            text: priceMessage.text,
+            sentAt: priceMessage.sentAt,
+            deletedAt: null,
+            hiddenByHistoryDeletion: false,
+          },
+          select: { id: true },
         });
         if (!stillCurrent) return false;
       }
-      const removed = 'contactId' in target
-        ? await tx.telegramAdvertiserTagAssignment.deleteMany({ where: { workspaceId, advertiserId: target.contactId, tagId: { in: losers } } })
-        : await tx.telegramCrmConversationTagAssignment.deleteMany({ where: { workspaceId, conversationId: target.conversationId, tagId: { in: losers } } });
+      const removed =
+        'contactId' in target
+          ? await tx.telegramAdvertiserTagAssignment.deleteMany({
+              where: {
+                workspaceId,
+                advertiserId: target.contactId,
+                tagId: { in: losers },
+              },
+            })
+          : await tx.telegramCrmConversationTagAssignment.deleteMany({
+              where: {
+                workspaceId,
+                conversationId: target.conversationId,
+                tagId: { in: losers },
+              },
+            });
       return removed.count > 0;
     });
     if (changed) {
       this.cache?.clearWorkspacePath(workspaceId, '/telegram-crm/contacts');
       if (this.events?.observed) {
         if ('contactId' in target) {
-          const contact = await this.prisma.telegramAdvertiser.findFirst({ where: { workspaceId, id: target.contactId }, select: { ownerMemberId: true } });
-          if (contact) this.events.emit({ type: 'contact.updated', workspaceId, contactId: target.contactId, ownerMemberId: contact.ownerMemberId, occurredAt: new Date().toISOString(), tagsChanged: true });
+          const contact = await this.prisma.telegramAdvertiser.findFirst({
+            where: { workspaceId, id: target.contactId },
+            select: { ownerMemberId: true },
+          });
+          if (contact)
+            this.events.emit({
+              type: 'contact.updated',
+              workspaceId,
+              contactId: target.contactId,
+              ownerMemberId: contact.ownerMemberId,
+              occurredAt: new Date().toISOString(),
+              tagsChanged: true,
+            });
         } else {
-          this.events.emit({ type: 'conversation.metadataChanged', workspaceId, conversationId: target.conversationId, ownerMemberId: null, occurredAt: new Date().toISOString(), tagsChanged: true });
+          this.events.emit({
+            type: 'conversation.metadataChanged',
+            workspaceId,
+            conversationId: target.conversationId,
+            ownerMemberId: null,
+            occurredAt: new Date().toISOString(),
+            tagsChanged: true,
+          });
         }
       }
     }

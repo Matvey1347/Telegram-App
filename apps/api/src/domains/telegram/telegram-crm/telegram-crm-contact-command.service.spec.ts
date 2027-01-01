@@ -33,7 +33,11 @@ describe('TelegramCrmContactCommandService', () => {
       telegramCrmPeer: { findMany: jest.fn().mockResolvedValue([]) },
       telegramAdvertiser: { update: jest.fn().mockResolvedValue({ ...contactRow, manualSalesStatus: 'LEADS' }) },
       telegramAdvertiserTag: { findFirst: jest.fn().mockResolvedValue({ id: 'internal-tag' }) },
-      telegramAdvertiserTagAssignment: { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      telegramAdvertiserTagAssignment: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
     };
     const prisma = { ...tx, telegramAdvertiser: { ...tx.telegramAdvertiser, findFirst: jest.fn().mockResolvedValue(contactRow) }, $transaction: jest.fn((work) => work(tx)) };
     const authorization = { require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }), context: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1', memberId: 'member-1' }), can: jest.fn().mockResolvedValue(true), requireOwnOrAny: jest.fn().mockResolvedValue(undefined) };

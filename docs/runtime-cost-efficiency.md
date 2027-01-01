@@ -1,5 +1,30 @@
 # Runtime cost efficiency
 
+### CRM audience tag conflict repair
+
+The migration queues workspaces that have both audience tag definitions. Each
+queued workspace is checked immediately and once more after 15 minutes to cover
+the rollout; an empty queue causes no writes or polling after the startup reads.
+A claimed workspace processes at most 50 conflicts or deferred purchase tags
+per batch, with workspace-scoped reads and a renewable five-minute lease.
+Errors use a due timer with exponential backoff from 30 seconds to one hour;
+shutdown cancels the timer. A purchase tag that cannot take the audience lock
+is retained as one deduplicated retry row per contact and wakes the worker twice
+after the surrounding transaction; successful work deletes its queue rows.
+Price comparison runs only for an existing conflict, with one channel pricing
+read per plausible outgoing offer and indexed nearest-post lookups when the
+message date has no view sample. The job never calls Telegram or the
+publication lane. Current CPM is an approximation when historical CPM is absent.
+With no conflicts or deferred purchases, two passes cost approximately 16 DB
+operations per queued workspace, plus queue-empty reads: about 16 operations
+for either 1 workspace/2 channels or 1 workspace/100 channels, and about 160 for
+10 workspaces/1,000 channels. Channel count affects work only when there is a
+price to classify: the pricing calculation uses at most 60 posts per channel
+from an indexed 50-day window; an additional indexed nearest-snapshot lookup
+may scan older posts if that window is empty.
+Contention creates at most one retry row per contact and two delayed in-process
+wakes; retries remove rows after success, with no recurring idle wake.
+
 ### CRM runtime startup diagnostics
 
 Each API startup performs one existing bounded (101-account) CRM eligibility read, including on compatibility hosts where the runtime is disabled, and emits one warning with only booleans and the account count. A disabled runtime opens no Telegram connection and takes no lease. Initial-sync request-scoped providers are resolved only when a truncated difference needs reimport; imports share the existing in-flight map across request contexts. With no CRM accounts the startup adds no lease write.

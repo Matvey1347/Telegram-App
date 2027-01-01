@@ -8,6 +8,7 @@ import { CRM_AUDIENCE_TAG_NAMES, type CrmTagSummary } from '@telegram-system/sha
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AUDIENCE_TAG_WHERE, audienceSide } from './telegram-crm-audience-tag';
+import { wakeAudienceRepairAfterCommit } from './telegram-crm-audience-repair-wake';
 import type {
   TelegramCrmMtprotoDialogFolder,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
@@ -136,7 +137,9 @@ export class TelegramCrmSystemTagsService {
   ) {
     return db
       ? syncPurchasedCrmTags(db, workspaceId, advertiserId)
-      : this.prisma.$transaction((tx) => syncPurchasedCrmTags(tx, workspaceId, advertiserId));
+      : this.prisma.$transaction((tx) =>
+          syncPurchasedCrmTags(tx, workspaceId, advertiserId),
+        );
   }
 
   async ensureLocalContactTags(
@@ -316,9 +319,29 @@ export async function syncPurchasedCrmTags(
     const [lock] = await db.$queryRaw<Array<{ locked: boolean }>>`
       SELECT pg_try_advisory_xact_lock(hashtextextended(${`crm-tag-settings:${workspaceId}`}, 0)) AS locked
     `;
-    const existing = lock?.locked ? await db.telegramAdvertiserTagAssignment.findFirst({
-      where: { workspaceId, advertiserId, tag: AUDIENCE_TAG_WHERE }, select: { tagId: true },
-    }) : true;
+    if (!lock?.locked) {
+      await db.telegramCrmAudiencePurchaseRetry.upsert({
+        where: { workspaceId_advertiserId: { workspaceId, advertiserId } },
+        create: { workspaceId, advertiserId },
+        update: { revision: { increment: 1 } },
+      });
+      await db.telegramCrmAudienceRepairJob.upsert({
+        where: { workspaceId },
+        create: { workspaceId, revision: 1 },
+        update: { revision: { increment: 1 } },
+      });
+      await db.telegramCrmAudienceRepairJob.updateMany({
+        where: { workspaceId, claimToken: null },
+        data: { leaseUntil: null },
+      });
+      wakeAudienceRepairAfterCommit();
+    }
+    const existing = lock?.locked
+      ? await db.telegramAdvertiserTagAssignment.findFirst({
+          where: { workspaceId, advertiserId, tag: AUDIENCE_TAG_WHERE },
+          select: { tagId: true },
+        })
+      : true;
     if (existing) configuredTag = null;
   }
   const assignments = [

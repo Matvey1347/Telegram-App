@@ -147,7 +147,12 @@ export class TelegramCrmSettingsService {
           select: settingsSelect,
         });
     if (dto.purchaseTagId)
-      await this.applyPurchaseTag(tx, workspaceId, dto.purchaseTagId, audiencePurchaseTag);
+      await this.applyPurchaseTag(
+        tx,
+        workspaceId,
+        dto.purchaseTagId,
+        audiencePurchaseTag,
+      );
     return this.map(row);
   }
 
@@ -212,7 +217,12 @@ export class TelegramCrmSettingsService {
     if (!advertiserIds.length) return;
     if (audienceTag) {
       const existing = await tx.telegramAdvertiserTagAssignment.findMany({
-        where: { workspaceId, advertiserId: { in: advertiserIds }, tag: AUDIENCE_TAG_WHERE }, select: { advertiserId: true },
+        where: {
+          workspaceId,
+          advertiserId: { in: advertiserIds },
+          tag: AUDIENCE_TAG_WHERE,
+        },
+        select: { advertiserId: true },
       });
       const tagged = new Set(existing.map(({ advertiserId }) => advertiserId));
       advertiserIds = advertiserIds.filter((id) => !tagged.has(id));

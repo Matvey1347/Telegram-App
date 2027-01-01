@@ -3065,6 +3065,7 @@ model TelegramAdvertiser {
   contacts             TelegramAdvertiserContact[]
   sales                TelegramAdSale[]
   tags                 TelegramAdvertiserTagAssignment[]
+  audiencePurchaseRetries TelegramCrmAudiencePurchaseRetry[]
   activities           TelegramAdvertiserActivity[]
   tasks                TelegramAdvertiserTask[]
   automationExecutions TelegramAdvertiserAutomationExecution[]
@@ -3360,9 +3361,22 @@ model TelegramCrmAudienceRepairJob {
   workspaceId String @id
   claimToken  String?
   leaseUntil  DateTime?
+  revision    Int @default(0)
+  attempts    Int @default(0)
+  passesRemaining Int @default(0)
+  recheckAfter DateTime?
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([leaseUntil])
+}
+
+model TelegramCrmAudiencePurchaseRetry {
+  workspaceId  String
+  advertiserId String
+  revision     Int @default(1)
+  advertiser   TelegramAdvertiser @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "TelegramCrmAudiencePurchaseRetry_advertiser_fkey")
+
+  @@id([workspaceId, advertiserId])
 }
 
 model TelegramAdCrmWorkspaceSettings {

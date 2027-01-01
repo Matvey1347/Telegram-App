@@ -2,6 +2,10 @@ CREATE TABLE "TelegramCrmAudienceRepairJob" (
   "workspaceId" TEXT NOT NULL,
   "claimToken" TEXT,
   "leaseUntil" TIMESTAMP(3),
+  "revision" INTEGER NOT NULL DEFAULT 0,
+  "attempts" INTEGER NOT NULL DEFAULT 0,
+  "passesRemaining" INTEGER NOT NULL DEFAULT 0,
+  "recheckAfter" TIMESTAMP(3),
   CONSTRAINT "TelegramCrmAudienceRepairJob_pkey" PRIMARY KEY ("workspaceId"),
   CONSTRAINT "TelegramCrmAudienceRepairJob_workspaceId_fkey"
     FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE
@@ -9,21 +13,19 @@ CREATE TABLE "TelegramCrmAudienceRepairJob" (
 
 CREATE INDEX "TelegramCrmAudienceRepairJob_leaseUntil_idx" ON "TelegramCrmAudienceRepairJob"("leaseUntil");
 
--- Schedule only workspaces with conflicting ordinary audience assignments.
-INSERT INTO "TelegramCrmAudienceRepairJob" ("workspaceId")
-SELECT DISTINCT conflicts."workspaceId" FROM (
-  SELECT a."workspaceId", a."advertiserId"
-  FROM "TelegramAdvertiserTagAssignment" a
-  JOIN "TelegramAdvertiserTag" t ON t.id = a."tagId" AND t."workspaceId" = a."workspaceId"
-  WHERE t."audienceKey" IN ('внут', 'внеш') OR (t."audienceKey" IS NULL AND t."systemKey" IS NULL AND lower(t.name) IN ('внут', 'внеш'))
-  GROUP BY a."workspaceId", a."advertiserId"
-  HAVING bool_or(COALESCE(t."audienceKey", lower(t.name)) = 'внут') AND bool_or(COALESCE(t."audienceKey", lower(t.name)) = 'внеш')
-  UNION ALL
-  SELECT a."workspaceId", a."conversationId"
-  FROM "TelegramCrmConversationTagAssignment" a
-  JOIN "TelegramAdvertiserTag" t ON t.id = a."tagId" AND t."workspaceId" = a."workspaceId"
-  WHERE t."audienceKey" IN ('внут', 'внеш') OR (t."audienceKey" IS NULL AND t."systemKey" IS NULL AND lower(t.name) IN ('внут', 'внеш'))
-  GROUP BY a."workspaceId", a."conversationId"
-  HAVING bool_or(COALESCE(t."audienceKey", lower(t.name)) = 'внут') AND bool_or(COALESCE(t."audienceKey", lower(t.name)) = 'внеш')
-) conflicts
+CREATE TABLE "TelegramCrmAudiencePurchaseRetry" (
+  "workspaceId" TEXT NOT NULL,
+  "advertiserId" TEXT NOT NULL,
+  "revision" INTEGER NOT NULL DEFAULT 1,
+  CONSTRAINT "TelegramCrmAudiencePurchaseRetry_pkey" PRIMARY KEY ("workspaceId", "advertiserId"),
+  CONSTRAINT "TelegramCrmAudiencePurchaseRetry_advertiser_fkey"
+    FOREIGN KEY ("advertiserId", "workspaceId") REFERENCES "TelegramAdvertiser"("id", "workspaceId") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- Recheck after the old application instances have finished rolling out.
+INSERT INTO "TelegramCrmAudienceRepairJob" ("workspaceId", "passesRemaining")
+SELECT t."workspaceId", 2 FROM "TelegramAdvertiserTag" t
+WHERE t."audienceKey" IN ('внут', 'внеш') OR (t."audienceKey" IS NULL AND t."systemKey" IS NULL AND lower(t.name) IN ('внут', 'внеш'))
+GROUP BY t."workspaceId"
+HAVING bool_or(COALESCE(t."audienceKey", lower(t.name)) = 'внут') AND bool_or(COALESCE(t."audienceKey", lower(t.name)) = 'внеш')
 ON CONFLICT ("workspaceId") DO NOTHING;

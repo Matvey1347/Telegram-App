@@ -173,16 +173,45 @@ async function moveChatOrganization(
   });
   const assignments = await tx.telegramCrmConversationTagAssignment.findMany({
     where: { workspaceId, conversation: conversations },
-    select: { tagId: true, createdAt: true, tag: { select: { name: true, audienceKey: true, systemKey: true } } },
+    select: {
+      tagId: true,
+      createdAt: true,
+      tag: { select: { name: true, audienceKey: true, systemKey: true } },
+    },
     orderBy: { createdAt: 'desc' },
     distinct: ['tagId'],
   });
   if (assignments.length) {
     const existing = await tx.telegramAdvertiserTagAssignment.findMany({
       where: { workspaceId, advertiserId: contactId },
-      select: { tag: { select: { name: true, audienceKey: true, systemKey: true } } },
+      select: {
+        tagId: true,
+        assignedByUserId: true,
+        tag: { select: { name: true, audienceKey: true, systemKey: true } },
+      },
     });
-    let selectedSide = existing.map(({ tag }) => audienceSide(tag)).find(Boolean) ?? null;
+    const manualExisting = existing.find(
+      (row) => row.assignedByUserId && audienceSide(row.tag),
+    );
+    let selectedSide =
+      audienceSide(manualExisting?.tag) ??
+      existing.map(({ tag }) => audienceSide(tag)).find(Boolean) ??
+      null;
+    // Before automated price classification exists, an external dialog tag is a manual choice.
+    if (
+      !manualExisting &&
+      selectedSide === 'внут' &&
+      assignments.some(({ tag }) => audienceSide(tag) === 'внеш')
+    ) {
+      selectedSide = 'внеш';
+      const stale = existing
+        .filter(({ tag }) => audienceSide(tag) === 'внут')
+        .map(({ tagId }) => tagId);
+      if (stale.length)
+        await tx.telegramAdvertiserTagAssignment.deleteMany({
+          where: { workspaceId, advertiserId: contactId, tagId: { in: stale } },
+        });
+    }
     const transferable = assignments.filter(({ tag }) => {
       const currentSide = audienceSide(tag);
       if (!currentSide) return true;
@@ -191,7 +220,12 @@ async function moveChatOrganization(
       return true;
     });
     await tx.telegramAdvertiserTagAssignment.createMany({
-      data: transferable.map(({ tagId }) => ({ workspaceId, advertiserId: contactId, tagId, assignedByUserId: userId })),
+      data: transferable.map(({ tagId }) => ({
+        workspaceId,
+        advertiserId: contactId,
+        tagId,
+        assignedByUserId: userId,
+      })),
       skipDuplicates: true,
     });
     await tx.telegramCrmConversationTagAssignment.deleteMany({

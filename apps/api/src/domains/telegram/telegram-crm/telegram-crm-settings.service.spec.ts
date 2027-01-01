@@ -58,21 +58,58 @@ describe('TelegramCrmSettingsService', () => {
       $executeRaw: jest.fn(),
       telegramAdvertiserTag: {
         findMany: jest.fn().mockResolvedValue([{ id: 'external' }]),
-        findFirst: jest.fn().mockResolvedValue({ id: 'external', audienceKey: 'внеш', systemKey: null, name: 'внеш' }),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'external',
+          audienceKey: 'внеш',
+          systemKey: null,
+          name: 'внеш',
+        }),
       },
       telegramAdCrmWorkspaceSettings: {
         findUnique: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1', defaultCrmSenderAccountId: null, importTagIds: ['external'], purchaseTagId: 'external', createdAt: new Date(), updatedAt: new Date() }),
+        create: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace-1',
+          defaultCrmSenderAccountId: null,
+          importTagIds: ['external'],
+          purchaseTagId: 'external',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }),
       },
-      telegramAdSalePlacement: { findMany: jest.fn().mockResolvedValue([{ sale: { advertiserId: 'chosen' } }, { sale: { advertiserId: 'untagged' } }]) },
+      telegramAdSalePlacement: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { sale: { advertiserId: 'chosen' } },
+            { sale: { advertiserId: 'untagged' } },
+          ]),
+      },
       telegramAdvertiserTagAssignment: {
         findMany: jest.fn().mockResolvedValue([{ advertiserId: 'chosen' }]),
         createMany: jest.fn(),
       },
     };
-    const service = new TelegramCrmSettingsService({ $transaction: (run: (db: typeof tx) => unknown) => run(tx) } as never, { require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }) } as never, {} as never);
-    await service.update('user-1', { importTagIds: ['external'], purchaseTagId: 'external' });
-    expect(tx.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledWith({ data: [{ workspaceId: 'workspace-1', advertiserId: 'untagged', tagId: 'external' }], skipDuplicates: true });
+    const service = new TelegramCrmSettingsService(
+      { $transaction: (run: (db: typeof tx) => unknown) => run(tx) } as never,
+      {
+        require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+      } as never,
+      {} as never,
+    );
+    await service.update('user-1', {
+      importTagIds: ['external'],
+      purchaseTagId: 'external',
+    });
+    expect(tx.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          workspaceId: 'workspace-1',
+          advertiserId: 'untagged',
+          tagId: 'external',
+        },
+      ],
+      skipDuplicates: true,
+    });
   });
 });
 

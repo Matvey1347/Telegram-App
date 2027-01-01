@@ -203,7 +203,11 @@ describe('TelegramCrmSystemTagsService', () => {
     };
     const service = new TelegramCrmSystemTagsService(prisma as never);
 
-    await service.syncPurchasedTags('workspace-1', 'advertiser-1', prisma as never);
+    await service.syncPurchasedTags(
+      'workspace-1',
+      'advertiser-1',
+      prisma as never,
+    );
 
     expect(prisma.telegramAdvertiserTag.createMany).not.toHaveBeenCalled();
     expect(
@@ -217,11 +221,25 @@ describe('TelegramCrmSystemTagsService', () => {
   it('does not replace a manually chosen audience with the purchase tag', async () => {
     const prisma = {
       $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
+      telegramCrmAudienceRepairJob: {
+        upsert: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      telegramCrmAudiencePurchaseRetry: {
+        upsert: jest.fn().mockResolvedValue({}),
+      },
       telegramAdSalePlacement: { findMany: jest.fn().mockResolvedValue([]) },
-      telegramAdCrmWorkspaceSettings: { findUnique: jest.fn().mockResolvedValue({ purchaseTagId: 'external' }) },
+      telegramAdCrmWorkspaceSettings: {
+        findUnique: jest.fn().mockResolvedValue({ purchaseTagId: 'external' }),
+      },
       telegramAdvertiserTag: {
         findMany: jest.fn().mockResolvedValue([]),
-        findFirst: jest.fn().mockResolvedValue({ id: 'external', audienceKey: 'внеш', systemKey: null, name: 'внеш' }),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'external',
+          audienceKey: 'внеш',
+          systemKey: null,
+          name: 'внеш',
+        }),
       },
       telegramAdvertiserTagAssignment: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -230,13 +248,36 @@ describe('TelegramCrmSystemTagsService', () => {
         createMany: jest.fn(),
       },
     };
-    await new TelegramCrmSystemTagsService(prisma as never).syncPurchasedTags('workspace-1', 'advertiser-1', prisma as never);
-    expect(prisma.telegramAdvertiserTagAssignment.createMany).not.toHaveBeenCalled();
+    await new TelegramCrmSystemTagsService(prisma as never).syncPurchasedTags(
+      'workspace-1',
+      'advertiser-1',
+      prisma as never,
+    );
+    expect(
+      prisma.telegramAdvertiserTagAssignment.createMany,
+    ).not.toHaveBeenCalled();
     prisma.$queryRaw.mockResolvedValue([{ locked: false }]);
     prisma.telegramAdvertiserTagAssignment.findFirst.mockClear();
-    await new TelegramCrmSystemTagsService(prisma as never).syncPurchasedTags('workspace-1', 'advertiser-1', prisma as never);
-    expect(prisma.telegramAdvertiserTagAssignment.findFirst).not.toHaveBeenCalled();
-    expect(prisma.telegramAdvertiserTagAssignment.createMany).not.toHaveBeenCalled();
+    await new TelegramCrmSystemTagsService(prisma as never).syncPurchasedTags(
+      'workspace-1',
+      'advertiser-1',
+      prisma as never,
+    );
+    expect(
+      prisma.telegramAdvertiserTagAssignment.findFirst,
+    ).not.toHaveBeenCalled();
+    expect(
+      prisma.telegramAdvertiserTagAssignment.createMany,
+    ).not.toHaveBeenCalled();
+    expect(prisma.telegramCrmAudienceRepairJob.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { workspaceId: 'workspace-1' },
+        update: expect.objectContaining({
+          revision: { increment: 1 },
+        }) as unknown,
+      }),
+    );
+    expect(prisma.telegramCrmAudiencePurchaseRetry.upsert).toHaveBeenCalled();
   });
 
   it('removes stale purchase tags after the last qualifying sale is cancelled', async () => {
@@ -259,7 +300,11 @@ describe('TelegramCrmSystemTagsService', () => {
     };
     const service = new TelegramCrmSystemTagsService(prisma as never);
 
-    await service.syncPurchasedTags('workspace-1', 'advertiser-1', prisma as never);
+    await service.syncPurchasedTags(
+      'workspace-1',
+      'advertiser-1',
+      prisma as never,
+    );
 
     expect(
       prisma.telegramAdvertiserTagAssignment.deleteMany,
@@ -315,7 +360,11 @@ describe('TelegramCrmSystemTagsService', () => {
     };
     const service = new TelegramCrmSystemTagsService(prisma as never);
 
-    await service.syncPurchasedTags('workspace-1', 'advertiser-1', prisma as never);
+    await service.syncPurchasedTags(
+      'workspace-1',
+      'advertiser-1',
+      prisma as never,
+    );
 
     expect(prisma.telegramAdvertiserTag.createMany).not.toHaveBeenCalled();
     expect(

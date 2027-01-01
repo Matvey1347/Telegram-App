@@ -2,25 +2,63 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramChannelAdPricingReadService } from '../telegram-channels/telegram-channel-ad-pricing-read.service';
-import { classifyAudiencePrice, pricesFromOffer } from './telegram-crm-audience-price';
+import {
+  classifyAudiencePrice,
+  pricesFromOffer,
+} from './telegram-crm-audience-price';
 
 @Injectable()
 export class TelegramCrmAudienceOfferService {
-  constructor(private readonly prisma: PrismaService, private readonly pricing: TelegramChannelAdPricingReadService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly pricing: TelegramChannelAdPricingReadService,
+  ) {}
 
   async classify(workspaceId: string, text: string, sentAt: Date) {
     if (!/(?:реклам|advertis|размещен|розміщ|канал)/iu.test(text)) return null;
     // A format is necessary: 24h and 48h prices can differ substantially.
-    const format = /\b48\s*(?:год|час|h)/iu.test(text) ? 'h48' : /\b24\s*(?:год|час|h)/iu.test(text) ? 'h24' : null;
-    if (!format) return null;
-    const channels = await this.prisma.telegramChannel.findMany({
-      where: { workspaceId, isActive: true, archivedAt: null },
-      select: { id: true, title: true, currentSubscribersCount: true, ownViewsPerPost: true, internalCpm: true, adBaseCpm: true, adBaseCurrency: true },
+    if (/\b(?:24\s*[/–-]\s*48|48\s*[/–-]\s*24)\b/u.test(text)) return null;
+    const h48 = /\b48\s*(?:год|час|ч(?!\p{L})|h(?!\p{L}))/iu.test(text);
+    const h24 = /\b24\s*(?:год|час|ч(?!\p{L})|h(?!\p{L}))/iu.test(text);
+    if (h48 === h24) return null;
+    const format = h48 ? 'h48' : 'h24';
+    const allChannels = await this.prisma.telegramChannel.findMany({
+      where: { workspaceId },
+      select: {
+        id: true,
+        title: true,
+        currentSubscribersCount: true,
+        ownViewsPerPost: true,
+        internalCpm: true,
+        adBaseCpm: true,
+        adBaseCurrency: true,
+        createdAt: true,
+        archivedAt: true,
+        isActive: true,
+      },
     });
+    const historical = allChannels.filter(
+      (channel) =>
+        (!channel.createdAt || channel.createdAt <= sentAt) &&
+        (!channel.archivedAt || channel.archivedAt > sentAt),
+    );
+    const usingCurrentMembership = !historical.length;
+    const channels = usingCurrentMembership
+      ? allChannels.filter((channel) => channel.isActive && !channel.archivedAt)
+      : historical;
     if (!channels.length) return null;
-    const windows = await this.pricing.windowsForChannels(workspaceId, channels, sentAt);
-    const missing = channels.filter((channel) => !windows.get(channel.id)?.[format]?.postsSampleCount).map((channel) => channel.id);
-    const nearest = missing.length ? await this.prisma.$queryRaw<Array<{ channelId: string; views: number }>>(Prisma.sql`
+    const windows = await this.pricing.windowsForChannels(
+      workspaceId,
+      channels,
+      sentAt,
+    );
+    const missing = channels
+      .filter((channel) => !windows.get(channel.id)?.[format]?.postsSampleCount)
+      .map((channel) => channel.id);
+    const nearest = missing.length
+      ? await this.prisma.$queryRaw<
+          Array<{ channelId: string; views: number }>
+        >(Prisma.sql`
       SELECT channel.id AS "channelId", candidate.views
       FROM "TelegramChannel" channel
       JOIN LATERAL (
@@ -56,16 +94,51 @@ export class TelegramCrmAudienceOfferService {
         LIMIT 1
       ) candidate ON TRUE
       WHERE channel."workspaceId" = ${workspaceId} AND channel.id IN (${Prisma.join(missing)})
-    `) : [];
-    const nearestByChannel = new Map(nearest.map((row) => [row.channelId, row.views]));
+    `)
+      : [];
+    const nearestByChannel = new Map(
+      nearest.map((row) => [row.channelId, row.views]),
+    );
     const ready = channels.flatMap((channel) => {
       const window = windows.get(channel.id)?.[format];
-      const views = window?.postsSampleCount ? window.expectedViews : nearestByChannel.get(channel.id) ?? window?.expectedViews;
-      if (views == null || channel.internalCpm == null || channel.adBaseCpm == null) return [];
-      return [{ title: channel.title, currency: channel.adBaseCurrency, internal: views * Number(channel.internalCpm) / 1000, external: views * Number(channel.adBaseCpm) / 1000, approximate: !window?.postsSampleCount }];
+      const views = window?.postsSampleCount
+        ? window.expectedViews
+        : (nearestByChannel.get(channel.id) ?? window?.expectedViews);
+      if (
+        views == null ||
+        channel.internalCpm == null ||
+        channel.adBaseCpm == null
+      )
+        return [];
+      return [
+        {
+          title: channel.title,
+          currency: channel.adBaseCurrency,
+          internal: (views * Number(channel.internalCpm)) / 1000,
+          external: (views * Number(channel.adBaseCpm)) / 1000,
+          approximate: !window?.postsSampleCount,
+        },
+      ];
     });
-    const prices = pricesFromOffer(text, ready, ready.length === channels.length);
+    const prices = pricesFromOffer(
+      text,
+      ready,
+      !usingCurrentMembership &&
+        ready.length === channels.length &&
+        !channels.some(
+          (channel) => channel.isActive === false && !channel.archivedAt,
+        ),
+      allChannels.map((channel) => channel.title),
+    );
     const side = classifyAudiencePrice(prices);
-    return side ? { side, currentCpm: true, approximateViews: ready.some((channel) => channel.approximate) } : null;
+    return side
+      ? {
+          side,
+          currentCpm: true,
+          approximateViews:
+            usingCurrentMembership ||
+            ready.some((channel) => channel.approximate),
+        }
+      : null;
   }
 }
