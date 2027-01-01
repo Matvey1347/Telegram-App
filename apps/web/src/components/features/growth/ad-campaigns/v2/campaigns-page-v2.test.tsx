@@ -5,10 +5,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderInRussian } from "@/test/render-with-i18n";
 
-const state = vi.hoisted(() => ({ section: "campaigns" }));
+const state = vi.hoisted(() => ({ section: "campaigns", design: "v2" }));
 const replace = vi.hoisted(() => vi.fn());
 const reads = vi.hoisted(() => vi.fn());
-vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2", theme: "light" } }) }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: state.design, theme: "light" } }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/ad-campaigns", useRouter: () => ({ replace, push: vi.fn() }),
@@ -28,6 +28,7 @@ const show = () => renderInRussian(<QueryClientProvider client={new QueryClient(
 
 beforeEach(() => {
   state.section = "campaigns";
+  state.design = "v2";
   replace.mockReset();
   localStorage.clear();
   reads.mockReset().mockReturnValue({ channels: [], channelNetworks: [], data: { items: [], pagination: { page: 1, pageSize: 5, total: 0, totalPages: 1 } }, hypotheses: [], promos: [] });
@@ -53,6 +54,13 @@ it("shows promo filters without advertising tabs", () => {
   expect(screen.getByRole("button", { name: "Фильтры" })).toBeVisible();
   expect(screen.queryByRole("link", { name: "Кампании" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Гипотезы" })).toBeNull();
+});
+
+it("keeps advertising tabs on the promo page in the classic design", () => {
+  state.design = "classic";
+  renderInRussian(<QueryClientProvider client={new QueryClient()}><PromosPage /></QueryClientProvider>);
+  expect(screen.getByRole("tab", { name: /кампании/i })).toBeVisible();
+  expect(screen.getByRole("tab", { name: /Промо/ })).toHaveAttribute("aria-selected", "true");
 });
 
 it.each(["campaigns", "hypotheses"])("keeps one filters button right of the scrolling tabs in %s", (section) => {

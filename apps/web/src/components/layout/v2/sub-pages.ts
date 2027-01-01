@@ -47,7 +47,7 @@ export function activeSubPage(
 ): string | null {
   if (section === "/ad-campaigns") {
     const ads = ADS_SECTION_IDS.find((id) => id === params.get("section")) ?? rememberedAds;
-    return ads === "own-promotion" ? "mutual-promotion" : ads;
+    return ads === "own-promotion" ? "mutual-promotion" : ads === "promo" ? "campaigns" : ads;
   }
   if (section !== "/ad-sales") return null;
   const page = pathname.split("/")[2];

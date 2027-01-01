@@ -87,6 +87,7 @@ describe("NavigationV2", () => {
     expect(activeSubPage("/ad-sales", "/ad-sales/clients/1", none, "campaigns")).toBe("contacts");
     expect(activeSubPage("/ad-sales", "/ad-sales/inbox", none, "campaigns")).toBe("inbox");
     expect(activeSubPage("/ad-campaigns", "/ad-campaigns", none, "own-promotion")).toBe("mutual-promotion");
+    expect(activeSubPage("/ad-campaigns", "/ad-campaigns", none, "promo")).toBe("campaigns");
   });
 
   it("opens resources without sub-pages and keeps the item lit on every old tab link", () => {
