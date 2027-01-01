@@ -77,6 +77,8 @@ export function CrossPromotionPlanModal({
   const backgroundSession = useOptionalBackgroundModal();
   const background = initial && initial.status !== "DRAFT" ? null : backgroundSession;
   const v2 = useIsV2();
+  /** Only the new window edits own exits that are all added later as its own rows. */
+  const deferredRows = v2 && !initial?.activeJob;
   const state = useCrossPromotionDraftState({
     publisherDefaults: v2 ? { loading, networks, channels, networkOptionsState } : undefined,
     open,
@@ -84,6 +86,7 @@ export function CrossPromotionPlanModal({
     kind,
     initialDraftId,
     slot,
+    deferredRows,
   });
   const {
     iconId,
@@ -114,8 +117,7 @@ export function CrossPromotionPlanModal({
     drafts,
   } = state;
   const canSaveDraft = canSaveCrossPromotionDraft(initial, mode);
-  /** Own exits that are all added later; the new window edits them as its own rows. */
-  const deferredExits = v2 && !initial?.activeJob ? deferredOwnExits(initial) : [];
+  const deferredExits = deferredRows ? deferredOwnExits(initial) : [];
   const deferred = deferredExits.length > 0;
   const legacyDraft = !deferred && isLegacyCrossPromotionDraft(initial, canSaveDraft);
   const wizard = v2 && !legacyDraft && (!initial || mode === "edit" || canSaveDraft);

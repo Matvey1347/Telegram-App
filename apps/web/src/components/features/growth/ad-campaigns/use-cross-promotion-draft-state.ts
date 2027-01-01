@@ -56,6 +56,7 @@ export function useCrossPromotionDraftState({
   initialDraftId,
   slot,
   publisherDefaults,
+  deferredRows = false,
 }: {
   open: boolean;
   initial: CrossPromotionPlan | null;
@@ -69,6 +70,8 @@ export function useCrossPromotionDraftState({
   };
   /** The channel and time, or only the day, a new promotion starts with. */
   slot?: CreateSlot | null;
+  /** Shows deferred own exits as rows. Only for a window that names them when it saves, or a filled one stays open as well. */
+  deferredRows?: boolean;
 }) {
   const tx = useUiText();
   const [iconId, setIconId] = useState<string | null>(null);
@@ -245,7 +248,7 @@ export function useCrossPromotionDraftState({
         })),
       );
       // A promotion without own posts keeps its exits as debts: the form shows them, not an empty post.
-      const deferred = deferredOwnSide(initial, timezone);
+      const deferred = deferredRows ? deferredOwnSide(initial, timezone) : null;
       if (deferred) {
         setPost(deferred.post);
         setAdditionalPublisherPosts(deferred.additionalPublisherPosts ?? []);
@@ -273,7 +276,7 @@ export function useCrossPromotionDraftState({
     return () => {
       cancelled = true;
     };
-  }, [initial, open, restoreDraft, timezone]);
+  }, [deferredRows, initial, open, restoreDraft, timezone]);
 
   const draftValue = useMemo<CrossPromotionModalDraft>(
     () => ({

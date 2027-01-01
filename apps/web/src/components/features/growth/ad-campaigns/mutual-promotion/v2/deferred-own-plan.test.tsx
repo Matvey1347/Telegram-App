@@ -9,15 +9,17 @@ import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-pl
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { CrossPromotionPlanModal } from "../../cross-promotion-plan-modal";
 
-vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
+const design = vi.hoisted(() => ({ v2: true }));
+vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => design.v2 }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 const links = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("@/lib/api", async (original) => ({ ...await original<object>(), getTelegramChannelInitialInviteLink: links.get, getAllTelegramChannelInviteLinks: links.get }));
 
-const channels = ["a", "b"].map((id) => ({ id, title: `Channel ${id}`, adminLinks: [{}] }) as unknown as TelegramChannel);
+const channels = ["a", "b", "c"].map((id) => ({ id, title: `Channel ${id}`, adminLinks: [{}] }) as unknown as TelegramChannel);
 
 beforeEach(() => {
   localStorage.clear();
+  design.v2 = true;
   // The window ignores a click that follows the change of the step at once.
   let clock = 0;
   vi.spyOn(performance, "now").mockImplementation(() => clock += 1000);
@@ -48,12 +50,12 @@ const planWith = (over: object = {}) => ({
   ...over,
 }) as unknown as CrossPromotionPlan;
 
-async function open(plan: CrossPromotionPlan) {
+async function open(plan: CrossPromotionPlan, title: string | RegExp = "Review") {
   const spies = { onSubmit: vi.fn<(payload: ScheduleCrossPromotionPlanPayload) => Promise<unknown>>().mockResolvedValue({}), onSaveDraft: vi.fn(), onUpdateDetails: vi.fn().mockResolvedValue({}) };
   renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <CrossPromotionPlanModal open kind="DIRECT_MUTUAL" initial={plan} mode="edit" channels={channels} networks={[]} loading={false} saving={false} onClose={vi.fn()} {...spies} />
   </QueryClientProvider>);
-  await screen.findByRole("heading", { name: "Review" });
+  await screen.findAllByRole("heading", { name: title });
   for (let i = 0; i < 5; i++) await act(async () => { await new Promise((done) => setTimeout(done, 30)); });
   return spies;
 }
@@ -110,4 +112,22 @@ it("says what is missing instead of saving a planned promotion as a form draft",
   await waitFor(() => expect(screen.getAllByRole("alert").some((alert) => /Missing/.test(alert.textContent ?? ""))).toBe(true));
   expect(onSaveDraft).not.toHaveBeenCalled();
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("restores several channels of one deferred exit with their own times and formats", async () => {
+  const wide = { ...debt("debt-1", "2030-01-11T11:00:00.000Z"), placements: [
+    { telegramChannelId: "a", telegramAdProductId: "a-124", scheduledAt: "2030-01-11T11:00:00.000Z", deleteAt: null },
+    { telegramChannelId: "c", telegramAdProductId: null, scheduledAt: "2030-01-13T08:15:00.000Z", deleteAt: null }] };
+  const user = userEvent.setup(), { onSubmit } = await open(planWith({ publisherChannelIds: ["a", "c"], pendingPlacements: [wide] }));
+  await user.click(screen.getByRole("button", { name: "Schedule" }));
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(onSubmit.mock.calls[0][0].pendingPlacements).toMatchObject([{ clientId: "debt-1", placements: [
+    { telegramChannelId: "a", telegramAdProductId: "a-124", scheduledAt: "2030-01-11T11:00:00.000Z" },
+    { telegramChannelId: "c", scheduledAt: "2030-01-13T08:15:00.000Z" }] }]);
+});
+
+it("leaves the deferred exits to the card in the classic window, which does not name them", async () => {
+  design.v2 = false;
+  await open(planWith({ status: "SCHEDULED" }), /./);
+  expect(screen.queryAllByText(/Partner post 2|Publication 2/)).toHaveLength(0);
 });

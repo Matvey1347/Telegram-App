@@ -28,8 +28,6 @@ module.exports = {
     await tap(page.getByRole('button', { name: /Choose my channels/ }));
     await tap(page.getByRole('checkbox', { name: alpha.title }));
     await tap(button('Done'));
-    // Tomorrow or later: the slot of today may already be gone.
-    await tap(button('Today').locator('xpath=..').getByRole('button').nth(3));
     await tap(page.getByRole('button', { name: /^Add the post for this placement/ }));
     await tap(page.getByRole('radio', { name: /Add later/ }));
     await tap(button('Next'));
@@ -43,6 +41,7 @@ module.exports = {
     await button('Open promotion ' + draft.title).click();
     await question('Review');
     await tap(button('Step 2'));
+    await tap(page.getByRole('button', { name: /Add later.*Change/ }));
     await tap(page.getByRole('radio', { name: beta.title + ' post' }));
     await tap(button('Step 4'));
     const start = sent('POST', /cross-promotion-plans/);
@@ -56,8 +55,8 @@ module.exports = {
 
     // The post is filled in the same window: it comes instead of the debt, not next to it.
     await page.goto(ORIGIN + '/ad-campaigns?section=mutual-promotion');
+    await page.getByRole('tab', { name: /^Scheduled/ }).click();
     await button('Open promotion ' + draft.title).click();
-    await tap(page.getByRole('button', { name: /^Edit/ }).first());
     await question('Review');
     await tap(button('Step 3'));
     await tap(page.getByRole('button', { name: /^Add the post for this placement/ }));
