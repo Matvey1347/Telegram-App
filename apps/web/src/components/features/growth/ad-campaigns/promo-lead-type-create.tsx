@@ -12,16 +12,6 @@ import { CRM_TAG_COLORS } from "@/components/ui/crm-tag-colors";
 import { useUiText } from "@/i18n/ui-text";
 import type { PromoLeadType } from "@/lib/features/growth/marketing-api";
 
-export function PromoLeadTypeCreate({ onCreated }: { onCreated?: (name: string) => void } = {}) {
-  const [open, setOpen] = useState(false);
-  const i18n = useOptionalI18n();
-  const title = i18n?.t("ads.promo_create_type") ?? "Create type";
-  return <>
-    <Button type="button" variant="secondary" onClick={() => setOpen(true)}>{title}</Button>
-    {open && <CreateTypeDialog onClose={() => setOpen(false)} onCreated={onCreated} />}
-  </>;
-}
-
 export function CreateTypeDialog({ onClose, onCreated, existing }: { onClose: () => void; onCreated?: (name: string) => void; existing?: PromoLeadType }) {
   const v2 = useAppearance().appearance.design === "v2";
   const [name, setName] = useState(existing?.name ?? "");
@@ -31,10 +21,12 @@ export function CreateTypeDialog({ onClose, onCreated, existing }: { onClose: ()
   const i18n = useOptionalI18n();
   const tx = useUiText();
   const client = useQueryClient();
-  const { data: supportsColor = false } = useQuery({ queryKey: ["promos", "lead-type-capabilities"], queryFn: promosApi.leadTypeSupportsColor });
+  const { data: capabilities } = useQuery({ queryKey: ["promos", "lead-type-capabilities", "v2"], queryFn: promosApi.leadTypeCapabilities });
+  const supportsColor = capabilities?.color === true;
   const create = useMutation({
     mutationFn: (payload: { name: string; iconId: string | null; color: string | null }) => existing
-      ? promosApi.updateLeadType({ name: payload.name,
+      ? promosApi.updateLeadType({ name: existing.name,
+          ...(capabilities?.rename && payload.name !== existing.name ? { newName: payload.name } : {}),
           ...(payload.iconId !== existing.iconId ? { iconId: payload.iconId } : {}),
           ...(payload.color !== (existing.color ?? null) ? { color: payload.color } : {}) })
       : promosApi.createLeadType({ name: payload.name, iconId: payload.iconId, ...(supportsColor && payload.color ? { color: payload.color } : {}) }),
@@ -43,6 +35,9 @@ export function CreateTypeDialog({ onClose, onCreated, existing }: { onClose: ()
       await Promise.all([
         client.invalidateQueries({ queryKey: ["promos", "lead-type-catalog"] }),
         client.invalidateQueries({ queryKey: ["promos", "lead-types"] }),
+        ...(existing && created.name !== existing.name
+          ? [client.invalidateQueries({ queryKey: ["promos", "list"] })]
+          : []),
       ]);
       setName("");
       setIconId(null);
@@ -64,11 +59,11 @@ export function CreateTypeDialog({ onClose, onCreated, existing }: { onClose: ()
       }}>
         {v2 ? <IconNameField label={nameLabel}
           picker={{ iconId, icon: iconId === existing?.iconId ? existing?.iconPresentation : undefined, onChange: setIconId, onPendingChange: setIconPending, buttonLabel: emojiLabel }}
-          input={{ "aria-label": nameLabel, required: true, disabled: !!existing, maxLength: 40, value: name, onChange: (event) => setName(event.target.value) }}
+          input={{ "aria-label": nameLabel, required: true, disabled: !!existing && !capabilities?.rename, maxLength: 40, value: name, onChange: (event) => setName(event.target.value) }}
         /> : <>
         <IconPicker iconId={iconId} onChange={setIconId} onPendingChange={setIconPending} buttonLabel={emojiLabel} />
         <FormField label={nameLabel} required>
-          <Input aria-label={nameLabel} required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
+          <Input aria-label={nameLabel} required disabled={!!existing && !capabilities?.rename} maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
         </FormField>
         </>}
         {supportsColor && <fieldset><legend className="mb-2 text-sm">{colorLabel}</legend>

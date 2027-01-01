@@ -332,6 +332,7 @@ function withTransaction<T extends { promo: { findFirst: jest.Mock } }>(
     ...prisma,
     promo: { ...prisma.promo, findUniqueOrThrow: prisma.promo.findFirst },
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
   };
   return { ...tx, $transaction: (run: (db: typeof tx) => unknown) => run(tx) };
 }
@@ -685,6 +686,7 @@ describe('PromosService.update', () => {
       },
       promoLeadType: { findMany: jest.fn().mockResolvedValue([]) },
       $queryRaw: jest.fn(),
+      $executeRaw: jest.fn(),
       $transaction: (run: (tx: unknown) => unknown) => run(prisma),
     };
     const service = new PromosService(
@@ -741,6 +743,7 @@ describe('a promo keeps a post or the reason it has none', () => {
         update: write,
       },
       $queryRaw: jest.fn(),
+      $executeRaw: jest.fn(),
       $transaction: (change: (tx: unknown) => unknown) => change(prisma),
     };
     const service = new PromosService(

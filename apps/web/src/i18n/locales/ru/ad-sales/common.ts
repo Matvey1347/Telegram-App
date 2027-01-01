@@ -573,6 +573,8 @@ const messages = {
   "ads.promo_pinned_client": "Только для клиента",
   "ads.promo_add_type": "Добавить тип",
   "ads.promo_edit_type": "Изменить тип",
+  "ads.promo_manage_types": "Управлять типами",
+  "ads.promo_types_empty": "Типов пока нет.",
   "ads.promo_type_color": "Цвет",
   "ads.promo_type_no_color": "Без цвета",
   "ads.promo_type_save": "Сохранить",

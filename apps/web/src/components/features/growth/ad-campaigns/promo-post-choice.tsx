@@ -52,6 +52,6 @@ export function PromoPostChoice({ owner, scope, needed, value, rendered, title, 
   useEffect(() => { cancel.current = bot.cancel; });
   useEffect(() => () => cancel.current(), []);
   const shown: TelegramSystemBotPostDraft = { ...rendered, title: title.trim() || "Promo", plainText: rendered.plainText ?? undefined, formattedHtml: rendered.formattedHtml ?? undefined };
-  return <div className="max-w-2xl"><PostChoice owner={owner} bot={askingBot} sources={needed ? NEEDED_SOURCES : SOURCES} hints={{ none: t("postChoice.promoNoneHint") }} value={bot.waitingFor === owner ? withSource(value, "bot") : value} onChange={onChange} channel={channel ?? {}} channelId={channel?.id}
+  return <div className="min-w-0"><PostChoice previewActionsBelow owner={owner} bot={askingBot} sources={needed ? NEEDED_SOURCES : SOURCES} hints={{ none: t("postChoice.promoNoneHint") }} value={bot.waitingFor === owner ? withSource(value, "bot") : value} onChange={onChange} channel={channel ?? {}} channelId={channel?.id}
     preview={shown} underPreview={value.draft && <SendPostButton connected={connected === true} draft={shown} />} below={<div className="pt-3">{below(() => bot.cancel(owner))}</div>} /></div>;
 }
