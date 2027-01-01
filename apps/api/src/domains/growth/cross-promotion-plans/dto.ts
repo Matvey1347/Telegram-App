@@ -76,6 +76,14 @@ export class ScheduleCrossPromotionPlanDto extends CreateCrossPromotionPlanDto {
   @ValidateNested({ each: true })
   @Type(() => CrossPromotionPendingPlacementDto)
   pendingPlacements?: CrossPromotionPendingPlacementDto[];
+
+  /** Open own ones the form shows itself, by id or client id: it replaces them. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  replacedPendingIds?: string[];
 }
 
 export class AddCrossPromotionPendingPublicationDto {
