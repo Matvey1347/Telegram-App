@@ -158,7 +158,7 @@ module.exports = {
     await tap(page.getByText('Different per channel', { exact: true }));
     for (const { columns, ...size } of SIZES) {
       await page.setViewportSize(size);
-      const fields = page.locator('details[open] .nx-box-control');
+      const fields = page.locator('details[open] .nx-frame-label + *');
       await fields.first().waitFor();
       const heights = (await boxes(fields)).map(({ height }) => Math.round(height));
       assert.ok(heights.length >= 4 && heights.every((height) => height === FIELD), `${size.width}px: the fields are ${heights} px high`);

@@ -21,10 +21,11 @@ module.exports = {
     const open = async ({ path, open: opener }) => {
       await page.goto('about:blank'); // an address that differs by its hash alone would not load the page
       await page.goto(ORIGIN + path);
-      const control = page.getByRole('button', { name: opener, exact: true }).last();
+      // Inside the page: the bar at the bottom of a phone has an «Add» of its own.
+      const control = page.getByRole('main').getByRole('button', { name: opener, exact: true }).first();
       await control.waitFor({ timeout: 60000 });
       await control.click();
-      await dialog.locator('.nx-icon-name-field').waitFor({ timeout: 30000 });
+      await dialog.locator('.nx-icon-name-field').waitFor();
     };
     /** Every row and every boxed field of the open form, as the browser has placed them. */
     const measure = () => dialog.evaluate((form) => {
@@ -84,16 +85,18 @@ module.exports = {
     // An account: the name is required, the focus goes to it, and Enter saves.
     const account = { name: marker + ' wallet' };
     const accountEmoji = () => emojiOf(db.account, account);
+    const before = await db.account.count({ where: { workspaceId } });
     await open(FORMS[0]);
     await button('Save').click();
     const name = dialog.getByRole('textbox', { name: /^Name/ });
-    await dialog.getByRole('alert').filter({ hasText: 'Required field' }).waitFor();
-    assert.ok(await name.evaluate((item) => item === document.activeElement), 'the empty name does not get the focus');
+    await eventually(() => name.evaluate((item) => item === document.activeElement && item.validity.valueMissing), Boolean, 'the focus on the empty required name');
+    assert.equal(await db.account.count({ where: { workspaceId } }), before, 'an account without a name was saved');
     await choose('Add icon', 'rocket');
     await button('Change icon').focus();
     await page.keyboard.press('Tab');
     assert.ok(await name.evaluate((item) => item === document.activeElement), 'Tab does not go from the emoji to the name');
     await name.fill(account.name);
+    await eventually(() => button('Save').isEnabled(), Boolean, 'the chosen emoji to be ready'); // Enter does nothing before that
     await page.keyboard.press('Enter');
     await closed();
     assert.equal(await accountEmoji(), '🚀');
