@@ -355,7 +355,7 @@ describe('AI Posting Autopilot channel execution', () => {
           ['new', kyivAt('16')],
         ]);
         expect(generator.generate.mock.calls).toEqual([
-          ['owner', 'channel', 1, 'AUTOMATIC', 'run', undefined, undefined, undefined, undefined, ['day']],
+          ['owner', 'channel', 1, 'AUTOMATIC', 'run', undefined, undefined, undefined, undefined, ['day'], expect.any(Function)],
         ]);
       } finally {
         jest.useRealTimers();
@@ -688,13 +688,7 @@ describe('AI Posting Autopilot channel execution', () => {
     expect(
       publication.scheduleManagedPost.mock.invocationCallOrder[0],
     ).toBeLessThan(generator.generate.mock.invocationCallOrder[0]);
-    expect(generator.generate).toHaveBeenCalledWith(
-      'owner',
-      'channel',
-      10,
-      'AUTOMATIC',
-      'run',
-    );
+    expect(generator.generate.mock.calls[0].slice(0, 5)).toEqual(['owner', 'channel', 10, 'AUTOMATIC', 'run']);
     expect(
       testRuns.reviewPublication.mock.calls.map(([, , , index, , action]) => [
         index,
@@ -763,7 +757,7 @@ describe('AI Posting Autopilot channel execution', () => {
     testRuns.reviewPublication.mockReset().mockImplementation((_user, _channel, _run, index: number, version: number) =>
       Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: 'saved' })) }));
     const result = await service.run('workspace', 'channel', 'run', 'worker');
-    expect(generator.generate.mock.calls.map((args) => args.slice(2))).toEqual([
+    expect(generator.generate.mock.calls.map((args) => args.slice(2, 5))).toEqual([
       ...[10, 10, 10, 10, 10, 5].map((n) => [n, 'AUTOMATIC', 'run']),
     ]);
     expect(result).toMatchObject({ generated: 55, readyDrafts: 150, errors: [] });
@@ -818,7 +812,7 @@ describe('AI Posting Autopilot channel execution', () => {
       }));
 
     const result = await service.run('workspace', 'channel', 'run', 'worker');
-    expect(generator.generate.mock.calls.map((args) => args.slice(2))).toEqual([
+    expect(generator.generate.mock.calls.map((args) => args.slice(2, 5))).toEqual([
       // One batch with saved drafts, then three empty ones end the run.
       ...Array.from({ length: 4 }, () => [10, 'AUTOMATIC', 'run']),
     ]);
@@ -1135,11 +1129,13 @@ describe('AI Posting Autopilot channel execution', () => {
     expect(result).not.toHaveProperty('batchRequest');
     expect(generator.generate).toHaveBeenCalledTimes(1);
     expect(generator.generate.mock.calls[0][2]).toBe(10);
-    // The request is spent under the live lease before the paid call, so a crash or lost lease never repeats it.
+    // The run is counted under the live lease before the paid call.
     expect(prisma.telegramAiPostingSettings.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ autopilotLeaseOwner: 'worker', autopilotLeaseExpiresAt: { gt: expect.any(Date) } }),
-      data: { autopilotLastSummary: {} },
+      data: { autopilotLastSummary: { batchRequest: { count: 10, runs: 1 } } },
     });
+    // Every saved draft leaves the stored request, so a crash later repeats only what is missing.
+    expect(prisma.telegramAiPostingSettings.updateMany.mock.calls.map(([{ data }]) => data.autopilotLastSummary).filter(Boolean).at(-1)).toEqual({});
     expect(prisma.telegramAiPostingSettings.updateMany.mock.invocationCallOrder[0])
       .toBeLessThan(generator.generate.mock.invocationCallOrder[0]);
   });

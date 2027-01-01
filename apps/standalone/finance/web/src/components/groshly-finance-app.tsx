@@ -10,7 +10,7 @@ import type { InvestmentMovement } from "@finance-web/components/groshly-investm
 import type { TelegramMiniAppBootstrap } from "@consumer-finance/web/components/hooks/use-telegram-mini-app-bootstrap";
 import { ConsumerFinanceLogin } from "@consumer-finance/web/components/app/consumer-finance-login";
 import { useFinanceBotBranding } from "@consumer-finance/web/components/hooks/use-finance-bot-branding";
-import type { ConsumerFinanceSettingsInput, FinanceLocale } from "@telegram-system/shared";
+import type { ConsumerFinanceSettingsInput } from "@telegram-system/shared";
 import { groshlyInvestmentActions } from "./groshly-finance/investment-actions";
 import { groshlyLedgerActions } from "./groshly-finance/ledger-actions";
 import { loadMoreGroshly } from "./groshly-finance/load-more";
@@ -33,7 +33,6 @@ const GroshlyRoot = GroshlyApp as ComponentType<{
   financeTelegramInitData?: string;
   supportBotUsername?: string;
   financeTimezone: string;
-  financeLocale: FinanceLocale;
   onAssistantLedgerChange: () => void;
   initialData: GroshlySnapshot;
   logoUrl: string;
@@ -209,7 +208,6 @@ export function GroshlyFinanceApp({
       assistantProfileId={financeData.data.profile.id}
       supportBotUsername={supportBotUsername}
       financeTimezone={financeData.data.profile.timezone}
-      financeLocale={financeData.data.profile.locale}
       onAssistantLedgerChange={() => {
         void financeData.refetch();
         void history.refetch();
