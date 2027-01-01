@@ -25,6 +25,7 @@ import {
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import { withSavedAnswers } from "./mutual-promotion/v2/post-answer";
+import { deferredOwnSide } from "./deferred-own-plan";
 import { promotionDraftNamespace } from "./promotion-draft-namespace";
 import {
   emptyCrossPromotionPost as emptyPost,
@@ -55,6 +56,7 @@ export function useCrossPromotionDraftState({
   initialDraftId,
   slot,
   publisherDefaults,
+  deferredRows = false,
 }: {
   open: boolean;
   initial: CrossPromotionPlan | null;
@@ -68,6 +70,8 @@ export function useCrossPromotionDraftState({
   };
   /** The channel and time, or only the day, a new promotion starts with. */
   slot?: CreateSlot | null;
+  /** Shows deferred own exits as rows. Only for a window that names them when it saves, or a filled one stays open as well. */
+  deferredRows?: boolean;
 }) {
   const tx = useUiText();
   const [iconId, setIconId] = useState<string | null>(null);
@@ -243,10 +247,16 @@ export function useCrossPromotionDraftState({
           ),
         })),
       );
-      setMainPublication(undefined);
-      setDate(channelLocalDateKey(instant, timezone));
+      // A promotion without own posts keeps its exits as debts: the form shows them, not an empty post.
+      const deferred = deferredRows ? deferredOwnSide(initial, timezone) : null;
+      if (deferred) {
+        setPost(deferred.post);
+        setAdditionalPublisherPosts(deferred.additionalPublisherPosts ?? []);
+      }
+      setMainPublication(deferred?.mainPublication);
+      setDate(deferred?.date ?? channelLocalDateKey(instant, timezone));
       setPartnerDate(channelLocalDateKey(partnerInstant, timezone));
-      setTime(channelLocalTime(instant, timezone));
+      setTime(deferred?.time ?? channelLocalTime(instant, timezone));
       const publisherStored = placementSettingsFromStored(
         publisherPlacements,
         timezone,
@@ -255,7 +265,7 @@ export function useCrossPromotionDraftState({
         partnerPlacements,
         timezone,
       );
-      setPublisherSettings(publisherStored);
+      setPublisherSettings(deferred?.publisherSettings ?? publisherStored);
       setPartnerSettings(partnerStored);
       setOutboundMode(initialPost?.partnerPostSource ?? "PROMO");
       setOutboundPost(initialPost?.partnerPublicationPost ?? emptyPost());
@@ -266,7 +276,7 @@ export function useCrossPromotionDraftState({
     return () => {
       cancelled = true;
     };
-  }, [initial, open, restoreDraft, timezone]);
+  }, [deferredRows, initial, open, restoreDraft, timezone]);
 
   const draftValue = useMemo<CrossPromotionModalDraft>(
     () => ({
