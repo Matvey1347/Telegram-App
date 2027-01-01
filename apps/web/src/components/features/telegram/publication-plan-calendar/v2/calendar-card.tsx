@@ -33,16 +33,22 @@ export function matchingNetwork(channels: Channel[], networks: TelegramChannelNe
     : undefined;
 }
 
-function Places({ channels, networks, vp, leads = false, ru }: { channels: Channel[]; networks: TelegramChannelNetworkOption[]; vp: boolean; leads?: boolean; ru: boolean }) {
+function Places({ channels, ids, networks, vp, leads = false, ru }: { channels: Channel[]; ids?: string[]; networks: TelegramChannelNetworkOption[]; vp: boolean; leads?: boolean; ru: boolean }) {
   if (leads) {
-    const inferred = inferPlacementNetworks(new Set(channels.map(c => c.id)), networks.filter(n => n.id !== ALL_CHANNELS), n => n.channels.map(c => c.id));
+    const active = new Set(ids ?? channels.map(c => c.id));
+    const inferred = inferPlacementNetworks(active, networks.filter(n => n.id !== ALL_CHANNELS), n => n.channels.map(c => c.id), !!ids);
     const selected = [...new Map([...inferred.values()].map(n => [n.id, n])).values()];
-    return <span className={s.leadPlaces}>{selected.map(n => {
-      const count = channels.filter(c => inferred.get(c.id)?.id === n.id).length;
+    const remaining = channels.filter(c => active.has(c.id) && !inferred.has(c.id));
+    const unknown = [...active].filter(id => !inferred.has(id) && !remaining.some(c => c.id === id)).length;
+    const items = [...selected.map(n => {
+      const count = [...active].filter(id => inferred.get(id)?.id === n.id).length;
       return <span key={n.id} className={s.place}><IconAvatar icon={n.iconPresentation} label={n.name} size="xs" plain bordered={false}/>
         <span className={s.networkName}>{n.name}</span>{count < n.channels.length && <span>{count} {ru ? "из" : "of"} {n.channels.length}</span>}</span>;
-    })}{channels.filter(c => !inferred.has(c.id)).map(c => <span key={c.id} className={s.place} title={channelName(c.title)}>
-      <Avatar channel={c}/><span className={s.networkName}>{channelName(c.title)}</span></span>)}</span>;
+    }), ...remaining.map(c => <span key={c.id} className={s.place} title={channelName(c.title)}>
+      <Avatar channel={c}/><span className={s.networkName}>{channelName(c.title)}</span></span>)];
+    const extra = Math.max(0, items.length - 2) + unknown;
+    return <span className={s.leadPlaces} title={remaining.map(c => channelName(c.title)).join(", ")}>
+      {items.slice(0,extra ? 2 : undefined)}{extra > 0 && <span>+{extra}</span>}</span>;
   }
   const network = matchingNetwork(channels, networks);
   const extra = channels.length > 4 ? channels.length - 3 : 0;
@@ -53,8 +59,8 @@ function Places({ channels, networks, vp, leads = false, ru }: { channels: Chann
 }
 
 /** What the old calendar showed on a tile: time and name, whose it is, then the money or the VP's result. */
-export function CardContent({ group, channels, networks, ru, now, results = true }: {
-  group: Event[]; channels: Channel[]; networks: TelegramChannelNetworkOption[]; ru: boolean; now: number; results?: boolean;
+export function CardContent({ group, channels, allChannels = channels, networks, ru, now, results = true }: {
+  group: Event[]; channels: Channel[]; allChannels?: Channel[]; networks: TelegramChannelNetworkOption[]; ru: boolean; now: number; results?: boolean;
 }) {
   const copy = calendarCopy(ru), first = group[0], { kind, crossPromotionDay: span } = first;
   // What is already out cannot be fixed, so only a release ahead is flagged.
@@ -62,6 +68,8 @@ export function CardContent({ group, channels, networks, ru, now, results = true
   const alert = ahead.some(e => e.conflict) ? copy.overlap : ahead.some(e => e.placement?.violation) ? copy.broken : "";
   const count = channels.length, sum = kind === "AD" ? price(group) : undefined;
   const leads = kind === "AD" && group.some(e => e.leadsDeal || e.payment === "LEADS");
+  const ids = leads ? first.dealChannelIds : undefined;
+  const dealChannels = ids ? allChannels.filter(channel => ids.includes(channel.id)) : channels;
   const advertised = [...new Map(group.flatMap(e => e.advertisedChannels ?? []).map(channel => [channel.channelId ?? channel.title, channel])).values()];
   const { observedViews, observedRequests, observedSubscribers }: Partial<Event> = results ? first : {};
   const end = group.at(-1)?.crossPromotionDay?.index;
@@ -91,7 +99,7 @@ export function CardContent({ group, channels, networks, ru, now, results = true
         {observedRequests != null && <b>{counted(observedRequests, copy.requests, ru)}</b>}
         {observedSubscribers != null && <span title={copy.subscribers}>{observedSubscribers.toLocaleString(ru ? "ru" : "en-GB")} {copy.joined}</span>}
       </span>}
-      <Places channels={channels} networks={networks} vp={kind === "VP"} leads={leads} ru={ru}/>
+      <Places channels={dealChannels} ids={ids} networks={networks} vp={kind === "VP"} leads={leads} ru={ru}/>
     </span>
   </>;
 }

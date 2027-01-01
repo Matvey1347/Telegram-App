@@ -48,6 +48,14 @@ export function EventDetails({ group, p, close, edit }: {
     network ? <span className="inline-flex items-center gap-1"><IconAvatar icon={network.iconPresentation} label={network.name} size="xs" plain bordered={false}/>{network.name}</span> : group.map(nameOf).join(", ")]];
   if (kind === "AD" && (first.leadsDeal || first.payment === "LEADS"))
     facts.unshift([ru?"Тип оплаты":"Payment type",ru?"Оплата за заявки":"Pay per request"]);
+  if (kind === "AD" && (first.leadsDeal || first.payment === "LEADS") && first.dealChannelIds?.length) {
+    const all = (p.allChannels ?? p.channels).filter(c => first.dealChannelIds!.includes(c.id));
+    const missing = first.dealChannelIds.length - all.length;
+    facts.push([ru?"Каналы сделки":"Deal channels", <span key="deal-channels" className="flex flex-wrap gap-2">
+      {all.map(c=><span key={c.id} className="inline-flex items-center gap-1"><Avatar channel={c}/>{channelName(c.title)}</span>)}
+      {missing > 0 && <span>{ru?"Недоступные каналы: ":"Unavailable channels: "}{missing}</span>}
+    </span>]);
+  }
   // One deal may run in a different format on each channel.
   if (formats.size>1) facts.push([ru?"Формат":"Format",group.map(e=><div key={e.id}>{nameOf(e)}: {formatOf(e)||"–"}</div>)]);
   else if (formatOf(first)) facts.push([ru?"Формат":"Format",formatOf(first)]);

@@ -13,6 +13,7 @@
 .date { display:grid; grid-row:1/-1; grid-template:subgrid/minmax(0,1fr); min-width:0; }
 .rest { display:flex; flex-direction:column; gap:4px; min-width:0; }
 .event[data-days] { position:relative; z-index:1; margin-bottom:4px; }
+.mobileContinuation { display:none; }
 .date[data-old=true] { color:var(--gray); }
 .date[data-current=true] .head b { padding:4px 6px; background:var(--color-blue-950); border-radius:8px; color:var(--color-blue-300); }
 .more { min-height:44px; width:100%; text-align:left; }
@@ -75,5 +76,6 @@
   .date { display:block; }
   .date+.date { border-top:1px solid var(--nx-line); }
   .event[data-days] { width:100% !important; }
+  .mobileContinuation { display:block; }
 }
 .week [data-kind=due],.grid [data-kind=due],.places>button[data-kind=due] { --tone:var(--color-amber-500); }

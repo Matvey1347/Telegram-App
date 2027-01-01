@@ -34,6 +34,16 @@ it("draws a VP on neighbouring days as one bar with one result",()=>{
   expect(open).toHaveBeenCalledWith([expect.objectContaining({id:next})]);
 });
 
+it("keeps a multi-day VP visible on each day of the mobile calendar",()=>{
+  vi.stubGlobal("matchMedia", () => ({matches:true,addEventListener:vi.fn(),removeEventListener:vi.fn()}));
+  try {
+    show([vp(day,1,2),vp(next,2,2)]);
+    const cards = screen.getAllByRole("button",{name:/Partner/});
+    expect(cards).toHaveLength(2);
+    expect(cards[1]).toHaveTextContent("ВП 2/2");
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("draws a four-day VP as one bar and opens the chosen day from its list",()=>{
   const dates = [day,next,"2030-01-04","2030-01-05"], open = vi.fn();
   show([],{days:dates,data:combineCalendar(dates.map((d,i)=>vp(d,i+1,4)),[],"UTC"),open});
@@ -133,10 +143,36 @@ it("replaces the channels with their network only when the set is exactly that n
 it("shows the network and its partial coverage for a leads deal",()=>{
   const networks = [{id:"n",name:"News network",iconPresentation:{type:"image" as const,id:"i",url:"/network.jpg"},channels:[{id:"a"},{id:"b"},{id:"c"}]},
     {id:"system-all",name:"All",iconPresentation:null,channels:[{id:"a"},{id:"b"},{id:"c"},{id:"d"}]}];
-  show([ad("a",{leadsDeal:true}),ad("b",{leadsDeal:true})],{networks});
+  show([ad("a",{leadsDeal:true,dealChannelIds:["a","b"]}),ad("b",{leadsDeal:true,dealChannelIds:["a","b"]})],{networks});
   expect(card(/Shop/)).toHaveTextContent(/Залив.*News network.*2 из 3/);
   expect(card(/Shop/)).not.toHaveTextContent(/2 кан\./);
   expect(pictures(card(/Shop/))).toContain("/network.jpg");
+});
+
+it("uses the complete deal when only one of its channels is visible",()=>{
+  const networks = [{id:"n",name:"News network",iconPresentation:null,channels:[{id:"a"},{id:"b"},{id:"c"}]}];
+  show([ad("a",{leadsDeal:true,dealChannelIds:["a","b"]})],{channels:[channels[0]],allChannels:channels,networks});
+  expect(card(/Shop/)).toHaveTextContent(/News network.*2 из 3/);
+});
+
+it("keeps network coverage when a deal channel is archived",()=>{
+  const networks = [{id:"n",name:"News network",iconPresentation:null,channels:[{id:"a"},{id:"b"},{id:"c"}]}];
+  show([ad("a",{leadsDeal:true,dealChannelIds:["a","b"]})],{channels:[channels[0]],allChannels:[channels[0]],networks});
+  expect(card(/Shop/)).toHaveTextContent(/News network.*2 из 3/);
+});
+
+it("keeps long lists of independent channels compact",()=>{
+  const many = Array.from({length:20},(_,i)=>({id:String(i),title:`Channel ${i}`}));
+  show([ad("0",{leadsDeal:true,dealChannelIds:many.map(c=>c.id)})],{channels:[many[0]],allChannels:many});
+  expect(card(/Shop/)).toHaveTextContent(/Channel 0.*Channel 1.*\+18/);
+  expect(card(/Shop/)).not.toHaveTextContent("Channel 19");
+});
+
+it("does not infer network coverage when the complete composition is unavailable",()=>{
+  const networks = [{id:"n",name:"News network",iconPresentation:null,channels:[{id:"a"},{id:"b"}]}];
+  show([ad("a",{leadsDeal:true}),ad("b",{leadsDeal:true})],{networks});
+  expect(card(/Shop/)).not.toHaveTextContent("News network");
+  expect(card(/Shop/)).toHaveTextContent(/Channel a.*Channel b/);
 });
 
 it("keeps ambiguous and outside channels visible without assigning a network",()=>{
@@ -148,7 +184,7 @@ it("keeps ambiguous and outside channels visible without assigning a network",()
 
 it("keeps channels outside the inferred network and never guesses an advertised channel",()=>{
   const networks = [{id:"n",name:"News network",iconPresentation:null,channels:[{id:"a"},{id:"b"}]}];
-  show([ad("a",{leadsDeal:true}),ad("b",{leadsDeal:true}),ad("c",{leadsDeal:true})],{networks});
+  show([ad("a",{leadsDeal:true,dealChannelIds:["a","b","c"]}),ad("b",{leadsDeal:true}),ad("c",{leadsDeal:true})],{networks});
   expect(card(/Shop/)).toHaveTextContent(/Залив.*News network.*Channel c/);
   expect(pictures(card(/Shop/))).toEqual(["/c.jpg"]);
 });
@@ -163,6 +199,20 @@ it.each(["day", "threeMonths"] as const)("shows a leads deal in the %s channel l
   show([ad("a",{leadsDeal:true,advertisedChannels:[{title:"Advertised",photoUrl:"/advertised.jpg"}]})],{period});
   expect(card(/Shop/)).toHaveTextContent(/Залив.*Advertised/);
   expect(pictures(card(/Shop/))).toContain("/advertised.jpg");
+});
+
+it("shows the details of a multi-channel leads deal once in the day list",()=>{
+  show([ad("a",{leadsDeal:true,dealChannelIds:["a","b"]}),ad("b",{leadsDeal:true,dealChannelIds:["a","b"]})],{period:"day"});
+  expect(screen.getAllByText("Залив")).toHaveLength(2);
+  expect(screen.getAllByRole("button",{name:/Shop/})).toHaveLength(2);
+});
+
+it("shows the leads label in each day row and details on the first visible channel",()=>{
+  const many = Array.from({length:13},(_,i)=>({id:String(i),title:`Channel ${i}`}));
+  const first = ad("12",{leadsDeal:true,dealChannelIds:["0","12"]});
+  const second = ad("0",{leadsDeal:true,dealChannelIds:["0","12"]});
+  show([first,second],{period:"day",channels:many,allChannels:many});
+  expect(screen.getAllByText("Залив")).toHaveLength(1);
 });
 
 it("keeps an empty slot to one short line, past or free",()=>{

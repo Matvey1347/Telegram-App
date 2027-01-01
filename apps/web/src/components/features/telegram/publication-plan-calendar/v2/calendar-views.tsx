@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "@/components/navigation/link";
-import { useCallback, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useState, type DragEvent } from "react";
 import { Plus } from "lucide-react";
 import type { TelegramChannelNetworkOption } from "@telegram-system/shared";
 import { Button, Modal, StatusPill } from "@/components/ui/v2/primitives";
@@ -82,8 +82,14 @@ export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWind
   const { ru, channels } = p;
   const { groups, slots } = entries(p,d);
   const grouped = new Map(groups.flatMap(group => group.map(event => [event.id, group] as const)));
+  const shownChannels = channels.slice(0,more ? undefined : 12);
+  const firstShown = new Map(groups.flatMap(group => {
+    const channel = shownChannels.find(c => group.some(event => event.channelId === c.id));
+    const first = group.find(event => event.channelId === channel?.id);
+    return first ? group.map(event => [event.id, first.id] as const) : [];
+  }));
   return <>
-    {channels.slice(0,more ? undefined : 12).map(c => {
+    {shownChannels.map(c => {
       const mine = groups.flat().filter(e => e.channelId === c.id);
       const posts = mine.filter(e => e.kind === "CONTENT");
       const items = [...mine,...slots.filter(slot => slot.channelId === c.id)].sort((a,b) => a.time.localeCompare(b.time));
@@ -95,9 +101,9 @@ export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWind
               onClick={() => { if (isOpenSlot(item,Date.now())) p.add?.(d,item); }}>
               {item.time}{item.state==="OCCUPIED" ? " · "+calendarCopy(ru).occupied : item.top && (ru ? " топ" : " top")}</button> :
             <button key={item.id} data-kind={tone(item)} data-past={Date.parse(item.scheduledAt)<=p.now} onClick={() => p.open(item.leadsDeal || item.payment === "LEADS" ? grouped.get(item.id) ?? [item] : [item])}>
-              {item.kind === "AD" && (item.leadsDeal || item.payment === "LEADS") ? <CardContent group={grouped.get(item.id) ?? [item]}
+              {item.kind === "AD" && (item.leadsDeal || item.payment === "LEADS") && firstShown.get(item.id) === item.id ? <CardContent group={grouped.get(item.id) ?? [item]}
                 channels={p.channels.filter(channel => (grouped.get(item.id) ?? [item]).some(event => event.channelId === channel.id))}
-                networks={p.networks ?? []} ru={ru} now={p.now}/> : <><b>{item.time}</b> {item.title}</>}</button>)}
+                allChannels={p.allChannels ?? p.channels} networks={p.networks ?? []} ru={ru} now={p.now}/> : <><b>{item.time}</b> {item.title}{item.kind === "AD" && (item.leadsDeal || item.payment === "LEADS") && <> · <span>{ru ? "Залив" : "Leads"}</span></>}</>}</button>)}
           {!p.partial && !items.length && (ru ? "мест для рекламы нет" : "No ad slots")}
         </div>
         {p.withPosts && !p.partial && d >= p.today && !p.kind && <small>{posts.length ? (ru ? "посты: " : "posts: ") + posts.map(e => e.time).join(", ")
@@ -111,11 +117,21 @@ export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWind
 
 export function CalendarViews(p: ViewProps) {
   const { days, day, period, ru, today } = p;
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const query = window.matchMedia("(max-width: 600px)");
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
   const focusDay = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
     const current = node.querySelector<HTMLElement>('[data-current="true"]');
-    if (current) node.scrollLeft = current.getBoundingClientRect().left - node.getBoundingClientRect().left - 6;
-  }, []);
+    if (current && narrow) current.scrollIntoView?.({ block:"nearest" });
+    else if (current) node.scrollLeft = current.getBoundingClientRect().left - node.getBoundingClientRect().left - 6;
+  }, [narrow]);
   const [choices,setChoices] = useState<Event[][]>([]);
   const [drag,setDrag] = useState<Event>();
   const [over,setOver] = useState("");
@@ -146,7 +162,7 @@ export function CalendarViews(p: ViewProps) {
       data-alert={group.some(e=>e.conflict && isAhead(e,p.now))} data-past={!group.some(e=>isAhead(e,p.now))} draggable={movable}
       onDragStart={e => { if (movable) { e.dataTransfer.setData("text/plain",first.id); setDrag(first); } }}
       onDragEnd={() => { setDrag(undefined); setOver(""); }} onClick={() => releases.length>1 ? setChoices(releases) : p.open(group)}>
-      <CardContent group={group} channels={p.channels.filter(c=>group.some(e=>e.channelId===c.id))} networks={p.networks??[]} ru={ru} now={p.now}
+      <CardContent group={group} channels={p.channels.filter(c=>group.some(e=>e.channelId===c.id))} allChannels={p.allChannels ?? p.channels} networks={p.networks??[]} ru={ru} now={p.now}
         results={!plan || starts.get(plan)===first}/>
     </button>;
   };
@@ -162,6 +178,8 @@ export function CalendarViews(p: ViewProps) {
       const times = new Map<string, Slot[]>();
       for (const slot of slots) times.set(slot.scheduledAt,[...times.get(slot.scheduledAt)??[],slot]);
       const rows = [...cards.filter(c=>!joined.includes(longVp(c) ?? "")).map(releases=>({ time:releases[0][0].time, node:card(releases) })),
+        ...(narrow ? cards : []).filter(c=>joined.includes(longVp(c) ?? "") && !spans.some(span=>span.from===i && longVp(span.card)===longVp(c)))
+          .map(releases=>({ time:releases[0][0].time, node:<div className={s.mobileContinuation} key={releases[0][0].id}>{card(releases)}</div> })),
         ...[...times.values()].map(row=>({ time:row[0].time,
           node:<SlotLine key={row[0].scheduledAt} slots={row} now={p.now} ru={ru} onClick={()=>p.showDay(d)}/> }))];
       return <section key={d} {...drop(d)} data-over={over===d} style={{gridColumnStart:(new Date(d).getUTCDay()+6)%7+1}}

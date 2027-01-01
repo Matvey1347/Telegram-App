@@ -86,6 +86,16 @@ it("matches advertised channels to their placements without inventing one", () =
   expect(events.find(e=>e.id==="other")?.advertisedChannels).toBeUndefined();
 });
 
+it("keeps the complete deal composition on its visible placement", () => {
+  const at = "2030-01-02T18:00:00Z";
+  const placement = {id:"ad",channelId:"a",adSaleId:"s",title:"Dima",paid:false,hasPost:true,scheduledAt:at,publishedAt:null,
+    topMinutes:null,feedHours:null,permanent:false,plannedDeleteAt:null,deletedAt:null,actualTopMinutes:null,projectedTopMinutes:null,
+    violation:null,reason:null};
+  const events = combineCalendar([], [{placements:[placement],publications:[],carriedTops:[],adSlotsByChannel:{},
+    dealCompositions:[{adSaleId:"s",channelIds:["a","b"]}]}], "UTC").get("2030-01-02")!.events;
+  expect(events[0].dealChannelIds).toEqual(["a","b"]);
+});
+
 it("estimates a planned ad's top time from the next scheduled post on its channel", () => {
   const at = "2030-01-02T18:00:00Z";
   const placement = {id:"ad",channelId:"a",adSaleId:"s",title:"Dima",paid:false,hasPost:true,scheduledAt:at,publishedAt:null,

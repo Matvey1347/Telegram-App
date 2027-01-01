@@ -198,6 +198,8 @@ export type TelegramDashboardCalendar = {
   adSlotsByChannel: TelegramPublicationSlotOccurrencesByChannel;
   publications: DashboardPublication[];
   placements: DashboardAdPlacement[];
+  /** Complete channel sets for visible leads deals, omitted when the read budget is exceeded. */
+  dealCompositions?: { adSaleId: string; channelIds: string[] }[];
   /** Advertised channels are shared by placements so their pictures are sent only once. */
   advertisedChannels?: TelegramAdvertisedChannel[];
   /** Ads placed before `from` whose promised time on top still lasts inside the range: one per deal in a channel. */
