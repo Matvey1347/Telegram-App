@@ -199,7 +199,7 @@ it("opens type management from the promo library", async () => {
   await user.click(screen.getByRole("button", { name: "Types" }));
   expect(await screen.findByText("Travel")).toBeVisible();
   expect(screen.getByText("🌍")).toBeVisible();
-  expect(screen.getByText("Travel").parentElement?.querySelector("[style*='background-color']")).toHaveStyle({ backgroundColor: "rgb(59, 130, 246)" });
+  expect(screen.getByText("Travel").closest("[data-promo-type]")).toHaveStyle({ backgroundColor: "rgb(59, 130, 246)" });
   expect(screen.getByRole("button", { name: "Edit type: Travel" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Add type" })).toBeVisible();
 });

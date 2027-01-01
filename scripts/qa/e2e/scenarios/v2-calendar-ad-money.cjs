@@ -91,7 +91,8 @@ module.exports = {
         assert.ok(await free.isEnabled(), 'a free slot can be taken, ' + where);
 
         await chooseAllPlans();
-        assert.match(await text(first, 'Outside'), /55/, 'an ad of a channel without a schedule, ' + where);
+        // Its price comes with the availability, which is read after the calendar itself.
+        await eventually(() => text(first, 'Outside'), (value) => /55/.test(value), 'the price of an ad without a schedule, ' + where);
       }
     }
     assert.equal(backgrounds.size, 2, 'light and dark themes differ');
