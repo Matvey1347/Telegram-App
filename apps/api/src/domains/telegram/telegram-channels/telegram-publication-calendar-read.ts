@@ -1,3 +1,4 @@
+import { wholeDealShares } from './telegram-publication-calendar-deal-share';
 import { advertiserPhotoUrl } from '../telegram-crm/telegram-advertiser-photo.service';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { Prisma, TelegramPublicationSlotKind } from '@prisma/client';
@@ -208,7 +209,7 @@ export async function readTelegramPublicationCalendar(
             leadCount: true,
             placements: {
               where: { workspaceId },
-              select: { agreedPrice: true, currency: true },
+              select: { id: true, status: true, agreedPrice: true, currency: true },
             },
             advertiser: {
               select: {
@@ -702,6 +703,9 @@ export async function readTelegramPublicationCalendar(
           })),
       )
     : undefined;
+  const shares = new Map(
+    [...deals].flatMap(([id, sale]) => [...wholeDealShares(sale, dealAmounts?.get(id))]),
+  );
   const rawEvents: TelegramPublicationPlanCalendarEvent[] = [
     ...placements.map((placement) => {
       const dealAmount = dealAmounts?.get(placement.telegramAdSaleId);
@@ -719,7 +723,7 @@ export async function readTelegramPublicationCalendar(
         placementUpdatedAt: placement.updatedAt?.toISOString(),
         dealAmount,
         amountUnspecified: amountUnspecified(placement.sale),
-        placementAmount: placementAmounts?.get(placement.id),
+        placementAmount: shares.get(placement.id) ?? placementAmounts?.get(placement.id),
         channelAvatarUrl: placement.telegramChannel?.photoUrl ?? null,
         channelTitle: placement.telegramChannel?.title ?? null,
         avatarPresentation: iconToResolvedEmoji(

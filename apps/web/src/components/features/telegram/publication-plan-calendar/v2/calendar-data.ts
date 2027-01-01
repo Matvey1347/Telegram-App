@@ -89,6 +89,17 @@ export function paymentOf(a: NonNullable<TelegramAdAvailabilitySlot["existingPla
   return a.paymentStatus ?? undefined;
 }
 
+export type Price = Pick<Event, "placementAmount" | "dealAmount">;
+
+/** The price of an ad that is missing from the plan calendar, e.g. its channel has no schedule.
+ * Like the plan calendar, it gives none for a free deal. */
+export function priceOf(a: NonNullable<TelegramAdAvailabilitySlot["existingPlacement"]>): Price | undefined {
+  const placementAmount = a.displayAgreedPrice ?? (a.agreedPrice && a.currency ? { amount: a.agreedPrice, currency: a.currency } : undefined);
+  if (a.financeSkipped || !placementAmount || !(Number(placementAmount.amount) > 0)) return undefined;
+  return a.saleAgreedAmount && a.settlementCurrency === placementAmount.currency
+    ? { placementAmount, dealAmount: { amount: a.saleAgreedAmount, currency: a.settlementCurrency } } : { placementAmount };
+}
+
 export function combineCalendar(
   plans: TelegramPublicationPlanCalendarEvent[],
   batches: TelegramDashboardCalendar[],
@@ -98,6 +109,7 @@ export function combineCalendar(
   leadsDeals = new Set<string>(),
   scheduleComplete = false,
   now = Date.now(),
+  prices = new Map<string, Price>(),
 ) {
   const days = new Map<string, Day>();
   const dayFor = (at: string) => {
@@ -195,7 +207,10 @@ export function combineCalendar(
     }
   }
   for (const event of [...events.values()].sort((a,b) => a.scheduledAt.localeCompare(b.scheduledAt))) {
-    if (event.kind === "AD") { event.payment = payments.get(event.id); event.leadsDeal = leadsDeals.has(event.id) || !!event.placement?.leads; }
+    if (event.kind === "AD") {
+      if (!event.placementAmount && !event.dealAmount && !event.amountUnspecified) Object.assign(event, prices.get(event.id));
+      event.payment = payments.get(event.id); event.leadsDeal = leadsDeals.has(event.id) || !!event.placement?.leads;
+    }
     dayFor(event.scheduledAt).events.push(event);
     const key = minute(event.channelId, event.scheduledAt);
     const previous = busy.get(key);
