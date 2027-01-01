@@ -1747,7 +1747,9 @@ integration('publications whose post is added later, on PostgreSQL', () => {
       expect((await posts()).map(({ id }) => id)).toEqual([h.left.id]);
       expect(await plan(h.planId)).toMatchObject({
         status: 'SCHEDULED',
-        pendingPlacements: [{ placementPostIds: [{ managedPostId: h.left.id }] }],
+        pendingPlacements: [
+          { placementPostIds: [{ managedPostId: h.left.id }] },
+        ],
       });
     });
 

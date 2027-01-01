@@ -22,6 +22,7 @@ import {
   invalidateManagedPostScheduleReads,
   reconcileManagedPost,
 } from "./managed-post-cache";
+import { usePostsAccess } from "./use-posts-access";
 import { useAppToast } from "@/providers/toast-provider";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useI18n, type TranslationFunction } from "@/providers/i18n-provider";
@@ -128,6 +129,7 @@ export function ManagedPostTelegramLink({
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const { locale, t } = useI18n();
+  const { edit } = usePostsAccess();
   const [open, setOpen] = useState(false);
   const [telegramUrl, setTelegramUrl] = useState(
     post.telegramMessageUrls[0] ?? "",
@@ -149,7 +151,7 @@ export function ManagedPostTelegramLink({
   const mayBeUnconfirmed =
     !storedUrl && (post.status === "FAILED" || post.status === "DRAFT");
   // A draft shows nothing of an earlier send: only the server knows of it.
-  const draftMayHideSend = !canManage && mayBeUnconfirmed && post.status === "DRAFT";
+  const draftMayHideSend = edit && !canManage && mayBeUnconfirmed && post.status === "DRAFT";
   const sendCheck = useQuery({
     queryKey: telegramPostKeys.managedSendCheck(channelId, post.id),
     queryFn: () => telegramChannelsApi.managedPostSendCheck(channelId, post.id),

@@ -13,7 +13,10 @@ const mocks = vi.hoisted(() => ({
   verify: vi.fn(),
   absent: vi.fn(),
   check: vi.fn(),
+  access: { edit: true },
 }));
+
+vi.mock("./use-posts-access", () => ({ usePostsAccess: () => mocks.access }));
 
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: mocks.pushToast }),
@@ -139,6 +142,18 @@ describe("ManagedPostTelegramLink save UX", () => {
     expect(screen.getByRole("textbox")).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Not in the channel" }));
     await waitFor(() => expect(mocks.absent).toHaveBeenCalledWith("c1", "p1"));
+  });
+
+  it("asks nothing about a draft for a reader who may not edit posts", () => {
+    mocks.check.mockReset();
+    mocks.access.edit = false;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ManagedPostTelegramLink channelId="c1" post={{ ...post, status: "DRAFT" }} canManage={false} />
+      </QueryClientProvider>,
+    );
+    mocks.access.edit = true;
+    expect(mocks.check).not.toHaveBeenCalled();
   });
 
   it("does not offer that answer while the checks still run", async () => {
