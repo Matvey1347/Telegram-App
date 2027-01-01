@@ -1,4 +1,5 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
+import { telegramPostsConflict } from '../../telegram/telegram-channels/telegram-posts.errors';
 import type { WorkspaceJobRunContext } from '../../operations/workspace-jobs/workspace-job-registry.service';
 import {
   CrossPromotionRescheduleJob,
@@ -189,7 +190,10 @@ describe('CrossPromotionRescheduleJob', () => {
     (ports.store.cleanupState as jest.Mock)
       .mockResolvedValueOnce(first)
       .mockResolvedValue({ ...first, inFlightPostIds: ['local-post'] });
-    await expect(run()).resolves.toMatchObject({ status: 'FAILED' });
+    await expect(run()).resolves.toMatchObject({
+      status: 'FAILED',
+      errorCode: 'TELEGRAM_POST_SEND_UNCONFIRMED',
+    });
     expect(ports.posts.deleteManagedPost).not.toHaveBeenCalled();
     expect(calls).not.toContain('finish');
   });
@@ -207,27 +211,26 @@ describe('CrossPromotionRescheduleJob', () => {
       'user-1',
       'c2',
       'local-post',
-      { onlyUnpublished: true, onlySettled: true },
+      { onlyUnpublished: true },
     );
     expect(calls).not.toContain('finish');
   });
 
-  it('keeps a post whose send is STARTED or UNKNOWN, and the plan with it', async () => {
-    const { run, ports, calls } = setup();
-    (ports.posts.deleteManagedPost as jest.Mock).mockImplementationOnce(
-      (_user, _channel, id: string, options?: { onlySettled?: boolean }) => {
-        if (options?.onlySettled)
-          return Promise.reject(new ConflictException('send unconfirmed'));
-        calls.push(`local:${id}`);
-        return Promise.resolve();
-      },
-    );
-    await expect(run()).resolves.toMatchObject({
-      status: 'FAILED',
-      errorCode: 'CROSS_PROMOTION_CLEANUP_FAILED',
-    });
-    expect(calls).toEqual(['remote']);
-  });
+  // #287: the job named a failed cleanup instead of the unconfirmed send.
+  it.each([
+    'TELEGRAM_POST_SEND_UNCONFIRMED',
+    'TELEGRAM_POST_SEND_CHECKS_STOPPED',
+  ] as const)(
+    'keeps a post whose send is not confirmed, and says so: %s',
+    async (errorCode) => {
+      const { run, ports, calls } = setup();
+      (ports.posts.deleteManagedPost as jest.Mock).mockRejectedValueOnce(
+        telegramPostsConflict(errorCode, 'kept'),
+      );
+      await expect(run()).resolves.toEqual({ status: 'FAILED', errorCode });
+      expect(calls).toEqual(['remote']);
+    },
+  );
 
   it('stops without scheduling when the plan changed under the job', async () => {
     const { run, ports, calls } = setup();

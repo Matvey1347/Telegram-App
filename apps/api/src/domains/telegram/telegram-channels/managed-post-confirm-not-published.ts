@@ -28,10 +28,12 @@ export async function confirmNotPublished(
         select: { status: true, startedAt: true, createdAt: true },
       },
       nativeRecovery: { select: { status: true } },
+      mutualPromotionDelivery: { select: { id: true } },
     },
   });
   if (!post) throw managedPostNotFound();
-  const { sendOperations, nativeRecovery, ...row } = post;
+  const { sendOperations, nativeRecovery, mutualPromotionDelivery, ...row } =
+    post;
   const changed = () =>
     telegramPostsConflict(
       'TELEGRAM_POST_RECOVERY_CHANGED',
@@ -45,10 +47,10 @@ export async function confirmNotPublished(
     )
   )
     throw changed();
-  if (!sendChecksStopped({ ...row, sendOperations, nativeRecovery }))
+  if (!sendChecksStopped(post))
     throw telegramPostsConflict(
       'TELEGRAM_POST_SEND_UNCONFIRMED',
-      'Telegram is still being checked for this post. Wait for the automatic check.',
+      'Telegram is still being checked for this post. Try again in a few minutes.',
     );
   await revisions.createManagedPostRevision(
     tx,

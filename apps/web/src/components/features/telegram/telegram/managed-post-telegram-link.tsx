@@ -148,10 +148,12 @@ export function ManagedPostTelegramLink({
   // the last error also changes with every attempt to publish by hand.
   const mayBeUnconfirmed =
     !storedUrl && (post.status === "FAILED" || post.status === "DRAFT");
+  // A draft shows nothing of an earlier send: only the server knows of it.
+  const draftMayHideSend = !canManage && mayBeUnconfirmed && post.status === "DRAFT";
   const sendCheck = useQuery({
     queryKey: telegramPostKeys.managedSendCheck(channelId, post.id),
     queryFn: () => telegramChannelsApi.managedPostSendCheck(channelId, post.id),
-    enabled: open && canManage && mayBeUnconfirmed,
+    enabled: draftMayHideSend || (open && canManage && mayBeUnconfirmed),
     // Never another post's answer, nor an old one after a confirmation.
     staleTime: 0,
     placeholderData: undefined,
@@ -286,7 +288,7 @@ export function ManagedPostTelegramLink({
     );
   }
 
-  if (!canManage) return null;
+  if (!canManage && !(draftMayHideSend && sendCheck.data?.unconfirmed)) return null;
 
   const buttonClasses =
     tone === "error"

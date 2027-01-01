@@ -122,6 +122,25 @@ describe("ManagedPostTelegramLink save UX", () => {
     expect(mocks.absent).toHaveBeenCalledWith("c1", "p1");
   });
 
+  it.each([true, false])("opens the link window from a draft only when an earlier send has no answer: %s", async (unconfirmed) => {
+    mocks.check.mockReset().mockResolvedValue({ unconfirmed, checksStopped: unconfirmed });
+    mocks.absent.mockReset().mockResolvedValue({ ...post, status: "DRAFT" });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ManagedPostTelegramLink channelId="c1" post={{ ...post, status: "DRAFT" }} canManage={false} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(mocks.check).toHaveBeenCalledWith("c1", "p1"));
+    if (!unconfirmed) {
+      expect(screen.queryByRole("button")).toBeNull();
+      return;
+    }
+    await userEvent.click(await screen.findByRole("button", { name: /set or verify/i }));
+    expect(screen.getByRole("textbox")).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Not in the channel" }));
+    await waitFor(() => expect(mocks.absent).toHaveBeenCalledWith("c1", "p1"));
+  });
+
   it("does not offer that answer while the checks still run", async () => {
     mocks.check.mockReset().mockResolvedValue({ checksStopped: false });
     setup({ status: "FAILED" });

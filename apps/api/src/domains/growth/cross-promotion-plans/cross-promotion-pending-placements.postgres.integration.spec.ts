@@ -8,6 +8,7 @@ import { openPendingByPlan } from './cross-promotion-pending-placement';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
+import { TelegramManagedPostMoveService } from '../../telegram/telegram-channels/telegram-managed-post-move.service';
 import { combineHistoricalPlans } from './cross-promotion-plan-merge';
 import { CrossPromotionPlanLifecycleService } from './cross-promotion-plan-lifecycle.service';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
@@ -1731,6 +1732,25 @@ integration('publications whose post is added later, on PostgreSQL', () => {
       ]);
     });
 
+    it('keeps a post whose send is not confirmed, and says why (#287)', async () => {
+      const h = await interrupt('SCHEDULED');
+      const kept = await unconfirmedSend(h.telegram, h.left.id);
+      for (const attempt of [
+        () => h.service.dismiss('user', h.planId, h.pendingId),
+        h.add,
+      ])
+        await expect(attempt()).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'TELEGRAM_POST_SEND_UNCONFIRMED' },
+        });
+      expect(await kept()).toBe(1);
+      expect((await posts()).map(({ id }) => id)).toEqual([h.left.id]);
+      expect(await plan(h.planId)).toMatchObject({
+        status: 'SCHEDULED',
+        pendingPlacements: [{ placementPostIds: [{ managedPostId: h.left.id }] }],
+      });
+    });
+
     it('stays open for a drop while its post is out or cannot be removed', async () => {
       const out = await interrupt('PUBLISHED');
       const unsure = await interrupt('SCHEDULED');
@@ -2030,6 +2050,44 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     });
   });
 
+  /** The real deletion over a post whose send Telegram never answered. */
+  async function unconfirmedSend(
+    telegram: ReturnType<typeof setup>['telegram'],
+    postId: string,
+  ) {
+    const { telegramChannelId: channelId } =
+      await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } });
+    await db.telegramManagedPostSendOperation.create({
+      data: {
+        postId,
+        workspaceId,
+        channelId,
+        sourceType: 'BOT',
+        sourceId: 'synthetic-bot',
+        ordinal: 0,
+        payloadHash: 'fixture',
+        status: 'STARTED',
+        startedAt: new Date(),
+      },
+    });
+    const none = {} as never;
+    const moves = new TelegramManagedPostMoveService(
+      db as never,
+      none,
+      { workspace: () => Promise.resolve(workspaceId) } as never,
+      none,
+      { createManagedPostRevision: () => Promise.resolve() } as never,
+      none,
+      { cancelScheduledManagedPost: () => Promise.resolve(undefined) } as never,
+      none,
+    );
+    telegram.deleteManagedPost.mockImplementation(async (...args) => {
+      await moves.deleteManagedPost(...args);
+    });
+    return () =>
+      db.telegramManagedPostSendOperation.count({ where: { postId } });
+  }
+
   describe('while a refused addition takes its posts back', () => {
     /** Two channels: the second one is refused, both posts are to be removed. */
     const refused = async () => {
@@ -2065,6 +2123,22 @@ integration('publications whose post is added later, on PostgreSQL', () => {
       const remove = parts.telegram.deleteManagedPost.getMockImplementation()!;
       return { ...parts, ...ids, add, refuseSecond, old, remove };
     };
+
+    it('keeps a post whose send is not confirmed (#287)', async () => {
+      const h = await refused();
+      let first = '';
+      let kept = () => Promise.resolve(0);
+      h.refuseSecond(async (id) => {
+        first = id;
+        kept = await unconfirmedSend(h.telegram, id);
+      });
+      await expect(h.add()).rejects.toThrow('refused');
+      expect(await kept()).toBe(1);
+      expect((await posts()).map(({ id }) => id)).toEqual([first]);
+      expect((await plan(h.planId)).pendingPlacements[0]).toMatchObject({
+        placementPostIds: [{ managedPostId: first }],
+      });
+    });
 
     it('lets nobody take the plan over between two removals', async () => {
       const h = await refused();

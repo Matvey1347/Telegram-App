@@ -7,7 +7,7 @@ describe("summarizeSaveReport", () => {
   it("is not partial without a report or without failures", () => {
     expect(summarizeSaveReport(undefined).partial).toBe(false);
     expect(summarizeSaveReport({ moved: [slot("a")], failed: [] })).toEqual({
-      failed: 0, total: 1, partial: false, retryable: 0, moveLimit: false, onlyMoveLimit: false,
+      failed: 0, total: 1, partial: false, retryable: 0, moveLimit: false, sendUnconfirmed: false,
     });
   });
 
@@ -19,14 +19,14 @@ describe("summarizeSaveReport", () => {
       failed: [{ ...slot("d"), action: "edit" as const, error: "x" }],
     };
     expect(summarizeSaveReport(report)).toEqual({
-      failed: 1, total: 4, partial: true, retryable: 1, moveLimit: false, onlyMoveLimit: false,
+      failed: 1, total: 4, partial: true, retryable: 1, moveLimit: false, sendUnconfirmed: false,
     });
   });
 
   it("flags a save whose every failure is the move limit (9995)", () => {
     const limited = { ...slot("d"), error: "x", reason: "move-limit" as const };
-    expect(summarizeSaveReport({ failed: [limited] })).toMatchObject({ partial: true, retryable: 0, moveLimit: true, onlyMoveLimit: true });
-    expect(summarizeSaveReport({ failed: [limited, { ...slot("e"), error: "y" }] })).toMatchObject({ retryable: 1, moveLimit: true, onlyMoveLimit: false });
+    expect(summarizeSaveReport({ failed: [limited] })).toMatchObject({ partial: true, retryable: 0, moveLimit: true });
+    expect(summarizeSaveReport({ failed: [limited, { ...slot("e"), error: "y" }] })).toMatchObject({ retryable: 1, moveLimit: true });
   });
 });
 
@@ -44,6 +44,13 @@ describe("savePartialProblem (9995)", () => {
     const text = savePartialProblem(summarizeSaveReport({ failed: [limited] }));
     expect(text).toMatch(/moved too many times/);
     expect(text).not.toMatch(/did not confirm|again|retry/i);
+  });
+
+  it("says what to check when a removed post may be in the channel (#287)", () => {
+    const unconfirmed = { ...slot("d"), error: "x", reason: "send-unconfirmed" as const };
+    const text = savePartialProblem(summarizeSaveReport({ failed: [unconfirmed] }));
+    expect(text).toMatch(/never confirmed its send.*not in the channel/);
+    expect(text).not.toMatch(/channel changes/);
   });
 
   it("keeps the save-again advice for a plain partial save", () => {

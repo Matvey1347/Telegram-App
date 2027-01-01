@@ -4,7 +4,7 @@ import { TelegramManagedPostDeliveryDispatcherService } from '../../telegram/tel
 const HOUR = 3_600_000;
 
 // Real lifecycle and real dispatcher: only persistence is faked.
-function setup(channels: ('stopped' | 'waiting')[]) {
+function setup(channels: ('stopped' | 'absent' | 'waiting')[]) {
   const workUpdate = jest.fn().mockResolvedValue({});
   const deliveryUpdate = jest.fn().mockResolvedValue({});
   const prisma = {
@@ -41,7 +41,8 @@ function setup(channels: ('stopped' | 'waiting')[]) {
       Promise.resolve(
         postId === 'stopped'
           ? { state: 'UNKNOWN', since: new Date(Date.now() - 25 * HOUR) }
-          : { state: 'READY' },
+          : // A person confirmed that the post is not in the channel.
+            { state: postId === 'absent' ? 'BLOCKED' : 'READY' },
       ),
     ),
   };
@@ -98,5 +99,23 @@ describe('VP publication after uncertain checks stopped', () => {
     const test = setup(['stopped', 'waiting']);
     await test.run();
     expect(test.workUpdate).toHaveBeenCalledWith(workStatus('RETRY'));
+  });
+
+  // #287: a channel that was never claimed lost its publication.
+  it('brings the other channels to the end after a post was confirmed absent', async () => {
+    const both = setup(['absent', 'waiting']);
+    await both.run();
+    expect(both.workUpdate).toHaveBeenCalledWith(workStatus('RETRY'));
+    expect(both.deliveryUpdate).toHaveBeenCalledWith({
+      where: { id: 'delivery-absent' },
+      data: {
+        status: 'FAILED',
+        lastError: expect.stringContaining('permanently rejected') as unknown,
+      },
+    });
+
+    const alone = setup(['absent']);
+    await alone.run();
+    expect(alone.workUpdate).toHaveBeenCalledWith(workStatus('FAILED'));
   });
 });

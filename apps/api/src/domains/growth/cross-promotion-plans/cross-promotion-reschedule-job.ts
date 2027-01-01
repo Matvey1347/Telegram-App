@@ -95,17 +95,12 @@ export class CrossPromotionRescheduleJob implements OnModuleInit {
           status: 'FAILED',
           errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
         };
-      const removed = await removeLinkedPosts(
+      const errorCode = await removeLinkedPosts(
         context,
         { store, remoteDeletion, posts },
         state,
       );
-      if (!removed) {
-        return {
-          status: 'FAILED',
-          errorCode: 'CROSS_PROMOTION_CLEANUP_FAILED',
-        };
-      }
+      if (errorCode) return { status: 'FAILED', errorCode };
       const freed = await store.finishCleanup(
         workspaceId,
         planId,

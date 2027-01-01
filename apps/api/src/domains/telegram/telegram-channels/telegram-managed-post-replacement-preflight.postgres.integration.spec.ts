@@ -149,10 +149,11 @@ integration('Replacing a managed post (PostgreSQL)', () => {
             },
           ],
         ),
-      remove: () =>
-        moves.deleteManagedPost(userId, channel.id, post.id, {
+      remove: (
+        options: Parameters<typeof moves.deleteManagedPost>[3] = {
           onlySettled: true,
-        }),
+        },
+      ) => moves.deleteManagedPost(userId, channel.id, post.id, options),
       left: async () => ({
         posts: await db.telegramManagedPost.count({ where: { id: post.id } }),
         journal: await db.telegramManagedPostSendOperation.count({
@@ -169,9 +170,47 @@ integration('Replacing a managed post (PostgreSQL)', () => {
       const refusal = refused('TELEGRAM_POST_SEND_UNCONFIRMED');
       await expect(check()).rejects.toMatchObject({ status: 409, ...refusal });
       await expect(remove()).rejects.toMatchObject(refusal);
+      // #287: a VP save, a pending VP publication, a taken back one, an ad.
+      for (const options of [
+        { onlyUnpublished: true },
+        { onlyUnpublished: true, rollback: true },
+      ])
+        await expect(remove(options)).rejects.toMatchObject(refusal);
       expect(await left()).toEqual({ posts: 1, journal: 1 });
     },
   );
+
+  // #287: no automatic check runs for these, so nobody waits 24 hours for one.
+  it.each<[string, PostData]>([
+    ['published by hand', { scheduledAt: null }],
+    ['a draft again', { status: 'DRAFT', scheduledAt: null }],
+  ])('asks a person soon about a post that is %s', async (_name, old) => {
+    const minutesAgo = (count: number) => new Date(Date.now() - count * 60_000);
+    const fresh = await world(old, 'STARTED', minutesAgo(5));
+    await expect(fresh.sendCheck()).resolves.toEqual({
+      unconfirmed: true,
+      checksStopped: false,
+    });
+    await expect(fresh.confirmAbsent()).rejects.toMatchObject(
+      refused('TELEGRAM_POST_SEND_UNCONFIRMED'),
+    );
+
+    const settled = await world(old, 'UNKNOWN', minutesAgo(20));
+    await expect(settled.sendCheck()).resolves.toEqual({
+      unconfirmed: true,
+      checksStopped: true,
+    });
+    await expect(settled.check()).rejects.toMatchObject(
+      refused('TELEGRAM_POST_SEND_CHECKS_STOPPED'),
+    );
+    await settled.confirmAbsent();
+    await expect(settled.sendCheck()).resolves.toEqual({
+      unconfirmed: false,
+      checksStopped: false,
+    });
+    await settled.remove({ onlyUnpublished: true });
+    expect(await settled.left()).toEqual({ posts: 0, journal: 0 });
+  });
 
   const dayAgo = () => new Date(Date.now() - 25 * 3_600_000);
   it('asks to check the channel once the checks stopped, then lets the post go', async () => {
@@ -194,7 +233,7 @@ integration('Replacing a managed post (PostgreSQL)', () => {
       'UNKNOWN',
       dayAgo(),
     );
-    await expect(sendCheck()).resolves.toEqual({ checksStopped: true });
+    await expect(sendCheck()).resolves.toMatchObject({ checksStopped: true });
     const refusal = refused('TELEGRAM_POST_SEND_CHECKS_STOPPED');
     await expect(check()).rejects.toMatchObject({ status: 409, ...refusal });
     await expect(remove()).rejects.toMatchObject(refusal);
@@ -204,7 +243,7 @@ integration('Replacing a managed post (PostgreSQL)', () => {
       telegramRemoteStatus: 'NONE',
       lastError: null,
     });
-    await expect(sendCheck()).resolves.toEqual({ checksStopped: false });
+    await expect(sendCheck()).resolves.toMatchObject({ checksStopped: false });
     // The confirmation is not a retry: nothing sends the post again by itself.
     await expect(dispatch()).rejects.toThrow('permanently rejected');
     expect(publishManagedPost).not.toHaveBeenCalled();

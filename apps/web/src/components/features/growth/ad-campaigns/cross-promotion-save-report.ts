@@ -8,37 +8,48 @@ export function summarizeSaveReport(report: CrossPromotionSaveReport | undefined
   const failed = report?.failed.length ?? 0;
   const done = (report?.removed?.length ?? 0) + (report?.moved?.length ?? 0) + (report?.edited?.length ?? 0);
   const limited = report?.failed.filter((item) => item.reason === "move-limit").length ?? 0;
+  const unconfirmed = report?.failed.filter((item) => item.reason === "send-unconfirmed").length ?? 0;
   return {
     failed,
     total: failed + done,
     partial: failed > 0,
-    /** Failures a repeated save can still help: every failure except a refused move at its limit. */
-    retryable: failed - limited,
+    /** Failures a repeated save can still help: not a refused move at its limit, nor a post whose send is not confirmed. */
+    retryable: failed - limited - unconfirmed,
     moveLimit: limited > 0,
-    onlyMoveLimit: failed > 0 && limited === failed,
+    sendUnconfirmed: unconfirmed > 0,
   };
 }
 
 type SaveTranslate = (
-  key: "telegramPosts.saveReport.moveLimit" | "telegramPosts.saveReport.partial",
+  key:
+    | "telegramPosts.saveReport.moveLimit"
+    | "telegramPosts.saveReport.partial"
+    | "telegramPosts.saveReport.sendUnconfirmed",
   values?: Record<string, string | number>,
 ) => string;
 
 /**
  * The problem a partial save reports. The save-again advice covers only the
- * retryable failures; a refused move at its limit is described without advice.
+ * retryable failures; a refused move at its limit is described without advice,
+ * and a post whose send is not confirmed with what to check first.
  */
 export function savePartialProblem(report: ReturnType<typeof summarizeSaveReport>, translate?: SaveTranslate) {
-  const limit = translate?.("telegramPosts.saveReport.moveLimit") ?? MOVE_LIMIT_FALLBACK;
-  if (report.onlyMoveLimit) return limit;
+  const reasons = [
+    report.moveLimit && (translate?.("telegramPosts.saveReport.moveLimit") ?? MOVE_LIMIT_FALLBACK),
+    report.sendUnconfirmed &&
+      (translate?.("telegramPosts.saveReport.sendUnconfirmed") ?? SEND_UNCONFIRMED_FALLBACK),
+  ].filter(Boolean);
+  if (!report.retryable && reasons.length) return reasons.join(" ");
   const partial =
     translate?.("telegramPosts.saveReport.partial", { failed: report.retryable, total: report.total }) ??
     `Telegram did not confirm ${report.retryable} of ${report.total} channel changes; save again to retry those.`;
-  return report.moveLimit ? `${partial} ${limit}` : partial;
+  return [partial, ...reasons].join(" ");
 }
 
 /** English fallbacks, used only when no interface language is loaded. */
 export const MOVE_LIMIT_FALLBACK =
   "Telegram did not move this post: it has already been moved too many times. Wait for the current moves to settle.";
+const SEND_UNCONFIRMED_FALLBACK =
+  "A removed post was kept: Telegram never confirmed its send. Open it in Posts, save its link or confirm that it is not in the channel, then save the promotion again.";
 export const FORMATS_LOADING_FALLBACK =
   "Channel formats are still loading. Try again in a few seconds.";
