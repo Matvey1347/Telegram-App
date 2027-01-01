@@ -1,3 +1,4 @@
+import { fitAiPostingLength } from './telegram-ai-posting-caption-limit';
 import { telegramAiPostingEvergreenImageRule, telegramAiPostingEvergreenRule, usesAutopilotEvergreen } from './telegram-ai-posting-evergreen';
 import { postcardLettering, postcardWish, telegramAiPostingPostcardProfile, validPostcardWish } from './telegram-ai-posting-postcard';
 import { lovedPostcardCaption, postcardHeadline } from './telegram-ai-posting-postcard-caption';
@@ -160,6 +161,7 @@ export async function generateTelegramAiPostingDraft(
     channelId: string;
     channelUsername?: string | null;
     channelTitle?: string | null;
+    captionLengthMax?: number;
     topic: string;
     config: Record<string, any>;
     mediaRunState: TelegramAiPostingMediaRunState;
@@ -207,15 +209,16 @@ export async function generateTelegramAiPostingDraft(
   },
 ) {
   const assignedLengths = input.config.editorialSelection?.lengths;
-  const assignedLength = assignedLengths?.length === 1 ? assignedLengths[0] : undefined;
+  const assignedLength = fitAiPostingLength(assignedLengths?.length === 1 ? assignedLengths[0] : undefined, input.captionLengthMax, String(input.config.ending ?? ''));
   const assignedRubricName = input.config.editorialSelection?.rubric?.name;
   const assignedPlainReactions = isPlainReactionsRubric(assignedRubricName);
   const assignedVote = !assignedPlainReactions && emojiVoteRubric.test(assignedRubricName ?? '');
   const compactPost = !assignedPlainReactions && typeof assignedLength?.maxCharacters === 'number' && assignedLength.maxCharacters <= 99;
   const longPost = Number(assignedLength?.minCharacters) >= 700;
   const shortPost = typeof assignedLength?.maxCharacters === 'number' && assignedLength.maxCharacters < 300;
-  const textLimit = longPost ? 4096 : TELEGRAM_AI_POSTING_CAPTION_LIMIT;
-  const { guidance, editorial, history, evidence, learning } = telegramAiPostingDraftContext(input.config, input.context, input.topic);
+  const textLimit = longPost ? (input.captionLengthMax ?? 4096) : Math.min(input.captionLengthMax ?? TELEGRAM_AI_POSTING_CAPTION_LIMIT, TELEGRAM_AI_POSTING_CAPTION_LIMIT);
+  const contextConfig = assignedLength ? { ...input.config, editorialSelection: { ...input.config.editorialSelection, lengths: [assignedLength] } } : input.config;
+  const { guidance, editorial, history, evidence, learning } = telegramAiPostingDraftContext(contextConfig, input.context, input.topic);
   const lang = telegramAiPostingLanguageName(input.config.language || input.context.editorialProfile.language) || 'English';
   let draft: Draft | null = null;
   const configuredMediaPreferences = telegramAiPostingMediaPreferences(
@@ -472,9 +475,9 @@ export async function generateTelegramAiPostingDraft(
           value.text,
           Math.max(
             1,
-            textLimit -
-              telegramAiPostingVisibleText(String(input.config.ending ?? '')).length -
-              voteSuffix.length - 2,
+            textLimit - Math.max(0,
+              telegramAiPostingVisibleText(draft.text).length -
+              telegramAiPostingVisibleText(value.text).length),
           ),
         ) + (plainReactions ? `\n${plainReactionsInstruction}` : ''),
         attempt + 1,
@@ -551,7 +554,8 @@ export async function generateTelegramAiPostingDraft(
       draft = null;
       continue;
     }
-    const requestedRange = assignment?.lengths?.length === 1 ? assignment.lengths[0] : null;
+    const requestedRange = fitAiPostingLength(assignedLength, textLimit - Math.max(0,
+      telegramAiPostingVisibleText(draft.text).length - visibleCharacters), '');
     if (requestedRange && (
       visibleCharacters < requestedRange.minCharacters ||
       (requestedRange.maxCharacters != null && visibleCharacters > requestedRange.maxCharacters)
@@ -706,7 +710,7 @@ export async function generateTelegramAiPostingDraft(
   const image = resolvedImage.image;
   const mediaReadiness =
     resolvedImage.readiness ?? (image ? 'READY' : 'MISSING');
-  const limit = image && !longPost ? 1024 : 4096;
+  const limit = image ? (input.captionLengthMax ?? (!longPost ? 1024 : 4096)) : 4096;
   if (telegramAiPostingVisibleText(draft.text).length > limit)
     throw new BadGatewayException('AI_POSTING_TELEGRAM_LENGTH');
   const runOps = [

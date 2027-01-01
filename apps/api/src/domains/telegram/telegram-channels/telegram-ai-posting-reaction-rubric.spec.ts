@@ -117,6 +117,7 @@ function generate({
           readiness: 'READY',
         }),
     } as never,
+    { publishingCapabilitiesForChannel: async () => ({ captionLengthMax: 4096 }) } as never,
   );
   return {
     result: service.generate('user-1', 'channel-1', 1),

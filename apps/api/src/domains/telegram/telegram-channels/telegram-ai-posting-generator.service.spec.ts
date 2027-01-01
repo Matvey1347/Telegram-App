@@ -65,6 +65,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     sources as never,
     planningContext as never,
     images as never,
+    { publishingCapabilitiesForChannel: async () => ({ captionLengthMax: 4096 }) } as never,
   );
   const testRuns = new TelegramAiPostingTestRunService(
     prisma as never,
