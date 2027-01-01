@@ -1,4 +1,5 @@
 import { autopilotContentSlots } from './telegram-ai-posting-autopilot-policy';
+import { readAutopilotOccurrences } from './telegram-ai-posting-autopilot-occurrences';
 import { readSlotLengthOrder, wantedSlotLengths } from './telegram-ai-posting-slot-lengths';
 import type { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 
@@ -12,19 +13,17 @@ export async function readWantedSlotLengths<Slot extends { scheduledAt: string; 
   userId: string,
   channelId: string,
   configuration: unknown,
-  now: Date,
+  from: Date,
   through: number,
   dayOf: (slot: Slot) => string,
 ) {
   const order = readSlotLengthOrder(configuration);
   if (!order.length) return new Map<string, string[]>();
-  const occurrences = await schedule.occurrencesByChannels(userId, {
-    channelIds: channelId,
-    from: new Date(+now - WHOLE_DAY_PADDING_MS).toISOString(),
-    to: new Date(through + WHOLE_DAY_PADDING_MS).toISOString(),
-  });
+  const occurrences = await readAutopilotOccurrences(
+    schedule, userId, channelId, +from - WHOLE_DAY_PADDING_MS, through + WHOLE_DAY_PADDING_MS,
+  );
   const slots = autopilotContentSlots(
-    (occurrences[channelId] ?? []).map((slot) =>
+    occurrences.map((slot) =>
       slot.state === 'PAST' ? { ...slot, state: 'AVAILABLE' as const } : slot),
   );
   return wantedSlotLengths(order, slots as unknown as Slot[], dayOf);

@@ -76,6 +76,7 @@ export function buildTelegramAiPostingImagePrompt(
     language?: string;
     visualDirection?: TelegramAiPostingVisualDirection;
     postcard?: PostcardLettering;
+    evergreenRule?: string;
   },
   hasReference: boolean,
   singleReference = false,
@@ -100,6 +101,7 @@ export function buildTelegramAiPostingImagePrompt(
         : 'For photographic directions, use natural light and plausible anatomy.'
       : 'The visual direction governs the look. The topic governs the subject; avoid generic lifestyle scenes disconnected from the post.',
     telegramAiPostingAnatomyRule,
+    input.evergreenRule,
     input.postcard ? postcardGenerationInstruction(input.postcard) : `Do not add dialogue bubbles, chat interfaces, captions, text overlays or watermarks. Compose ordinary photographs without readable lettering. If the brief explicitly requires natural lettering within the scene, use only ${input.language || 'the language of the post'}.`,
   ].filter(Boolean).join(' ');
 }

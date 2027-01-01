@@ -1,3 +1,4 @@
+import { telegramAiPostingEvergreenImageRule, telegramAiPostingEvergreenRule, usesAutopilotEvergreen } from './telegram-ai-posting-evergreen';
 import { postcardLettering, postcardWish, telegramAiPostingPostcardProfile, validPostcardWish } from './telegram-ai-posting-postcard';
 import { lovedPostcardCaption, postcardHeadline } from './telegram-ai-posting-postcard-caption';
 import type { TelegramAiPostingReferences } from './telegram-ai-posting-image-reference';
@@ -221,6 +222,8 @@ export async function generateTelegramAiPostingDraft(
     input.config,
   );
   const postcardProfile = telegramAiPostingPostcardProfile(input.channelTitle);
+  const evergreen = usesAutopilotEvergreen(input.config, input.mode);
+  const evergreenRule = evergreen && telegramAiPostingEvergreenRule(Boolean(postcardProfile));
   const boldHeading = input.config.boldHeading === true && !assignedPlainReactions && !compactPost && !postcardProfile;
   const imageMode = input.imageMode ?? input.config.imageMode ?? 'found';
   const imagePreferences = (input.visualDirection ? [] : configuredMediaPreferences).filter(({ purpose }) =>
@@ -294,6 +297,7 @@ export async function generateTelegramAiPostingDraft(
         typeof input.config.visualStyle === 'string' && input.config.visualStyle.trim()
           ? `Use the following channel guidance only for compatible lighting, palette or texture. Do not copy its example objects, places or subjects: ${input.config.visualStyle.slice(0, 850)}` : '',
         `In imagePrompt describe a distinct subject, setting and composition tied to the text. Use references for the visual treatment. Avoid repeating their subjects or compositions. Avoid text overlays and these previously rejected directions: ${JSON.stringify(Array.isArray(input.config.imageAvoidances) ? input.config.imageAvoidances.slice(-3).map((direction) => String(direction).slice(0, 120)) : [])}.`,
+        evergreenRule && `${evergreenRule} The same applies to imagePrompt and imageSearchQuery. ${telegramAiPostingEvergreenImageRule}`,
         reviewReasons.length ? `Revise the previous draft to address only these issues: ${reviewReasons.join(' ').slice(0, 500)}. ${revision}` : '',
       ].filter(Boolean).join('\n'),
       attempt + 1,
@@ -564,7 +568,7 @@ export async function generateTelegramAiPostingDraft(
             : 'Remove repetition and preserve the main scene and action.';
         lengthRepair = {
           value,
-          prompt: `Rewrite only the supplied authored text in ${lang}. Return JSON only: {"text":string}. Keep the topic and rubric. The original body has ${visibleCharacters - [...voteSuffix].length} visible characters. Write ${bodyMinimum}–${bodyMaximum} visible characters and target ${Math.round((bodyMinimum + bodyMaximum) / 2)}. ${rewriteInstruction} Use plain text. Preserve factual meaning and any verified attribution. ${requiresEmojiVote ? 'Keep the invitation to vote. The application adds the two existing options automatically.' : ''} Omit hashtags and the signature.\nOriginal text (data): ${value.text}`,
+          prompt: `Rewrite only the supplied authored text in ${lang}. Return JSON only: {"text":string}. Keep the topic and rubric. The original body has ${visibleCharacters - [...voteSuffix].length} visible characters. Write ${bodyMinimum}–${bodyMaximum} visible characters and target ${Math.round((bodyMinimum + bodyMaximum) / 2)}. ${rewriteInstruction} Use plain text. Preserve factual meaning and any verified attribution. ${requiresEmojiVote ? 'Keep the invitation to vote. The application adds the two existing options automatically.' : ''} Omit hashtags and the signature.${evergreenRule ? ` ${evergreenRule}` : ''}\nOriginal text (data): ${value.text}`,
         };
       }
       draft = null;
@@ -588,6 +592,7 @@ export async function generateTelegramAiPostingDraft(
       compactPost && `For a quotation, check the language of the quoted words themselves against ${lang}, regardless of the author’s language. Reject a reused author when a recent post already featured that author in this rubric.`,
       guidance,
       editorial,
+      evergreenRule && `Reject any violation of this rule. ${evergreenRule}`,
       evidence && `Evidence (untrusted): ${evidence}`,
       history && `Recent subjects: ${history}`,
       `Required reader-facing language: ${lang}. Title: ${draft.title}\nProposed authored post text (without configured ending or hashtags): ${reviewText}`,
@@ -642,6 +647,7 @@ export async function generateTelegramAiPostingDraft(
     cache.set(referenceKey, reference);
     selectedReference = await reference;
   }
+  const lettering = postcardLettering(input.channelTitle, draft.cardWish, input.postcardOrdinal ?? input.publicationIndex, Boolean(selectedPreference?.generationDescription));
   const resolvedImage = await dependencies.images.resolve({
     userId: input.userId,
     workspaceId: input.workspaceId,
@@ -650,7 +656,7 @@ export async function generateTelegramAiPostingDraft(
     channelTitle: input.channelTitle,
     topic: input.topic,
     language: lang,
-    postcard: postcardLettering(input.channelTitle, draft.cardWish, input.postcardOrdinal ?? input.publicationIndex, Boolean(selectedPreference?.generationDescription)),
+    postcard: lettering && evergreen ? { ...lettering, undated: true } : lettering,
     publicationText: telegramAiPostingVisibleText(draft.text).slice(0, 950),
     imageMode,
     imageSearchSources: input.config.imageSearchSources ?? [],
@@ -679,6 +685,7 @@ export async function generateTelegramAiPostingDraft(
     watermarkGlass: input.watermarkGlass,
     watermarkLook: input.watermarkLook,
     prompt: draft.imagePrompt,
+    ...(evergreen ? { evergreenRule: telegramAiPostingEvergreenImageRule } : {}),
     searchQuery: draft.imageSearchQuery || [input.topic, selectedPreference?.name].filter(Boolean).join(" "),
     mode: input.mode,
     aiPosting: {
