@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { isDebtOnlySchedule } from './cross-promotion-debt-only';
 import { pendingPlacementRows } from './cross-promotion-pending-placement';
@@ -61,14 +60,20 @@ export async function savePendingOfReschedule(
     if (count !== replaced.length)
       throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
     // A closed one keeps its client id; a new deferral must not be lost to it.
-    const closed = new Set(
-      stored.filter((item) => !isOpen(item)).map(({ clientId }) => clientId),
+    // The new id follows from the closed row, so a repeated save adds nothing.
+    const closed = new Map(
+      stored
+        .filter((item) => !isOpen(item))
+        .map(({ clientId, id }) => [clientId, id]),
     );
-    rows = rows.map((row) =>
-      closed.has(row.clientId)
-        ? { ...row, clientId: `${row.clientId}-${randomUUID()}` }
-        : row,
-    );
+    const freeClientId = (clientId: string): string => {
+      const closedId = closed.get(clientId);
+      return closedId ? freeClientId(`${clientId}-${closedId}`) : clientId;
+    };
+    rows = rows.map((row) => ({
+      ...row,
+      clientId: freeClientId(row.clientId),
+    }));
   }
   // The same form saved again adds nothing.
   if (rows.length)
