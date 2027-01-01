@@ -186,6 +186,9 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       .compile();
     app = module.createNestApplication();
     await app.init();
+    // Keep one loopback listener for the suite; otherwise Supertest opens and
+    // closes it per request and responses can come from another local service.
+    await app.listen(0, '127.0.0.1');
   });
   afterAll(() => app.close());
   beforeEach(() => {
