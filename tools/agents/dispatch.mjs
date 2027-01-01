@@ -91,7 +91,8 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
     !resting(state[`verify:${t.id}`] ?? 0, state[`n:verify:${t.id}`] ?? (state[`verify:${t.id}`] ? 1 : 0));
   const okIds = new Set(tasks.filter((t) => t.status === "done" || t.status === "accepting").map((t) => t.id));
   const free = (lane, t) => !liveIds.has(t.id) && !cool(t.id) && !failing(lane, t.id);
-  const open = (t) => prIds.has(t.id) && ["queued", "in_progress", "accepting"].includes(t.status);
+  const leads = new Set(prs.filter((pr) => !pr.shared).map(prTaskId));
+  const open = (t) => prIds.has(t.id) && leads.has(t.id) && ["queued", "in_progress", "accepting"].includes(t.status);
   const lanes = {
     verify: tasks.filter((t) => t.status === "accepting" && !t.waitDeploy && !prIds.has(t.id) && verifyFree(t)),
     finish: tasks.filter((t) => (t.status === "in_progress" || open(t)) && free("finish", t)),
@@ -128,7 +129,7 @@ const RETRY_PREFACE = "ПОВТОРНЫЙ ЗАПУСК: прошлая попы�
 // A task from a GitHub Issue keeps its status there, not in tasks/.
 const issueNote = (lane, task) => `
 
-ИСТОЧНИК: Issue ${task.issueRef} (docs/agents/ISSUES_WORKFLOW.md). Это отменяет всё, что выше сказано про status в tasks/: файл задачи не создавай и не меняй.${task.area ? ` Сначала прочитай правила области: docs/agents/areas/${task.area}.md.` : ""} Ветка r${task.id}-…, PR «R${task.id} · …», в описании PR пиши «Refs ${task.issueRef}», не «Closes». ${lane === "verify"
+ИСТОЧНИК: Issue ${task.issueRef} (docs/agents/ISSUES_WORKFLOW.md). Это отменяет всё, что выше сказано про status в tasks/: файл задачи не создавай и не меняй.${task.area ? ` Сначала прочитай правила области: docs/agents/areas/${task.area}.md.` : ""} Ветка r${task.id}-…, PR «R${task.id} · …», в описании PR пиши «Refs ${task.issueRef}», не «Closes». Если в ветке или PR не номер ${task.id}, или один PR закрывает несколько Issues, свяжи его с каждым: «node tools/agents/issues.mjs link ${task.issue} <PR>». ${lane === "verify"
     ? `Проверка прошла: \`node tools/agents/issues.mjs close ${task.issue}\`. Не прошла (найден баг): опиши его \`node tools/agents/issues.mjs comment ${task.issue} "…"\` и выполни \`node tools/agents/issues.mjs status ${task.issue} in-progress\`. ${lane === "verify" && needsProdAcceptance(task) ? "Шаг, невозможный на проде, закрывай по правилу о локальной проверке выше. " : ""}Не смог проверить ничего (не открылся вход или прод) — это не баг: статус не меняй, напиши причину той же командой comment.`
     : `Когда все PR влиты: \`node tools/agents/issues.mjs status ${task.issue} merged\`; localhost и прод дальше отметит скрипт. Нужен ответ владельца: задай один вопрос комментарием в Issue и поставь status needs-owner.`}
 `;

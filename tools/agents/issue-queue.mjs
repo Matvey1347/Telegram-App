@@ -48,18 +48,29 @@ const field = (body, key) => new RegExp(`^<!-- ${key}: *(.*?) *-->`, "m").exec(b
 export const taskIdOf = (issue) => Number(field(issue.body, "task")) || ISSUE_ID_BASE + issue.number;
 // PRs whose branch carries no task id, or the id of another task: `<!-- pr: 2624, 2628 -->`.
 const prsNamed = (issue) => (field(issue.body, "pr") ?? "").match(/\d+/g)?.map(Number) ?? [];
-// Open PRs for the dispatcher, each with the task whose Issue names it.
+// {[PR number]: task ids of all the Issues that name it}.
+const namedBy = (rows, idOf) => {
+  const out = new Map();
+  for (const row of rows) for (const n of prsNamed(row)) out.set(n, [...(out.get(n) ?? []), idOf(row)]);
+  return out;
+};
+// Open PRs for the dispatcher, once per task whose Issue names it. A shared PR has one
+// leader (the first task not done); `shared` marks the others, which get no finisher for it.
 export function withNamedTask(pulls, tasks) {
-  const named = new Map(tasks.filter((t) => t.issue).flatMap((t) => prsNamed(t).map((n) => [n, t.id])));
-  return pulls.map((pr) => (named.has(pr.number) ? { ...pr, taskId: named.get(pr.number) } : pr));
+  const named = namedBy(tasks.filter((t) => t.issue).sort((a, b) => (a.status === "done") - (b.status === "done")), (t) => t.id);
+  return pulls.flatMap((pr) => named.get(pr.number)?.map((taskId, i) => ({ ...pr, taskId, ...(i && { shared: true }) })) ?? [pr]);
 }
 // {[task id]: {open, merged}} for the given Issues; a PR closed without a merge is left out.
 export function prsOf(issues, pulls) {
-  const named = new Map(issues.flatMap((i) => prsNamed(i).map((n) => [n, taskIdOf(i)])));
+  const named = namedBy(issues, taskIdOf);
   const byTask = new Map(issues.map((i) => [taskIdOf(i), { open: [], merged: [] }]));
   for (const pr of pulls) {
-    const row = byTask.get(named.get(pr.number) ?? prTaskId({ head: pr.head.ref, title: pr.title }));
-    if (row && (pr.state === "open" || pr.merged_at)) (pr.merged_at ? row.merged : row.open).push({ number: pr.number, sha: pr.merge_commit_sha, ...(pr.merged_at && { at: pr.merged_at }) });
+    if (pr.state !== "open" && !pr.merged_at) continue;
+    for (const id of named.get(pr.number) ?? [prTaskId({ head: pr.head.ref, title: pr.title })]) {
+      const row = byTask.get(id);
+      // A new object for each Issue: sync adds the deploy targets to it.
+      if (row) (pr.merged_at ? row.merged : row.open).push({ number: pr.number, sha: pr.merge_commit_sha, ...(pr.merged_at && { at: pr.merged_at }) });
+    }
   }
   return byTask;
 }
@@ -154,7 +165,7 @@ const TIME = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Warsaw", day: 
 export const when = (at) => (at ? TIME.format(new Date(at)) : "—");
 
 // The text of the pinned report Issue. `times` is {[number]: {localhost, prod}}.
-export function reportBody({ issues, times = {}, costs = {}, missing = [], migrations = [], repo, now = Date.now(), days = ARCHIVE_DAYS }) {
+export function reportBody({ issues, times = {}, costs = {}, missing = [], migrations = [], prs, repo, now = Date.now(), days = ARCHIVE_DAYS }) {
   const queue = issues.filter((i) => inQueue(i) && !names(i).includes("archived"));
   const by = (...s) => queue.filter((i) => i.state === "open" && s.includes(labelValue(i, "status")));
   const done = queue.filter((i) => i.state === "closed" && i.state_reason !== "not_planned");
@@ -164,6 +175,8 @@ export function reportBody({ issues, times = {}, costs = {}, missing = [], migra
       `| #${i.number} ${cell(i.title)} | ${when(times[i.number]?.localhost)} | ${when(times[i.number]?.prod)} | ${costs[i.number] ? usd(costs[i.number].total) : "—"} |`)].join("\n")
     : empty;
   const list = (rows, empty) => (rows.length ? rows.map((i) => `- #${i.number} ${i.title}`).join("\n") : empty);
+  // Merged by its status, but no PR is linked: sync can never move it.
+  const unlinked = by("merged", "on-localhost").filter((i) => prs?.get(taskIdOf(i))?.merged.length === 0);
   const link = (text, q) => `[${text}](https://github.com/${repo}/issues?q=${encodeURIComponent(q)})`;
   const expensive = queue.filter((i) => costs[i.number]).sort((a, b) => costs[b.number].total - costs[a.number].total).slice(0, 10);
   const share = (c) => `${Math.round((100 * (c.coordination + c.review)) / c.total)}%`;
@@ -171,6 +184,7 @@ export function reportBody({ issues, times = {}, costs = {}, missing = [], migra
     `Обновлено ${when(now)}. Пишет скрипт, без AI.`,
     `${link("В работе", "is:open label:queue label:status:in-progress")} · ${link("Все текущие", "is:open label:queue")} · ${link("Сделано давно", "is:closed label:archived")}`,
     "## Ждут вас", list(by("needs-owner"), "Ничего."),
+    ...(unlinked.length ? ["## Влитый PR не найден", "Статус сам не сдвинется: допишите в текст Issue строку `<!-- pr: N -->`.", list(unlinked)] : []),
     `## Сделано за ${days} дней`, table(done, "Пока ничего."),
     "## Уже на проде, идёт проверка", table(by("on-prod"), "Ничего."),
     "## На localhost", table(by("on-localhost"), "Ничего."),
