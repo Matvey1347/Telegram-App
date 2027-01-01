@@ -38,6 +38,7 @@ export function Modal({
   centered = false,
   loading = false,
   allowCloseWhileLoading = false,
+  closeDisabled = false,
   readOnlyReason,
   closeLabel,
 }: PropsWithChildren<{
@@ -56,6 +57,7 @@ export function Modal({
   centered?: boolean;
   loading?: boolean;
   allowCloseWhileLoading?: boolean;
+  closeDisabled?: boolean;
   readOnlyReason?: string;
   closeLabel?: string;
 }>) {
@@ -78,8 +80,8 @@ export function Modal({
   // While an action is running the modal cannot be dismissed, so a save in
   // flight is never abandoned half way.
   useEffect(() => {
-    onCloseRef.current = loading && !allowCloseWhileLoading ? () => undefined : onClose;
-  }, [loading, allowCloseWhileLoading, onClose]);
+    onCloseRef.current = closeDisabled || (loading && !allowCloseWhileLoading) ? () => undefined : onClose;
+  }, [loading, allowCloseWhileLoading, closeDisabled, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -152,7 +154,7 @@ export function Modal({
       data-centered={centered || undefined}
       className="fixed inset-x-0 top-[var(--modal-top,0px)] z-50 flex h-[var(--modal-vh,100dvh)] items-center justify-center bg-black/70 sm:inset-0 sm:h-auto pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:pb-4 sm:pl-4 sm:pr-4 sm:pt-4"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && (!loading || allowCloseWhileLoading)) onClose();
+        if (event.target === event.currentTarget && !closeDisabled && (!loading || allowCloseWhileLoading)) onClose();
       }}
     >
       <div
@@ -196,14 +198,14 @@ export function Modal({
             type="button"
             aria-label={resolvedCloseLabel}
             onClick={onClose}
-            disabled={loading && !allowCloseWhileLoading}
+            disabled={closeDisabled || (loading && !allowCloseWhileLoading)}
             className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-neutral-700 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <X size={16} />
           </button>
         </div>
         {readOnlyReason ? <p role="alert" className="mx-3 mb-2 rounded border border-amber-700 bg-amber-950/30 p-2 text-sm text-amber-200 sm:mx-5">{readOnlyReason}</p> : null}
-        {!centered && <SheetHandle disabled={() => loading && !allowCloseWhileLoading} onDismiss={() => onCloseRef.current()} />}
+        {!centered && <SheetHandle disabled={() => closeDisabled || (loading && !allowCloseWhileLoading)} onDismiss={() => onCloseRef.current()} />}
         {/* The loader belongs to this non-scrolling wrapper, not to the scrolled
             content: it stays centered on the visible body and never covers the
             header or footer. */}
