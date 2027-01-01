@@ -21,9 +21,10 @@ export class TelegramCrmAudiencePurchaseEventService
     TelegramCrmAudiencePurchaseEventService.name,
   );
   private timer?: NodeJS.Timeout;
-  private backlogTimer?: NodeJS.Timeout;
+  private timerDueAt?: number;
   private unsubscribe?: () => void;
   private running = false;
+  private wakePending = false;
   private stopped = false;
 
   constructor(private readonly prisma: PrismaService) {}
@@ -32,22 +33,39 @@ export class TelegramCrmAudiencePurchaseEventService
     this.unsubscribe = onAudienceRepairWake(() => {
       void this.drain();
     });
-    this.timer = setInterval(() => {
-      void this.drain();
-    }, RECOVERY_MS);
-    this.timer.unref();
     void this.drain();
   }
 
   onModuleDestroy() {
     this.stopped = true;
     this.unsubscribe?.();
-    if (this.timer) clearInterval(this.timer);
-    if (this.backlogTimer) clearTimeout(this.backlogTimer);
+    if (this.timer) clearTimeout(this.timer);
+  }
+
+  private schedule(delay: number) {
+    if (this.stopped) return;
+    const dueAt = Date.now() + Math.max(250, delay);
+    if (this.timer && this.timerDueAt != null && this.timerDueAt <= dueAt)
+      return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timerDueAt = dueAt;
+    this.timer = setTimeout(
+      () => {
+        this.timer = undefined;
+        this.timerDueAt = undefined;
+        void this.drain();
+      },
+      Math.max(250, dueAt - Date.now()),
+    );
+    this.timer.unref();
   }
 
   async drain() {
-    if (this.running || this.stopped) return;
+    if (this.stopped) return;
+    if (this.running) {
+      this.wakePending = true;
+      return;
+    }
     this.running = true;
     let activeEventId: string | undefined;
     let fullBatch = false;
@@ -109,7 +127,23 @@ export class TelegramCrmAudiencePurchaseEventService
           });
           return true;
         });
-        if (!processed) return;
+        if (!processed) {
+          const next =
+            await this.prisma.telegramCrmAudiencePurchaseEvent.findFirst({
+              orderBy: { availableAt: 'asc' },
+              select: { availableAt: true },
+            });
+          if (next)
+            this.schedule(
+              Math.max(5_000, next.availableAt.getTime() - Date.now()),
+            );
+          else if (this.timer) {
+            clearTimeout(this.timer);
+            this.timer = undefined;
+            this.timerDueAt = undefined;
+          }
+          return;
+        }
         fullBatch = i === BATCH_SIZE - 1;
       }
     } catch {
@@ -117,22 +151,23 @@ export class TelegramCrmAudiencePurchaseEventService
         'CRM purchase audience event failed; it will be retried',
       );
       if (activeEventId) {
-        await this.prisma.telegramCrmAudiencePurchaseEvent
+        const deferred = await this.prisma.telegramCrmAudiencePurchaseEvent
           .updateMany({
             where: { id: activeEventId },
             data: { availableAt: new Date(Date.now() + RECOVERY_MS) },
           })
-          .catch(() => undefined);
+          .then(() => true)
+          .catch(() => false);
+        this.schedule(deferred ? 250 : RECOVERY_MS);
+      } else {
+        this.schedule(RECOVERY_MS);
       }
     } finally {
       this.running = false;
-      if (fullBatch && !this.stopped && !this.backlogTimer) {
-        this.backlogTimer = setTimeout(() => {
-          this.backlogTimer = undefined;
-          void this.drain();
-        }, 250);
-        this.backlogTimer.unref();
-      }
+      if (this.wakePending && !this.stopped) {
+        this.wakePending = false;
+        void this.drain();
+      } else if (fullBatch) this.schedule(250);
     }
   }
 }

@@ -3,12 +3,14 @@
 ### CRM purchase audience delivery
 
 Each audience-configured purchase statistics update appends one independent event
-in the existing transaction. A worker checks the indexed event queue at startup,
-after purchase wakes, and every five minutes for crash recovery: at most 288 idle
-indexed reads per day per API instance. Each pass processes at most 50 events;
-a full batch schedules the next pass after 250 ms. Processing and deletion are atomic, and
-the worker does not call Telegram or the publication lane. Events are removed
-after processing, including when their contact or tag no longer exists.
+in the existing transaction. The worker checks the indexed queue at startup and
+after local purchase wakes. An empty queue needs two indexed reads per wake and
+no recurring idle query. A full batch of 50 schedules another pass after 250 ms;
+existing delayed events and database failures use a due timer. If the writer
+crashes after commit before its local wake, a surviving instance can leave the
+event pending until its next purchase wake or a server restart. Processing and
+deletion are atomic. The worker does not call Telegram or the publication lane;
+processed events are deleted, including those whose contact or tag no longer exists.
 
 ### CRM audience tag conflict repair
 

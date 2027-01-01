@@ -23,6 +23,72 @@ if (database) {
 (database ? describe : describe.skip)(
   'purchase tag retry on PostgreSQL',
   () => {
+    it('recovers a committed purchase event when a new worker starts', async () => {
+      const db = testPrismaClient({
+        adapter: new PrismaPg({ connectionString: database! }),
+      });
+      const workspaceId = `zz-restart-${randomUUID()}`;
+      let worker: TelegramCrmAudiencePurchaseEventService | undefined;
+      try {
+        await db.workspace.create({
+          data: { id: workspaceId, name: 'ZZ restart test' },
+        });
+        const contact = await db.telegramAdvertiser.create({
+          data: { workspaceId, displayName: 'ZZ client' },
+        });
+        const tag = await db.telegramAdvertiserTag.create({
+          data: { workspaceId, name: 'внут', audienceKey: 'внут' },
+        });
+        await db.telegramAdCrmWorkspaceSettings.create({
+          data: { workspaceId, purchaseTagId: tag.id },
+        });
+        await db.$transaction((tx) =>
+          recalculateAdvertiserStats(
+            { prisma: db } as never,
+            workspaceId,
+            contact.id,
+            tx,
+          ),
+        );
+        expect(
+          await db.telegramCrmAudiencePurchaseEvent.count({
+            where: { workspaceId },
+          }),
+        ).toBe(1);
+        worker = new TelegramCrmAudiencePurchaseEventService(db as never);
+        const completed = new Promise<void>((resolve, reject) => {
+          const drain = worker!.drain.bind(worker);
+          jest.spyOn(worker!, 'drain').mockImplementation(async () => {
+            try {
+              await drain();
+              resolve();
+            } catch (error) {
+              reject(error);
+            }
+          });
+        });
+        worker.onApplicationBootstrap();
+        await completed;
+        expect(
+          await db.telegramAdvertiserTagAssignment.count({
+            where: { workspaceId, advertiserId: contact.id, tagId: tag.id },
+          }),
+        ).toBe(1);
+        expect(
+          await db.telegramCrmAudiencePurchaseEvent.count({
+            where: { workspaceId },
+          }),
+        ).toBe(0);
+      } finally {
+        worker?.onModuleDestroy();
+        await db.telegramCrmAudiencePurchaseEvent.deleteMany({
+          where: { workspaceId },
+        });
+        await db.workspace.deleteMany({ where: { id: workspaceId } });
+        await db.$disconnect();
+      }
+    }, 30_000);
+
     it('does not deliver an audience event when the payment transaction rolls back', async () => {
       const db = testPrismaClient({
         adapter: new PrismaPg({ connectionString: database! }),

@@ -315,11 +315,11 @@ export async function syncPurchasedCrmTags(
         select: { id: true, name: true, audienceKey: true, systemKey: true },
       })
     : null;
+  if (deferAudience) wakeAudienceRepairAfterCommit();
   if (audienceSide(configuredTag) && deferAudience) {
     await db.telegramCrmAudiencePurchaseEvent.create({
       data: { workspaceId, advertiserId, tagId: configuredTag!.id },
     });
-    wakeAudienceRepairAfterCommit();
     configuredTag = null;
   } else if (audienceSide(configuredTag)) {
     // Sales may already hold a contact row lock: never wait for tag edits here.
