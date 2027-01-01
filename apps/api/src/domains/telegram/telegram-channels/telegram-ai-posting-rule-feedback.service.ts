@@ -50,7 +50,7 @@ export class TelegramAiPostingRuleFeedbackService {
     const postingSettings =
       await this.prisma.telegramAiPostingSettings.findFirst({
         where: { workspaceId, telegramChannelId: channelId },
-        select: { aiDailyBudget: true, aiMonthlyBudget: true },
+        select: { aiDailyBudget: true, aiDailyBudgetEnabled: true, aiMonthlyBudget: true },
       });
     const priorOperations = run.operations as unknown as Run[];
     const attempt =
@@ -69,7 +69,7 @@ export class TelegramAiPostingRuleFeedbackService {
         testRunId: run.id,
         attempt,
         postingMode: 'TEST',
-        dailyBudget: postingSettings?.aiDailyBudget?.toString() ?? null,
+        dailyBudget: postingSettings?.aiDailyBudgetEnabled ? postingSettings.aiDailyBudget?.toString() ?? null : null,
         monthlyBudget: postingSettings?.aiMonthlyBudget?.toString() ?? null,
       },
     });

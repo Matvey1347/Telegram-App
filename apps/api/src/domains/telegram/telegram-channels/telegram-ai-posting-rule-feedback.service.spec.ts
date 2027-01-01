@@ -31,7 +31,7 @@ describe('TelegramAiPostingRuleFeedbackService', () => {
 
   it('passes the channel daily limit to admission before suggesting a rule', async () => {
     prisma.telegramAiPostingTestRun.findFirst.mockResolvedValue({ ...run, operations: [] });
-    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ aiDailyBudget: '0', aiMonthlyBudget: null });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ aiDailyBudget: '0', aiDailyBudgetEnabled: true, aiMonthlyBudget: null });
     gateway.execute.mockImplementation(async (request) => {
       if (request.aiPosting.dailyBudget === '0') throw new Error('AI_BUDGET_EXHAUSTED');
       return { operation: { status: 'FAILED' }, result: null };

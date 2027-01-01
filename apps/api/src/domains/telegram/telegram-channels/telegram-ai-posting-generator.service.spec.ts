@@ -1,3 +1,4 @@
+import { regenerateTestRunText } from './telegram-ai-posting-test-run-regenerate-text';
 import { telegramMarkupToHtml } from '@api/telegram/shared/markup/telegram-markup';
 import { BadGatewayException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } from './telegram-ai-posting-generation-invoke';
@@ -310,6 +311,14 @@ describe('TelegramAiPostingGeneratorService', () => {
     const result = await service.generate('user-1', 'channel-1', 1);
     const review = gateway.execute.mock.calls.find(([call]) => call.category === 'TELEGRAM_POSTING_REVIEW');
     expect(review?.[0].input).not.toContain('two-reaction');
+    if (boldHeading) {
+      const rewrittenItem: any = { topic: 'Licensing plans', title: 'old', text: 'old', imagePrompt: '', operations: [], costs: { text: '0', review: '0' } };
+      const regenerationGateway = { execute: jest.fn().mockResolvedValueOnce({ operation: { category: 'TELEGRAM_POSTING_TEXT', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'KNOWN' }, result: { title: 'Choose a plan', text } }).mockResolvedValueOnce({ operation: { category: 'TELEGRAM_POSTING_REVIEW', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'KNOWN' }, result: { reply: '{"approved":true}' } }) };
+      const regenerationPrisma = { telegramAiPostingSettings: { findFirst: jest.fn().mockResolvedValue({ configuration: { language: 'en', imageMode: 'ai', boldHeading } }) }, telegramAiPostingLanguage: { findFirst: jest.fn().mockResolvedValue(null) }, telegramAiPostingTestRun: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) } };
+      await regenerateTestRunText({ prisma: regenerationPrisma, gateway: regenerationGateway } as any, { userId: 'user-1', workspaceId: 'workspace-1', channelId: 'channel-1', index: 0, expectedVersion: 1, textLimit: 4096, run: { id: 'run', failures: [], operations: [] }, item: rewrittenItem, publications: [rewrittenItem], sourceDiagnostics: undefined });
+      expect(regenerationGateway.execute.mock.calls[1][0].postingReviewText).toBe(review?.[0].postingReviewText);
+    }
+
     expect(result.generated[0].text).toBe(boldHeading
       ? `${expected}\n\nChoices?\nА — License\nБ — Subscribe.\n\nRead the [source](https://example.com/Research_%282026%29).`
       : expected);

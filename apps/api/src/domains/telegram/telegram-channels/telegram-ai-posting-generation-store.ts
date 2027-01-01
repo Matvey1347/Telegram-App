@@ -40,6 +40,7 @@ export async function readTelegramAiPostingGenerationSettings(
         configuration: true,
         configurationVersion: true,
         aiDailyBudget: true,
+        aiDailyBudgetEnabled: true,
         aiMonthlyBudget: true,
       },
     }),

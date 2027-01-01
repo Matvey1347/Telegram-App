@@ -1,4 +1,8 @@
 const ru: Record<string, string> = {
+  "Limit daily AI spending": "Ограничить дневной расход на ИИ",
+  "The limit resets at midnight UTC and applies to paid AI operations for this channel.": "Лимит сбрасывается в полночь UTC и действует на платные операции ИИ этого канала.",
+  "Daily AI budget (USD)": "Дневной бюджет ИИ (USD)",
+  "Enter a non-negative amount with up to 12 decimal places.": "Введите неотрицательную сумму с точностью до 12 знаков после запятой.",
   "This text was already reviewed in the last 24 hours. Change the text or try again later.": "Этот текст уже проверялся за последние 24 часа. Измените текст или повторите позже.",
   "The channel daily AI budget is exhausted. Try again after midnight UTC.": "Дневной бюджет ИИ канала исчерпан. Повторите после полуночи UTC.",
   "subscription, not charged": "подписка, не списано",

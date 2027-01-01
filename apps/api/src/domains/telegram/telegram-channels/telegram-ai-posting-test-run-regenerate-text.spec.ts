@@ -85,7 +85,7 @@ describe('regenerateTestRunText', () => {
 
   it('uses the channel limit and identifies the revised text for paid review', async () => {
     const { prisma, gateway, ctx } = setup({ title: 'New', text: 'new text' });
-    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'English' }, aiDailyBudget: '0.25', aiMonthlyBudget: null });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'English' }, aiDailyBudget: '0.25', aiDailyBudgetEnabled: true, aiMonthlyBudget: null });
     await regenerateTestRunText({ prisma, gateway } as any, ctx);
     expect(gateway.execute.mock.calls[0][0].aiPosting.dailyBudget).toBe('0.25');
     expect(gateway.execute.mock.calls[1][0]).toMatchObject({ postingReviewText: 'new text', aiPosting: { dailyBudget: '0.25' } });

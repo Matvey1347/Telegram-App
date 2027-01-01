@@ -43,6 +43,7 @@ const url = process.env.AI_POSTING_GUARDS_TEST_DATABASE_URL;
             workspaceId,
             telegramChannelId: channel.id,
             aiDailyBudget: '0.5',
+            aiDailyBudgetEnabled: true,
             configuration: { language: 'en', imageMode: 'ai' },
           },
         });
@@ -78,6 +79,7 @@ const url = process.env.AI_POSTING_GUARDS_TEST_DATABASE_URL;
             usageSource: 'LOCAL_UNSYNCED',
           } as never,
         );
+        let planTopic = 'Synthetic topic';
         const execute = async (request: AiExecutionRequest) => {
           const { operation } = await admission.admit(request);
           const done = await db.aiOperation.update({
@@ -86,7 +88,7 @@ const url = process.env.AI_POSTING_GUARDS_TEST_DATABASE_URL;
           });
           const reply =
             request.category === 'TELEGRAM_POSTING_PLAN'
-              ? '{"topics":["Synthetic topic"]}'
+              ? JSON.stringify({ topics: [planTopic] })
               : request.category === 'TELEGRAM_POSTING_REVIEW'
                 ? '{"approved":true,"reasons":[]}'
                 : '{"title":"Synthetic title","text":"Synthetic draft text","imagePrompt":"Synthetic illustration"}';
@@ -159,6 +161,19 @@ const url = process.env.AI_POSTING_GUARDS_TEST_DATABASE_URL;
           generator.generate('synthetic', channel.id, 1),
         ).rejects.toThrow('AI_POSTING_CHANNEL_DAILY_BUDGET_EXHAUSTED');
         expect(await db.aiOperation.count({ where: { workspaceId } })).toBe(4);
+        // A retained legacy amount does not limit generation while its switch is off.
+        await db.telegramAiPostingSettings.update({
+          where: { telegramChannelId: channel.id },
+          data: { aiDailyBudgetEnabled: false },
+        });
+        await db.aiOperation.updateMany({
+          where: { workspaceId, category: 'TELEGRAM_POSTING_REVIEW' },
+          data: { createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) },
+        });
+        planTopic = 'Different synthetic topic';
+        const unlimited = await generator.generate('synthetic', channel.id, 1);
+        expect(unlimited.generated).toHaveLength(1);
+        expect(await db.aiOperation.count({ where: { workspaceId } })).toBe(8);
       } finally {
         await db.workspace.deleteMany({ where: { id: workspaceId } });
         await db.$disconnect();

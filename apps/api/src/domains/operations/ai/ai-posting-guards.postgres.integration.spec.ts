@@ -99,7 +99,7 @@ const url = process.env.AI_POSTING_GUARDS_TEST_DATABASE_URL;
       ).resolves.toBeDefined();
       await expect(
         admission().admit(request('TELEGRAM_POSTING_TEXT', 'third draft', '0')),
-      ).rejects.toThrow('AI_BUDGET_EXHAUSTED');
+      ).rejects.toThrow('AI_POSTING_CHANNEL_DAILY_BUDGET_EXHAUSTED');
       await db.aiOperation.updateMany({
         where: { workspaceId, reviewTextHash: { not: null } },
         data: {

@@ -223,6 +223,7 @@ export class TelegramAiPostingGeneratorService {
       configuration: Prisma.JsonValue;
       configurationVersion: number;
       aiDailyBudget: Prisma.Decimal | null;
+      aiDailyBudgetEnabled: boolean;
       aiMonthlyBudget: Prisma.Decimal | null;
     },
     mode: 'MANUAL' | 'AUTOMATIC',
@@ -417,7 +418,7 @@ export class TelegramAiPostingGeneratorService {
     }, assertActive);
     const invocationContext = {
       userId, workspaceId, channelId, testRunId, autopilotRunId, mode,
-      dailyBudget: settings.aiDailyBudget?.toString() ?? null,
+      dailyBudget: settings.aiDailyBudgetEnabled ? settings.aiDailyBudget?.toString() ?? null : null,
       monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
       progress, checkpoint, execute,
     };
@@ -687,7 +688,7 @@ export class TelegramAiPostingGeneratorService {
               testRunId,
               autopilotRunId,
               publicationIndex,
-              aiDailyBudget: settings.aiDailyBudget?.toString() ?? null,
+              aiDailyBudget: settings.aiDailyBudgetEnabled ? settings.aiDailyBudget?.toString() ?? null : null,
               aiMonthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
             },
             { images: this.images, costs: telegramAiPostingRunCosts },

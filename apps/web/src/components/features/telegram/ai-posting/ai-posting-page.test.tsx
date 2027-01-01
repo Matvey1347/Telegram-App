@@ -140,6 +140,30 @@ describe("AiPostingPage", () => {
     mocks.resolveCustomEmojiDocuments.mockResolvedValue({ packs: [] });
   });
 
+  it.each(["classic", "v2"] as const)("lets the channel explicitly enable and save its retained daily budget in %s", async (design) => {
+    mocks.get.mockImplementation(async (url?: string) => ({ data: url?.includes("/test-runs") ? [] : { ...settings, configuration: { ...settings.configuration, aiDailyBudget: "3.5", aiDailyBudgetEnabled: false } } }));
+    renderPage(false, "Channel", design, TestI18nProvider);
+    const toggle = await screen.findByRole("button", { name: /Limit daily AI spending/ });
+    expect(screen.getByLabelText("Daily AI budget (USD)")).toHaveValue("3.5");
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByLabelText("Daily AI budget (USD)"), { target: { value: "2.25" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+    expect(mocks.put.mock.calls[0][1].configuration).toMatchObject({ aiDailyBudget: "2.25", aiDailyBudgetEnabled: true });
+  });
+
+  it("does not send an untouched legacy budget while saving other settings", async () => {
+    mocks.get.mockImplementation(async (url?: string) => ({ data: url?.includes("/test-runs") ? [] : { ...settings, configuration: { ...settings.configuration, aiDailyBudget: "3.5", aiDailyBudgetEnabled: false } } }));
+    renderPage(false, "Channel", "classic", TestI18nProvider);
+    fireEvent.click(await screen.findByRole("link", { name: "Channel idea" }));
+    fireEvent.change(screen.getByDisplayValue("Readers"), { target: { value: "New readers" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+    expect(mocks.put.mock.calls[0][1].configuration).not.toHaveProperty("aiDailyBudgetEnabled");
+    expect(mocks.put.mock.calls[0][1].configuration).not.toHaveProperty("aiDailyBudget");
+    window.history.replaceState(window.history.state, "", "/");
+  });
+
   it.each(["classic", "v2"] as const)("shows every setting in English in the %s design", async (design) => {
     renderPage(false, "Channel", design, TestI18nProvider);
     const region = await screen.findByRole("region", { name: "AI Posting settings" });

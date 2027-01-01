@@ -57,6 +57,7 @@ export async function regenerateTestRunText(
     select: {
       configuration: true,
       aiDailyBudget: true,
+      aiDailyBudgetEnabled: true,
       aiMonthlyBudget: true,
     },
   });
@@ -88,7 +89,7 @@ export async function regenerateTestRunText(
       publicationIndex: index,
       attempt: textAttempt,
       postingMode: 'MANUAL',
-      dailyBudget: settings.aiDailyBudget?.toString() ?? null,
+      dailyBudget: settings.aiDailyBudgetEnabled ? settings.aiDailyBudget?.toString() ?? null : null,
       monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
     },
   });
@@ -162,6 +163,7 @@ export async function regenerateTestRunText(
   );
   const reviewText = renderTelegramAiPostingText(revisedText, {
     ...config,
+    articleFormat: true,
     omitEnding: true,
     hashtags: 'disabled',
   });
@@ -191,7 +193,7 @@ export async function regenerateTestRunText(
       publicationIndex: index,
       attempt: reviewAttempt,
       postingMode: 'MANUAL',
-      dailyBudget: settings.aiDailyBudget?.toString() ?? null,
+      dailyBudget: settings.aiDailyBudgetEnabled ? settings.aiDailyBudget?.toString() ?? null : null,
       monthlyBudget: settings.aiMonthlyBudget?.toString() ?? null,
     },
   });

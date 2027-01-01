@@ -136,7 +136,7 @@ describe('TelegramAiPostingStructureService', () => {
 
   it('passes the channel daily limit to admission before generating', async () => {
     const { service, prisma, gateway } = make();
-    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ aiDailyBudget: '0', aiMonthlyBudget: null });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ aiDailyBudget: '0', aiDailyBudgetEnabled: true, aiMonthlyBudget: null });
     gateway.execute.mockImplementation(async (request) => {
       if (request.aiPosting.dailyBudget === '0') throw new Error('AI_BUDGET_EXHAUSTED');
       return { operation: { status: 'SUCCEEDED' }, result: { reply: '{"groups":[],"hypotheses":[]}' } };

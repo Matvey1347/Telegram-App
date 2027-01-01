@@ -39,6 +39,29 @@ describe('TelegramAiPostingService', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
+  it('keeps a legacy amount disabled until explicitly enabled and preserves it when omitted', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a', language: 'en' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValueOnce({ aiDailyBudget: '3.50', aiDailyBudgetEnabled: false });
+    await expect(service.get('user-a', 'channel-a')).resolves.toMatchObject({ configuration: { aiDailyBudget: '3.5', aiDailyBudgetEnabled: false } });
+    prisma.$queryRaw.mockResolvedValueOnce([{ configurationVersion: 1, aiDailyBudget: '3.50', aiDailyBudgetEnabled: false }]);
+    await service.save('user-a', 'channel-a', { configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid' } });
+    expect(prisma.telegramAiPostingSettings.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.not.objectContaining({ aiDailyBudget: expect.anything(), aiDailyBudgetEnabled: expect.anything() }) }));
+    prisma.$queryRaw.mockResolvedValueOnce([{ configurationVersion: 1, aiDailyBudget: '3.50', aiDailyBudgetEnabled: false }]);
+    await service.save('user-a', 'channel-a', { configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', aiDailyBudgetEnabled: true } });
+    expect(prisma.telegramAiPostingSettings.upsert).toHaveBeenLastCalledWith(expect.objectContaining({ update: expect.objectContaining({ aiDailyBudgetEnabled: true }) }));
+  });
+
+  it('rejects enabling the daily limit without an amount', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    await expect(service.save('user-a', 'channel-a', { configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', aiDailyBudgetEnabled: true } })).rejects.toThrow('AI_POSTING_DAILY_BUDGET_INVALID');
+  });
+
+  it.each(['-1', '1e2', '1.0000000000001', '1000000000000', 'NaN'])('rejects invalid daily budget %s', async (aiDailyBudget) => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+    await expect(service.save('user-a', 'channel-a', { configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', aiDailyBudget } })).rejects.toThrow('AI_POSTING_DAILY_BUDGET_INVALID');
+  });
+
   it.each([
     [true, undefined, true],
     [undefined, true, true],

@@ -146,6 +146,8 @@ export class TelegramAiPostingService {
       detectedLanguage,
       configuration: {
         ...defaults,
+        aiDailyBudget: saved?.aiDailyBudget == null ? null : new Prisma.Decimal(saved.aiDailyBudget).toFixed(),
+        aiDailyBudgetEnabled: saved?.aiDailyBudgetEnabled === true,
         ...Object.fromEntries(retainedKeys.filter((key) => Object.hasOwn(stored, key)).map((key) => [key, stored[key]])),
         boldHeading: stored.boldHeading === true,
         autopilotScheduleViaBot: stored.autopilotScheduleViaBot === true,
@@ -375,6 +377,12 @@ export class TelegramAiPostingService {
   ) {
     const { workspaceId } = await this.owned(userId, channelId);
     const configuration = input.configuration;
+    const dailyBudget = configuration.aiDailyBudget;
+    const dailyEnabled = configuration.aiDailyBudgetEnabled;
+    if ((dailyEnabled !== undefined && typeof dailyEnabled !== 'boolean') ||
+        (dailyBudget !== undefined && dailyBudget !== null &&
+          (typeof dailyBudget !== 'string' || !/^\d{1,12}(?:\.\d{1,12})?$/.test(dailyBudget))))
+      throw new BadRequestException('AI_POSTING_DAILY_BUDGET_INVALID');
     const stockOnly = configuration.autopilotStockOnly;
     if (stockOnly !== undefined && typeof stockOnly !== 'boolean')
       throw new BadRequestException('AI_POSTING_AUTOPILOT_STOCK_ONLY_INVALID');
@@ -510,6 +518,8 @@ export class TelegramAiPostingService {
       await acquirePostgresTransactionLock(tx, `ai-posting-structure:${workspaceId}:${channelId}`);
       const [current] = await tx.$queryRaw<Array<{
         configurationVersion: number;
+        aiDailyBudget: Prisma.Decimal | null;
+        aiDailyBudgetEnabled: boolean;
         boldHeading: boolean | null;
         autopilotScheduleViaBot: boolean | null;
         autopilotStockOnly: unknown;
@@ -517,7 +527,7 @@ export class TelegramAiPostingService {
         autopilotSharedBatch: unknown;
         slotLengthOrder: unknown;
       }>>`
-          select "configurationVersion",
+          select "configurationVersion", "aiDailyBudget", "aiDailyBudgetEnabled",
                  ("configuration"->'boldHeading' = 'true'::jsonb) as "boldHeading",
                  ("configuration"->'autopilotScheduleViaBot' = 'true'::jsonb) as "autopilotScheduleViaBot",
                  "configuration"->'autopilotStockOnly' as "autopilotStockOnly",
@@ -530,6 +540,13 @@ export class TelegramAiPostingService {
       if (input.expectedConfigurationVersion !== undefined &&
           (current?.configurationVersion ?? 1) !== input.expectedConfigurationVersion)
         throw new ConflictException('AI_POSTING_SETTINGS_CHANGED');
+      if ((dailyEnabled ?? current?.aiDailyBudgetEnabled ?? false) &&
+          (dailyBudget === null || (dailyBudget === undefined && (current?.aiDailyBudget == null || new Prisma.Decimal(current.aiDailyBudget).isNegative()))))
+        throw new BadRequestException('AI_POSTING_DAILY_BUDGET_INVALID');
+      const budgetChanges = {
+        ...(dailyBudget === undefined ? {} : { aiDailyBudget: dailyBudget as string | null }),
+        ...(dailyEnabled === undefined ? {} : { aiDailyBudgetEnabled: dailyEnabled as boolean }),
+      };
       const savedStockOnly = stockOnly ?? current?.autopilotStockOnly;
       const savedDraftsSince = draftsSince === undefined ? current?.autopilotDraftsSince : draftsSince;
       const savedSharedBatch = sharedBatch === undefined ? current?.autopilotSharedBatch : sharedBatch;
@@ -550,8 +567,8 @@ export class TelegramAiPostingService {
       };
       const result = await tx.telegramAiPostingSettings.upsert({
         where: { telegramChannelId: channelId },
-        create: { workspaceId, telegramChannelId: channelId, configuration: savedConfiguration as Prisma.InputJsonObject, mode, draftExpirationDays },
-        update: { configuration: savedConfiguration as Prisma.InputJsonObject, configurationVersion: { increment: 1 }, ...(input.mode === undefined ? {} : { mode }), ...(input.draftExpirationDays === undefined ? {} : { draftExpirationDays }) },
+        create: { ...budgetChanges, workspaceId, telegramChannelId: channelId, configuration: savedConfiguration as Prisma.InputJsonObject, mode, draftExpirationDays },
+        update: { ...budgetChanges, configuration: savedConfiguration as Prisma.InputJsonObject, configurationVersion: { increment: 1 }, ...(input.mode === undefined ? {} : { mode }), ...(input.draftExpirationDays === undefined ? {} : { draftExpirationDays }) },
         select: { configuration: true, configurationVersion: true, mode: true, draftExpirationDays: true, updatedAt: true },
       });
       await this.contentModel.replace(tx, workspaceId, channelId, configurationToSave);
