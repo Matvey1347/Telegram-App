@@ -330,9 +330,7 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         '/telegram-channels/c1/managed-posts/schedule-batch-jobs',
         'multi',
         'ws-b',
-      )
-        .timeout({ response: 1500, deadline: 2000 })
-        .expect(403);
+      ).expect(403);
     }
     expect(calls).toEqual([]);
   }, 30000);
