@@ -63,6 +63,7 @@ describe("workspaceJobKinds", () => {
       telegramPostKeys.managedList("c1", {}),
       telegramPostKeys.managedCalendar("c1"),
       telegramPublicationScheduleKeys.calendarRoot(),
+      telegramCrmKeys.purchases("client", "UAH"),
     ];
     const untouched = [telegramAdSalesKeys.detail("sale-2"), telegramAdSalesKeys.drafts()];
     for (const key of [...changed, ...untouched]) client.setQueryData(key, []);
@@ -80,12 +81,11 @@ describe("workspaceJobKinds", () => {
       networkKeys.list(),
       telegramChannelKeys.financialSummary("c1", "UAH"),
       telegramChannelKeys.analytics("c1"),
-      telegramCrmKeys.purchases("client", "UAH"),
       telegramCrmKeys.contactLists(),
       telegramCrmKeys.analytics("UAH"),
       channelAdSaleKeys.campaignTracking("sale-1", "w1"),
     ];
-    const deal = [telegramAdSalesKeys.list(), telegramAdSalesKeys.detail("sale-1", "UAH"), telegramPostKeys.managedList("c1", {})];
+    const deal = [telegramAdSalesKeys.list(), telegramAdSalesKeys.detail("sale-1", "UAH"), telegramPostKeys.managedList("c1", {}), telegramCrmKeys.purchases("client", "UAH")];
     const untouched = [telegramAdSalesKeys.detail("sale-2"), channelAdSaleKeys.campaignTracking("sale-2", "w1"), telegramChannelKeys.audience("c1")];
     const job = { subject: { type: "TELEGRAM_AD_SALE", id: "sale-1", title: "" } } as WorkspaceJob;
     const staleAfter = async (kind: "ad_sale.cancel_publications" | "ad_sale.checkout") => {
@@ -101,7 +101,7 @@ describe("workspaceJobKinds", () => {
   });
 
   it("refreshes after an edit of a deal its posts, its money and the balances of its accounts", async () => {
-    const changed = [telegramAdSalesKeys.detail("sale-1", "UAH"), telegramPostKeys.managedList("c1", {}), dashboardKeys.summary(), accountKeys.transactions(), accountKeys.accounts(), memberFinanceKeys.all()];
+    const changed = [telegramAdSalesKeys.detail("sale-1", "UAH"), telegramPostKeys.managedList("c1", {}), dashboardKeys.summary(), accountKeys.transactions(), accountKeys.accounts(), memberFinanceKeys.all(), telegramCrmKeys.contactDetail("old-client"), telegramCrmKeys.contactDetail("new-client")];
     const client = new QueryClient();
     for (const key of changed) client.setQueryData(key, []);
     const job = { subject: { type: "TELEGRAM_AD_SALE", id: "sale-1", title: "" } } as WorkspaceJob;

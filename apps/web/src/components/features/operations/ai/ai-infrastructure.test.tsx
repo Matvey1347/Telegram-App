@@ -83,6 +83,9 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("AI spending page", () => {
+  // On the 1st the default month period equals "Today" and Apply asks for nothing new.
+  beforeEach(() => void vi.setSystemTime(new Date("2026-12-22T12:00:00Z")));
+
   it("keeps the classic period form in place, with its focus, after the first Apply", async () => {
     wrap(<AiUsagePage />);
     fireEvent.click(await screen.findByRole("button", { name: /filters/i }));
@@ -108,6 +111,8 @@ describe("AI spending page", () => {
   });
 
   it("opens the filter panel from the button and loads the period only after Apply", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-22T12:00:00Z"));
     wrap(<AiUsagePage />);
     await screen.findByText("$23.76");
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
@@ -122,6 +127,8 @@ describe("AI spending page", () => {
   });
 
   it("returns to the current month in another workspace", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-22T12:00:00Z"));
     const client = wrap(<AiUsagePage />);
     await screen.findByText("$23.76");
     fireEvent.click(screen.getByRole("button", { name: "common.filters" }));

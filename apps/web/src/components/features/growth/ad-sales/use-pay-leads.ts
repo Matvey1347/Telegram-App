@@ -9,7 +9,7 @@ import { useModalAction } from "@/hooks/use-modal-action";
 import { useI18n } from "@/providers/i18n-provider";
 import { accountKeys } from "@/lib/query-keys";
 import { accountsApi, apiErrorMessage, telegramAdSalesApi } from "@/lib/api";
-import { invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
+import { invalidateCrmPurchasesForSales, invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
 import { automaticLeadsPrice, buildPayLeadsPayload, localDateKey, localTimeKey, payLeadsFingerprint, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
 
 type Form = {
@@ -87,6 +87,7 @@ export function useRecordPayLeads() {
     const result = await action.run(
       async () => {
         await telegramAdSalesApi.payLeads(payload);
+        await invalidateCrmPurchasesForSales(queryClient, payload.sales.map(({ saleId }) => saleId), payload.advertiserId).catch(() => undefined);
         await invalidateTelegramAdSalesDerivedQueries(queryClient, {
           availability: true,
           analytics: true,
