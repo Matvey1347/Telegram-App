@@ -88,7 +88,7 @@ export type CrmPurchasePlacement = {
   channel: { id: string; title: string };
   productName: string | null;
   networkName: string | null;
-  network: { id: string; name: string; iconPresentation: ResolvedEmoji | null } | null;
+  network: { id: string; name: string; iconPresentation: ResolvedEmoji | null; channelCount?: number } | null;
   agreedPrice: string;
   currency: string;
   status: string;
@@ -96,6 +96,7 @@ export type CrmPurchasePlacement = {
 };
 export type CrmPurchaseItem = {
   id: string;
+  advertisedChannels?: { title: string; photoUrl: string | null; channelId?: string; placementIds: string[] }[];
   title: string | null;
   status: string;
   dealStage: string;

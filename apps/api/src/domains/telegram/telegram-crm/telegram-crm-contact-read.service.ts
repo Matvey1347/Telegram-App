@@ -259,10 +259,20 @@ export class TelegramCrmContactReadService {
       select: crmContactDetailSelect,
     });
     if (!row) throw new NotFoundException('CRM Contact not found');
+    const [editOwnSales, editAnySales] = await Promise.all([
+      this.authorization.can(userId, 'adSales.sales.editOwn'),
+      this.authorization.can(userId, 'adSales.sales.editAny'),
+    ]);
     const [paymentSummary, dealCount, unread, scheduled] = await Promise.all([
       loadCrmContactPaymentSummary(this.prisma, access.workspaceId, contactId),
       this.prisma.telegramAdSale.count({
-        where: { workspaceId: access.workspaceId, advertiserId: contactId },
+        where: {
+          workspaceId: access.workspaceId,
+          advertiserId: contactId,
+          ...(editOwnSales && !editAnySales
+            ? { assignedMemberId: access.memberId }
+            : {}),
+        },
       }),
       this.prisma.telegramCrmConversation.aggregate({
         where: {

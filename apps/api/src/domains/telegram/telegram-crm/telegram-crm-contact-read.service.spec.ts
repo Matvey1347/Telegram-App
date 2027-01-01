@@ -671,8 +671,9 @@ describe('TelegramCrmContactReadService', () => {
     const service = new TelegramCrmContactReadService(
       prisma as never,
       {
-        require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+        require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1', memberId: 'member-1' }),
         scope: jest.fn().mockResolvedValue({ assignedMemberId: 'member-1' }),
+        can: jest.fn((_user: string, permission: string) => Promise.resolve(permission === 'adSales.sales.editOwn')),
       } as never,
     );
 
@@ -708,6 +709,7 @@ describe('TelegramCrmContactReadService', () => {
       },
       _sum: { unreadCount: true },
     });
+    expect(prisma.telegramAdSale.count).toHaveBeenCalledWith({ where: { workspaceId: 'workspace-1', advertiserId: 'contact-1', assignedMemberId: 'member-1' } });
     expect(prisma.telegramCrmConversation.count).toHaveBeenCalledWith({
       where: {
         workspaceId: 'workspace-1',
