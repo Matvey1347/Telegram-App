@@ -44,6 +44,17 @@ it("keeps a multi-day VP visible on each day of the mobile calendar",()=>{
   } finally { vi.unstubAllGlobals(); }
 });
 
+it("brings today into view in the mobile calendar",()=>{
+  const scroll = vi.fn();
+  vi.stubGlobal("matchMedia", () => ({matches:true,addEventListener:vi.fn(),removeEventListener:vi.fn()}));
+  const previous = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = scroll;
+  try {
+    show([]);
+    expect(scroll).toHaveBeenCalledWith({block:"nearest"});
+  } finally { HTMLElement.prototype.scrollIntoView = previous; vi.unstubAllGlobals(); }
+});
+
 it("draws a four-day VP as one bar and opens the chosen day from its list",()=>{
   const dates = [day,next,"2030-01-04","2030-01-05"], open = vi.fn();
   show([],{days:dates,data:combineCalendar(dates.map((d,i)=>vp(d,i+1,4)),[],"UTC"),open});
@@ -213,6 +224,7 @@ it("shows the leads label in each day row and details on the first visible chann
   const second = ad("0",{leadsDeal:true,dealChannelIds:["0","12"]});
   show([first,second],{period:"day",channels:many,allChannels:many});
   expect(screen.getAllByText("Залив")).toHaveLength(1);
+  expect(card(/Shop/)).toHaveTextContent("Channel 12");
 });
 
 it("keeps an empty slot to one short line, past or free",()=>{

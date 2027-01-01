@@ -96,6 +96,16 @@ it("keeps the complete deal composition on its visible placement", () => {
   expect(events[0].dealChannelIds).toEqual(["a","b"]);
 });
 
+it("uses the client name when a deal has no publication-plan event", () => {
+  const at = "2030-01-02T18:00:00Z";
+  const placement = {id:"ad",channelId:"a",adSaleId:"s",title:"Campaign title",paid:false,hasPost:true,scheduledAt:at,publishedAt:null,
+    partner:{name:"Client name",username:null,photoUrl:null},topMinutes:null,feedHours:null,permanent:false,plannedDeleteAt:null,
+    deletedAt:null,actualTopMinutes:null,projectedTopMinutes:null,violation:null,reason:null};
+  const events = combineCalendar([], [{placements:[placement],publications:[],carriedTops:[],adSlotsByChannel:{}}], "UTC")
+    .get("2030-01-02")!.events;
+  expect(events[0].title).toBe("Client name");
+});
+
 it("estimates a planned ad's top time from the next scheduled post on its channel", () => {
   const at = "2030-01-02T18:00:00Z";
   const placement = {id:"ad",channelId:"a",adSaleId:"s",title:"Dima",paid:false,hasPost:true,scheduledAt:at,publishedAt:null,

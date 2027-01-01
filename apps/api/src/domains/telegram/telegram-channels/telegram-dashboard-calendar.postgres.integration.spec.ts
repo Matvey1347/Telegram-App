@@ -39,7 +39,7 @@ integration('rights on the day board calendar in PostgreSQL', () => {
     });
     try {
       const channels = await Promise.all(
-        ['One', 'Two', 'Cancelled'].map((title) =>
+        ['One', 'Two', 'Cancelled', 'Missed', 'Draft'].map((title) =>
           db.telegramChannel.create({
             data: { workspaceId: workspace.id, title },
           }),
@@ -67,7 +67,15 @@ integration('rights on the day board calendar in PostgreSQL', () => {
             minimumPrice: 1,
             agreedPrice: 1,
             currency: 'UAH',
-            status: index === 2 ? 'CANCELLED' : 'SCHEDULED',
+            status: (
+              [
+                'SCHEDULED',
+                'SCHEDULED',
+                'CANCELLED',
+                'MISSED',
+                'DRAFT',
+              ] as const
+            )[index],
           },
         });
       }
@@ -84,7 +92,13 @@ integration('rights on the day board calendar in PostgreSQL', () => {
       expect(visible.dealCompositions).toEqual([
         {
           adSaleId: sale.id,
-          channelIds: [channels[0].id, channels[1].id].sort(),
+          // CRM treats every non-cancelled placement as part of the deal.
+          channelIds: [
+            channels[0].id,
+            channels[1].id,
+            channels[3].id,
+            channels[4].id,
+          ].sort(),
         },
       ]);
       const hidden = await read(false);
