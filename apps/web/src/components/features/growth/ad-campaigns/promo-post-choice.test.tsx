@@ -141,6 +141,18 @@ it("opens a saved post with its preview and does not offer to erase it", async (
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ text: "New text" }));
 });
 
+it("uses the full promo window for post choices and puts preview actions below", () => {
+  render(form(promo("Old text")));
+  const choice = screen.getByRole("radio", { name: /^From the bot/ });
+  expect(choice.closest(".max-w-2xl")).toBeNull();
+  const preview = screen.getByText("Old text").closest(".telegram-preview-wallpaper") as HTMLElement | null;
+  const edit = screen.getByRole("button", { name: "Edit" });
+  expect(preview).not.toBeNull();
+  const group = edit.parentElement?.parentElement;
+  expect(group).toContainElement(preview);
+  expect(group).not.toHaveClass("sm:flex-row");
+});
+
 it("refuses to erase a saved post with an empty one", async () => {
   render(form(promo("Old text")));
   pick(/^Write here/);

@@ -74,7 +74,7 @@ export class PromosController {
     return this.service.leadTypeCatalog(user.sub);
   }
   @Get('lead-type-capabilities') leadTypeCapabilities() {
-    return { color: true };
+    return { color: true, rename: true };
   }
   @Post('lead-types') async createLeadType(
     @CurrentUser() user: JwtUser,

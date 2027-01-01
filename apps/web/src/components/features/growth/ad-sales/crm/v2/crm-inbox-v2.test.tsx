@@ -73,8 +73,14 @@ describe("CrmInbox in the v2 design", () => {
     mount();
     expect(await screen.findByLabelText("Настроено")).toBeInTheDocument();
     expect(requested()).toMatchObject({ filter: "ALL", clientStatus: undefined });
-    expect(screen.getByText("Не настроено")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("option", { name: /Missing/ })).toHaveTextContent(/Заливы\s*Не настроено/));
+    expect(screen.getByLabelText("Не настроено")).toBeInTheDocument();
+    for (const name of ["Настроено", "Не настроено"]) {
+      expect(screen.getByLabelText(name)).toHaveClass("h-3.5", "w-3.5", "shrink-0", "rounded-full");
+    }
+    expect(screen.getByLabelText("Настроено").querySelector("svg")).toBeInTheDocument();
+    expect(screen.getByLabelText("Не настроено").querySelector("svg")).toBeNull();
+    expect(screen.queryByText("Не настроено")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("option", { name: /Missing/ })).getByTitle("Заливы · Не настроено")).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /Old/ })).toBeInTheDocument();
   });
 

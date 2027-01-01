@@ -21,11 +21,18 @@ import {
 import { Prisma, PromoStatus } from '@prisma/client';
 import { assertImageUpload } from '../../../common/security/image-signature';
 import { adsChannelWhere } from '../ads-channel-scope';
-import { leadsFields, leadsWhere, listLeadTypes } from './promo-leads';
+import {
+  leadsFields,
+  leadsWhere,
+  listLeadTypes,
+  lockLeadTypes,
+  resolveLeadTypeFilter,
+} from './promo-leads';
 import {
   createLeadType,
   listLeadCatalog,
   updateLeadType,
+  renameLeadType,
 } from './promo-lead-catalog';
 import { promoPostPlan } from './promo-post-plan';
 import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
@@ -222,6 +229,9 @@ export class PromosService {
   }
   async findAll(userId: string, query: PromoQueryDto = {}) {
     const workspaceId = await this.workspace(userId);
+    const leadType = query.leadType
+      ? await resolveLeadTypeFilter(this.prisma, workspaceId, query.leadType)
+      : undefined;
     const search = query.search?.trim();
     const matchingStatuses = search
       ? Object.values(PromoStatus).filter((status) =>
@@ -253,7 +263,7 @@ export class PromosService {
       ],
       assignedMemberId: query.assignedMemberId || undefined,
       advertiserId: query.advertiserId || undefined,
-      leadTypes: query.leadType ? { has: query.leadType } : undefined,
+      leadTypes: leadType ? { has: leadType } : undefined,
       archivedAt: query.archived === 'true' ? { not: null } : null,
       ...(query.isClient !== undefined
         ? { isClient: query.isClient === 'true' }
@@ -342,10 +352,13 @@ export class PromosService {
   async createLeadType(userId: string, dto: CreatePromoLeadTypeDto) {
     const workspaceId = await this.workspace(userId);
     const iconId = await this.resolveIconId(workspaceId, dto.iconId);
-    return createLeadType(this.prisma, workspaceId, {
-      name: dto.name,
-      iconId,
-      color: dto.color,
+    return this.prisma.$transaction(async (tx) => {
+      await lockLeadTypes(tx, workspaceId);
+      return createLeadType(tx, workspaceId, {
+        name: dto.name,
+        iconId,
+        color: dto.color,
+      });
     });
   }
   async updateLeadType(userId: string, dto: CreatePromoLeadTypeDto) {
@@ -354,10 +367,16 @@ export class PromosService {
       dto.iconId === undefined
         ? undefined
         : await this.resolveIconId(workspaceId, dto.iconId);
-    return updateLeadType(this.prisma, workspaceId, {
+    const input = {
       name: dto.name,
       iconId,
       color: dto.color,
+    };
+    return this.prisma.$transaction(async (tx) => {
+      await lockLeadTypes(tx, workspaceId);
+      return dto.newName === undefined
+        ? updateLeadType(tx, workspaceId, input)
+        : renameLeadType(tx, workspaceId, { ...input, newName: dto.newName });
     });
   }
   async findOne(userId: string, id: string) {
@@ -384,29 +403,37 @@ export class PromosService {
       await this.validateChannel(workspaceId, dto.telegramChannelId);
     if (dto.advertiserId)
       await this.validateAdvertiser(workspaceId, dto.advertiserId);
-    const leads = await leadsFields(this.prisma, workspaceId, {
-      isLeads: dto.isLeads ?? false,
-      isClient: dto.isClient ?? false,
-      advertiserId: dto.advertiserId,
-      leadTypes: dto.leadTypes ?? [],
-    });
-    const promo = await this.prisma.promo.create({
-      data: {
-        workspaceId,
-        ...dto,
-        ...leads,
-        mediaItems: dto.mediaItems,
-        buttonRows: dto.buttonRows,
-        iconId,
-        assignedMemberId,
-        createdByUserId: userId,
-        text: dto.text ?? '',
-        postPlan: promoPostPlan(dto),
-        previewText: promoPreviewText(dto),
-        previewImageUrl: promoPreviewImageUrl(dto),
-      },
-      select: promoDetailSelect,
-    });
+    const createPromo = async (db: Prisma.TransactionClient) => {
+      const leads = await leadsFields(db, workspaceId, {
+        isLeads: dto.isLeads ?? false,
+        isClient: dto.isClient ?? false,
+        advertiserId: dto.advertiserId,
+        leadTypes: dto.leadTypes ?? [],
+      });
+      return db.promo.create({
+        data: {
+          workspaceId,
+          ...dto,
+          ...leads,
+          mediaItems: dto.mediaItems,
+          buttonRows: dto.buttonRows,
+          iconId,
+          assignedMemberId,
+          createdByUserId: userId,
+          text: dto.text ?? '',
+          postPlan: promoPostPlan(dto),
+          previewText: promoPreviewText(dto),
+          previewImageUrl: promoPreviewImageUrl(dto),
+        },
+        select: promoDetailSelect,
+      });
+    };
+    const promo = dto.isLeads
+      ? await this.prisma.$transaction(async (tx) => {
+          await lockLeadTypes(tx, workspaceId);
+          return createPromo(tx);
+        })
+      : await createPromo(this.prisma);
     return presentPromo(promo);
   }
   async update(userId: string, id: string, dto: UpdatePromoDto) {
@@ -457,6 +484,8 @@ export class PromosService {
     if (dto.advertiserId && dto.advertiserId !== existing.advertiserId)
       await this.validateAdvertiser(existing.workspaceId, dto.advertiserId);
     const promo = await this.prisma.$transaction(async (tx) => {
+      // Take the catalog lock before the row lock, matching rename order.
+      await lockLeadTypes(tx, existing.workspaceId);
       // The leads rule spans fields that parallel edits change apart, so it is
       // checked against the row while nobody else can change it.
       await tx.$queryRaw`SELECT 1 FROM "Promo" WHERE "id" = ${id} FOR UPDATE`;

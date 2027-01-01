@@ -49,11 +49,13 @@ export function KindTabs({ kind, onKind }: { kind: PromotionKind; onKind?: (kind
   ]} /> : null;
 }
 
-export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meaningful, timezone, loading, channels, networks, products, productsReady, connection, onKind, onClose, onSchedule, onSaveDraft }: {
+export function PromotionWizard({ form, plan, lockedDraft, deferred = false, notice, drafts, meaningful, timezone, loading, channels, networks, products, productsReady, connection, onKind, onClose, onSchedule, onSaveDraft }: {
   form: PromotionForm;
   /** A saved draft being continued. */
   plan: CrossPromotionPlan | null;
   lockedDraft?: boolean;
+  /** Every own exit of this saved promotion is added later: its window may still defer them, and it is no form draft. */
+  deferred?: boolean;
   notice?: string;
   drafts: ReturnType<typeof useCrossPromotionDraftState>["drafts"];
   meaningful: boolean;
@@ -150,7 +152,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
     clearCurrentDraft: () => { forgetImports(); drafts.clearCurrentDraft(); },
     deleteDraft: (draft) => { forgetImports(draft.id); drafts.deleteDraft(draft); },
   };
-  const missing = missingParts({ copy, form, channels, sources, allowDebtOnly: !plan });
+  const missing = missingParts({ copy, form, channels, sources });
   const review = promotionReview({ copy, form, channels, networks, products, sources,
     partner: findPartner(plans, base.data?.items ?? [], form) ?? (picked && picked.advertiserId === form.advertiserId && picked.username === form.username ? picked : undefined),
     onPreview: (post, channel) => setPreview({ post, channel }) });
@@ -229,7 +231,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
     content: <>
       <PublisherChannels channels={channels} networks={networks} value={exits.publisherIds} onChange={setPublishers} />
       {whenStep}
-      <PublicationRows exits={exits} channels={channels} products={products} bot={askingBot} timezone={timezone} planned={editingPlan} onExits={editExits} />
+      <PublicationRows exits={exits} channels={channels} products={products} bot={askingBot} timezone={timezone} planned={editingPlan && !deferred} onExits={editExits} />
     </>,
     validate: () => needChannel(exits.publisherIds.length) ?? checkWhen() ?? checkPosts(),
   };
@@ -240,7 +242,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
     // The wait belongs to this draft of the browser and would end with it: the post would come to nobody.
     if (bot.waitingFor === OWN_POST || bot.waitingFor.startsWith("target:")) return { stepId: "creative", message: say("Свой пост из бота ещё не пришёл. Дождись его или останови ожидание.", "Your own post has not come from the bot yet. Wait for it or stop waiting.") };
     if (editingPlan) return onSchedule(sources);
-    if (missing.length) return onSaveDraft();
+    if (missing.length) return deferred ? { message: `${say("Не хватает", "Missing")}: ${missing.join(", ")}.` } : onSaveDraft();
     const needed = targets.filter((target) => !(direct && !form.usesOwnPost && isExplicitPartnerLater(target)));
     const used = needed.map((target) => sources[target.clientId ?? target.telegramChannelId]);
     if (used.some((source) => !source || source.loading)) return { message: say("Посты и ссылки ещё загружаются. Нажми ещё раз через пару секунд.", "Posts and links are still loading. Try again in a few seconds.") };
@@ -259,7 +261,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
       readOnlyReason={notice ? say("Не удалось подтвердить замену. Закройте окно и откройте ВП снова, чтобы проверить состояние.", "The replacement could not be confirmed. Close and reopen the promotion to check its state.")
         : plan?.additionInterrupted ? say("Публикация могла быть отправлена в Telegram; дождитесь проверки.", "A publication may have been sent to Telegram; wait for reconciliation.")
         : lockedDraft ? say("Черновик нельзя редактировать, пока публикация обрабатывается.", "This draft cannot be edited while its publication is being processed.") : undefined}
-      submitLabel={editingPlan ? say("Сохранить изменения", "Save changes") : missing.length ? say("Сохранить черновиком", "Save as a draft") : say("Поставить в расписание", "Schedule")}
+      submitLabel={editingPlan ? say("Сохранить изменения", "Save changes") : missing.length && !deferred ? say("Сохранить черновиком", "Save as a draft") : say("Поставить в расписание", "Schedule")}
       reviewNote={(nav) => <>
         {taken.length > 0 && <Warning title={say("Место уже занято", "The slot is taken")} action={say("Сменить время", "Change the time")} onAction={() => nav.goTo(whenId)}>
           {taken.slice(0, 3).map((slot) => <div key={slot.channelId + slot.date + slot.time}>
@@ -267,7 +269,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
         </Warning>}
         {planned.some((slot) => isPastSlot(slot, timezone)) &&
           <Warning title={say("Одно из времён уже прошло", "One of the times has passed")} action={say("Сменить время", "Change the time")} onAction={() => nav.goTo(whenId)} />}
-        {!editingPlan && missing.length > 0 && <p className={styles.hint}>{say("Сохраним черновиком, в расписание не встанет. Не хватает", "It will be saved as a draft, not scheduled. Missing")}: {missing.join(", ")}.</p>}
+        {!editingPlan && missing.length > 0 && <p className={styles.hint}>{deferred ? say("Не хватает", "Missing") : say("Сохраним черновиком, в расписание не встанет. Не хватает", "It will be saved as a draft, not scheduled. Missing")}: {missing.join(", ")}.</p>}
       </>}
       reviewEnd={direct && <><section aria-label={say("Прогноз просмотров", "Views forecast")} className="nx-review">
         <header><b>{say("Прогноз просмотров", "Views forecast")}</b></header>
