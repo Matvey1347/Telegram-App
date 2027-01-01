@@ -25,4 +25,8 @@ describe("CRM sales workflow API", () => {
     vi.mocked(api.get).mockRejectedValue(new Error("Forbidden"));
     await expect(crmSalesWorkflowApi.get("thread-a")).rejects.toThrow("Forbidden");
   });
+  it("requests the lightweight client-panel view without lifetime totals", async () => {
+    await crmSalesWorkflowApi.purchases("client-a", null, undefined, undefined, "compact");
+    expect(api.get).toHaveBeenCalledWith("/telegram-crm/contacts/client-a/purchases", { params: { cursor: undefined, limit: 20, view: "compact" }, signal: undefined });
+  });
 });

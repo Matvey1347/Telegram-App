@@ -22,10 +22,61 @@ function mount(children: React.ReactNode) {
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValue(first); });
 
 describe("lazy sales context", () => {
+  it("shows the count immediately and loads deals only when expanded, reusing cached data on reopening", async () => {
+    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" dealCount={3} />);
+    const toggle = screen.getByRole("button", { name: /Deals · 3/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(crmSalesWorkflowApi.purchases).not.toHaveBeenCalled();
+    await userEvent.click(toggle);
+    expect(await screen.findByText("Seven-channel package")).toBeInTheDocument();
+    expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledTimes(1);
+    await userEvent.click(toggle);
+    await userEvent.click(toggle);
+    expect(screen.getByText("Seven-channel package")).toBeInTheDocument();
+    expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledTimes(1);
+  });
+  it("shows the advertised channel, payment, type and mixed network placements in the deal link", async () => {
+    vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValue({ ...first, items: [{ ...sale,
+      advertisedChannels: [{ title: "Client channel", photoUrl: "https://example.test/avatar.jpg", placementIds: ["placement-a"] }],
+      placements: [
+        { ...sale.placements[0], network: { id: "network-a", name: "My network", iconPresentation: null, channelCount: 8 } },
+        { ...sale.placements[1], network: null },
+      ],
+    }] });
+    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" dealCount={1} />);
+    await userEvent.click(screen.getByRole("button", { name: /Deals · 1/ }));
+    const link = await screen.findByRole("link", { name: /Client channel/ });
+    expect(link).toHaveTextContent("Advertising");
+    expect(link).toHaveTextContent("Paid");
+    expect(link).toHaveTextContent("My network");
+    expect(link).toHaveTextContent("1 of 8");
+    expect(link).toHaveTextContent("Learning");
+    expect(link.querySelector('img')).toHaveAttribute('src', 'https://example.test/avatar.jpg');
+    expect(link).not.toHaveTextContent("Open deal");
+  });
+  it("shows the network alone when all its channels are included", async () => {
+    const network = { id: "network-a", name: "My network", iconPresentation: null, channelCount: 2 };
+    vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValue({ ...first, items: [{ ...sale, placements: sale.placements.map((placement) => ({ ...placement, network })) }] });
+    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" dealCount={1} />);
+    await userEvent.click(screen.getByRole("button", { name: /Deals · 1/ }));
+    expect(await screen.findByText("My network")).toBeInTheDocument();
+    expect(screen.queryByText("Psychology")).not.toBeInTheDocument();
+    expect(screen.queryByText("Learning")).not.toBeInTheDocument();
+    expect(screen.queryByText(/2 of 2/)).not.toBeInTheDocument();
+  });
+  it("does not render a zero placeholder when the deal has no recorded amount", async () => {
+    vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValue({ ...first, items: [{ ...sale, agreedByCurrency: [{ currency: "USD", amount: "0" }], receivedByCurrency: [] }] });
+    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" dealCount={1} />);
+    await userEvent.click(screen.getByRole("button", { name: /Deals · 1/ }));
+    expect(await screen.findByText("Seven-channel package")).toBeInTheDocument();
+    expect(screen.queryByText("0 USD")).not.toBeInTheDocument();
+    expect(screen.queryByText("—")).not.toBeInTheDocument();
+  });
   it("shows a compact unpaid leads deal and its network", async () => {
     const network = { id: "network-a", name: "Own channels", iconPresentation: { type: "unicode" as const, value: "🌊" } };
     vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValue({ ...first, items: [{ ...sale, dealKind: "LEADS", paymentStatus: "UNPAID", placements: sale.placements.map((placement) => ({ ...placement, network })) }] });
-    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" />);
+    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" dealCount={1} />);
+    await userEvent.click(screen.getByRole("button", { name: /Deals · 1/ }));
     expect(await screen.findByText("Leads")).toBeInTheDocument();
     expect(screen.getByText("Not paid")).toBeInTheDocument();
     expect(screen.getByText("Own channels")).toBeInTheDocument();
@@ -37,32 +88,35 @@ describe("lazy sales context", () => {
       { ...sale, id: "partial", title: "Partial", dealKind: "LEADS", paymentStatus: "PARTIALLY_PAID" },
       { ...sale, id: "paid", title: "Paid deal", dealKind: "LEADS", paymentStatus: "PAID" },
     ] });
-    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" />);
+    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" dealCount={1} />);
+    await userEvent.click(screen.getByRole("button", { name: /Deals · 1/ }));
     expect(await screen.findByText("Partially paid")).toBeInTheDocument();
     expect(screen.queryByText("Not paid")).not.toBeInTheDocument();
   });
 
   it("does not repeat the purchase amount in a summary for one linked sale", async () => {
     vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValue({ ...first, summary: { ...first.summary!, dealCount: 1 }, nextCursor: null, hasMore: false });
-    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" />);
+    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" dealCount={1} />);
+    await userEvent.click(screen.getByRole("button", { name: /Deals · 1/ }));
     await screen.findByRole("link", { name: /Seven-channel package/ });
     expect(screen.getAllByText("50 USD")).toHaveLength(1);
     expect(screen.queryByText("45,000 USD")).not.toBeInTheDocument();
     expect(screen.queryByText("1 ·")).not.toBeInTheDocument();
   });
-  it("renders a compact summary and linked deals and loads only the next cursor", async () => {
+  it("renders linked deals and loads only the next cursor", async () => {
     vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValueOnce(first).mockResolvedValueOnce({ summary: null, items: [{ ...sale, id: "sale-older", title: "Older sale" }], nextCursor: null, hasMore: false });
-    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" />);
-    expect(await screen.findByText("1000 ·")).toBeInTheDocument();
-    expect(screen.getByText("45,000 USD")).toBeInTheDocument();
-    expect(screen.getByText("Psychology · Learning")).toBeInTheDocument();
+    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" dealCount={1} />);
+    await userEvent.click(screen.getByRole("button", { name: /Deals · 1/ }));
+    expect(await screen.findByText("Psychology")).toBeInTheDocument();
+    expect(screen.getByText("Learning")).toBeInTheDocument();
+    expect(screen.queryByText("45,000 USD")).not.toBeInTheDocument();
     const target = new URL(screen.getByRole("link", { name: /Seven-channel package/ }).getAttribute("href")!, "https://internal.test");
     expect(target.searchParams.get("saleId")).toBe(sale.id);
     expect(target.searchParams.get("returnTo")).toBe("/ad-sales/inbox?conversationId=thread-a&workspaceId=workspace-b&details=1");
     expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole("button", { name: "Load more" }));
     expect(await screen.findByText("Older sale")).toBeInTheDocument();
-    expect(crmSalesWorkflowApi.purchases).toHaveBeenLastCalledWith("client-a", "older-sales", expect.any(AbortSignal), undefined);
+    expect(crmSalesWorkflowApi.purchases).toHaveBeenLastCalledWith("client-a", "older-sales", expect.any(AbortSignal), undefined, "compact");
     expect(crmSalesWorkflowApi.packages).not.toHaveBeenCalled();
   });
   it("shows unavailable prices as manager quotes and current network composition without fabricating a package total", async () => {

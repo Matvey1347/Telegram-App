@@ -4,6 +4,8 @@ import type { CrmPurchasesPage } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { soldAdSalesFormatName } from '../telegram-ad-sales/telegram-ad-sales-format-aliases';
 import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
+import { readDealAdvertisedChannels } from '../telegram-ad-sales/telegram-advertised-channel';
+import { advertisedChannelScope } from '../telegram-ad-sales/telegram-advertised-channel-scope';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
@@ -47,6 +49,7 @@ const purchaseSelect = {
           id: true,
           name: true,
           workspaceId: true,
+          _count: { select: { channels: true } },
           icon: {
             select: {
               id: true,
@@ -123,7 +126,12 @@ export class TelegramCrmPurchaseContextService {
   async list(
     userId: string,
     contactId: string,
-    query: { cursor?: string; limit?: number; displayCurrency?: string },
+    query: {
+      cursor?: string;
+      limit?: number;
+      displayCurrency?: string;
+      view?: 'compact';
+    },
   ): Promise<CrmPurchasesPage> {
     const workspaceId = await this.crmAuthorization.requireReadContact(
       userId,
@@ -146,13 +154,14 @@ export class TelegramCrmPurchaseContextService {
     };
     const limit = salesContextLimit(query.limit);
     const cursor = decodeSalesContextCursor(query.cursor, 'purchases');
-    const display = query.displayCurrency
-      ? {
-          currency: query.displayCurrency,
-          conversion: this.currencyConversionService,
-        }
-      : undefined;
-    return this.prisma.$transaction(
+    const display =
+      query.displayCurrency && query.view !== 'compact'
+        ? {
+            currency: query.displayCurrency,
+            conversion: this.currencyConversionService,
+          }
+        : undefined;
+    const result = await this.prisma.$transaction(
       async (tx) => {
         const rows = await tx.telegramAdSale.findMany({
           where: {
@@ -176,6 +185,17 @@ export class TelegramCrmPurchaseContextService {
             placements: {
               ...purchaseSelect.placements,
               where: { workspaceId, telegramChannel: { workspaceId } },
+              select: {
+                ...purchaseSelect.placements.select,
+                network: {
+                  select: {
+                    ...purchaseSelect.placements.select.network.select,
+                    _count: {
+                      select: { channels: { where: { workspaceId } } },
+                    },
+                  },
+                },
+              },
             },
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -189,7 +209,9 @@ export class TelegramCrmPurchaseContextService {
             page.map((row) => row.id),
             display,
           ),
-          cursor ? Promise.resolve(null) : purchaseSummary(tx, scope, display),
+          cursor || query.view === 'compact'
+            ? Promise.resolve(null)
+            : purchaseSummary(tx, scope, display),
         ]);
         const last = page.at(-1);
         return {
@@ -221,7 +243,15 @@ export class TelegramCrmPurchaseContextService {
               paymentStatus,
               createdAt: row.createdAt.toISOString(),
               settlementCurrency: row.settlementCurrency,
-              agreedByCurrency: amountsFor(amounts, 'agreed', row.id),
+              agreedByCurrency:
+                query.view === 'compact' && row.externalAgreedAmount
+                  ? [
+                      {
+                        currency: row.settlementCurrency,
+                        amount: row.externalAgreedAmount.toString(),
+                      },
+                    ]
+                  : amountsFor(amounts, 'agreed', row.id),
               receivedByCurrency: amountsFor(amounts, 'received', row.id),
               placements: row.placements.slice(0, 100).map((placement) => ({
                 id: placement.id,
@@ -241,6 +271,7 @@ export class TelegramCrmPurchaseContextService {
                     ? {
                         id: placement.network.id,
                         name: placement.network.name,
+                        channelCount: placement.network._count?.channels ?? 0,
                         iconPresentation:
                           !placement.network.icon?.workspaceId ||
                           placement.network.icon.workspaceId === workspaceId
@@ -276,5 +307,35 @@ export class TelegramCrmPurchaseContextService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
+    if (query.view !== 'compact') return result;
+    const advertisedScope = await advertisedChannelScope(
+      this.authorization,
+      userId,
+    );
+    if (!advertisedScope) return result;
+    const channels = await readDealAdvertisedChannels(
+      this.prisma,
+      workspaceId,
+      result.items.flatMap((item) =>
+        item.placements.map((placement) => placement.id),
+      ),
+      {
+        scope: advertisedScope,
+        includeAllKinds: true,
+        includeSelectedWithoutPost: true,
+      },
+    );
+    return {
+      ...result,
+      items: result.items.map((item) => {
+        const ids = new Set(item.placements.map((placement) => placement.id));
+        return {
+          ...item,
+          advertisedChannels: channels.filter((channel) =>
+            channel.placementIds.some((id) => ids.has(id)),
+          ),
+        };
+      }),
+    };
   }
 }
