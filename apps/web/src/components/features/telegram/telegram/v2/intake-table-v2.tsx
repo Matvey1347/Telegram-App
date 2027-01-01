@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { DashboardIntakeTableRow } from "@telegram-system/shared";
-import { ErrorState, LoadingState } from "@/components/ui/primitives";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/v2/primitives";
 import { getDashboardIntakeTable } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
@@ -38,9 +38,10 @@ function IntakeTable() {
   });
   if (query.isError) return <ErrorState text={say("channelsV2.intakeFailed")} onRetry={() => void query.refetch()} />;
   if (!query.data) return <LoadingState />;
+  if (!query.data.rows.length) return <EmptyState text={say("channelsV2.intakeEmpty")} />;
   const heads = { joined: say("channelsV2.intakeJoined"), left: say("channelsV2.intakeLeft"), remaining: say("channelsV2.intakeStayed") };
   return (
-    <>
+    <div data-nx-wide>
       <p className={styles.note}>{say("channelsV2.intakeMethod", { since: day(query.data.since) })}</p>
       {/* The table scrolls inside the window, so the page never does. */}
       <div className={styles.scroll} tabIndex={0} role="region" aria-label={say("channelsV2.intake")}>
@@ -55,7 +56,7 @@ function IntakeTable() {
           <tbody>{query.data.rows.map((row) => <IntakeRow key={row.id} row={row} />)}</tbody>
         </table>
       </div>
-    </>
+    </div>
   );
 }
 

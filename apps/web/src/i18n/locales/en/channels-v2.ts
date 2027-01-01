@@ -60,8 +60,9 @@ const channelsV2 = {
   "channelsV2.intakeJoined": "Joined",
   "channelsV2.intakeLeft": "Left",
   "channelsV2.intakeStayed": "Stayed",
-  "channelsV2.intakeMethod": "Counted are people who joined by a request or an invite link since {since}. The windows of a channel start at its first such join. A dash means no data yet.",
+  "channelsV2.intakeMethod": "Counted are joins by a request or an invite link since {since}. The windows of a channel start at its first such join. A dash means no data yet.",
   "channelsV2.intakeFailed": "Could not load the admission test",
+  "channelsV2.intakeEmpty": "No own channels whose ad traffic you can see",
   "channelsV2.close": "Close",
 } as const;
 

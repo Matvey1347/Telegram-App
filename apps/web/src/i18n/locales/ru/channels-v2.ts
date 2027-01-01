@@ -64,6 +64,7 @@ const channelsV2 = {
   "channelsV2.intakeStayed": "Осталось",
   "channelsV2.intakeMethod": "Считаются вступления по заявке или пригласительной ссылке с {since}. Часы канала идут от первого такого вступления. Прочерк: данных ещё нет.",
   "channelsV2.intakeFailed": "Не удалось загрузить тест впуска",
+  "channelsV2.intakeEmpty": "Нет своих каналов, рекламный трафик которых вам виден",
   "channelsV2.close": "Закрыть",
 } as const satisfies Record<keyof typeof en, string>;
 

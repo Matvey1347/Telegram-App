@@ -46,3 +46,10 @@ it("offers to retry when the figures did not load", async () => {
   await userEvent.click(screen.getByRole("button", { name: /Повторить|Retry|Ещё раз/ }));
   await screen.findByRole("table");
 });
+
+it("says why the table is empty instead of showing bare headings", async () => {
+  load.mockResolvedValue({ ...table, rows: [] });
+  await show();
+  await screen.findByText("Нет своих каналов, рекламный трафик которых вам виден");
+  expect(screen.queryByRole("table")).toBeNull();
+});
