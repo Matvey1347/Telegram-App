@@ -412,15 +412,19 @@ integration('a saved plan with deferred own posts, on PostgreSQL', () => {
       data: { ...partner, workspaceId, planId: id, dismissedAt: new Date() },
     });
 
-    await admission.reschedule(
-      userId,
-      id,
-      form(['Own post'], {
-        pendingPlacements: [partner],
-        replacedPendingIds: [pendingId],
-      }),
-      'partner',
-    );
+    // Saved twice: the second try of the same form adds nothing.
+    for (const replacedPendingIds of [[pendingId], []]) {
+      await admission.reschedule(
+        userId,
+        id,
+        form(['Own post'], {
+          pendingPlacements: [partner],
+          replacedPendingIds,
+        }),
+        `partner-${replacedPendingIds.length}`,
+      );
+      await store().finishCleanup(workspaceId, id, (await plan(id)).revision);
+    }
 
     expect(await open(id)).toMatchObject([{ side: 'PARTNER' }]);
   });
