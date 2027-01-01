@@ -79,7 +79,8 @@ export function CardContent({ group, channels, allChannels = channels, networks,
   const alert = ahead.some(e => e.conflict) ? copy.overlap : ahead.some(e => e.placement?.violation) ? copy.broken : "";
   const count = channels.length, sum = kind === "AD" ? price(group) : undefined;
   const leads = kind === "AD" && group.some(e => e.leadsDeal || e.payment === "LEADS");
-  const ids = leads ? first.dealChannelIds : undefined;
+  const composition = leads ? group.find(e => e.dealChannelIds) : undefined;
+  const ids = composition?.dealChannelIds;
   const dealChannels = ids ? allChannels.filter(channel => ids.includes(channel.id)) : channels;
   const advertised = [...new Map(group.flatMap(e => e.advertisedChannels ?? []).map(channel => [channel.channelId ?? channel.title, channel])).values()];
   const { observedViews, observedRequests, observedSubscribers }: Partial<Event> = results ? first : {};
@@ -110,7 +111,7 @@ export function CardContent({ group, channels, allChannels = channels, networks,
         {observedRequests != null && <b>{counted(observedRequests, copy.requests, ru)}</b>}
         {observedSubscribers != null && <span title={copy.subscribers}>{observedSubscribers.toLocaleString(ru ? "ru" : "en-GB")} {copy.joined}</span>}
       </span>}
-      <Places channels={dealChannels} ids={ids} assignments={first.dealNetworkAssignments} networks={networks} vp={kind === "VP"} leads={leads} ru={ru}/>
+      <Places channels={dealChannels} ids={ids} assignments={composition?.dealNetworkAssignments} networks={networks} vp={kind === "VP"} leads={leads} ru={ru}/>
     </span>
   </>;
 }

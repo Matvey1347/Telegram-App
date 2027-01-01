@@ -73,7 +73,7 @@
 @media(max-width:600px) {
   .scroller { overflow-x:hidden; }
   .week { display:flex; flex-direction:column; min-width:0; background:none; }
-  .date { display:block; }
+  .date { display:block; scroll-margin-block:calc(var(--v2-header, 62px) + env(safe-area-inset-top)) calc(var(--v2-bar, 67px) + env(safe-area-inset-bottom)); }
   .date+.date { border-top:1px solid var(--nx-line); }
   .event[data-days] { width:100% !important; }
   .mobileContinuation { display:block; }

@@ -33,6 +33,8 @@ export function EventDetails({ group, p, close, edit }: {
   const nameOf = (e: Event) => channelName((p.allChannels??p.channels).find(c=>c.id===e.channelId)?.title) || e.channelId;
   const avatars = (list: Event[]) => (p.allChannels??p.channels).filter(c=>list.some(e=>e.channelId===c.id));
   const network = matchingNetwork(avatars(group),p.networks??[]);
+  const dealChannelIds = group.find(e => e.dealChannelIds)?.dealChannelIds;
+  const leads = kind === "AD" && group.some(e => e.leadsDeal || e.payment === "LEADS");
   const postHref = (e: Event) => {
     const path = "/telegram-posts/"+encodeURIComponent(e.channelId);
     return e.status==="PUBLISHED" ? path+"/calendar" : path+"/editor?postId="+encodeURIComponent(e.id);
@@ -46,11 +48,11 @@ export function EventDetails({ group, p, close, edit }: {
   const formats = new Set(group.map(formatOf));
   const facts: [string, ReactNode][] = [[network ? (ru?"Сеть":"Network") : group.length>1?(ru?"Каналы":"Channels"):(ru?"Канал":"Channel"),
     network ? <span className="inline-flex items-center gap-1"><IconAvatar icon={network.iconPresentation} label={network.name} size="xs" plain bordered={false}/>{network.name}</span> : group.map(nameOf).join(", ")]];
-  if (kind === "AD" && (first.leadsDeal || first.payment === "LEADS"))
+  if (leads)
     facts.unshift([ru?"Тип оплаты":"Payment type",ru?"Оплата за заявки":"Pay per request"]);
-  if (kind === "AD" && (first.leadsDeal || first.payment === "LEADS") && first.dealChannelIds?.length) {
-    const all = (p.allChannels ?? p.channels).filter(c => first.dealChannelIds!.includes(c.id));
-    const missing = first.dealChannelIds.length - all.length;
+  if (leads && dealChannelIds?.length) {
+    const all = (p.allChannels ?? p.channels).filter(c => dealChannelIds.includes(c.id));
+    const missing = dealChannelIds.length - all.length;
     facts.push([ru?"Каналы сделки":"Deal channels", <span key="deal-channels" className="flex flex-wrap gap-2">
       {all.map(c=><span key={c.id} className="inline-flex items-center gap-1"><Avatar channel={c}/>{channelName(c.title)}</span>)}
       {missing > 0 && <span>{ru?"Недоступные каналы: ":"Unavailable channels: "}{missing}</span>}

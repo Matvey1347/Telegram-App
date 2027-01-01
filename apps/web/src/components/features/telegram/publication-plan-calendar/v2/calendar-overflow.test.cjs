@@ -58,3 +58,18 @@ test('a long VP network name stays inside each day card', async () => {
     }
   } finally { await browser.close(); }
 });
+
+test('scrolling to today keeps it above the mobile navigation', async () => {
+  const css = readFileSync(`${__dirname}/calendar-views.module.css`, 'utf8');
+  const browser = await chromium.launch({ executablePath: process.env.QA_CHROMIUM_EXECUTABLE || chromium.executablePath(), headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.setContent(`<!doctype html><style>body{margin:0;--v2-bar:67px;--v2-header:62px}main{padding-bottom:91px}.bar{position:fixed;bottom:0;height:67px;width:100%}${css}</style><main><div style="height:1200px"></div><section class="date" style="height:44px">Today</section></main><div class="bar"></div>`);
+    const result = await page.evaluate(() => {
+      const today = document.querySelector('.date');
+      today.scrollIntoView({ block: 'nearest' });
+      return { bottom: today.getBoundingClientRect().bottom, barTop: document.querySelector('.bar').getBoundingClientRect().top };
+    });
+    assert.ok(result.bottom <= result.barTop, 'today must not be hidden under navigation');
+  } finally { await browser.close(); }
+});
