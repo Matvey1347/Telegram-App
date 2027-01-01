@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import type { TelegramPublicationSlotOccurrence } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { utcTimeKey } from '../telegram-ad-sales/domain/timezone';
 import {
@@ -12,12 +13,7 @@ import type { TelegramManagedPostPublicationService } from './telegram-managed-p
 import { UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 
 type Scope = { workspaceId: string; telegramChannelId: string };
-type Slot = {
-  scheduledAt: string;
-  slotId: string;
-  timezone: string;
-  state: string;
-};
+type Slot = TelegramPublicationSlotOccurrence;
 
 const DAY_MS = 86_400_000;
 /** A post this close to its time is left alone. */
@@ -95,7 +91,7 @@ export async function placeHolidayDrafts(input: {
   draftWhere: Prisma.TelegramManagedPostWhereInput;
   slots: Slot[];
   /** Keeps only slots that are still free within the daily plan. */
-  allowed: (slots: any[]) => Promise<Slot[]>;
+  allowed: (slots: Slot[]) => Promise<Slot[]>;
   /** False stops the step: the run lost its lease. */
   before: (draftId: string) => Promise<boolean>;
   placed: (
@@ -111,7 +107,12 @@ export async function placeHolidayDrafts(input: {
   );
   if (!byDay.size) return errors;
   const drafts = await prisma.telegramManagedPost.findMany({
-    where: { ...input.draftWhere, ...holidayPostWhere },
+    where: {
+      ...input.draftWhere,
+      ...holidayPostWhere,
+      // A person took it off its day: the autopilot does not argue.
+      revisions: { none: { reason: 'before_return_to_draft' } },
+    },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: {
       id: true,

@@ -249,6 +249,7 @@ export class TelegramAiPostingAutopilotChannelService {
     const freshIds: string[] = [];
     const scheduledIds: string[] = [];
     const holidayErrors: string[] = [];
+    let holidayPlaced = false;
     const placeHolidays = async () => {
       if (reviewOnly || stopped) return;
       const errors = await placeHolidayDrafts({
@@ -261,6 +262,7 @@ export class TelegramAiPostingAutopilotChannelService {
         },
         placed: (draftId, scheduledAt, scheduleMode) => {
           used.add(draftId);
+          holidayPlaced = true;
           noteScheduled(draftId, scheduledAt, scheduleMode);
         },
       });
@@ -476,13 +478,19 @@ export class TelegramAiPostingAutopilotChannelService {
         const { failures } = await withAutopilotLease(this.prisma, leaseWhere, () =>
           this.generator.generate(userId, telegramChannelId, batch.length, 'AUTOMATIC', runId,
             undefined, undefined, undefined, undefined, undefined, saveReady, batch));
+        noteRateLimit(failures.map(({ code }) => code));
         holidayErrors.push(...failures.map(({ code }) => classifyAutopilotError(new Error(code))));
       } catch (error) {
+        noteRateLimit([telegramAiPostingGenerationErrorCode(error),
+          ...telegramAiPostingGenerationFailures(error).map(({ code }) => String(code))]);
         holidayErrors.push(classifyAutopilotError(error));
       }
     }
     if (holidays.length) await placeHolidays();
-    const stockAfterScheduling = readyBefore - summary.scheduled;
+    // A holiday post may be new, and the one it replaced is a draft again: count instead of subtracting.
+    const stockAfterScheduling = holidayPlaced
+      ? await this.prisma.telegramManagedPost.count({ where: draftWhere })
+      : readyBefore - summary.scheduled;
     // A batch request ignores the stock cap and aims at N fresh drafts; rejected attempts are replaced
     // until N are saved or the attempt budget (twice N) is spent.
     const requested = batchRequest > 0
@@ -509,7 +517,8 @@ export class TelegramAiPostingAutopilotChannelService {
           const seasons = postcardAutopilot && (batchRequest > 0 || !recoveryPlan.length)
             ? seasonTargets({
                 amount, perDay: cadence.plannedPerDay,
-                openDays: remaining.map(({ scheduledAt, timezone }) => slotLocalDay(scheduledAt, timezone)),
+                // Every free slot of the horizon, not only the first ones this run may fill.
+                openDays: available.filter(({ scheduledAt }) => !occupied.has(scheduledAt)).map(({ scheduledAt, timezone }) => slotLocalDay(scheduledAt, timezone)),
                 nextDay: slotLocalDay(new Date(Math.max(through, horizon)), summary.timezone),
                 stock: (await this.prisma.telegramManagedPost.findMany({
                   where: draftWhere, select: { aiPostingGeneration: { select: { modelUsage: true } } },

@@ -338,7 +338,9 @@ publication already scheduled.
     greetings within the coverage horizon (not for stock-only channels) and puts
     one on its day, in the first slot after 08:00. On a full day it replaces one
     automatic post, which returns to drafts. Ads, mutual promotions and posts
-    written by hand keep their time, and the daily plan is never exceeded.
+    written by hand keep their time, and the daily plan is never exceeded. An AI
+    draft a person scheduled counts as automatic here. A holiday post a person
+    returned to drafts or replaced is not scheduled or written again.
 - Shared batch: channels with the same `configuration.autopilotSharedBatch`
   (`{"firstRunOn":"2027-01-08","firstThrough":"2027-01-30"}`, Kyiv dates, both
   inclusive, at most 31 days apart) plan together and repeat every 20 days with

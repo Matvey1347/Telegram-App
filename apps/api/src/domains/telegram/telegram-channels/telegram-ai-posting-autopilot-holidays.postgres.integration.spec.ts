@@ -27,7 +27,10 @@ function connect() {
 }
 
 /** One workspace with a plan of two posts a day (10:00 and 18:00 Kyiv) and real scheduling through the bot. */
-async function stand(db: ReturnType<typeof connect>) {
+async function stand(
+  db: ReturnType<typeof connect>,
+  times = ['10:00', '18:00'],
+) {
   const { id: workspaceId } = await db.workspace.create({
     data: { name: `holidays-${randomUUID()}`, timezone: 'Europe/Kyiv' },
   });
@@ -46,7 +49,7 @@ async function stand(db: ReturnType<typeof connect>) {
       workspaceId,
       name: 'Plan',
       slots: {
-        create: ['10:00', '18:00'].map((time, position) => ({
+        create: times.map((time, position) => ({
           title: time,
           kind: 'CONTENT' as const,
           time,
@@ -76,8 +79,8 @@ async function stand(db: ReturnType<typeof connect>) {
       concurrencyLimit: 1,
     })),
   });
-  const channel = async (id: string, configuration = {}) => {
-    await db.telegramChannel.create({ data: { id, workspaceId, title: id } });
+  const channel = async (id: string, configuration = {}, title = id) => {
+    await db.telegramChannel.create({ data: { id, workspaceId, title } });
     await db.telegramChannelPublicationScheduleAssignment.create({
       data: { workspaceId, channelId: id, scheduleId: plan.id },
     });
@@ -106,6 +109,7 @@ async function stand(db: ReturnType<typeof connect>) {
       window?: TelegramAiPostingDateWindow;
       at?: string;
       manual?: boolean;
+      returned?: boolean;
     } = {},
   ) => {
     const { id } = await db.telegramManagedPost.create({
@@ -122,6 +126,20 @@ async function stand(db: ReturnType<typeof connect>) {
               status: 'SCHEDULED',
               scheduleMode: 'LOCAL',
               scheduledAt: new Date(options.at),
+            }
+          : {}),
+        ...(options.returned
+          ? {
+              revisions: {
+                create: {
+                  workspaceId,
+                  telegramChannelId,
+                  title,
+                  status: 'SCHEDULED',
+                  assignedMemberId,
+                  reason: 'before_return_to_draft',
+                },
+              },
             }
           : {}),
         ...(options.manual
@@ -265,6 +283,10 @@ async function stand(db: ReturnType<typeof connect>) {
         const christmas = await post(business, 'christmas', {
           window: { date: '2027-12-25', occasion: 'Різдво Христове' },
         });
+        const declined = await post(business, 'declined', {
+          window: { date: '2027-08-24', occasion: 'День Незалежності України' },
+          returned: true,
+        });
         await post(business, 'holiday', {
           window: { date: '2027-08-24', occasion: 'День Незалежності України' },
         });
@@ -289,9 +311,13 @@ async function stand(db: ReturnType<typeof connect>) {
         );
         expect(days.size).toBe(20);
         const drafts = await db.telegramManagedPost.findMany({
-          where: { id: { in: [winter, christmas] } },
+          where: { id: { in: [winter, christmas, declined] } },
         });
-        expect(drafts.map(({ status }) => status)).toEqual(['DRAFT', 'DRAFT']);
+        expect(drafts.map(({ status }) => status)).toEqual([
+          'DRAFT',
+          'DRAFT',
+          'DRAFT',
+        ]);
         const replaced = await db.telegramManagedPost.findFirstOrThrow({
           where: { telegramChannelId: business, title: 'ordinary' },
         });
@@ -348,6 +374,44 @@ async function stand(db: ReturnType<typeof connect>) {
         expect([...(await scheduled(business)).values()].flat()).not.toContain(
           'holiday',
         );
+      } finally {
+        await clean();
+        await db.$disconnect();
+      }
+    });
+
+    it('draws postcards for the first free months of a long horizon, not for the days after it', async () => {
+      const db = connect();
+      at('2027-02-10T04:00:00Z');
+      const { channel, post, run, generate, clean } = await stand(db, [
+        '09:10',
+        '20:10',
+      ]);
+      try {
+        const id = `cards-${randomUUID()}`;
+        await channel(id, { autopilotCoverageDays: 180 }, 'Улюблені листівки');
+        for (let index = 0; index < 30; index++) {
+          await post(id, 'Доброго ранку!');
+          await post(id, 'На добраніч!');
+        }
+        generate.mockResolvedValue({
+          generated: [],
+          failures: [],
+          runId: 'run',
+          version: 1,
+        });
+
+        // 40 slots are filled at once; the other 20 cards reach 11 March, far from the end in August.
+        expect(await run(id)).toMatchObject({ scheduled: 40 });
+        const windows = (generate.mock.calls as unknown[][]).flatMap(
+          (args) => args[11] as TelegramAiPostingDateWindow[],
+        );
+        expect(windows[0]).toEqual({ season: 'spring', month: 3 });
+        expect(
+          windows.every(
+            (window) => 'season' in window && window.season === 'spring',
+          ),
+        ).toBe(true);
       } finally {
         await clean();
         await db.$disconnect();
