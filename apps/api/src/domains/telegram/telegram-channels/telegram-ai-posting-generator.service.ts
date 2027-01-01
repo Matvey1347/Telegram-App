@@ -4,6 +4,8 @@ import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
 import { channelPostEnding } from './telegram-managed-post-ending';
 import { dispatchOrdinaryAutopilotRequest } from './telegram-ai-posting-dispatch';
 import { telegramAiPostingEvergreenRule, usesAutopilotEvergreen } from './telegram-ai-posting-evergreen';
+import { holidayTopic, isHolidayWindow, telegramAiPostingSeasonPlanRule, type TelegramAiPostingDateWindow } from './telegram-ai-posting-date-window';
+import { telegramAiPostingSphereSources } from './telegram-ai-posting-sphere-sources';
 import { HOLIDAY_POSTCARD_RUBRIC, upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
@@ -94,6 +96,8 @@ export class TelegramAiPostingGeneratorService {
     recoveryRubricIds?: readonly string[],
     /** Saves one approved publication at once, so a killed run keeps its finished posts. */
     onReady?: TelegramAiPostingReadySaver,
+    /** When each draft goes out: a season, or the day of the holiday it is about. */
+    dateWindows?: readonly TelegramAiPostingDateWindow[],
   ) {
     if (
       !Number.isInteger(count) ||
@@ -116,7 +120,8 @@ export class TelegramAiPostingGeneratorService {
       const result = await this.generateRunContent(
         userId, channelId, 1, workspaceId, settings, mode, run.id, undefined,
         onProgress, channel?.language ?? '', channel?.photoUrl ?? null,
-        topicOverride, 0, channel, retrySlot,
+        topicOverride, 0, channel, retrySlot, false, undefined, undefined,
+        retrySlot.editorialAssignment?.dateWindow && [retrySlot.editorialAssignment.dateWindow],
       ).catch((error: unknown): Awaited<ReturnType<typeof this.generateRunContent>> => ({
         generated: [],
         requested: 1,
@@ -161,6 +166,7 @@ export class TelegramAiPostingGeneratorService {
         Boolean(onAccepted),
         recoveryRubricIds,
         ready.save,
+        dateWindows,
       );
       const publications = result.generated.map((item) => ({
         ...item,
@@ -258,6 +264,7 @@ export class TelegramAiPostingGeneratorService {
     background = false,
     recoveryRubricIds?: readonly string[],
     saveReady?: ReturnType<typeof trackTelegramAiPostingReadySaves>['save'],
+    dateWindows: readonly TelegramAiPostingDateWindow[] = [],
   ) {
     const assertActive = background
       ? () => assertTelegramAiPostingRunActive(this.prisma, workspaceId, testRunId)
@@ -265,38 +272,10 @@ export class TelegramAiPostingGeneratorService {
     const config = settings.configuration as Record<string, any>;
     const capabilities = await this.sourceAccess.publishingCapabilitiesForChannel(workspaceId, channelId);
     const captionLengthMax = aiPostingCaptionLimit(capabilities, config.autopilotScheduleViaBot === true);
-    const sphereSources = (Array.isArray(config.spheres) ? config.spheres : [])
-      .flatMap((sphere: any) =>
-        Array.isArray(sphere?.sources)
-          ? sphere.sources
-              .slice(0, 10)
-              .flatMap((value: unknown, index: number) => {
-                if (typeof value !== 'string') return [];
-                try {
-                  const url = new URL(value);
-                  if (url.protocol !== 'https:' || url.username || url.password)
-                    return [];
-                  url.hash = '';
-                  return [
-                    {
-                      id: `sphere-${String(sphere.id).slice(0, 80)}-${index}`,
-                      type: 'website',
-                      value: url.toString(),
-                      enabled: true,
-                      useImages: false,
-                    },
-                  ];
-                } catch {
-                  return [];
-                }
-              })
-          : [],
-      )
-      .slice(0, 30);
     const sourceContext = await this.sources.collect({
       workspaceId,
       channelId,
-      config: { ...config, sources: [...sphereSources, ...(Array.isArray(config.sources) ? config.sources : [])] },
+      config: { ...config, sources: [...telegramAiPostingSphereSources(config), ...(Array.isArray(config.sources) ? config.sources : [])] },
       imageSelectionKey: testRunId,
     });
     const learningBlock = await readTelegramAiPostingLearningBlock(
@@ -469,6 +448,11 @@ export class TelegramAiPostingGeneratorService {
       const editorialSelections = Array.from({ length: count }, (_, offset) => {
         if (retrySlot?.editorialAssignment || retrySlot?.legacyVote)
           return restoreTelegramAiPostingEditorialSelection(generationConfig, retrySlot.editorialAssignment ?? {}, retrySlot.legacyVote);
+        // A holiday post is about its holiday: the next sphere and rubric in turn would pull it elsewhere.
+        if (isHolidayWindow(dateWindows[offset]))
+          return restoreTelegramAiPostingEditorialSelection(generationConfig, holidayRubric
+            ? { sphereId: holidayRubric.sphereId, rubricId: holidayRubric.id, lengthId: holidayRubric.lengthIds?.[0] }
+            : {});
         const index = editorialOffset + (retrySlot?.publicationIndex ?? offset);
         if (recoveryRubrics.length) {
           const rubric = recoveryRubrics[index % recoveryRubrics.length];
@@ -523,15 +507,17 @@ export class TelegramAiPostingGeneratorService {
           ? postcardStyles[(retrySlot?.editorialAssignment?.postcardOrdinal ?? editorialOffset + (retrySlot?.publicationIndex ?? index)) % postcardStyles.length]
           : byPreference.get(sphere?.mediaPreferenceId ?? parentSphere?.mediaPreferenceId)),
       );
-      const topics: string[] = topicOverride ? [topicOverride] : [];
-      if (!topicOverride && calendar) {
+      const topics: string[] = topicOverride ? [topicOverride]
+        : dateWindows.every(isHolidayWindow) ? dateWindows.map(holidayTopic) : [];
+      if (!topics.length && calendar) {
         const planning = telegramAiPostingPlanningContextText(calendar);
         const holidayInstruction = isPostcard
           ? holiday
             ? `The final slot is reserved for ${holiday.name} on ${holiday.date}. Other topics must be everyday greetings, varying the daypart, audience and situation according to their rubrics.`
             : 'Use everyday greetings that vary by daypart, audience and situation. Do not invent a date or plan a named calendar holiday in this batch.'
           : '';
-        const evergreen = usesAutopilotEvergreen(generationConfig, mode) ? `\n${telegramAiPostingEvergreenRule(isPostcard)}` : '';
+        const evergreen = dateWindows.length ? `\n${telegramAiPostingSeasonPlanRule(dateWindows)}`
+          : usesAutopilotEvergreen(generationConfig, mode) ? `\n${telegramAiPostingEvergreenRule(isPostcard)}` : '';
         const prompt = telegramAiPostingPlanPrompt(
           generationConfig, sourceContext, `${holidayInstruction} ${planning}`, count, [...previousDrafts, ...(inventory?.titles ?? []).map((title) => ({ title, topic: title, text: '' }))], editorialSelections, assignedPreferences, visualDirections,
         ) + evergreen;
@@ -616,6 +602,7 @@ export class TelegramAiPostingGeneratorService {
             ...(visualDirection ? { visualDirection, visualMotif: retrySlot?.editorialAssignment?.visualMotif ??
               telegramAiPostingVisualMotif(visualDirection, postcardOrdinal) } : {}),
             ...(isPostcard ? { postcardOrdinal } : {}),
+            ...(dateWindows[index] ? { dateWindow: dateWindows[index] } : {}),
             ...(assignedPreferences[index]?.id ? { mediaPreferenceId: assignedPreferences[index].id } : {}),
             ...(selection.sphere?.id ? { sphereId: selection.sphere.id } : {}),
             ...(selection.rubric?.id ? { rubricId: selection.rubric.id } : {}),
@@ -659,6 +646,7 @@ export class TelegramAiPostingGeneratorService {
               topic,
               postcardOrdinal: editorialAssignment.postcardOrdinal ?? editorialOffset + publicationIndex,
               occasionDate: holiday && offset === count - 1 ? holiday.date : undefined,
+              dateWindow: editorialAssignment.dateWindow,
               imageMode,
               visualDirection,
               requireVisualConnection: Boolean(configuredVisualDirections[offset]),

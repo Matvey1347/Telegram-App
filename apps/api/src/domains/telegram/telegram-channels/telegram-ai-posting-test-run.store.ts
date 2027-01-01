@@ -1,3 +1,4 @@
+import type { TelegramAiPostingDateWindow } from './telegram-ai-posting-date-window';
 import { ConflictException } from '@nestjs/common';
 import type { TelegramAiPostingImageSearch, TelegramAiPostingOperationContext } from '@telegram-system/shared';
 import { Prisma } from '@prisma/client';
@@ -31,6 +32,7 @@ export type TestPublication = {
   cardWish?: string;
   postcardOrdinal?: number;
   occasionDate?: string;
+  dateWindow?: TelegramAiPostingDateWindow;
   mediaMode?: 'found' | 'ai' | 'hybrid';
   mediaSearch?: TelegramAiPostingImageSearch;
   mediaPreference?: { id: string; name: string } | null;

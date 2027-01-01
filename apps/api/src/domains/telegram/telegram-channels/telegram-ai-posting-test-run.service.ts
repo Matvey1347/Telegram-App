@@ -1,3 +1,4 @@
+import { telegramAiPostingDateRule } from './telegram-ai-posting-date-window';
 import { aiPostingCaptionLimit, exceedsAiPostingTextLimit } from './telegram-ai-posting-caption-limit';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { readStoredPostcardLettering, telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
@@ -296,6 +297,7 @@ export class TelegramAiPostingTestRunService {
           generationDescription: preference?.generationDescription,
           revisionDirection: typeof value === 'string' ? value.trim().slice(0, 500) : undefined,
           searchDescription: preference?.searchDescription,
+          evergreenRule: item.dateWindow && telegramAiPostingDateRule(item.dateWindow).image,
           searchQuery: [typeof value === 'string' ? value.trim().slice(0, 180) : '', item.imageSearchQuery || [item.topic, preference?.name].filter(Boolean).join(' ')].filter(Boolean).join(', '),
           channelAvatarUrl: settings.telegramChannel?.photoUrl,
           channelUsername: settings.telegramChannel?.username,
@@ -531,6 +533,7 @@ export class TelegramAiPostingTestRunService {
               format: item.format,
               category: item.category,
               editorialMetadata: item.editorialMetadata ?? null,
+              ...(item.dateWindow ? { dateWindow: item.dateWindow } : {}),
               ...(item.cardWish && item.imageUrl ? { cardWish: item.cardWish, cardWishImageUrl: item.imageUrl, cardCaption: post.text } : {}),
             },
             planningCost: costs.planning,

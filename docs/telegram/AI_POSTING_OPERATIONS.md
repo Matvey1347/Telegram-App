@@ -327,6 +327,20 @@ publication already scheduled.
   season, weather, date, holiday, news or price, because a draft may go out up
   to a year later. Omitting the key keeps the saved value; `false` turns it off.
   Manual batches are not affected, and postcards keep time-of-day greetings.
+- Date windows: an automatic draft may carry `modelUsage.dateWindow`. A season
+  (`{"season":"summer","month":7}`) lets autopilot place it only in slots of
+  that season; a day (`{"date":"2027-08-24","occasion":"…"}`) only on that day.
+  Drafts without a window fit any slot, as before.
+  - Postcard channels always generate for the season of the future slots the
+    stock does not cover yet; this replaces the evergreen rule for them.
+  - Holiday posts: the channels and their holidays are listed in
+    `telegram-ai-posting-postcard-calendar.ts`. Each run writes the missing
+    greetings within the coverage horizon (not for stock-only channels) and puts
+    one on its day, in the first slot after 08:00. On a full day it replaces one
+    automatic post, which returns to drafts. Ads, mutual promotions and posts
+    written by hand keep their time, and the daily plan is never exceeded. An AI
+    draft a person scheduled counts as automatic here. A holiday post a person
+    returned to drafts or replaced is not scheduled or written again.
 - Shared batch: channels with the same `configuration.autopilotSharedBatch`
   (`{"firstRunOn":"2027-01-08","firstThrough":"2027-01-30"}`, Kyiv dates, both
   inclusive, at most 31 days apart) plan together and repeat every 20 days with

@@ -1,3 +1,4 @@
+import { readDateWindow } from './telegram-ai-posting-date-window';
 import { BadGatewayException, HttpException } from '@nestjs/common';
 import type { TelegramAiPostingOperationContext } from '@telegram-system/shared';
 import { Prisma } from '@prisma/client';
@@ -117,7 +118,9 @@ export function telegramAiPostingGenerationFailures(error: unknown) {
             ...(failure.editorialAssignment && typeof failure.editorialAssignment === 'object' &&
               !Array.isArray(failure.editorialAssignment) ? {
                 editorialAssignment: Object.fromEntries(Object.entries(failure.editorialAssignment)
-                  .filter(([key, value]) => ['sphereId', 'rubricId', 'lengthId'].includes(key) && typeof value === 'string')),
+                  .filter(([key, value]) => key === 'dateWindow'
+                    ? readDateWindow(value)
+                    : ['sphereId', 'rubricId', 'lengthId'].includes(key) && typeof value === 'string')),
               } : {}),
             code:
               typeof failure.code === 'string'
