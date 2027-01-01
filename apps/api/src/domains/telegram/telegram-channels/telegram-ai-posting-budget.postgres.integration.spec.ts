@@ -143,6 +143,10 @@ const url = process.env.AI_POSTING_GUARDS_TEST_DATABASE_URL;
             read: () => Promise.resolve({ schedule: null, hypotheses: [] }),
           } as never,
           images as never,
+          {
+            publishingCapabilitiesForChannel: () =>
+              Promise.resolve({ captionLengthMax: 1024 }),
+          } as never,
         );
         const first = await generator.generate('synthetic', channel.id, 1);
         expect(first.generated).toHaveLength(1);

@@ -85,6 +85,16 @@ describe('regenerateTestRunText', () => {
     expect(result.status).toBe('COMPLETED');
   });
 
+  it('counts only the visible text against the caption limit', async () => {
+    const link = `[Channel](https://t.me/${'a'.repeat(100)})`;
+    const fits = setup({ title: 'New', text: `${'A'.repeat(990)} ${link}` });
+    await regenerateTestRunText({ prisma: fits.prisma, gateway: fits.gateway } as any, fits.ctx);
+    expect(fits.item.text.length).toBeGreaterThan(1024);
+    const long = setup({ title: 'New', text: `${'A'.repeat(1020)} ${link}` });
+    await expect(regenerateTestRunText({ prisma: long.prisma, gateway: long.gateway } as any, long.ctx))
+      .rejects.toThrow('AI_POSTING_TELEGRAM_LENGTH');
+  });
+
   it('uses the channel limit and identifies the revised text for paid review', async () => {
     const { prisma, gateway, ctx } = setup({ title: 'New', text: 'new text' });
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'English' }, aiDailyBudget: '0.25', aiDailyBudgetEnabled: true, aiMonthlyBudget: null });
