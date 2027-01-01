@@ -61,6 +61,8 @@ export class TelegramChannelsService {
   managedPost: TelegramManagedPostQueryService['managedPost'];
   slotDrafts: TelegramManagedPostQueryService['slotDrafts'];
   managedPostsCalendar: TelegramManagedPostCalendarService['managedPostsCalendar'];
+  managedPostSendCheck: TelegramManagedPostLinksService['managedPostSendCheck'];
+  confirmManagedPostNotPublished: TelegramManagedPostLinksService['confirmManagedPostNotPublished'];
   setManagedPostTelegramUrl: TelegramManagedPostLinksService['setManagedPostTelegramUrl'];
   managedPostLinkTargets: TelegramManagedPostLinksService['managedPostLinkTargets'];
   reconcileDueManagedPosts: TelegramManagedPostReconciliationService['reconcileDueManagedPosts'];
@@ -184,6 +186,9 @@ export class TelegramChannelsService {
     this.slotDrafts = query.slotDrafts.bind(query);
     this.managedPost = query.managedPost.bind(query);
     this.managedPostsCalendar = calendar.managedPostsCalendar.bind(calendar);
+    this.managedPostSendCheck = links.managedPostSendCheck.bind(links);
+    this.confirmManagedPostNotPublished =
+      links.confirmManagedPostNotPublished.bind(links);
     this.setManagedPostTelegramUrl =
       links.setManagedPostTelegramUrl.bind(links);
     this.managedPostLinkTargets = links.managedPostLinkTargets.bind(links);
