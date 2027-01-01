@@ -36,6 +36,9 @@ import {
 } from "@/components/features/telegram/telegram/telegram-network-detail-presentation";
 import { useUiText } from "@/i18n/ui-text";
 import { telegramChannelsPermissions } from "./telegram-channels-permissions";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { networkAbout, networkName } from "./v2/network-name";
+import { useChannelText } from "./v2/use-channel-text";
 const TelegramNetworkFormModal = dynamic(() =>
   import("@/components/features/telegram/telegram/telegram-network-form-modal").then(
     (module) => module.TelegramNetworkFormModal,
@@ -106,6 +109,10 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
   });
 
   const summary = network?.summary;
+  const channelText = useChannelText();
+  const v2 = useIsV2();
+  const name = network && v2 ? networkName(network, channelText) : network?.name;
+  const about = network && v2 ? networkAbout(network, channelText) : network?.description;
   const ownChannels = useMemo(
     () => channels.filter((channel) => channel.canPostMessages),
     [channels],
@@ -114,11 +121,11 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
   return (
     <>
       {network ? (
-        <PageTabHead title={tx("Network · {name} · Telegram System", { name: network.name })} />
+        <PageTabHead title={tx("Network · {name} · Telegram System", { name: name ?? "" })} />
       ) : null}
       <PageHeader
-        title={network?.name || tx("Telegram Channel Network")}
-        subtitle={network?.description || tx("Network analytics")}
+        title={name || tx("Telegram Channel Network")}
+        subtitle={about || tx("Network analytics")}
         action={
           <div className="flex gap-2">
             <Link

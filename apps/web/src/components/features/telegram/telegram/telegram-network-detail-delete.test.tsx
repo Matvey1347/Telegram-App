@@ -13,7 +13,7 @@ vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock("@/components/layout/page-tab-head", () => ({ PageTabHead: () => null }));
-vi.mock("@/providers/finance-display-provider", () => ({ useFinanceValuationCurrency: () => "USD" }));
+vi.mock("@/providers/finance-display-provider", () => ({ useFinanceValuationCurrency: () => "USD", useFinanceDisplay: () => ({ rates: [] }) }));
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: vi.fn(), pushToastMessage: vi.fn() }),
 }));
