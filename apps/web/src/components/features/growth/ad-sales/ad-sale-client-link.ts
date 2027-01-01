@@ -1,3 +1,4 @@
+import type { TelegramAdvertiserLink } from "@telegram-system/shared";
 import { placementKey } from "./ad-sale-placement-draft";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { postLeadsTo } from "./v2/new-sale/post-link";
@@ -76,6 +77,16 @@ export function followOwnLinks(
 /** What was really chosen: "no link" is the same as not having looked at the links at all. */
 export const chosenLink = (choice: AdSaleClientLink | null | undefined) =>
   choice && (choice.manualFor !== undefined || choice.linkId || choice.channelId || Object.keys(choice.own).length) ? choice : null;
+
+/**
+ * The link a deal takes when nobody chose one: the channel's only link, else its active one (a planned publication
+ * first, then the latest used). Without a channel only a client's only link counts.
+ */
+export function defaultClientLink(links: readonly TelegramAdvertiserLink[], channelId?: string | null) {
+  const pool = channelId ? links.filter((link) => link.channelId === channelId) : links;
+  if (pool.length <= 1) return pool[0];
+  return pool.find((link) => link.plannedAt) ?? [...pool].sort((a, b) => (b.lastUsedAt ?? "").localeCompare(a.lastUsedAt ?? ""))[0];
+}
 
 /** How many of the current publications have a link of their own. */
 export function ownLinkCount(choice: AdSaleClientLink, placementKeys: string[]) {
