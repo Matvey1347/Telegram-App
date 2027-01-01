@@ -4755,6 +4755,8 @@ model MutualPromotionPostDelivery {
   publishedAt       DateTime?
   deletedAt         DateTime?
   lastError         String?
+  /// No automatic delivery sends this post any more: a person publishes it.
+  stoppedAt         DateTime?
 
   workspace       Workspace                        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   folderPost      MutualPromotionFolderPost        @relation(fields: [folderPostId], references: [id], onDelete: Cascade)

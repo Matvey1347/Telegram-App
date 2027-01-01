@@ -304,6 +304,8 @@ export class MutualPromotionLifecycleService {
         workspaceId: true,
         telegramChannelId: true,
         managedPostId: true,
+        stoppedAt: true,
+        lastError: true,
         managedPost: {
           select: {
             status: true,
@@ -337,6 +339,13 @@ export class MutualPromotionLifecycleService {
         );
         return;
       }
+      // Stopped for good: whatever a person does with it, it is never sent here.
+      if (delivery.stoppedAt) {
+        stopped = new ManagedPostDeliveryBlockedError(
+          delivery.lastError ?? 'Publication needs a person',
+        );
+        return;
+      }
       await this.prisma.mutualPromotionPostDelivery.update({
         where: { id: delivery.id },
         data: { status: 'PUBLISHING', lastError: null },
@@ -355,11 +364,16 @@ export class MutualPromotionLifecycleService {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         // Only a person can move this post on; the other channels still go out.
-        if (error instanceof ManagedPostDeliveryBlockedError) stopped = error;
+        const final = error instanceof ManagedPostDeliveryBlockedError;
+        if (final) stopped = error;
         else errors.push(message);
         await this.prisma.mutualPromotionPostDelivery.update({
           where: { id: delivery.id },
-          data: { status: 'FAILED', lastError: message },
+          data: {
+            status: 'FAILED',
+            lastError: message,
+            ...(final && { stoppedAt: now }),
+          },
         });
       }
     });

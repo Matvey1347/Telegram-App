@@ -38,7 +38,7 @@ const UNCHECKED_SEND_SETTLES_MS = 15 * MINUTE_MS;
 export const sendChecksSelect = {
   status: true,
   scheduledAt: true,
-  mutualPromotionDelivery: { select: { id: true } },
+  mutualPromotionDelivery: { select: { stoppedAt: true } },
   deliveryClaimOwner: true,
   deliveryNextAttemptAt: true,
   sendOperations: {
@@ -50,7 +50,7 @@ export const sendChecksSelect = {
 type UncertainPost = {
   status: string;
   scheduledAt: Date | null;
-  mutualPromotionDelivery: { id: string } | null;
+  mutualPromotionDelivery: { stoppedAt: Date | null } | null;
   deliveryClaimOwner: string | null;
   deliveryNextAttemptAt: Date | null;
   sendOperations: {
@@ -78,12 +78,18 @@ export function sendChecksStopped(post: UncertainPost, now = new Date()) {
   const uncertain = post.sendOperations.filter(({ status }) =>
     UNCERTAIN_SEND_STATUSES.includes(status),
   );
-  const folderChecks = post.mutualPromotionDelivery && post.scheduledAt;
+  const delivery = post.mutualPromotionDelivery;
+  const folderChecks = delivery && !delivery.stoppedAt && post.scheduledAt;
+  // A next attempt left on a draft or on a stopped folder delivery never comes.
+  const planned =
+    post.deliveryNextAttemptAt &&
+    post.status !== 'DRAFT' &&
+    !delivery?.stoppedAt;
   return (
     uncertain.length > 0 &&
     (post.status === 'FAILED' || post.status === 'DRAFT') &&
     !post.deliveryClaimOwner &&
-    !post.deliveryNextAttemptAt &&
+    !planned &&
     !UNCERTAIN_SEND_STATUSES.includes(post.nativeRecovery?.status ?? '') &&
     uncertain.every(({ startedAt, createdAt }) => {
       const since = startedAt ?? createdAt;

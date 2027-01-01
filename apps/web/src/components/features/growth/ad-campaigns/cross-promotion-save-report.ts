@@ -50,6 +50,6 @@ export function savePartialProblem(report: ReturnType<typeof summarizeSaveReport
 export const MOVE_LIMIT_FALLBACK =
   "Telegram did not move this post: it has already been moved too many times. Wait for the current moves to settle.";
 const SEND_UNCONFIRMED_FALLBACK =
-  "A removed post was kept: Telegram never confirmed its send. Open it in Posts, save its link or confirm that it is not in the channel, then save the promotion again.";
+  "A removed post was kept: Telegram never confirmed its send. Open it in Posts and save its link or, once the checks ended without an answer, confirm that it is not in the channel. Then save the promotion again.";
 export const FORMATS_LOADING_FALLBACK =
   "Channel formats are still loading. Try again in a few seconds.";

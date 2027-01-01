@@ -125,6 +125,65 @@ integration('Replacing a managed post (PostgreSQL)', () => {
     );
     return {
       publishManagedPost,
+      /** Puts the post into a running folder VP; returns its delivery. */
+      inFolder: async () => {
+        const at = post.scheduledAt!;
+        const folder = await db.mutualPromotionFolder.create({
+          data: {
+            workspaceId,
+            title: 'VP',
+            status: 'ACTIVE',
+            startsAt: at,
+            endsAt: new Date(Date.now() + 3_600_000),
+            createdByUserId: userId,
+          },
+        });
+        const link = await db.telegramInviteLink.create({
+          data: {
+            workspaceId,
+            telegramChannelId: channel.id,
+            name: 'VP',
+            url: `https://t.me/+${post.id}`,
+          },
+        });
+        const participant = await db.mutualPromotionFolderParticipant.create({
+          data: {
+            workspaceId,
+            folderId: folder.id,
+            telegramChannelId: channel.id,
+            inviteLinkId: link.id,
+            role: 'PUBLISHER',
+            inviteLinkMode: 'REUSABLE',
+          },
+        });
+        const folderPost = await db.mutualPromotionFolderPost.create({
+          data: {
+            workspaceId,
+            folderId: folder.id,
+            title: 'VP',
+            scheduledAt: at,
+            position: 0,
+          },
+        });
+        const { id } = await db.mutualPromotionPostDelivery.create({
+          data: {
+            workspaceId,
+            folderPostId: folderPost.id,
+            participantId: participant.id,
+            telegramChannelId: channel.id,
+            managedPostId: post.id,
+          },
+        });
+        return () =>
+          db.mutualPromotionPostDelivery.findUniqueOrThrow({
+            where: { id },
+            include: { folderPost: { include: { folder: true } } },
+          });
+      },
+      clearJournal: () =>
+        db.telegramManagedPostSendOperation.deleteMany({
+          where: { postId: post.id },
+        }),
       sendCheck: () => links.managedPostSendCheck(userId, channel.id, post.id),
       confirmAbsent: () =>
         links.confirmManagedPostNotPublished(userId, channel.id, post.id),
@@ -184,6 +243,10 @@ integration('Replacing a managed post (PostgreSQL)', () => {
   it.each<[string, PostData]>([
     ['published by hand', { scheduledAt: null }],
     ['a draft again', { status: 'DRAFT', scheduledAt: null }],
+    [
+      'a draft with a check left from its schedule',
+      { status: 'DRAFT', deliveryNextAttemptAt: new Date(Date.now() - 1000) },
+    ],
   ])('asks a person soon about a post that is %s', async (_name, old) => {
     const minutesAgo = (count: number) => new Date(Date.now() - count * 60_000);
     const fresh = await world(old, 'STARTED', minutesAgo(5));
@@ -251,6 +314,23 @@ integration('Replacing a managed post (PostgreSQL)', () => {
     await expect(check()).resolves.toBeUndefined();
     await remove();
     expect(await left()).toEqual({ posts: 0, journal: 0 });
+  });
+
+  // #287: "Publish now" clears the journal first; a failed one must not let the
+  // folder VP send the post by itself and make a duplicate.
+  it('leaves a folder VP post to a person once it was confirmed absent', async () => {
+    const post = await world({ scheduledAt: dayAgo() }, 'UNKNOWN', dayAgo());
+    const delivery = await post.inFolder();
+    await post.confirmAbsent();
+    expect(await delivery()).toMatchObject({
+      status: 'FAILED',
+      stoppedAt: expect.any(Date) as unknown,
+      lastError: expect.stringContaining('Publish it by hand') as unknown,
+      folderPost: { folder: { status: 'ACTIVE' } },
+    });
+    await post.clearJournal();
+    await expect(post.dispatch()).resolves.toBe(false);
+    expect(post.publishManagedPost).not.toHaveBeenCalled();
   });
 
   it.each<[string, PostData, Date, string]>([

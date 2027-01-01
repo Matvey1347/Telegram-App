@@ -36,14 +36,26 @@ describe('sendChecksStopped', () => {
   it('waits for the checks of a folder VP, which has no next attempt of its own', () => {
     const folder = {
       scheduledAt: ago(60),
-      mutualPromotionDelivery: { id: 'delivery' },
+      mutualPromotionDelivery: { stoppedAt: null },
     };
     expect(stopped(60, folder)).toBe(false);
     expect(stopped(25 * 60, folder)).toBe(true);
   });
 
-  it('never ends while a check is planned or a claim is held', () => {
+  it('expects no check of a folder VP post that only a person sends now', () => {
+    const byHand = {
+      scheduledAt: ago(60),
+      deliveryNextAttemptAt: now,
+      mutualPromotionDelivery: { stoppedAt: ago(30) },
+    };
+    expect(stopped(14, byHand)).toBe(false);
+    expect(stopped(15, byHand)).toBe(true);
+  });
+
+  it('never ends while a check is planned or a claim is held, except for a draft', () => {
     expect(stopped(60, { deliveryNextAttemptAt: now })).toBe(false);
+    const planned = { status: 'DRAFT', deliveryNextAttemptAt: now };
+    expect(stopped(60, planned)).toBe(true); // nothing checks a draft
     expect(stopped(60, { deliveryClaimOwner: 'owner' })).toBe(false);
   });
 });

@@ -92,7 +92,9 @@ send into `BLOCKED`, so the post can be replaced, deleted or published by hand,
 and no automatic delivery sends it again.
 A folder VP keeps that delivery `FAILED` with its reason and brings the
 other channels of the post to the end before its work item ends; the folder
-status does not change.
+status does not change. `MutualPromotionPostDelivery.stoppedAt` marks such a
+delivery: a publication by hand clears the journal, and no automatic lane may
+send the post after it fails.
 
 ## Recovering a missing future native schedule
 
