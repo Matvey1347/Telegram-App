@@ -23,13 +23,23 @@ module.exports = {
       scheduledAt: new Date(Date.now() + (index * 24 + 1) * 3600000), timezone: 'UTC', pricingMode: 'MANUAL',
       expectedViews: 0, recommendedPrice: 0, minimumPrice: 0, agreedPrice: 0, currency: 'UAH',
     } });
+    const single = await db.telegramAdSale.create({ data: {
+      workspaceId, advertiserName: marker + ' single', settlementCurrency: 'UAH', dealKind: 'LEADS', status: 'CONFIRMED',
+    } });
+    await db.telegramAdSalePlacement.create({ data: {
+      workspaceId, telegramAdSaleId: single.id, telegramChannelId: channels[0].id, telegramChannelNetworkId: network.id,
+      status: 'SCHEDULED', scheduledAt: new Date(Date.now() + 2 * 3600000), timezone: 'UTC', pricingMode: 'MANUAL',
+      expectedViews: 0, recommendedPrice: 0, minimumPrice: 0, agreedPrice: 0, currency: 'UAH',
+    } });
     await page.context().addCookies([{ name: 'nexeloq-design-choice', value: 'v2.light', url: ORIGIN }]);
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(ORIGIN + '/new/publication-calendar');
-      const card = page.getByRole('button').filter({ hasText: marker }).filter({ hasText: 'Залив' }).first();
-      await card.waitFor({ timeout: 60000 });
-      assert.match(await card.innerText(), /2 из 3/);
+      const cards = page.getByRole('button').filter({ hasText: marker }).filter({ hasText: 'Залив' });
+      await cards.first().waitFor({ timeout: 60000 });
+      const text = await cards.allTextContents();
+      assert.ok(text.some(value => /2 из 3/.test(value)), 'whole deal coverage across filters');
+      assert.ok(text.some(value => /1 из 3/.test(value)), 'explicit network for one placement');
       assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= width, `calendar fits ${width}px`);
     }
   },

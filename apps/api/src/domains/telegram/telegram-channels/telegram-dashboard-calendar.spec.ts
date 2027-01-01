@@ -194,6 +194,41 @@ it('returns the whole leads deal composition even when the calendar shows one ch
   ]);
 });
 
+it('retains the explicitly selected network for a leads placement', async () => {
+  const result = await read({
+    ads: [{ ...ad, sale: { ...ad.sale, dealKind: 'LEADS' } }],
+    dealPlacements: [
+      {
+        telegramAdSaleId: 'sale',
+        telegramChannelId: 'a',
+        network: { id: 'n', workspaceId: 'workspace' },
+      },
+    ],
+  });
+  expect(result.dealCompositions).toMatchObject([
+    {
+      adSaleId: 'sale',
+      networkAssignments: [{ channelId: 'a', networkId: 'n' }],
+    },
+  ]);
+});
+
+it('does not expose a network from a different workspace', async () => {
+  const result = await read({
+    ads: [{ ...ad, sale: { ...ad.sale, dealKind: 'LEADS' } }],
+    dealPlacements: [
+      {
+        telegramAdSaleId: 'sale',
+        telegramChannelId: 'a',
+        network: { id: 'foreign', workspaceId: 'other' },
+      },
+    ],
+  });
+  expect(result.dealCompositions).toEqual([
+    { adSaleId: 'sale', channelIds: ['a'] },
+  ]);
+});
+
 it('does not present a truncated deal composition as complete', async () => {
   const result = await read({
     ads: [{ ...ad, sale: { ...ad.sale, dealKind: 'LEADS' } }],

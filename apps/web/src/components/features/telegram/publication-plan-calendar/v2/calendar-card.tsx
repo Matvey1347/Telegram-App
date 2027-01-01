@@ -33,15 +33,26 @@ export function matchingNetwork(channels: Channel[], networks: TelegramChannelNe
     : undefined;
 }
 
-function Places({ channels, ids, networks, vp, leads = false, ru }: { channels: Channel[]; ids?: string[]; networks: TelegramChannelNetworkOption[]; vp: boolean; leads?: boolean; ru: boolean }) {
+function Places({ channels, ids, assignments, networks, vp, leads = false, ru }: { channels: Channel[]; ids?: string[]; assignments?: Event["dealNetworkAssignments"]; networks: TelegramChannelNetworkOption[]; vp: boolean; leads?: boolean; ru: boolean }) {
   if (leads) {
     const active = new Set(ids ?? channels.map(c => c.id));
-    const inferred = inferPlacementNetworks(active, networks.filter(n => n.id !== ALL_CHANNELS), n => n.channels.map(c => c.id), !!ids);
-    const selected = [...new Map([...inferred.values()].map(n => [n.id, n])).values()];
-    const remaining = channels.filter(c => active.has(c.id) && !inferred.has(c.id));
-    const unknown = [...active].filter(id => !inferred.has(id) && !remaining.some(c => c.id === id)).length;
+    const candidates = networks.filter(n => n.id !== ALL_CHANNELS);
+    const explicitlyAssigned = new Set((assignments ?? []).filter(a => active.has(a.channelId)).map(a => a.channelId));
+    const inferred = inferPlacementNetworks(new Set([...active].filter(id => !explicitlyAssigned.has(id))), candidates, n => n.channels.map(c => c.id), !!ids);
+    const matched = new Map<string, Set<string>>();
+    for (const {channelId,networkId} of assignments ?? []) {
+      if (!active.has(channelId) || !candidates.some(n => n.id === networkId)) continue;
+      const members = matched.get(networkId) ?? new Set<string>(); members.add(channelId); matched.set(networkId, members);
+    }
+    for (const [channelId,network] of inferred) {
+      const members = matched.get(network.id) ?? new Set<string>(); members.add(channelId); matched.set(network.id, members);
+    }
+    const selected = candidates.filter(n => matched.has(n.id));
+    const covered = new Set([...matched.values()].flatMap(ids => [...ids]));
+    const remaining = channels.filter(c => active.has(c.id) && !covered.has(c.id));
+    const unknown = [...active].filter(id => !covered.has(id) && !remaining.some(c => c.id === id)).length;
     const items = [...selected.map(n => {
-      const count = [...active].filter(id => inferred.get(id)?.id === n.id).length;
+      const count = matched.get(n.id)!.size;
       return <span key={n.id} className={s.place}><IconAvatar icon={n.iconPresentation} label={n.name} size="xs" plain bordered={false}/>
         <span className={s.networkName}>{n.name}</span>{count < n.channels.length && <span>{count} {ru ? "из" : "of"} {n.channels.length}</span>}</span>;
     }), ...remaining.map(c => <span key={c.id} className={s.place} title={channelName(c.title)}>
@@ -99,7 +110,7 @@ export function CardContent({ group, channels, allChannels = channels, networks,
         {observedRequests != null && <b>{counted(observedRequests, copy.requests, ru)}</b>}
         {observedSubscribers != null && <span title={copy.subscribers}>{observedSubscribers.toLocaleString(ru ? "ru" : "en-GB")} {copy.joined}</span>}
       </span>}
-      <Places channels={dealChannels} ids={ids} networks={networks} vp={kind === "VP"} leads={leads} ru={ru}/>
+      <Places channels={dealChannels} ids={ids} assignments={first.dealNetworkAssignments} networks={networks} vp={kind === "VP"} leads={leads} ru={ru}/>
     </span>
   </>;
 }

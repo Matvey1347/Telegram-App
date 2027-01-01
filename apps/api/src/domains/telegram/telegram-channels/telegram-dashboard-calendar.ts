@@ -462,15 +462,37 @@ export async function readDashboardCalendar(
           telegramChannel: { workspaceId },
           sale: { workspaceId },
         },
-        select: { telegramAdSaleId: true, telegramChannelId: true },
+        select: {
+          telegramAdSaleId: true,
+          telegramChannelId: true,
+          network: { select: { id: true, workspaceId: true } },
+        },
         take: limit + 1,
       })
     : [];
   const compositions = new Map<string, Set<string>>();
+  const assignments = new Map<
+    string,
+    Map<string, { channelId: string; networkId: string }>
+  >();
   for (const row of compositionRows) {
     const ids = compositions.get(row.telegramAdSaleId) ?? new Set<string>();
     ids.add(row.telegramChannelId);
     compositions.set(row.telegramAdSaleId, ids);
+    if (row.network?.workspaceId === workspaceId) {
+      const byChannel =
+        assignments.get(row.telegramAdSaleId) ??
+        new Map<string, { channelId: string; networkId: string }>();
+      const assignment = {
+        channelId: row.telegramChannelId,
+        networkId: row.network.id,
+      };
+      byChannel.set(
+        JSON.stringify([assignment.channelId, assignment.networkId]),
+        assignment,
+      );
+      assignments.set(row.telegramAdSaleId, byChannel);
+    }
   }
   const advertised = new Map<string, string[]>();
   for (const channel of advertisedChannels)
@@ -598,6 +620,9 @@ export async function readDashboardCalendar(
         dealCompositions: [...compositions].map(([adSaleId, channelIds]) => ({
           adSaleId,
           channelIds: [...channelIds].sort(),
+          ...(assignments.has(adSaleId) && {
+            networkAssignments: [...assignments.get(adSaleId)!.values()],
+          }),
         })),
       }),
     carriedTops,

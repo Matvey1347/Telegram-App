@@ -53,12 +53,23 @@ integration('rights on the day board calendar in PostgreSQL', () => {
           dealKind: 'LEADS',
         },
       });
+      const network = await db.telegramChannelNetwork.create({
+        data: { workspaceId: workspace.id, name: 'Network' },
+      });
+      await db.telegramChannelNetworkMember.create({
+        data: {
+          workspaceId: workspace.id,
+          networkId: network.id,
+          telegramChannelId: channels[0].id,
+        },
+      });
       for (const [index, channel] of channels.entries()) {
         await db.telegramAdSalePlacement.create({
           data: {
             workspaceId: workspace.id,
             telegramAdSaleId: sale.id,
             telegramChannelId: channel.id,
+            telegramChannelNetworkId: index === 0 ? network.id : null,
             scheduledAt: new Date(+at('10:00:00') + index * 86400000),
             timezone: 'UTC',
             pricingMode: 'MANUAL',
@@ -99,6 +110,9 @@ integration('rights on the day board calendar in PostgreSQL', () => {
             channels[3].id,
             channels[4].id,
           ].sort(),
+          networkAssignments: [
+            { channelId: channels[0].id, networkId: network.id },
+          ],
         },
       ]);
       const hidden = await read(false);

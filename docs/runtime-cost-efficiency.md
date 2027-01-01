@@ -53,7 +53,8 @@ follow useful work, not application uptime or the number of rows stored.
 ### Leads deal composition in the calendar
 
 An authorized calendar read with visible leads placements adds one workspace-scoped
-batch read for those deal IDs, selecting only sale and channel IDs. It reads at
+batch read for those deal IDs, selecting sale and channel IDs plus the explicitly
+assigned network's ID and workspace. It reads at
 most 5,001 placement rows; if the budget is exceeded, no composition is returned
 and the UI does not infer a network from an incomplete set. No leads placements
 or no sales right means no additional read. For 2, 100, or 1,000 channels the

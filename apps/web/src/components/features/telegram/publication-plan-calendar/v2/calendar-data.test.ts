@@ -92,8 +92,9 @@ it("keeps the complete deal composition on its visible placement", () => {
     topMinutes:null,feedHours:null,permanent:false,plannedDeleteAt:null,deletedAt:null,actualTopMinutes:null,projectedTopMinutes:null,
     violation:null,reason:null};
   const events = combineCalendar([], [{placements:[placement],publications:[],carriedTops:[],adSlotsByChannel:{},
-    dealCompositions:[{adSaleId:"s",channelIds:["a","b"]}]}], "UTC").get("2030-01-02")!.events;
+    dealCompositions:[{adSaleId:"s",channelIds:["a","b"],networkAssignments:[{channelId:"a",networkId:"n"}]}]}], "UTC").get("2030-01-02")!.events;
   expect(events[0].dealChannelIds).toEqual(["a","b"]);
+  expect(events[0].dealNetworkAssignments).toEqual([{channelId:"a",networkId:"n"}]);
 });
 
 it("uses the client name when a deal has no publication-plan event", () => {

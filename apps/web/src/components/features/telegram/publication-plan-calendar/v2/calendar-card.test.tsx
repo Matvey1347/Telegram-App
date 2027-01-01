@@ -166,6 +166,19 @@ it("uses the complete deal when only one of its channels is visible",()=>{
   expect(card(/Shop/)).toHaveTextContent(/News network.*2 из 3/);
 });
 
+it("shows an explicitly selected network for one channel of a leads deal",()=>{
+  const networks = [{id:"n",name:"News network",iconPresentation:null,channels:[{id:"a"},{id:"b"},{id:"c"}]}];
+  show([ad("a",{leadsDeal:true,dealChannelIds:["a"],dealNetworkAssignments:[{channelId:"a",networkId:"n"}]})],{networks});
+  expect(card(/Shop/)).toHaveTextContent(/News network.*1 из 3/);
+});
+
+it("does not replace an unavailable explicit network with a guessed one",()=>{
+  const networks = [{id:"other",name:"Other network",iconPresentation:null,channels:[{id:"a"},{id:"b"}]}];
+  show([ad("a",{leadsDeal:true,dealChannelIds:["a","b"],dealNetworkAssignments:[{channelId:"a",networkId:"hidden"}]})],{networks});
+  expect(card(/Shop/)).not.toHaveTextContent("Other network");
+  expect(card(/Shop/)).toHaveTextContent(/Channel a.*Channel b/);
+});
+
 it("keeps network coverage when a deal channel is archived",()=>{
   const networks = [{id:"n",name:"News network",iconPresentation:null,channels:[{id:"a"},{id:"b"},{id:"c"}]}];
   show([ad("a",{leadsDeal:true,dealChannelIds:["a","b"]})],{channels:[channels[0]],allChannels:[channels[0]],networks});

@@ -14,6 +14,7 @@ export type Event = TelegramPublicationPlanCalendarEvent & {
   leadsDeal?: boolean;
   /** Complete deal channel IDs, only when supplied by the authorized bounded read. */
   dealChannelIds?: string[];
+  dealNetworkAssignments?: { channelId: string; networkId: string }[];
   advertisedChannels?: Pick<TelegramAdvertisedChannel, "title" | "photoUrl" | "channelId">[];
   status?: DashboardPublication["status"];
   placement?: DashboardAdPlacement;
@@ -135,7 +136,7 @@ export function combineCalendar(
     }
   }
   for (const batch of batches) {
-    const compositions = new Map((batch.dealCompositions ?? []).map(row => [row.adSaleId, row.channelIds]));
+    const compositions = new Map((batch.dealCompositions ?? []).map(row => [row.adSaleId, row]));
     const advertised = new Map<string, Event["advertisedChannels"]>();
     for (const { placementIds, title, photoUrl, channelId } of batch.advertisedChannels ?? [])
       for (const id of placementIds) advertised.set(id, [...advertised.get(id) ?? [], { title, photoUrl, channelId }]);
@@ -148,7 +149,8 @@ export function combineCalendar(
         kind: "AD", slotId: null, channelId, id, adSaleId, title: placement.partner?.name || title, ...events.get(id),
         avatarUrl: events.get(id)?.avatarUrl ?? placement.partner?.photoUrl,
         advertisedChannels: advertised.get(id),
-        dealChannelIds: compositions.get(adSaleId),
+        dealChannelIds: compositions.get(adSaleId)?.channelIds,
+        dealNetworkAssignments: compositions.get(adSaleId)?.networkAssignments,
         scheduledAt, time: time(scheduledAt), placement,
       });
       if (topMinutes) {
