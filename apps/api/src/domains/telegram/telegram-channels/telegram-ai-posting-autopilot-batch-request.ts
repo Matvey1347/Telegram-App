@@ -3,15 +3,16 @@ import { MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { AUTOPILOT_LEASE_MS } from './telegram-ai-posting-autopilot-policy';
 
-/** A request survives redeploys, but not a run that dies every time: each start may spend money. */
-const MAX_BATCH_RUNS = 5;
+/** A request survives redeploys, but not runs that save nothing: each start may spend money. */
+const MAX_FRUITLESS_BATCH_RUNS = 5;
 const LEASE_RENEWAL_MS = 10 * 60_000;
 
 /**
  * An owner-requested batch: generate exactly this many drafts in one run, even
  * above the stock cap, and send one report. Stored in the run summary so it
  * needs no schema change and is cleared when the run's result replaces it.
- * `count` is what is still missing and `runs` how many runs already worked on it.
+ * `count` is what is still missing and `runs` how many runs in a row
+ * saved nothing of it.
  */
 function readRequest(summary: unknown) {
   if (!summary || typeof summary !== 'object' || Array.isArray(summary))
@@ -24,7 +25,7 @@ function readRequest(summary: unknown) {
     count >= 1 &&
     count <= MAX_TELEGRAM_AI_POSTING_BATCH_SIZE &&
     typeof runs === 'number' &&
-    runs < MAX_BATCH_RUNS
+    runs < MAX_FRUITLESS_BATCH_RUNS
     ? { count, runs }
     : null;
 }
@@ -39,15 +40,16 @@ export function trackAutopilotBatchRequest(
   leaseOwner: string,
   previous: unknown,
 ) {
-  const { count = 0, runs = 0 } = readRequest(previous) ?? {};
+  const request = readRequest(previous);
   const { batchRequest: _request, ...rest } = (previous ?? {}) as Record<
     string,
     unknown
   >;
-  let left = count;
+  let left = request?.count ?? 0;
+  let runs = (request?.runs ?? 0) + 1;
   const summary = () =>
     (left > 0
-      ? { ...rest, batchRequest: { count: left, runs: runs + 1 } }
+      ? { ...rest, batchRequest: { count: left, runs } }
       : rest) as Prisma.InputJsonObject;
   return {
     /** Under the live lease, before any paid call. False: the lease is gone. */
@@ -67,6 +69,7 @@ export function trackAutopilotBatchRequest(
     async saved() {
       if (left <= 0) return;
       left--;
+      runs = 0;
       await prisma.telegramAiPostingSettings
         .updateMany({
           where: {

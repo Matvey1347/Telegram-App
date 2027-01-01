@@ -265,10 +265,29 @@ describe('AI Posting Autopilot batch that does not reach its end', () => {
     await expect(run()).resolves.toMatchObject({ generated: 3 });
     expect(settings.autopilotLastSummary).toEqual({
       topUpPending: false,
-      batchRequest: { count: 7, runs: 1 },
+      batchRequest: { count: 7, runs: 0 },
     });
     for (let restart = 0; restart < 8; restart++) await run();
-    expect(requested).toEqual([10, 7, 7, 7, 7]);
+    expect(requested).toEqual([10, 7, 7, 7, 7, 7]);
+  });
+
+  it('does not give up a batch that every redeploy interrupts but that moves on', async () => {
+    const requested: number[] = [];
+    const generate = jest.fn(async (...args: unknown[]) => {
+      requested.push(args[2] as number);
+      const save = args[10] as (ready: object) => Promise<unknown>;
+      await save({ runId: 'run', index: 0, version: 1, publication: {} });
+      throw new TelegramAiPostingRunStopped();
+    });
+    const reviewPublication = jest.fn().mockResolvedValue({
+      version: 2,
+      publications: [{ savedPostId: 'draft' }],
+    });
+    const { run, settings } = channel({ generate }, { reviewPublication }, 8);
+
+    for (let restart = 0; restart < 8; restart++) await run();
+    expect(requested).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+    expect(readAutopilotBatchRequest(settings.autopilotLastSummary)).toBe(0);
   });
 
   it('renews the lease of a batch longer than an hour and stops with it', async () => {
