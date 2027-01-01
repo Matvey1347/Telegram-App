@@ -92,7 +92,8 @@ export function findRegisteredDevLauncherRecords(ports, workspace = process.cwd(
   return found;
 }
 
-export async function stopRegisteredDevLaunchers(ports, workspace = process.cwd()) {
+/** `except`: the PID of a launcher to leave running. */
+export async function stopRegisteredDevLaunchers(ports, workspace = process.cwd(), { except } = {}) {
   if (process.platform === "win32") return;
   await stopOrphanedDevChildren(workspace);
   const directory = registryDirectory(workspace);
@@ -107,7 +108,7 @@ export async function stopRegisteredDevLaunchers(ports, workspace = process.cwd(
   for (const name of files) {
     if (!/^[1-9]\d*\.json$/u.test(name)) continue;
     const pid = Number(name.slice(0, -5));
-    if (pid === process.pid) continue;
+    if (pid === process.pid || pid === except) continue;
     const file = join(directory, name);
     let record;
     try {

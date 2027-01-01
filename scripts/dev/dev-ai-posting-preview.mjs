@@ -21,7 +21,7 @@ import {
   worktreeExists,
   writeState,
 } from "./dev-ai-posting-preview-git.mjs";
-import { isPreviewServiceLoaded, previewServicePlist, startPreviewService, stopPreviewService, usesPreviewService } from "./dev-ai-posting-preview-service.mjs";
+import { previewServicePid, previewServicePlist, startPreviewService, stopPreviewService, usesPreviewService } from "./dev-ai-posting-preview-service.mjs";
 import { assertPreviewWorktree, conflictLines, previewWebCache, removeWebCache, settle as settleSteps } from "./dev-ai-posting-preview-steps.mjs";
 import { apiBuildProblem, readApiBuild, readLastApiBuild, rejectOnApiFailure, requestApiRestart, waitForApiBuild } from "./dev-api-build-status.mjs";
 import { stopRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
@@ -120,10 +120,9 @@ async function launchStack(worktree) {
   };
   if (usesPreviewService(HOME)) {
     // A launcher outside the service would hold the ports the service needs.
-    if (!isPreviewServiceLoaded()) {
-      await stopRegisteredDevLaunchers([ports.api, ports.web], worktree);
-      assertPortFree();
-    }
+    const servicePid = previewServicePid();
+    await stopRegisteredDevLaunchers([ports.api, ports.web], worktree, { except: servicePid || undefined });
+    if (servicePid === null) assertPortFree();
     await startPreviewService(previewServicePlist({ home: HOME, worktree: WORKTREE, env }));
     return;
   }
@@ -166,8 +165,12 @@ async function cleanWeb() {
   previewWebCache(HOME);
   assertPortNotForeign("ничего не тронуто");
   await stopStack(assertPreviewWorktree(HOME));
-  say((await removeWebCache(HOME, { inUse: webCacheInUse })) ? "удалён apps/web/.next превью" : "apps/web/.next превью уже нет");
-  await startStack();
+  try {
+    say((await removeWebCache(HOME, { inUse: webCacheInUse })) ? "удалён apps/web/.next превью" : "apps/web/.next превью уже нет");
+  } finally {
+    // The service is unloaded here: a failed cleanup must not leave the stand down.
+    await startStack();
+  }
 }
 
 const apiBuild = () => readApiBuild(apiBuildStatusFile(), realpathSync(WORKTREE));

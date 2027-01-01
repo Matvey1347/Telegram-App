@@ -75,7 +75,7 @@ function servicePid(launchctl) {
   return status === 0 ? Number(/^\s*pid = (\d+)$/mu.exec(stdout)?.[1] ?? 0) : null;
 }
 
-export const isPreviewServiceLoaded = () => servicePid(systemLaunchctl) !== null;
+export const previewServicePid = () => servicePid(systemLaunchctl);
 
 async function waitUntil(done, pollMs, problem) {
   const deadline = Date.now() + WAIT_MS;

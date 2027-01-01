@@ -78,8 +78,8 @@ function start(name, args, env) {
   children.add(child);
   recordChild(child.pid);
   child.once("exit", (code, signal) => {
-    children.delete(child);
-    if (stopping || child.expected) return;
+    // Kept in the set otherwise: pnpm can die alone and leave the rest of its group on the port.
+    if (stopping || child.expected) return void children.delete(child);
     console.error(`[ai-posting] ${name} stopped (${signal || `code ${code ?? 1}`}); stopping the rest.`);
     void stop(code ?? 1);
   });
@@ -201,7 +201,7 @@ async function main() {
 
   console.log(`[ai-posting] Web  http://localhost:${ports.web}`);
   console.log(`[ai-posting] API  http://localhost:${ports.api}/api`);
-  console.log(`[ai-posting] launcher PID ${process.pid}; stop with: pnpm dev:ai-posting:stop (or kill ${process.pid})`);
+  console.log(`[ai-posting] launcher PID ${process.pid}; stop with: pnpm dev:ai-posting:stop${process.env.NEXELOQ_LOCAL_PREVIEW === "1" ? " from this worktree (launchd restarts a killed stand)" : ` (or kill ${process.pid})`}`);
   console.log("[ai-posting] login: any user of the copy with their production email and password (password hashes are copied as is)");
   console.log(`[ai-posting] Telegram transport, scheduler, MTProto and CRM runtime are OFF; database ${databaseName} on localhost; ${readSyncState() ? `production snapshot from ${readSyncState().finishedAt}` : "no production copy"}`);
   console.log(`[ai-posting] sync: ${databaseName === OWNER_DATABASE ? "never, this is the owner's database" : hasProduction ? `${hours > 0 ? `every ${hours}h and ` : "scheduled replacement OFF, only "}on request (pnpm dev:ai-posting:sync)` : "off (no DATABASE_URL_PRODUCTION)"}`);

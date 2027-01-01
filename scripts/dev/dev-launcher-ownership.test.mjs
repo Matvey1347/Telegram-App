@@ -28,6 +28,8 @@ test("terminates registered launches on overlapping ports before returning", {
     assert.equal(message, "ready");
     await stopRegisteredDevLaunchers([4001], workspace);
     assert.equal(child.exitCode, null);
+    await stopRegisteredDevLaunchers([4000], workspace, { except: child.pid });
+    assert.equal(child.exitCode, null);
     child.kill("SIGSTOP");
     await stopRegisteredDevLaunchers([4000], workspace);
     assert.deepEqual(await exited, [0, null]);
