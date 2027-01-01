@@ -23,6 +23,13 @@ function open(group: Event[], networks: NonNullable<Parameters<typeof EventDetai
   return { ...view, move, edit };
 }
 
+it("shows the complete leads deal when only a later event has its composition", () => {
+  const first = { ...ad("a",true,"0"), payment:"LEADS" as const };
+  const second = { ...ad("b",true,"0"), payment:"LEADS" as const, dealChannelIds:["a","b"] };
+  open([first,second]);
+  expect(screen.getByText("Каналы сделки").nextSibling).toHaveTextContent(/One.*Two/);
+});
+
 it("sums up one deal on two channels and moves each channel on its own", () => {
   const group = [ad("a",true,"100"),ad("b",false,"20")];
   const { move, edit } = open(group);

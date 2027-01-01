@@ -5,6 +5,10 @@
   "main": "dist/index.js",
   "types": "src/index.ts",
   "exports": {
+    "./telegram-placement-networks": {
+      "types": "./src/telegram-placement-networks.ts",
+      "default": "./dist/telegram-placement-networks.js"
+    },
     ".": {
       "types": "./src/index.ts",
       "default": "./dist/index.js"
