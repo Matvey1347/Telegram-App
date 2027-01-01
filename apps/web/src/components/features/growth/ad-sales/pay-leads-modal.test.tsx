@@ -5,6 +5,7 @@ import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { PayLeadsModal } from "./pay-leads-modal";
+import { invalidateCrmPurchasesForSales } from "@/lib/features/growth/telegram-ad-sales-query";
 
 const api = vi.hoisted(() => ({
   listSalesPage: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/lib/features/growth/telegram-ad-sales-query", () => ({
   invalidateTelegramAdSalesDerivedQueries: vi.fn(),
+  invalidateCrmPurchasesForSales: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("./ad-sales-sales-tab", () => ({
   adSaleClientLabel: (sale: { advertiserName: string }) => sale.advertiserName,
@@ -125,6 +127,7 @@ describe("PayLeadsModal", () => {
       sales: [{ saleId: "s1", count: 4 }],
     });
     expect(onClose).toHaveBeenCalled();
+    expect(invalidateCrmPurchasesForSales).toHaveBeenCalledWith(expect.anything(), ["s1"], undefined);
   });
 
   it("prefills the remembered price of the chosen unpaid deal", async () => {

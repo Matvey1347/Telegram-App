@@ -13,6 +13,7 @@ import {
   invalidateTelegramAdSaleCheckoutFailure,
   invalidateTelegramAdSalesDerivedQueries,
   invalidateTelegramAdSaleReads,
+  invalidateCrmPurchasesForSales,
   reconcileTelegramAdSaleCache,
   shouldLoadAdSalesWorkspaceTimezone,
   telegramAdSalesKeys,
@@ -361,16 +362,38 @@ describe("telegram-ad-sales derived invalidation", () => {
 
 
 describe("CRM purchase projections after existing Deals mutations", () => {
+  it("invalidates a client's panel only once when several deals are paid together", async () => {
+    const client = new QueryClient();
+    const key = ["telegram-crm", "purchases", "linked-client"] as const;
+    client.setQueryData(key, { pages: [{ items: [{ id: "sale-1" }, { id: "sale-2" }] }], pageParams: [null] });
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await invalidateCrmPurchasesForSales(client, ["sale-1", "sale-2"]);
+    expect(invalidate.mock.calls.filter(([options]) => JSON.stringify(options?.queryKey) === JSON.stringify(key))).toHaveLength(1);
+  });
+  it("invalidates a collapsed client's count when a sale is deleted from a cached list", () => {
+    const client = new QueryClient();
+    const contactKey = ["telegram-crm", "contacts", "detail", "linked-client"] as const;
+    client.setQueryData(contactKey, { counts: { deals: 1 } });
+    client.setQueryData(telegramAdSalesKeys.list(), page([sale("deleted-sale", "DRAFT", "linked-client")], 1));
+    reconcileTelegramAdSaleCache(client, { type: "delete", saleId: "deleted-sale" });
+    expect(client.getQueryState(contactKey)?.isInvalidated).toBe(true);
+  });
   it("invalidates only the changed sale's old/new clients and retains unrelated catalog/history caches", () => {
     const client = new QueryClient();
     const key = (id: string) => ["telegram-crm", "purchases", id] as const;
-    for (const id of ["previous-client", "next-client", "unrelated-client"]) client.setQueryData(key(id), { pages: [{ items: [], summary: null }], pageParams: [null] });
+    for (const id of ["previous-client", "next-client", "unrelated-client"]) {
+      client.setQueryData(key(id), { pages: [{ items: [], summary: null }], pageParams: [null] });
+      client.setQueryData(["telegram-crm", "contacts", "detail", id], { counts: { deals: 1 } });
+    }
     client.setQueryData(["telegram-crm", "package-sales-context"], { products: [] });
     client.setQueryData(telegramAdSalesKeys.detail("edited-sale"), sale("edited-sale", "CONFIRMED", "previous-client"));
     reconcileTelegramAdSaleCache(client, { type: "update", sale: sale("edited-sale", "CONFIRMED", "next-client") });
     expect(client.getQueryState(key("previous-client"))?.isInvalidated).toBe(true);
     expect(client.getQueryState(key("next-client"))?.isInvalidated).toBe(true);
     expect(client.getQueryState(key("unrelated-client"))?.isInvalidated).toBe(false);
+    expect(client.getQueryState(["telegram-crm", "contacts", "detail", "previous-client"])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(["telegram-crm", "contacts", "detail", "next-client"])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(["telegram-crm", "contacts", "detail", "unrelated-client"])?.isInvalidated).toBe(false);
     expect(client.getQueryState(["telegram-crm", "package-sales-context"])?.isInvalidated).toBe(false);
   });
   it("marks cached CRM purchase totals stale after a payment/placement refresh even if sale detail was evicted", async () => {
