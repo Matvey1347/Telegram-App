@@ -141,7 +141,7 @@ function answers(draft: AdSaleModalDraft) {
   return {
     ...draft,
     savedDraftId: null,
-    clientLink: chosenLink(draft.clientLink),
+    clientLink: draft.clientLink?.auto ? null : chosenLink(draft.clientLink),
     // It follows the account.
     accountCurrency: null,
     ...(dayOpen ? { placementDates: null, placementDateRange: null } : {}),

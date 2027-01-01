@@ -50,7 +50,7 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit, work
   });
   const chooseRotation = (client: TelegramLeadRotationClient, channel?: TelegramLeadRotationChannel) => {
     if (!channel && client.id === selectedAdvertiserId) return;
-    if (channel && client.id === selectedAdvertiserId && (sale.clientLink?.channelId === channel.id || channel.link && sale.clientLink?.linkId === channel.link.id)) return;
+    if (channel && client.id === selectedAdvertiserId && (sale.clientLink?.channelId === channel.id || channel.link && !sale.clientLink?.fromPost && sale.clientLink?.linkId === channel.link.id)) return;
     onEdit(); search.pick(client);
     sale.setClientLink(channel ? { advertiserId: client.id, channelId: channel.id, linkId: channel.link?.id ?? "", label: channel.title, own: {}, ...(channel.link ? { urls: { [channel.link.id]: channel.link.url } } : {}) } : null);
   };

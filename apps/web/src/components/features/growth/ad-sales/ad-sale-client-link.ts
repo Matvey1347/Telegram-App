@@ -13,6 +13,8 @@ export type AdSaleClientLink = {
   /** Before the buyer has a CRM ID, bind manual URLs to the entered contact. */
   manualFor?: string;
   fromPost?: boolean;
+  /** Filled in by the window itself, so it is not an answer worth a draft. */
+  auto?: boolean;
   /** The client's channel of `linkId`, for the review. */
   label: string;
   /** Placements with a link of their own by placement key; "" is no link. */

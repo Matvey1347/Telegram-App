@@ -13,3 +13,11 @@ it("selects a client and a channel, and reveals extra channels", () => {
   fireEvent.click(screen.getByRole("button", { name: /Fourth/ }));
   expect(choose).toHaveBeenCalledWith(client, channels[3]);
 });
+
+it("puts the clients that are not configured last and keeps the order of the others", () => {
+  const client = (displayName: string, hasChannel: boolean, hasPrice: boolean) =>
+    ({ id: displayName, displayName, telegramUsername: null, photoUrl: null, totalSalesCount: 0, leadConfiguration: { hasChannel, hasPrice }, channels: [] });
+  renderWithI18n(<LeadRotationList selectedId={null} choose={vi.fn()} clients={[
+    client("No channel", false, true), client("Ready 2", true, true), client("No price", true, false), client("Ready 1", true, true)]} />);
+  expect(screen.getAllByText(/^(Ready|No) (\d|channel|price)$/).map(item => item.textContent)).toEqual(["Ready 2", "Ready 1", "No channel", "No price"]);
+});
