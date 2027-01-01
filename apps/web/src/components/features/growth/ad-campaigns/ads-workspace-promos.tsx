@@ -13,6 +13,15 @@ import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
+import { useQuery } from "@tanstack/react-query";
+import { promosApi } from "@/lib/api";
+import type { PromoLeadType } from "@/lib/features/growth/marketing-api";
+import type { ReactNode } from "react";
+
+function TypeCatalog({ children }: { children: (catalog: PromoLeadType[]) => ReactNode }) {
+  const { data } = useQuery({ queryKey: ["promos", "lead-type-catalog"], queryFn: promosApi.leadTypeCatalog });
+  return children(data ?? []);
+}
 
 /** Columns follow the content width: 3 from 896 px, 4 only from 1600 px. */
 const PROMO_GRID_COLUMNS =
@@ -40,6 +49,21 @@ export function PromosSection({
   const tx = useUiText();
   const i18n = useOptionalI18n();
   const v2 = useAppearance().appearance.design === "v2";
+  const cards = (catalog: PromoLeadType[]) => <MasonryGrid
+    columnsClassName={v2 ? PROMO_GRID_COLUMNS : undefined}
+    className={v2 ? "" : "xl:grid-cols-4"}
+  >
+    {promos.map((promo) => <PromoCard
+      key={promo.id}
+      promo={promo}
+      leadTypeCatalog={catalog}
+      onEdit={workspaceCan(access, "advertising.editAny") ? () => onEdit(promo) : undefined}
+      onDelete={workspaceCan(access, "advertising.deleteAny") ? () => onDelete(promo) : undefined}
+      onToggleArchive={workspaceCan(access, "advertising.editAny") ? () => onToggleArchive(promo) : undefined}
+      onToggleClient={workspaceCan(access, "advertising.editAny") ? () => onToggleClient(promo) : undefined}
+      canSend={workspaceCan(access, "posts.create")}
+    />)}
+  </MasonryGrid>;
   return (
     <div className={v2 ? "@container" : undefined}>
       {loading ? <LoadingState /> : null}
@@ -51,24 +75,8 @@ export function PromosSection({
       {!loading && !error && !promos.length ? (
         <EmptyState text={i18n?.t("ads.promo_empty") ?? tx("No promos yet.")} />
       ) : null}
-      {promos.length ? (
-        <MasonryGrid
-          columnsClassName={v2 ? PROMO_GRID_COLUMNS : undefined}
-          className={v2 ? "" : "xl:grid-cols-4"}
-        >
-          {promos.map((promo) => (
-            <PromoCard
-              key={promo.id}
-              promo={promo}
-              onEdit={workspaceCan(access, "advertising.editAny") ? () => onEdit(promo) : undefined}
-              onDelete={workspaceCan(access, "advertising.deleteAny") ? () => onDelete(promo) : undefined}
-              onToggleArchive={workspaceCan(access, "advertising.editAny") ? () => onToggleArchive(promo) : undefined}
-              onToggleClient={workspaceCan(access, "advertising.editAny") ? () => onToggleClient(promo) : undefined}
-              canSend={workspaceCan(access, "posts.create")}
-            />
-          ))}
-        </MasonryGrid>
-      ) : null}
+      {promos.length ? (v2 && promos.some((promo) => promo.leadTypes?.length)
+        ? <TypeCatalog>{cards}</TypeCatalog> : cards([])) : null}
     </div>
   );
 }

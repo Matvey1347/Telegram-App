@@ -73,12 +73,22 @@ export class PromosController {
   @Get('lead-type-catalog') leadTypeCatalog(@CurrentUser() user: JwtUser) {
     return this.service.leadTypeCatalog(user.sub);
   }
+  @Get('lead-type-capabilities') leadTypeCapabilities() {
+    return { color: true };
+  }
   @Post('lead-types') async createLeadType(
     @CurrentUser() user: JwtUser,
     @Body() dto: CreatePromoLeadTypeDto,
   ) {
     await this.authorization.require(user.sub, 'advertising.create');
     return this.service.createLeadType(user.sub, dto);
+  }
+  @Patch('lead-types') async updateLeadType(
+    @CurrentUser() user: JwtUser,
+    @Body() dto: CreatePromoLeadTypeDto,
+  ) {
+    await this.authorization.require(user.sub, 'advertising.editAny');
+    return this.service.updateLeadType(user.sub, dto);
   }
   @Get(':id') findOne(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.service.findOne(user.sub, id);
