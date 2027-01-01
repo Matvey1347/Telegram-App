@@ -5,6 +5,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { assertPlacementChoices } from '../../telegram/telegram-ad-sales/telegram-ad-sales-placement-choices';
 import { PromosService } from './promos.service';
 import { createLeadType, listLeadCatalog } from './promo-lead-catalog';
+import { lockLeadTypes } from './promo-leads';
 
 const url = process.env.PROMO_TEST_DATABASE_URL;
 (url ? describe : describe.skip)('leads creatives in PostgreSQL', () => {
@@ -127,6 +128,150 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     await expect(
       service.updateLeadType(user, { name: 'Чужой тип', color: '#ef4444' }),
     ).rejects.toThrow('Type not found');
+  });
+
+  it('renames a type and preserves its promo assignments within the workspace', async () => {
+    await service.createLeadType(user, {
+      name: 'Путешествия',
+      color: '#3b82f6',
+    });
+    const promo = await create('Travel promo', {
+      leadTypes: ['Путешествия', 'Спорт'],
+    });
+    await createLeadType(db, otherWorkspaceId, { name: 'Путешествия' });
+    await service.updateLeadType(user, {
+      name: 'Путешествия',
+      newName: 'Поездки',
+    });
+    expect((await service.findOne(user, promo.id)).leadTypes).toEqual([
+      'Поездки',
+      'Спорт',
+    ]);
+    expect(
+      await titles({ isLeads: 'true', leadType: 'Путешествия' }),
+    ).toContain('Travel promo');
+    expect(await listLeadCatalog(db, workspaceId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'Поездки', color: '#3b82f6' }),
+      ]),
+    );
+    expect(await listLeadCatalog(db, otherWorkspaceId)).toEqual([
+      {
+        name: 'Путешествия',
+        iconId: null,
+        color: null,
+        iconPresentation: null,
+      },
+    ]);
+  });
+
+  it('rejects a conflicting type name without changing the catalog or promo', async () => {
+    await service.createLeadType(user, {
+      name: 'Путешествия',
+      color: '#3b82f6',
+    });
+    await service.createLeadType(user, { name: 'Спорт' });
+    const promo = await create('Travel promo', { leadTypes: ['Путешествия'] });
+    await expect(
+      service.updateLeadType(user, {
+        name: 'Путешествия',
+        newName: 'СПОРТ',
+        color: '#ef4444',
+      }),
+    ).rejects.toThrow('Type name already exists');
+    expect((await service.findOne(user, promo.id)).leadTypes).toEqual([
+      'Путешествия',
+    ]);
+    expect(await listLeadCatalog(db, workspaceId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'Путешествия', color: '#3b82f6' }),
+      ]),
+    );
+  });
+
+  it('keeps stale drafts attached when a type is renamed', async () => {
+    await service.createLeadType(user, { name: 'Путешествия' });
+    await service.updateLeadType(user, {
+      name: 'Путешествия',
+      newName: 'Поездки',
+    });
+    const promo = await create('Stale draft', { leadTypes: ['ПУТЕШЕСТВИЯ'] });
+    expect(promo.leadTypes).toEqual(['Поездки']);
+    expect(await service.leadTypes(user)).toEqual(['Поездки']);
+    expect(
+      await service.createLeadType(user, { name: 'ПУТЕШЕСТВИЯ' }),
+    ).toMatchObject({ name: 'Поездки' });
+    expect(await service.leadTypes(user)).toEqual(['Поездки']);
+    await service.createLeadType(user, { name: 'Спорт' });
+    await expect(
+      service.updateLeadType(user, { name: 'Спорт', newName: 'ПУТЕШЕСТВИЯ' }),
+    ).rejects.toThrow('Type name already exists');
+    await service.updateLeadType(user, {
+      name: 'Поездки',
+      newName: 'Путешествия',
+    });
+    expect(await service.leadTypes(user)).toEqual(['Путешествия', 'Спорт']);
+  });
+
+  it('keeps concurrent promo creation attached to a renamed type', async () => {
+    await service.createLeadType(user, { name: 'Путешествия' });
+    const [promo] = await Promise.all([
+      create('Concurrent draft', { leadTypes: ['Путешествия'] }),
+      service.updateLeadType(user, { name: 'Путешествия', newName: 'Поездки' }),
+    ]);
+    expect((await service.findOne(user, promo.id)).leadTypes).toEqual([
+      'Поездки',
+    ]);
+    expect(await service.leadTypes(user)).toEqual(['Поездки']);
+  });
+
+  it('serializes promo updates with catalog renames', async () => {
+    await service.createLeadType(user, { name: 'Путешествия' });
+    const promo = await create('Concurrent update', { leadTypes: ['Спорт'] });
+    let release!: () => void;
+    let locked!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const transaction = db.$transaction(async (tx) => {
+      await lockLeadTypes(tx, workspaceId);
+      locked();
+      await hold;
+    });
+    await ready;
+    const update = service.update(user, promo.id, {
+      leadTypes: ['Путешествия'],
+    });
+    const completedWhileLocked = await Promise.race([
+      update.then(() => true),
+      new Promise<false>((resolve) => setTimeout(() => resolve(false), 200)),
+    ]);
+    release();
+    await transaction;
+    await update;
+    expect(completedWhileLocked).toBe(false);
+    await service.updateLeadType(user, {
+      name: 'Путешествия',
+      newName: 'Поездки',
+    });
+    expect((await service.findOne(user, promo.id)).leadTypes).toEqual([
+      'Поездки',
+    ]);
+  });
+
+  it('deduplicates old and new names in a stale draft', async () => {
+    await service.createLeadType(user, { name: 'Путешествия' });
+    await service.updateLeadType(user, {
+      name: 'Путешествия',
+      newName: 'Поездки',
+    });
+    const promo = await create('Stale names', {
+      leadTypes: ['Путешествия', 'Поездки'],
+    });
+    expect(promo.leadTypes).toEqual(['Поездки']);
   });
 
   it('keeps the existing color when editing only the icon', async () => {

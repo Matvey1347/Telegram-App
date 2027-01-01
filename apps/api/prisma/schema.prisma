@@ -3074,6 +3074,8 @@ model TelegramAdvertiser {
   discoveryCandidates TelegramLeadCandidate[]
   links                TelegramAdvertiserLink[]
   channels             TelegramAdvertiserChannel[]
+  regionalGrids        TelegramAdvertiserRegionalGrid[]
+  regionalDrafts       TelegramAdvertiserRegionalDraft[]
   promos               Promo[]
 
   @@unique([id, workspaceId])
@@ -3106,6 +3108,7 @@ model TelegramAdvertiserLink {
 
   advertiser TelegramAdvertiser         @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   channel    TelegramAdvertiserChannel? @relation(fields: [advertiserChannelId], references: [id], onDelete: SetNull)
+  regionalEntries TelegramAdvertiserRegionalGridEntry[]
   placements TelegramAdSalePlacement[]
 
   @@unique([workspaceId, advertiserId, normalizedUrl])
@@ -3134,10 +3137,67 @@ model TelegramAdvertiserChannel {
   advertiser      TelegramAdvertiser       @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   telegramChannel TelegramChannel?         @relation(fields: [telegramChannelId], references: [id], onDelete: SetNull)
   links           TelegramAdvertiserLink[]
+  regionalEntries TelegramAdvertiserRegionalGridEntry[]
 
   @@unique([workspaceId, advertiserId, telegramChatId])
   @@index([advertiserId, workspaceId])
   @@index([telegramChannelId])
+}
+
+/// A batch of distinct client channels used together as a regional grid.
+model TelegramAdvertiserRegionalGrid {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  advertiserId String
+  createdAt    DateTime @default(now())
+  advertiser   TelegramAdvertiser @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  entries      TelegramAdvertiserRegionalGridEntry[]
+
+  @@index([advertiserId, workspaceId])
+}
+
+model TelegramAdvertiserRegionalGridEntry {
+  id        String  @id @default(cuid())
+  gridId    String
+  channelId String
+  linkId    String
+  region    String  @db.VarChar(160)
+  verificationStatus String @db.VarChar(16)
+  position  Int
+  isPrimary Boolean @default(false)
+  grid      TelegramAdvertiserRegionalGrid @relation(fields: [gridId], references: [id], onDelete: Cascade)
+  channel   TelegramAdvertiserChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  link      TelegramAdvertiserLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@unique([gridId, channelId])
+  @@unique([gridId, position])
+  @@index([channelId])
+  @@index([linkId])
+}
+
+/// Server-owned inspection results for a batch awaiting confirmation.
+model TelegramAdvertiserRegionalDraft {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  advertiserId String
+  expiresAt    DateTime
+  advertiser   TelegramAdvertiser @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  entries      TelegramAdvertiserRegionalDraftEntry[]
+
+  @@index([advertiserId, workspaceId, expiresAt], map: "RegionalDraft_client_expiry_idx")
+}
+
+model TelegramAdvertiserRegionalDraftEntry {
+  id             String @id @default(cuid())
+  draftId        String
+  url            String @db.VarChar(512)
+  normalizedUrl  String @db.VarChar(600)
+  telegramTitle  String? @db.VarChar(160)
+  telegramChatId String?
+  verificationStatus String @db.VarChar(16)
+  draft          TelegramAdvertiserRegionalDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+
+  @@unique([draftId, normalizedUrl])
 }
 
 /// A channel an account or bot of ours administers but which is not one of our
@@ -3747,6 +3807,7 @@ model PromoLeadType {
   nameKey     String
   iconId      String?
   color       String?
+  aliases     String[]  @default([])
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   icon        Icon?     @relation(fields: [iconId], references: [id], onDelete: SetNull)
   createdAt   DateTime  @default(now())

@@ -491,6 +491,8 @@ const requestedPromoId = searchParams.get("promoId") || "";
         <PromoLibraryTabs
           value={promoTab}
           canCreateType={canCreateCampaign}
+          canManageType={canEditCampaign}
+          onTypeRenamed={(oldName, newName) => setPromoLeadType((current) => current === oldName ? newName : current)}
           onChange={(tab) => {
             setPromoTab(tab);
             promosPagination.resetPage();

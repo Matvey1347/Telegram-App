@@ -59,7 +59,7 @@ export function CrmInboxHeaderV2({ selecting, onToggleSelect, saved, search, onS
             maxLength={100} value={search} onChange={(event) => onSearch(event.target.value)} />
         </div>
         <div className="nx-chips">
-          <button type="button" aria-pressed={unread} onClick={onUnread}>
+          <button type="button" className="w-full" aria-pressed={unread} onClick={onUnread}>
             {unreadCount === undefined ? t("crmInbox.filter.unread") : `${t("crmInbox.filter.unread")} · ${unreadCount}`}
           </button>
         </div>

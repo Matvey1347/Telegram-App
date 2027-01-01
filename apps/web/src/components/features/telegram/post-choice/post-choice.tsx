@@ -32,7 +32,7 @@ function show(root: HTMLElement | null, part: "text" | "media") {
  * Where the post of one row comes from, and the post itself: the same everywhere a post is asked for. It writes nothing
  * to the server. `onChange` takes a change of the value as it is then: an upload ends later, also after the row was closed.
  */
-export function PostChoice({ owner, bot, sources, value, onChange, channel, workspaceId, creatives, published, hints, titles, preview, channelId, underPreview, below, onMediaUploading }: {
+export function PostChoice({ owner, bot, sources, value, onChange, channel, workspaceId, creatives, published, hints, titles, preview, channelId, underPreview, below, onMediaUploading, previewActionsBelow }: {
   owner: string; bot: PostChoiceBot;
   /** In the order they are shown; the ones that make no sense here are left out. */
   sources: readonly PostSource[];
@@ -53,6 +53,7 @@ export function PostChoice({ owner, bot, sources, value, onChange, channel, work
   channelId?: string;
   underPreview?: ReactNode; below?: ReactNode;
   onMediaUploading?: (uploading: boolean) => void;
+  previewActionsBelow?: boolean;
 }) {
   const { t } = useI18n();
   const { source, draft } = value;
@@ -86,7 +87,7 @@ export function PostChoice({ owner, bot, sources, value, onChange, channel, work
     {source === "published" && <div className="pt-3">{published}</div>}
     {source === "bot" && <BotState bot={bot} owner={owner} given={given} />}
     {source !== "later" && source !== "none" && (given || text) && <div className="pt-3">
-      <TelegramPostDraftEditor stacked titleField="hidden" draft={draft ?? EMPTY_POST} channelTitle={channelName(channel.title)} channelPhotoUrl={channel.photoUrl}
+      <TelegramPostDraftEditor stacked previewActionsBelow={previewActionsBelow} titleField="hidden" draft={draft ?? EMPTY_POST} channelTitle={channelName(channel.title)} channelPhotoUrl={channel.photoUrl}
         copy={postEditorCopy(t)} textPlaceholder={t("postChoice.text")} parts={{ text, media }} previewFooter={underPreview} previewDraft={preview} channelId={channelId}
         previewSide={<>
           {source === "bot" && bot.connected && state !== "waiting" && <Button variant="secondary" loading={state === "starting"} disabled={uploading} onClick={() => void bot.take(owner)}>

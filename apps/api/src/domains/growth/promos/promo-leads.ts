@@ -1,10 +1,19 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 
 type Promos = Pick<
   PrismaClient | Prisma.TransactionClient,
   'promo' | 'promoLeadType'
 >;
+
+/** Serialize type catalog changes with the creation of leads promos. */
+export async function lockLeadTypes(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+) {
+  await acquirePostgresTransactionLock(tx, `promo-lead-types:${workspaceId}`);
+}
 
 /** Types already used by legacy leads creatives. */
 export async function listLegacyLeadTypes(
@@ -23,16 +32,46 @@ export async function listLegacyLeadTypes(
 
 /** Persistent types also exist before a creative is created. */
 export async function listLeadTypes(prisma: Promos, workspaceId: string) {
+  return [...new Set((await leadTypeNames(prisma, workspaceId)).values())].sort(
+    (a, b) => a.localeCompare(b, 'ru'),
+  );
+}
+
+/** Old spellings stay valid for drafts saved before a rename. */
+async function leadTypeNames(prisma: Promos, workspaceId: string) {
   const [stored, legacy] = await Promise.all([
     prisma.promoLeadType.findMany({
       where: { workspaceId },
-      select: { name: true },
+      select: { name: true, aliases: true },
     }),
     listLegacyLeadTypes(prisma, workspaceId),
   ]);
-  return distinct([...stored.map((item) => item.name), ...legacy]).sort(
-    (a, b) => a.localeCompare(b, 'ru'),
-  );
+  const names = new Map<string, string>();
+  for (const item of stored) {
+    names.set(item.name.toLocaleLowerCase('ru'), item.name);
+    for (const alias of item.aliases ?? []) names.set(alias, item.name);
+  }
+  for (const name of legacy) {
+    const key = name.toLocaleLowerCase('ru');
+    if (!names.has(key)) names.set(key, name);
+  }
+  return names;
+}
+
+/** Resolve a filter from a tab opened before a type was renamed. */
+export async function resolveLeadTypeFilter(
+  prisma: Promos,
+  workspaceId: string,
+  name: string,
+) {
+  const type = await prisma.promoLeadType.findFirst({
+    where: {
+      workspaceId,
+      aliases: { has: name.trim().toLocaleLowerCase('ru') },
+    },
+    select: { name: true },
+  });
+  return type?.name ?? name;
 }
 
 /** One spelling per type, the first one written. */
@@ -68,14 +107,13 @@ export async function leadsFields(
   const written = distinct(next.leadTypes);
   if (!written.length && !next.advertiserId)
     throw new BadRequestException('A leads creative needs a type or a client');
-  const known = written.length ? await listLeadTypes(prisma, workspaceId) : [];
-  const spelled = new Map(
-    known.map((type) => [type.toLocaleLowerCase('ru'), type]),
-  );
+  const spelled = written.length
+    ? await leadTypeNames(prisma, workspaceId)
+    : new Map<string, string>();
   return {
     isLeads: true,
-    leadTypes: written.map(
-      (type) => spelled.get(type.toLocaleLowerCase('ru')) ?? type,
+    leadTypes: distinct(
+      written.map((type) => spelled.get(type.toLocaleLowerCase('ru')) ?? type),
     ),
   };
 }

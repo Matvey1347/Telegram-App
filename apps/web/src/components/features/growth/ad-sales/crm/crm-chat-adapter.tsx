@@ -34,9 +34,13 @@ export function toChatConversation(item: CrmInboxConversationItem, columns: Retu
     tags: item.tags?.map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag, tx), color: tag.color, icon: tag.emojiPresentation ? <CrmTagIcon tag={tag} /> : undefined })),
     status: status && tx(status.label),
     statusIcon: status && <status.Icon size={12} aria-hidden className={`shrink-0 ${status.iconClass}`} />,
-    statusSuffix: item.clientStatus === "LEADS" && item.leadConfiguration && (item.leadConfiguration.hasChannel && item.leadConfiguration.hasPrice
-        ? <Check size={12} aria-label={tx("Configured")} className="shrink-0 text-emerald-500" />
-        : <span className="shrink-0 whitespace-nowrap">{tx("Not configured")}</span>),
+    statusSuffix: item.clientStatus === "LEADS" && item.leadConfiguration && (() => {
+      const configured = item.leadConfiguration.hasChannel && item.leadConfiguration.hasPrice;
+      return <span role="img" aria-label={tx(configured ? "Configured" : "Not configured")}
+        className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border ${configured ? "border-emerald-500 bg-emerald-500 text-white" : "border-neutral-400"}`}>
+        {configured && <Check size={10} strokeWidth={3} aria-hidden />}
+      </span>;
+    })(),
     statusTitle: status && item.clientStatus === "LEADS" && item.leadConfiguration
       ? `${tx(status.label)} · ${tx(item.leadConfiguration.hasChannel && item.leadConfiguration.hasPrice ? "Configured" : "Not configured")}` : undefined,
     avatarPresentation: item.peer.avatarPresentation ?? (item.peer.photoUrl ? { type: "image", id: item.peer.id, url: item.peer.photoUrl, name: crmConversationTitle(item) } : null) };

@@ -195,9 +195,9 @@ export function PromoCard({
           {promo.title}
         </p>
       </div>
-      {firstType ? <div className="flex max-w-[42%] min-w-0 shrink items-center gap-1 rounded bg-white px-1 text-xs font-medium" title={promo.leadTypes?.join(", ")}>
+      {firstType ? <div className="flex max-w-[42%] min-w-0 shrink-0 items-center gap-1 rounded bg-white px-1 text-xs font-medium" title={promo.leadTypes?.join(", ")}>
         {typeInfo?.iconPresentation && <IconAvatar icon={typeInfo.iconPresentation} size="xs" decorative plain />}
-        <span className="truncate" style={{ color: typeTextColor(typeInfo?.color) }}>{firstType}</span>
+        <span className="min-w-0 truncate" style={{ color: typeTextColor(typeInfo?.color) }}>{firstType}</span>
         {promo.leadTypes && promo.leadTypes.length > 1 && <span className="shrink-0" style={{ color: "#525252" }}>+{promo.leadTypes.length - 1}</span>}
       </div> : null}
       {menu ? <div className="shrink-0">{menu}</div> : null}
