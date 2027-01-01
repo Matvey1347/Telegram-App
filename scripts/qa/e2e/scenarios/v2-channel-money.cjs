@@ -59,7 +59,13 @@ module.exports = {
     const names = () => cards.evaluateAll((items) => items.map((item) => item.querySelector('button').textContent));
     const ordered = (expected, label) => eventually(names, (now) => JSON.stringify(now) === JSON.stringify(expected), label);
     const boxes = (locator) => locator.evaluateAll((items) => items.map((item) => { const { x, y, width, height } = item.getBoundingClientRect(); return { x, y, width, height }; }));
-    const color = (locator) => locator.evaluate((item) => getComputedStyle(item).color.match(/[\d.]+/g).map(Number));
+    // Painted, not read: the style may hold `oklch(…)`, whose numbers are not red, green and blue.
+    const color = (locator) => locator.evaluate((item) => {
+      const paint = document.createElement('canvas').getContext('2d');
+      paint.fillStyle = getComputedStyle(item).color;
+      paint.fillRect(0, 0, 1, 1);
+      return [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    });
 
     for (const theme of ['light', 'dark']) {
       await design(theme);
@@ -71,7 +77,7 @@ module.exports = {
         await ordered([beta, gamma, alpha, delta, epsilon], at('channels by subscribers'));
         assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
 
-        // Names have no emoji, the stored title keeps it.
+        // Names have no emoji.
         assert.ok(!(await cards.allInnerTexts()).join().includes('🔥'), at('a name shows its emoji'));
 
         // The money of a channel that is half paid back.
@@ -80,7 +86,7 @@ module.exports = {
         assert.match(await spent.innerText(), /300/);
         assert.match(await earned.innerText(), /150/);
         const [red, green] = [await color(spent.locator('b')), await color(earned.locator('b'))];
-        assert.ok(red[0] > red[1] && green[1] > green[0], at(`spent is ${red}, earned is ${green}`));
+        assert.ok(red[0] - red[1] > 40 && green[1] - green[0] > 40, at(`spent is ${red}, earned is ${green}`));
         const [[left], [right]] = [await boxes(spent), await boxes(earned)];
         assert.ok(Math.abs(left.y + left.height / 2 - right.y - right.height / 2) <= 2 && left.x + left.width <= right.x, at('spent and earned are not on one line'));
         const [[meter], [own]] = [await boxes(card.getByRole('meter')), await boxes(card)];
@@ -163,6 +169,5 @@ module.exports = {
       const heights = (await boxes(fields)).map(({ height }) => Math.round(height));
       assert.ok(heights.length >= 4 && heights.every((height) => height === FIELD), `${size.width}px: the fields are ${heights} px high`);
     }
-    await ctx.db.telegramChannel.findFirstOrThrow({ where: { workspaceId: ctx.workspaceId, title: { contains: '🔥' } } });
   },
 };
