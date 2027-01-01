@@ -390,14 +390,16 @@ describe("AiPostingPage", () => {
   });
 
   it.each([
-    { sourceType: "BOT", viaBot: false, characters: 4096, messages: 1 },
-    { sourceType: "MTPROTO", viaBot: true, characters: 4096, messages: 1 },
-    { sourceType: "MTPROTO", viaBot: false, characters: 4096, messages: 2 },
-    { sourceType: null, viaBot: false, characters: 4096, messages: 2 },
-    { sourceType: "BOT", viaBot: false, characters: 4097, messages: 2 },
+    { sourceType: "BOT", viaBot: false, characters: 1000, limit: 1024, messages: 1 },
+    { sourceType: "MTPROTO", viaBot: false, characters: 3000, limit: 4096, messages: 1 },
+    { sourceType: "BOT", viaBot: false, characters: 4096, limit: 1024, messages: 1 },
+    { sourceType: "MTPROTO", viaBot: true, characters: 4096, limit: 1024, messages: 1 },
+    { sourceType: "MTPROTO", viaBot: false, characters: 4096, limit: 1024, messages: 2 },
+    { sourceType: null, viaBot: false, characters: 4096, limit: 1024, messages: 2 },
+    { sourceType: "BOT", viaBot: false, characters: 4097, limit: 1024, messages: 2 },
   ] as const)(
     "previews a $characters-character photo post for $sourceType (autopilot via Bot API: $viaBot)",
-    async ({ sourceType, viaBot, characters, messages }) => {
+    async ({ sourceType, viaBot, characters, limit, messages }) => {
       const signature = "Ментор | Саморозвиток";
       const channelLink = "https://t.me/mentor_example";
       const body = "А".repeat(characters - signature.length - 2);
@@ -421,7 +423,7 @@ describe("AiPostingPage", () => {
 
       renderPage(false, "Channel", "classic", RussianI18nProvider, {
         source: sourceType ? { sourceId: "publisher", sourceType, displayName: "Publisher", isPremium: false } : null,
-        captionLengthMax: 1024,
+        captionLengthMax: limit,
         messageLengthMax: 4096,
         maxUploadFileSizeMb: null,
         supportsCustomEmoji: false,
