@@ -108,11 +108,11 @@ export const emptyPromoModalDraft = (
   post: emptyPromoPost(),
 });
 
+/** The member is left out: the form chooses the current one by itself. */
 export function isMeaningfulPromoModalDraft(draft: PromoModalDraft) {
   return Boolean(
     draft.title.trim() ||
     draft.iconId ||
-    draft.assignedMemberId ||
     draft.channelId ||
     draft.client ||
     draft.leadTypes?.length ||
