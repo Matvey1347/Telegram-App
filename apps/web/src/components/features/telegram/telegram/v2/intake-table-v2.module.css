@@ -1,0 +1,14 @@
+.note { margin-bottom: 12px; color: var(--color-neutral-400); font-size: 14px; }
+.scroll { max-width: 100%; overflow-x: auto; border-radius: 18px; box-shadow: inset 0 0 0 1px var(--nx-line); }
+.scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.table { width: 100%; border-collapse: separate; border-spacing: 0; color: var(--nx-ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+.table :is(th, td) { padding: 8px 10px; border-bottom: 1px solid var(--nx-line); text-align: right; white-space: nowrap; }
+.table tbody tr:last-child > * { border-bottom: 0; }
+.table thead th { color: var(--color-neutral-500); font-size: 12px; font-weight: 550; }
+.table thead tr:first-child th:not(:first-child) { text-align: center; }
+/* Three figures of one window stand together. */
+.table :is(tbody td:nth-child(3n + 2), thead tr:last-child th:nth-child(3n + 1), thead tr:first-child th:not(:first-child)) { border-left: 1px solid var(--nx-line); }
+/* The channel stays in sight while the figures scroll. */
+.table tr > th:first-child:is([scope="row"], [rowspan]) { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: left; }
+.table td small { display: block; color: var(--color-amber-300); font-size: 11px; }
+.channel { display: flex; align-items: center; gap: 8px; width: 148px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
