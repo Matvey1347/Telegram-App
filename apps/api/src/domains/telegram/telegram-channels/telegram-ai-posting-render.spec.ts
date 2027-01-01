@@ -206,6 +206,13 @@ describe('Telegram AI posting renderer', () => {
     ).toBe(`Текст\n\n${ending}`);
   });
 
+  it.each(['AI', 'Крипта'])('keeps one short custom emoji ending when rendering %s', (title) => {
+    const ending = `![📣](tg://emoji?id=5771763471125323514)  [${title}](https://t.me/channel)`;
+    const text = `A sentence about ${title}.\n\n${ending}`;
+    expect(renderTelegramAiPostingText(text, { articleFormat: true, ending })).toBe(`A sentence about ${title}.\n\n${ending}`);
+    expect(renderTelegramAiPostingText(text, { articleFormat: true, ending, omitEnding: true, hashtags: 'disabled' })).toBe(`A sentence about ${title}.`);
+  });
+
   it('does not extract a hash from a link URL fragment', () => {
     expect(
       renderTelegramAiPostingText(

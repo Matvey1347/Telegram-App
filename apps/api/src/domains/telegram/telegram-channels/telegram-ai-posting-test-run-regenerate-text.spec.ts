@@ -28,6 +28,7 @@ function setup(
     telegramChannel: { findFirst: jest.fn().mockResolvedValue({ title: 'Channel', username: 'channel', description: null, inviteLink: null, defaultInviteLink: null, publicInviteLink: null, presentationIcon: null }) },
     telegramAiPostingTestRun: { updateMany },
     telegramAiPostingLanguage: { findFirst: jest.fn().mockResolvedValue(null) },
+    channelAvatarEmojiAsset: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const gateway = {
     execute: jest
@@ -116,6 +117,35 @@ describe('regenerateTestRunText', () => {
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'English', ending, hashtags: 'ending_inline' }, aiDailyBudget: null, aiMonthlyBudget: null });
     await regenerateTestRunText({ prisma, gateway } as any, ctx);
     expect(gateway.execute.mock.calls[1][0].postingReviewText).toBe('new text');
+  });
+
+  it.each(['start', 'end', 'ending_inline'])('reviews a short channel signature with custom emoji (%s)', async (hashtags) => {
+    const ending = '![📢](tg://emoji?id=5771763471125323514)  [AI](https://t.me/channel)';
+    const suffix = hashtags === 'ending_inline' ? `\n\n${ending} | #topic` : `\n\n${ending}\n\n#topic`;
+    const { prisma, gateway, ctx, item } = setup({ title: 'New', text: `new text${suffix}` });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'English', ending, hashtags }, aiDailyBudget: null, aiMonthlyBudget: null });
+    await regenerateTestRunText({ prisma, gateway } as any, ctx);
+    expect(gateway.execute.mock.calls[1][0].postingReviewText).toBe('new text');
+    expect(item.text).toContain(ending);
+  });
+
+  it('uses the same normalized avatar emoji ending as generation', async () => {
+    const legacy = '![📢](tg://emoji?id=5771763471125323514)  [AI](https://t.me/channel)';
+    const normalized = '![📣](tg://emoji?id=5771763471125323514)  [AI](https://t.me/channel)';
+    const { prisma, gateway, ctx, item } = setup({ title: 'New', text: `new text\n\n${normalized} | #topic` });
+    prisma.channelAvatarEmojiAsset.findMany.mockResolvedValue([{ customEmojiId: '5771763471125323514' }]);
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'English', ending: legacy, hashtags: 'ending_inline' }, aiDailyBudget: null, aiMonthlyBudget: null });
+    await regenerateTestRunText({ prisma, gateway } as any, ctx);
+    expect(gateway.execute.mock.calls[1][0].postingReviewText).toBe('new text');
+    expect(item.text).toBe(`new text\n\n${normalized} | #topic`);
+  });
+
+  it('preserves authored text that only partially resembles the ending', async () => {
+    const ending = '![📢](tg://emoji?id=5771763471125323514)  [AI](https://t.me/channel)';
+    const { prisma, gateway, ctx } = setup({ title: 'New', text: 'Read about AI and 📢 elsewhere. #topic' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'English', ending, hashtags: 'ending_inline' }, aiDailyBudget: null, aiMonthlyBudget: null });
+    await regenerateTestRunText({ prisma, gateway } as any, ctx);
+    expect(gateway.execute.mock.calls[1][0].postingReviewText).toBe('Read about AI and 📢 elsewhere.');
   });
 
   it('saves PARTIAL and throws when the rewrite is invalid', async () => {

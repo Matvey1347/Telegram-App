@@ -11,6 +11,7 @@ import { resolveTelegramAiPostingLanguage } from './telegram-ai-posting-language
 import { publicationEmojiInstruction } from './telegram-ai-posting-prompts';
 import { renderTelegramAiPostingText } from './telegram-ai-posting-render';
 import { channelPostEnding } from './telegram-managed-post-ending';
+import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
 import {
   addKnownCost,
   writeTelegramAiPostingTestRun,
@@ -162,7 +163,10 @@ export async function regenerateTestRunText(
       defaultInviteLink: { select: { url: true, isRevoked: true } },
       publicInviteLink: { select: { url: true, isRevoked: true } }, presentationIcon: true },
   }) : null;
-  const effectiveConfig = { ...config, ending: channelPostEnding(config.ending, channel) };
+  const effectiveConfig = {
+    ...config,
+    ending: await normalizeChannelAvatarEmojiAlt(deps.prisma, channelPostEnding(config.ending, channel)),
+  };
   const revisedText = preserveTelegramAiPostingReferences(
     rewritten.text,
     item.text,

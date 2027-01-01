@@ -195,9 +195,8 @@ export function telegramAiPostingVisibleText(markup: string) {
 }
 
 function visibleSuffixStart(markup: string, suffix: string) {
-  if (!suffix) return -1;
-  const minimum = Math.max(0, markup.length - suffix.length * 4 - 32);
-  for (let index = minimum; index < markup.length; index++) {
+  if (!suffix || !visibleText(markup).replace(/[ \t]{2,}/g, ' ').trimEnd().endsWith(suffix)) return -1;
+  for (let index = 0; index < markup.length; index++) {
     if (visibleText(markup.slice(index)).replace(/[ \t]{2,}/g, ' ').trimEnd() === suffix) return index;
   }
   return -1;
@@ -240,7 +239,7 @@ export function renderTelegramAiPostingText(
     .trim();
   const ending = options.ending ?? '';
   const endingVisible = visibleText(ending).replace(/[ \t]{2,}/g, ' ').trim();
-  if (endingVisible && visibleText(markup).trimEnd().endsWith(endingVisible)) {
+  if (endingVisible) {
     const duplicateStart = visibleSuffixStart(markup, endingVisible);
     if (duplicateStart >= 0) markup = markup.slice(0, duplicateStart).trimEnd();
   }
