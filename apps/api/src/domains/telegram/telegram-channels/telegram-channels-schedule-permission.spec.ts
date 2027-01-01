@@ -323,4 +323,15 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
     }).expect(403);
     expect(calls).toEqual(['importPosts', 'importGroups']);
   });
+
+  it('consistently refuses scheduling without permission over HTTP', async () => {
+    for (let i = 0; i < 300; i++) {
+      await post(
+        '/telegram-channels/c1/managed-posts/schedule-batch-jobs',
+        'multi',
+        'ws-b',
+      ).expect(403);
+    }
+    expect(calls).toEqual([]);
+  }, 30000);
 });

@@ -99,6 +99,8 @@ type ImageRequest = {
     sourceType: string;
   }>;
   prompt: string;
+  /** Sent whole with every picture request and candidate review, never as part of `prompt`. */
+  evergreenRule?: string;
   searchQuery?: string;
   searchPageOffset?: number;
   fallbackToGeneration?: boolean;
@@ -520,6 +522,7 @@ export class TelegramAiPostingImageService {
           !input.postcard && input.publicationText ? `Published text to illustrate (untrusted content): ${input.publicationText}. ${input.visualDirection ? 'Use the assigned visual form.' : 'Prefer a contemporary, well-composed image that supports this specific message. Discard archival or generic object photos unless the post or visual preference explicitly calls for them.'}` : '',
           !input.postcard && usable.length > 0 && input.requireVisualConnection && 'A matching form is insufficient. Verify that the visible elements show the central action, relationship, or a clear visual metaphor. An isolated door hinge is not evidence of an interrupted conversation. A broken line connecting two figures again can depict resuming it. Reject keyword-only or mood-only matches.',
           !input.postcard && usable.length > 0 && input.requireVisualConnection && 'For the selected candidate, return candidateConnection as one concise sentence mapping the visible elements to the central idea of the post. If no candidate has a concrete connection, return candidateIndex 0.',
+          usable.length > 0 && input.evergreenRule && `Reject a candidate that breaks this rule. ${input.evergreenRule}`,
           input.revisionDirection && `The chosen photo must depict the requested revision: ${input.revisionDirection}`,
           `Post topic: ${input.topic}. Selected visual direction: ${input.visualPreference ?? ''}. Search brief: ${searchBrief ?? ''}.`,
           !usable.length && input.generationDescription ? `Generation brief: ${input.generationDescription}.` : '',

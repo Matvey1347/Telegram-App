@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { normalizeTelegramPostMediaItems, type TelegramPublicationSlotOccurrence } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { DEFAULT_AUTOPILOT_STOCK_TARGET } from './telegram-ai-posting-autopilot-policy';
+import { MAX_AUTOPILOT_STOCK_TARGET } from './telegram-ai-posting-autopilot-policy';
 import { HOLIDAY_POSTCARD_RUBRIC } from './telegram-ai-posting-postcard-calendar';
 import { telegramAiPostingVisibleText } from './telegram-ai-posting-render';
 
@@ -124,7 +124,7 @@ export async function loadAutopilotPostcardStock(
     where: { ...draftWhere, id: { notIn: [...used] } },
     // Bound the lookback and keep newly generated stock visible behind legacy imports.
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: 4 * DEFAULT_AUTOPILOT_STOCK_TARGET,
+    take: MAX_AUTOPILOT_STOCK_TARGET + 50,
     select: {
       id: true,
       text: true,

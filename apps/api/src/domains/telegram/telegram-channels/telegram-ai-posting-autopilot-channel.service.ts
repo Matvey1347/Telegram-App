@@ -17,6 +17,7 @@ import { takeDraftForSlot, draftIsEmojiVote } from './telegram-ai-posting-vote-d
 import { automaticContentSlots } from './telegram-automatic-content-slots';
 import { slotsOutsideAdTops } from './telegram-ad-tops';
 import { draftLengthId } from './telegram-ai-posting-slot-lengths';
+import { readAutopilotOccurrences } from './telegram-ai-posting-autopilot-occurrences';
 import { readWantedSlotLengths } from './telegram-ai-posting-slot-length-plan';
 import { publicationScheduleLocalDateFormatter, publicationScheduleLocalDateParts } from './telegram-publication-schedule-times';
 import { noteScheduleAttempt } from './telegram-ai-posting-autopilot-run-progress';
@@ -24,6 +25,7 @@ import { AI_RATE_LIMITED } from '../../operations/ai/ai-spend-guard';
 import {
   effectiveAutopilotCoverageDays,
   AUTOPILOT_LEASE_MS,
+  AUTOPILOT_ORDINARY_COVERAGE_DAYS,
   AUTOPILOT_REFILL_DAYS,
   autopilotRestartThreshold,
   readAutopilotStockTarget,
@@ -185,22 +187,24 @@ export class TelegramAiPostingAutopilotChannelService {
         : 0;
     const threshold = +now + AUTOPILOT_REFILL_DAYS * DAY_MS;
     const horizon = +now + coverageDays * DAY_MS;
+    const longHorizon = !sharedBatch && coverageDays > AUTOPILOT_ORDINARY_COVERAGE_DAYS;
+    // A long horizon is not held back by a refill started before it was widened.
+    const pendingFrom = longHorizon ? horizon - AUTOPILOT_REFILL_DAYS * DAY_MS : threshold;
     const through = sharedBatch ? +sharedBatch.end :
-      pendingThrough >= threshold && pendingThrough <= horizon
+      pendingThrough >= pendingFrom && pendingThrough <= horizon
         ? pendingThrough
         : horizon;
-    const occurrences = await this.schedule.occurrencesByChannels(userId, {
-      channelIds: telegramChannelId,
-      from: now.toISOString(),
-      to: new Date(through).toISOString(),
-    });
-    const planned = autopilotContentSlots(occurrences[telegramChannelId] ?? [])
+    const occurrences = await readAutopilotOccurrences(
+      this.schedule, userId, telegramChannelId, +now, through,
+    );
+    const planned = autopilotContentSlots(occurrences)
       .filter(({ scheduledAt }) => sharedBatch || !postcardAutopilot || postcardSlotDaypart(scheduledAt));
     // Exclude intentional gaps before calculating coverage and the next refill.
-    const planTimes = planned.map(({ scheduledAt }) => new Date(scheduledAt));
+    // Only the days of the asked slots are read, so a later fill of a year-long plan stays small.
     const withinDailyLimit = (slots: typeof planned) =>
       automaticContentSlots(
-        this.prisma, scope, planned[0]?.timezone, slots, planTimes, cadence,
+        this.prisma, scope, planned[0]?.timezone, slots,
+        slots.map(({ scheduledAt }) => new Date(scheduledAt)), cadence,
       );
     const allowed = async (slots: typeof planned) =>
       withinDailyLimit(await slotsOutsideAdTops(this.prisma, scope, slots));
@@ -217,9 +221,12 @@ export class TelegramAiPostingAutopilotChannelService {
     const soon = (slot: (typeof planned)[number]) =>
       Date.parse(slot.scheduledAt) < threshold;
     // Ads holding every free slot of the refill window must not stop the days after it.
-    const holes = available.some(soon) || (await withinDailyLimit(free)).some(soon);
+    const holes = available.some(soon) || (await withinDailyLimit(free.filter(soon))).length > 0;
+    // The days a widened horizon opened are filled at once; a few freed slots still wait for an ordinary refill.
+    const unplannedDays = longHorizon &&
+      available.length >= Math.max(1, cadence.plannedPerDay * AUTOPILOT_REFILL_DAYS);
     const vacancies =
-      (sharedBatch || holes || through === pendingThrough) && !reviewOnly ? available : [];
+      (sharedBatch || holes || unplannedDays || through === pendingThrough) && !reviewOnly ? available : [];
     const readyBefore = await this.prisma.telegramManagedPost.count({
       where: draftWhere,
     });
@@ -251,14 +258,22 @@ export class TelegramAiPostingAutopilotChannelService {
     const voteDays = new Set<string>();
     const channelTimezone = content[0]?.timezone;
     // Postcard channels pick slots by daypart and never schedule reaction votes.
-    if (channelTimezone && !postcardAutopilot) {
+    if (channelTimezone && !postcardAutopilot && slots.length) {
       // A slot's whole local day counts: earlier today (already published) through the end of the last day.
+      // Only the days this run may fill are read: each post brings its whole generation record.
       const scheduledPosts = await this.prisma.telegramManagedPost.findMany({
         where: {
           workspaceId: scope.workspaceId,
           telegramChannelId: scope.telegramChannelId,
           status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
-          scheduledAt: { gte: new Date(+now - DAY_MS), lt: new Date(through + DAY_MS) },
+          scheduledAt: {
+            gte: new Date(Date.parse(slots[0].scheduledAt) - DAY_MS),
+            lt: new Date(Date.parse(slots.at(-1)!.scheduledAt) + DAY_MS),
+          },
+          // A slot freed this week must not bring in the months up to the next open one.
+          OR: [...new Set(slots.map(({ scheduledAt }) => Math.floor(Date.parse(scheduledAt) / DAY_MS)))].map((day) => ({
+            scheduledAt: { gte: new Date((day - 1) * DAY_MS), lt: new Date((day + 2) * DAY_MS) },
+          })),
           aiPostingGeneration: { isNot: null },
         },
         select: { scheduledAt: true, aiPostingGeneration: { select: { modelUsage: true } } },
@@ -297,7 +312,8 @@ export class TelegramAiPostingAutopilotChannelService {
           };
         });
         const wanted = await readWantedSlotLengths(
-          this.schedule, userId, telegramChannelId, settings.configuration, now, through, slotDay,
+          this.schedule, userId, telegramChannelId, settings.configuration,
+          new Date(availableSlots[0].scheduledAt), Date.parse(availableSlots.at(-1)!.scheduledAt), slotDay,
         );
         const pending = queue.filter(({ id }) => !used.has(id));
         return (slot: (typeof slots)[number]) =>
