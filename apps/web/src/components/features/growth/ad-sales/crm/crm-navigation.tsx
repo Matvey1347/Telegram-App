@@ -103,13 +103,15 @@ export function CrmNavigation({
   if (v2) {
     const inboxActive = pathname.startsWith("/ad-sales/inbox");
     const settings = i18n?.t("crm.settings.nav") ?? "Settings";
+    // The deals page passes no access of its own; the tabs must stay the same there.
+    const showSettings = canViewSettings ?? (permissions.canViewOwn || permissions.canViewAll);
     const tabs: SectionTab[] = [
       ...(showInbox ? [{ id: "inbox", label: ru ? "Входящие" : "Inbox", href: "/ad-sales/inbox", active: inboxActive, badge: facets.data?.unread, badgeTitle: ru ? "Непрочитанные диалоги" : tx("Unread conversations") }] : []),
       ...primary.filter(([key]) => key !== "nav.deals" || showSales).map(([key, href]) => ({
         id: key, label: ru ? navRu[key] : crmText(key), href,
         active: key === "nav.contacts" ? contactsActive : pathname === href || pathname.startsWith(`${href}/`),
       })),
-      ...(canViewSettings ? [{ id: "settings", label: settings, href: "/ad-sales/settings", active: pathname === "/ad-sales/settings" }] : []),
+      ...(showSettings ? [{ id: "settings", label: settings, href: "/ad-sales/settings", active: pathname === "/ad-sales/settings" }] : []),
     ];
     if (!inboxLayout) return <><SectionTabs label={t("crmClients.navigation")} tabs={tabs} /><div className={styles.extras}><CrmSaleReturnLink /><CrmAiUsage /></div></>;
     return <>{!threadOpen && <div className={styles.inboxTabs}><SectionTabs label={t("crmClients.navigation")} tabs={tabs} /></div>}<InboxBarSpace chatOpen={threadOpen} /></>;

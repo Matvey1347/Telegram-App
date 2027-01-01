@@ -39,7 +39,7 @@ export function SnapshotItem({
     <div className="min-h-[58px] rounded-lg border border-slate-800 bg-slate-900/25 px-2.5 py-2">
       <MetricPreviewLabel
         label={label}
-        className="truncate text-xs text-slate-400"
+        className="nx-metric-label truncate text-xs text-slate-400"
       />
       <div className="mt-1 truncate text-sm font-semibold text-slate-100">
         {value || "-"}

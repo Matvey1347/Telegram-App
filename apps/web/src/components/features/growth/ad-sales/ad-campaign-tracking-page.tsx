@@ -31,6 +31,8 @@ import { formatDate, formatDateTime } from "@/lib/date-format";
 import { telegramAdSalesKeys } from "@/lib/query-keys";
 import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
 import { useI18n } from "@/providers/i18n-provider";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { DIRECT_SALE_NAME } from "./ad-sale-client-name";
 
 export function AdCampaignTrackingPage({ saleId }: { saleId: string }) {
   return (
@@ -42,6 +44,7 @@ export function AdCampaignTrackingPage({ saleId }: { saleId: string }) {
 
 export function AdCampaignTrackingReport({ saleId }: { saleId: string }) {
   const { t } = useI18n();
+  const v2 = useIsV2();
   const workspace = useAppShellWorkspace();
   const workspaceId = workspace?.workspaceId;
   const timezone = workspace?.availableWorkspaces.find(
@@ -61,11 +64,13 @@ export function AdCampaignTrackingReport({ saleId }: { saleId: string }) {
     retry: false,
   });
 
+  const client = report?.advertiser.companyName || report?.advertiser.name;
+
   return (
     <>
       <PageHeader
         title={t("adTracking.title")}
-        subtitle={report?.advertiser.companyName || report?.advertiser.name}
+        subtitle={v2 && client === DIRECT_SALE_NAME ? t("newSale.directSale") : client}
         action={
           <Link
             href={`/ad-sales/sales?saleId=${encodeURIComponent(saleId)}`}
