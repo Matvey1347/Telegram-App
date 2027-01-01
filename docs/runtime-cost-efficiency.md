@@ -717,6 +717,23 @@ retry a failure. A process sends at most twenty page requests a minute; above
 that the person types the name. The stored picture
 is a webp of at most 6 KB. Nothing is logged: the address is the invite.
 
+### Regional client channels
+
+Only an explicit bulk-channel check starts Telegram reads, without joining channels.
+The preview service admits at most one identity read at once and spaces reads by
+at least one second. A FloodWait stops further reads until its deadline; the
+interface shows the pause and requires the person to continue. One hundred links
+need at most one hundred reads. Server-owned draft entries hold the result until
+confirmation; drafts expire after a day (extended past a longer FloodWait), and expired drafts for a client are removed
+when another draft is created. Verification status is kept on the grid entry.
+There is no polling or background retry.
+Finalization reads existing links once and batches newly created channels, links,
+and grid entries. A PostgreSQL regression caps database queries for 100 new
+channels; restoring an existing archived or loose link reuses its existing
+per-link validation and write path.
+The client-channel window performs one compact grid read, shared by its capability
+check and grid list; a 404 keeps the existing channel controls available during rollout.
+
 ### CRM conversation history deletion
 
 Deletion uses the connected Telegram account and runs only after explicit

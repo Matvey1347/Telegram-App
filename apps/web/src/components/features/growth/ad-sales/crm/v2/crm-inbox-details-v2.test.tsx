@@ -13,7 +13,7 @@ import { CrmInboxDetailsV2 } from "./crm-inbox-details-v2";
 
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
 vi.mock("../crm-inbox-purchases", () => ({ CrmInboxPurchases: () => <p>Purchases</p> }));
-vi.mock("../crm-client-links", () => ({ CrmClientLinks: ({ advertiserId, canEdit }: { advertiserId: string; canEdit: boolean }) => <p>Links of {advertiserId} {String(canEdit)}</p> }));
+vi.mock("../crm-client-links", () => ({ CrmClientLinks: ({ advertiserId, canEdit, onBusyChange }: { advertiserId: string; canEdit: boolean; onBusyChange?: (busy: boolean) => void }) => <><p>Links of {advertiserId} {String(canEdit)}</p><button onClick={() => onBusyChange?.(true)}>Start regional add</button></> }));
 
 const tag = (id: string, name: string) => ({ id, name, color: null, assignmentMode: "MANUAL", isSystem: false, systemKey: null, emojiPresentation: null });
 const contact = { id: "client-a", workspaceId: "w", displayName: "Анна", ownerMemberId: "me", manualSalesStatus: "VP", salesStatusChangedAt: null,
@@ -40,6 +40,12 @@ beforeEach(() => {
 });
 
 describe("chat side panel in the new design", () => {
+  it("keeps the channel window open while regional links are being added", async () => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Изменить: Каналы" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start regional add" }));
+    expect(screen.getByRole("button", { name: "Закрыть диалог" })).toBeDisabled();
+  });
   it("shows the status, only the assigned tags and the client's channels", async () => {
     mount();
     expect(await row("Статус")).toHaveTextContent("ВП");

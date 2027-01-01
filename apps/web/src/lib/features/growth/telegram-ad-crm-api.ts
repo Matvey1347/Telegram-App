@@ -11,6 +11,9 @@ import type {
   TelegramClientLeadPrice,
   TelegramAdvertiserLink,
   TelegramAdvertiserLinkInput,
+  TelegramAdvertiserRegionalGrid,
+  TelegramRegionalGridEdit,
+  TelegramRegionalInspection,
   TelegramAdvertiserActivity,
   TelegramAdvertiserContact,
   TelegramAdvertiserTask,
@@ -22,6 +25,7 @@ import type {
 import type { PaginatedResponse, PaginationParams } from "../../api-types";
 
 const advertiserChannels = (id: string) => `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/channels`;
+const regionalGrids = (id: string) => `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/regional-grids`;
 
 export function createTelegramAdCrmApi(
   api: AxiosInstance,
@@ -153,6 +157,16 @@ export function createTelegramAdCrmApi(
       (await api.patch<TelegramClientLeadPrice>(`/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/lead-price`, { price, currency })).data,
     listAdvertiserChannelPages: async (id: string) =>
       (await api.get<TelegramAdvertiserChannelPage[]>(`${advertiserChannels(id)}/pages`)).data,
+    listRegionalGrids: async (id: string) =>
+      (await api.get<TelegramAdvertiserRegionalGrid[]>(regionalGrids(id))).data,
+    createRegionalGridDraft: async (id: string) =>
+      (await api.post<{ id: string }>(`${regionalGrids(id)}/drafts`, {}, silentFeedbackConfig)).data,
+    inspectRegionalChannel: async (id: string, draftId: string, input: { url: string; title: string }) =>
+      (await api.post<TelegramRegionalInspection>(`${regionalGrids(id)}/drafts/${encodeURIComponent(draftId)}/inspect`, input, silentFeedbackConfig)).data,
+    finalizeRegionalGrid: async (id: string, draftId: string, entries: TelegramRegionalGridEdit[], primary: number) =>
+      (await api.post<{ id: string }>(`${regionalGrids(id)}/drafts/${encodeURIComponent(draftId)}/finalize`, { entries, primary }, silentFeedbackConfig)).data,
+    setRegionalGridPrimary: async (id: string, gridId: string, channelId: string) =>
+      (await api.patch(`${regionalGrids(id)}/${encodeURIComponent(gridId)}/primary`, { channelId }, silentFeedbackConfig)).data,
     deleteAdvertiserChannel: async (id: string, channelId: string) =>
       (await api.delete<{ id: string }>(`${advertiserChannels(id)}/${channelId}`, silentFeedbackConfig)).data,
     listAdvertiserChannels: async (id: string, archived = false) =>

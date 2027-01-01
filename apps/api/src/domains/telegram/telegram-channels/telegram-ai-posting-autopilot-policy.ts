@@ -13,11 +13,15 @@ import { editorialDraftWhere } from './telegram-managed-draft-editorial';
 export const AUTOPILOT_LEASE_MS = 60 * 60_000;
 export const AUTOPILOT_REFILL_DAYS = 10;
 export const AUTOPILOT_COVERAGE_DAYS = 20;
+/** Beyond this the horizon is a long stock of scheduled posts, not the ordinary refill window. */
+export const AUTOPILOT_ORDINARY_COVERAGE_DAYS = 30;
+export const MAX_AUTOPILOT_COVERAGE_DAYS = 400;
 export const AUTOPILOT_STOCK_DAYS = 50;
 export const DEFAULT_AUTOPILOT_STOCK_TARGET = 150;
 /** Owner 23.12: a channel may keep a smaller reserve than the default, e.g. 100. */
 export const MIN_AUTOPILOT_STOCK_TARGET = 100;
-export const MAX_AUTOPILOT_STOCK_TARGET = 250;
+/** Owner 01.01.2027: posts are written ahead for up to a year. */
+export const MAX_AUTOPILOT_STOCK_TARGET = 700;
 
 export function isAutopilotStockTarget(value: unknown): value is number {
   return (
@@ -45,7 +49,7 @@ export function readAutopilotCoverageDays(configuration: unknown): number {
       ? (configuration as { autopilotCoverageDays?: unknown }).autopilotCoverageDays
       : undefined;
   return typeof value === 'number' && Number.isInteger(value) &&
-    value >= AUTOPILOT_COVERAGE_DAYS && value <= 30
+    value >= AUTOPILOT_COVERAGE_DAYS && value <= MAX_AUTOPILOT_COVERAGE_DAYS
     ? value
     : AUTOPILOT_COVERAGE_DAYS;
 }
