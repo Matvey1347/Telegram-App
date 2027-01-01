@@ -22,6 +22,12 @@ it("puts client promos under their clients, those without a client last", () => 
     .toEqual([["Anna", 1], ["Boris", 2], ["-", 1]]);
 });
 
+it("never makes a client group out of our channel a client promo still keeps", () => {
+  const moved = promo("1", { isClient: true, advertiser: null, telegramChannel: { id: "x", title: "Our channel" } as Promo["telegramChannel"] });
+  expect(outline(groupPromos([moved, client("2")], "client"))).toEqual([["-", 2]]);
+  expect(outline(groupPromos([{ ...moved, isClient: false, isLeads: true, leadTypes: ["News"] }], "type"))).toEqual([["News", 1, [["Our channel", 1]]]]);
+});
+
 it("puts leads creatives under their types and then their owners, those without a type last", () => {
   const promos = [lead("1", [], anna), lead("2", ["Sales"]), lead("3", ["News"], boris), lead("4", ["news"]), lead("5", ["News", "Sales"], boris)];
   expect(outline(groupPromos(promos, "type"))).toEqual([

@@ -25,6 +25,9 @@ export function promoOwner(promo: Promo): PromoOwner | null {
     : null;
 }
 
+/** A client promo may still keep our channel; that channel is not its client. */
+const clientOf = (promo: Promo) => promo.advertiser ? promoOwner(promo) : null;
+
 /** By name, and the group without one always last. */
 function sorted(groups: Map<string, PromoGroup>, name: (group: PromoGroup) => string | undefined) {
   return [...groups.values()].sort((a, b) => {
@@ -34,10 +37,10 @@ function sorted(groups: Map<string, PromoGroup>, name: (group: PromoGroup) => st
   });
 }
 
-function byOwner(promos: Promo[], prefix: string) {
+function byOwner(promos: Promo[], prefix: string, ownerOf = promoOwner) {
   const groups = new Map<string, PromoGroup>();
   for (const promo of promos) {
-    const owner = promoOwner(promo);
+    const owner = ownerOf(promo);
     const id = `${prefix}owner:${owner ? `${owner.kind}:${owner.id}` : ""}`;
     const group = groups.get(id) ?? { id, owner, promos: [] };
     group.promos.push(promo);
@@ -66,5 +69,5 @@ function byType(promos: Promo[], onlyType?: string) {
 }
 
 export function groupPromos(promos: Promo[], grouping: PromoGrouping, onlyType?: string): PromoGroup[] {
-  return grouping === "client" ? byOwner(promos, "") : byType(promos, onlyType);
+  return grouping === "client" ? byOwner(promos, "", clientOf) : byType(promos, onlyType);
 }
