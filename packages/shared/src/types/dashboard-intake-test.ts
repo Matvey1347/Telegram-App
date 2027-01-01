@@ -46,3 +46,29 @@ export type DashboardIntakeTest = {
   /** Configured channel names with no matching channel in the workspace. */
   missing: string[];
 };
+
+/** One window of the admission table; `joined` = `left` + `remaining`. */
+export type DashboardIntakeTableWindow = {
+  /** The window is over: its figures no longer change. */
+  complete: boolean;
+  joined: number;
+  left: number;
+  remaining: number;
+};
+
+export type DashboardIntakeTableRow = {
+  id: string;
+  title: string;
+  photoUrl: string | null;
+  /** The windows start at the first admission; null until the channel has one. */
+  firstAt: string | null;
+  /** Null while the channel has no recorded admission: unknown, not zero. */
+  windows: Record<"24" | "48" | "72", DashboardIntakeTableWindow> | null;
+};
+
+/** Admissions of every own channel since the start of the test. */
+export type DashboardIntakeTable = {
+  /** UTC moment from which admissions count. */
+  since: string;
+  rows: DashboardIntakeTableRow[];
+};

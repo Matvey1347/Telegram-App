@@ -54,6 +54,18 @@ const channelsV2 = {
   "channelsV2.trafficSources": "Источники трафика",
   "channelsV2.channelSettings": "Настройки канала",
   "channelsV2.deleteChannel": "Удалить канал",
+  "channelsV2.intake": "Тест впуска",
+  "channelsV2.intakeAbout": "сколько вступило, ушло и осталось за 24, 48 и 72 часа",
+  "channelsV2.intakeChannel": "Канал",
+  "channelsV2.intakeWindow": "{hours} ч",
+  "channelsV2.intakeRunning": "идёт",
+  "channelsV2.intakeJoined": "Вступило",
+  "channelsV2.intakeLeft": "Ушло",
+  "channelsV2.intakeStayed": "Осталось",
+  "channelsV2.intakeMethod": "Считаются вступления по заявке или пригласительной ссылке с {since}. Часы канала идут от первого такого вступления. Прочерк: данных ещё нет.",
+  "channelsV2.intakeFailed": "Не удалось загрузить тест впуска",
+  "channelsV2.intakeEmpty": "Нет своих каналов, рекламный трафик которых вам виден",
+  "channelsV2.close": "Закрыть",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default channelsV2;

@@ -8,10 +8,11 @@ import { renderWithProviders } from "@/test/render-with-providers";
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }),
 }));
+const route = vi.hoisted(() => ({ query: "" }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/ad-campaigns",
   useRouter: () => ({ replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(route.query),
 }));
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }),
@@ -24,6 +25,9 @@ vi.mock("@/providers/i18n-provider", () => ({
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }),
 }));
+vi.mock("@/components/features/telegram/telegram/telegram-post-preview", () => ({
+  TelegramPostPreview: () => <div>Promo preview</div>,
+}));
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: PropsWithChildren) => <>{children}</>,
 }));
@@ -31,7 +35,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/api")>(),
   adCampaignsApi: { listPage: vi.fn(), remove: vi.fn() },
   adHypothesesApi: { listPage: vi.fn() },
-  promosApi: { listPage: vi.fn() },
+  promosApi: { listPage: vi.fn(), remove: vi.fn() },
   currenciesApi: { getSettings: async () => null, listLatestRates: async () => [] },
   telegramChannelNetworksApi: { list: async () => [] },
   telegramChannelsApi: { select: async () => [] },
@@ -55,6 +59,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks();
   language.russian = false;
+  route.query = "";
 });
 
 async function clickDelete() {
@@ -104,4 +109,34 @@ it("says in Russian that there are no campaigns or that they did not load", asyn
   vi.mocked(adCampaignsApi.listPage).mockRejectedValue(new Error("boom"));
   renderWithProviders(<AdsPage />);
   expect(await screen.findByText("Не удалось загрузить кампании.")).toBeInTheDocument();
+});
+
+it("shows a loader on the promo card while its delete is in flight, and no actions until the server answers", async () => {
+  route.query = "section=promo";
+  vi.mocked(promosApi.listPage).mockResolvedValue(page([{ id: "promo-1", title: "Delete promo", text: "Promo text" }]) as never);
+  let answer!: () => void;
+  vi.mocked(promosApi.remove).mockReturnValue(new Promise<void>((resolve) => { answer = resolve; }) as never);
+  renderWithProviders(<AdsPage />);
+  await screen.findByText("Promo preview");
+  fireEvent.click(screen.getAllByRole("button", { name: /Actions for|ads\.promo_actions_for/ })[0]);
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Delete|ads\.promo_action_delete/ }));
+  await waitFor(() => expect(promosApi.remove).toHaveBeenCalledWith("promo-1"));
+  expect(screen.getByRole("status", { name: "Deleting…" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Actions for|ads\.promo_actions_for/ })).toBeNull();
+  answer();
+  await waitFor(() => expect(screen.queryByRole("status", { name: "Deleting…" })).toBeNull());
+});
+
+it("shows the error and clears the promo loader when deleting the promo is rejected", async () => {
+  route.query = "section=promo";
+  vi.mocked(promosApi.listPage).mockResolvedValue(page([{ id: "promo-1", title: "Delete promo", text: "Promo text" }]) as never);
+  vi.mocked(promosApi.remove).mockRejectedValue(new Error("boom"));
+  renderWithProviders(<AdsPage />);
+  await screen.findByText("Promo preview");
+  fireEvent.click(screen.getAllByRole("button", { name: /Actions for|ads\.promo_actions_for/ })[0]);
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Delete|ads\.promo_action_delete/ }));
+  await waitFor(() => expect(promosApi.remove).toHaveBeenCalledWith("promo-1"));
+  await waitFor(() => expect(screen.getByText("Failed to delete promo.")).toBeInTheDocument());
+  expect(screen.queryByRole("status", { name: "Deleting…" })).toBeNull();
+  expect(screen.getByRole("button", { name: /Actions for|ads\.promo_actions_for/ })).toBeInTheDocument();
 });

@@ -9,6 +9,8 @@ export function telegramChannelsPermissions(access: Access) {
     canCreate: workspaceCan(access, "channels.create"),
     canEdit: workspaceCan(access, "channels.editAny"),
     canDelete: workspaceCan(access, "channels.deleteAny"),
+    /** The API gives traffic figures only with both. */
+    canSeeIntake: workspaceCan(access, "dashboard.view") && workspaceCan(access, "advertising.view"),
   };
 }
 

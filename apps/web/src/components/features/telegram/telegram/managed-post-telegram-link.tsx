@@ -2,7 +2,7 @@
 
 
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -134,15 +134,30 @@ export function ManagedPostTelegramLink({
   );
   const action = useModalAction();
   const busy = action.pending;
-  const [activeKind, setActiveKind] = useState<"save" | "verify" | null>(null);
+  const [activeKind, setActiveKind] = useState<"save" | "verify" | "absent" | null>(null);
   const savingNow = busy && activeKind === "save";
   const verifyingNow = busy && activeKind === "verify";
+  const confirmingNow = busy && activeKind === "absent";
   const publishedUrl = managedPostPublishedTelegramUrl(post);
   const tone = managedPostTelegramIdentityTone(post);
   const storedUrl = post.telegramMessageUrls[0] ?? "";
   const hasUnsavedUrl = telegramUrl.trim() !== storedUrl;
   // Without a link the check asks Telegram about an unfinished scheduling.
   const checksQueue = !storedUrl && post.status !== "PUBLISHED";
+  // Whether the automatic checks gave up is the server's answer: the text of
+  // the last error also changes with every attempt to publish by hand.
+  const mayBeUnconfirmed =
+    !storedUrl && (post.status === "FAILED" || post.status === "DRAFT");
+  const sendCheck = useQuery({
+    queryKey: telegramPostKeys.managedSendCheck(channelId, post.id),
+    queryFn: () => telegramChannelsApi.managedPostSendCheck(channelId, post.id),
+    enabled: open && canManage && mayBeUnconfirmed,
+    // Never another post's answer, nor an old one after a confirmation.
+    staleTime: 0,
+    placeholderData: undefined,
+    gcTime: 0,
+  });
+  const checksStopped = mayBeUnconfirmed && sendCheck.data?.checksStopped === true;
   const isLocalSchedule =
     post.status === "SCHEDULED" && post.scheduleMode === "LOCAL";
   const scheduledStatusLabel = isLocalSchedule
@@ -167,6 +182,9 @@ export function ManagedPostTelegramLink({
       }),
       queryClient.invalidateQueries({
         queryKey: telegramPostKeys.managedHistory(channelId, updated.id),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: telegramPostKeys.managedSendCheck(channelId, updated.id),
       }),
       queryClient.invalidateQueries({
         queryKey: telegramPostKeys.postGroups(channelId),
@@ -195,6 +213,25 @@ export function ManagedPostTelegramLink({
           updated.telegramMessageUrls.length
             ? t("telegram.posts.telegramLink.saved")
             : t("telegram.posts.telegramLink.removed"),
+      },
+    );
+    if (result.status === "success") setOpen(false);
+  };
+
+  const confirmAbsent = async () => {
+    setActiveKind("absent");
+    const result = await action.run(
+      async () =>
+        applyPost(
+          await telegramChannelsApi.confirmManagedPostNotPublished(
+            channelId,
+            post.id,
+          ),
+        ),
+      {
+        errorMessage: (confirmError) =>
+          safeApiErrorMessage(confirmError, locale, t, t("telegram.posts.telegramLink.absentError")),
+        successMessage: () => t("telegram.posts.telegramLink.absentConfirmed"),
       },
     );
     if (result.status === "success") setOpen(false);
@@ -354,6 +391,17 @@ export function ManagedPostTelegramLink({
               >
                 {t("common.cancel")}
               </Button>
+              {checksStopped ? (
+                <Button
+                  variant="secondary"
+                  type="button"
+                  loading={confirmingNow}
+                  disabled={hasUnsavedUrl}
+                  onClick={() => void confirmAbsent()}
+                >
+                  {t("telegram.posts.telegramLink.absent")}
+                </Button>
+              ) : null}
               <Button
                 variant="secondary"
                 type="button"
@@ -421,7 +469,9 @@ export function ManagedPostTelegramLink({
                     : "border-neutral-800 bg-neutral-950/40 text-neutral-300"
               }`}
             >
-              {verificationDescription(t, post)}
+              {checksStopped
+                ? t("telegram.posts.telegramLink.checksStoppedDescription")
+                : verificationDescription(t, post)}
             </div>
             {hasUnsavedUrl ? (
               <p className="text-xs text-amber-300">

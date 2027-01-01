@@ -75,10 +75,10 @@ export function FinancePrivacy({
         ) : null}
       </div>
       {exportMutation.isError ? (
-        <p className="mt-2 text-sm text-rose-300">{t.exportError}</p>
+        <p className="mt-2 text-sm text-[#a74343]">{t.exportError}</p>
       ) : null}
       {deleteMutation.isError && !isFinanceImportInProgress(deleteMutation.error) ? (
-        <p className="mt-2 text-sm text-rose-300">{t.deleteDataError}</p>
+        <p className="mt-2 text-sm text-[#a74343]">{t.deleteDataError}</p>
       ) : null}
       {allowDataDeletion ? (
         <FinanceConfirmModal

@@ -1,5 +1,10 @@
 import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import {
+  sendChecksSelect,
+  sendChecksStopped,
+  UNCERTAIN_SEND_STATUSES,
+} from './managed-post-unknown-check';
 import { assertScheduleLinks } from './telegram-managed-post-link-guard';
 import { validPostMediaUrls } from './telegram-managed-post-media-storage.service';
 import { assertNoIdenticalSchedule } from './telegram-managed-post-schedule-admission';
@@ -8,7 +13,7 @@ import {
   telegramPostsConflict,
 } from './telegram-posts.errors';
 
-const UNCERTAIN = { status: { in: ['STARTED', 'UNKNOWN'] } };
+const UNCERTAIN = { status: { in: UNCERTAIN_SEND_STATUSES } };
 
 /**
  * Telegram may hold this post although its record does not say so: it is being
@@ -35,15 +40,20 @@ export async function assertSettledSends(
   workspaceId: string,
   postIds: string[],
 ) {
-  const unsettled = await prisma.telegramManagedPost.findFirst({
+  const unsettled = await prisma.telegramManagedPost.findMany({
     where: { workspaceId, id: { in: postIds }, AND: [unsettledSendWhere] },
-    select: { id: true },
+    select: sendChecksSelect,
   });
-  if (unsettled)
+  if (!unsettled.length) return;
+  if (unsettled.some((post) => sendChecksStopped(post)))
     throw telegramPostsConflict(
-      'TELEGRAM_POST_SEND_UNCONFIRMED',
-      'Telegram has not confirmed yet whether the current post was published. It was kept. Wait for the automatic check, then replace it.',
+      'TELEGRAM_POST_SEND_CHECKS_STOPPED',
+      'Automatic checks stopped without an answer from Telegram. The current post was kept. Check the channel: in the post, save the link of the published message or confirm that it is not there, then replace it.',
     );
+  throw telegramPostsConflict(
+    'TELEGRAM_POST_SEND_UNCONFIRMED',
+    'Telegram has not confirmed yet whether the current post was published. It was kept. Wait for the automatic check, then replace it.',
+  );
 }
 
 export type ReplacementPost = {

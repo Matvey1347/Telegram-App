@@ -7,7 +7,6 @@ import { initial } from "@finance-web/groshly/data";
 const TestApp = GroshlyApp as ComponentType<{
   initialData: ReturnType<typeof initial>;
   previewScreen: string;
-  financeLocale: string;
   onArchiveEntity: (input: { kind: string; id: string; restore: boolean }) => Promise<unknown>;
 }>;
 
@@ -24,7 +23,7 @@ describe("account import conflicts", () => {
     data.lang = "en";
     data.accounts = [{ id: "account", name: "My account", emoji: "💳", balance: 5, currency: "USD", ...(restore ? { archivedAt: "2026-01-01" } : {}) }];
     const action = vi.fn().mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { code: "FINANCE_IMPORT_IN_PROGRESS" } } });
-    render(<TestApp initialData={data} previewScreen="accounts" financeLocale="en" onArchiveEntity={action} />);
+    render(<TestApp initialData={data} previewScreen="accounts" onArchiveEntity={action} />);
     fireEvent.click(screen.getByRole("button", { name: /My account/ }));
     if (!restore) fireEvent.click(screen.getByRole("button", { name: "Archive" }));
     fireEvent.click(screen.getByRole("button", { name: restore ? "Restore account" : "Archive account" }));
