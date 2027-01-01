@@ -88,6 +88,7 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
             scheduledAt: true,
             trackingEndsAt: true,
             placementPostIds: true,
+            baselineTargetCounters: true,
             revision: true,
             pendingPlacements: {
               where: { workspaceId, resolvedAt: null, dismissedAt: null },
@@ -117,12 +118,20 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
           dto,
           { allowDeferredOwnOnly: true },
         );
-        await validatePlanInput(
+        const { links, publisherChannelIds } = await validatePlanInput(
           tx as unknown as PrismaService,
           workspaceId,
           dto,
           { allowDeferredOwnOnly: true },
         );
+        // Taking a saved plan cleared what its links had counted before it.
+        const counted = (row.baselineTargetCounters as unknown[]).length;
+        const publishers = counted
+          ? []
+          : await tx.telegramChannel.findMany({
+              where: { workspaceId, id: { in: publisherChannelIds } },
+              select: { id: true, currentSubscribersCount: true },
+            });
         const { count } = await tx.crossPromotionPlan.updateMany({
           where: {
             id,
@@ -143,6 +152,17 @@ export class CrossPromotionPlanPlacementStore extends CrossPromotionPlacementRea
             status: 'SCHEDULED',
             nextDueAt: firstLifecycleAt(dto) ?? row.scheduledAt,
             lastError: null,
+            ...(!counted && {
+              baselineTargetCounters: links.map((link) => ({
+                inviteLinkId: link.id,
+                joinedCount: link.joinedCount,
+                requestedCount: link.requestedCount,
+              })),
+              baselinePublisherSubscribers: publishers.map((channel) => ({
+                telegramChannelId: channel.id,
+                subscribersCount: channel.currentSubscribersCount,
+              })),
+            }),
           },
         });
         return count === 1;

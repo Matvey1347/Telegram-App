@@ -120,7 +120,10 @@ export class CrossPromotionPlansService {
   async validateForScheduling(
     userId: string,
     dto: CreateCrossPromotionPlanDto,
-    options: { allowExistingPartnerOnly?: boolean } = {},
+    options: {
+      allowDeferredOwnOnly?: boolean;
+      allowExistingPartnerOnly?: boolean;
+    } = {},
   ) {
     const workspaceId = await this.workspace(userId);
     await validatePlanInput(this.prisma, workspaceId, dto, options);
