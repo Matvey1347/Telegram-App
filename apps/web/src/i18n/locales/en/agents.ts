@@ -61,6 +61,7 @@ const agents = {
   "agents.planDone": "Done",
   "agents.planRejected": "Declined",
   "agents.planNote": "Nothing starts until you agree.",
+  "agents.planNoteSales": "Agreeing only marks the line: it does not change the deal and writes to nobody. You do that yourself.",
   "agents.planFailed": "That did not work: the agent is off or already working, or the line has been decided. The plan is up to date again.",
   "agents.planAdd": "Add to the plan",
   "agents.agentsTitle": "Agents",

@@ -8,22 +8,25 @@ import type {
 import { Button } from "@/components/ui/primitives";
 import { formatDate } from "@/lib/date-format";
 import { useAgentsText } from "./use-agents-text";
-import { useLeadPlan } from "./use-lead-plan";
+import { type PlanAgentKey, useAgentPlan } from "./use-agent-plan";
 
-/** Suggestions of the lead agent. The owner's click is what starts anything. */
-export function LeadPlan({
+/** Suggestions of an agent. The owner's click is what starts anything. */
+export function AgentPlan({
+  agentKey,
   workspaceId,
   stopped,
   reportId,
 }: {
+  agentKey: PlanAgentKey;
   workspaceId: string;
   stopped: boolean;
   /** The last finished report: the plan comes with it. */
   reportId?: string;
 }) {
   const { t, locale } = useAgentsText();
-  const { query, items, isPending, isError, decide } = useLeadPlan(
+  const { query, items, isPending, isError, decide } = useAgentPlan(
     workspaceId,
+    agentKey,
     reportId,
   );
   const button = (
@@ -79,7 +82,7 @@ export function LeadPlan({
     <section className="space-y-3">
       <header>
         <h4 className="font-semibold text-neutral-100">{t("plan")}</h4>
-        <p className="text-xs text-neutral-400">{t("planNote")}</p>
+        <p className="text-xs text-neutral-400">{t(agentKey === "sales" ? "planNoteSales" : "planNote")}</p>
       </header>
       {query.isError ? (
         <p role="alert" className="text-sm text-rose-300">

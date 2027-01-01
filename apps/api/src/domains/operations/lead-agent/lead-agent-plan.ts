@@ -1,29 +1,15 @@
 import type {
-  AgentPlanDecision,
   AgentPlanItemView,
   AgentPlanProposal,
 } from '@telegram-system/shared';
+import { DECIDABLE, type PlanDraft } from '../agents/agent-plan.service';
 import type { LeadAlarm } from './lead-agent-alarms';
 import type { LeadAdvice } from './lead-agent-prompts';
 
-export type PlanDraft = Pick<
-  AgentPlanItemView,
-  'kind' | 'title' | 'reason' | 'evidence' | 'command'
->;
 /** An agent the owner may send to a channel in trouble. */
 export type PlanOffer = {
   command: NonNullable<AgentPlanItemView['command']>;
   alarms: LeadAlarm[];
-};
-
-/** Which lines a decision can still change. */
-export const DECIDABLE: Record<
-  AgentPlanDecision,
-  AgentPlanItemView['status'][]
-> = {
-  ACCEPT: ['PROPOSED'],
-  REJECT: ['PROPOSED', 'ACCEPTED'],
-  DONE: ['ACCEPTED'],
 };
 
 const STATUS = {
@@ -32,9 +18,6 @@ const STATUS = {
   REJECTED: 'отклонено',
   DONE: 'сделано',
 };
-
-/** For a quarter a decision is remembered and not questioned again. */
-export const DECISION_MEMORY_MS = 90 * 86_400_000;
 
 export const offerText = ({ command }: PlanOffer) =>
   `${command.agentName}: разобраться с каналом «${command.subjectTitle}»`;
