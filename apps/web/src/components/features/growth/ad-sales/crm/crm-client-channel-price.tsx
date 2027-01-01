@@ -12,9 +12,10 @@ import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import { PromoTypeSelect } from "../../ad-campaigns/promo-type-select";
 import { CrmDetailRow } from "./crm-detail-row";
 import { LinkError } from "./crm-client-link-row";
-import { clientChannelsKey, clientLeadPriceKey, clientLinksKey, linkErrorKey, useLinkText } from "./crm-client-link-text";
+import { channelCreativesKey, clientChannelsKey, clientLeadPriceKey, clientLinksKey, linkErrorKey, useLinkText } from "./crm-client-link-text";
 
 /** The client's price; an API without it answers 404 and `data` stays empty. */
 export function useClientLeadPrice(advertiserId: string, enabled = true) {
@@ -57,6 +58,7 @@ function PriceEditor({ advertiserId, saved, channel, compact, close }: {
   const display = useFinanceDisplay();
   const [title, setTitle] = useState(channel?.title ?? "");
   const [price, setPrice] = useState(saved.leadUnitPrice ?? "");
+  const [promoType, setPromoType] = useState(channel?.promoType ?? "");
   const [currency, setCurrency] = useState(() => {
     const clientCurrency = channel && client.getQueryData<TelegramClientLeadPrice>(clientLeadPriceKey(advertiserId))?.leadCurrency;
     return saved.leadCurrency ?? clientCurrency ?? (compact || channel ? display.currency ?? display.primaryCurrency ?? "UAH" : "");
@@ -79,6 +81,12 @@ function PriceEditor({ advertiserId, saved, channel, compact, close }: {
         replace(await telegramAdSalesApi.renameAdvertiserChannel(advertiserId, channel.id, title.trim()));
         void client.invalidateQueries({ queryKey: clientLinksKey(advertiserId) });
       }
+      if (promoType !== (channel.promoType ?? "")) {
+        const creatives = await telegramAdSalesApi.setAdvertiserChannelPromoType(advertiserId, channel.id, promoType || null);
+        client.setQueryData(channelCreativesKey(advertiserId, channel.id), creatives);
+        client.setQueryData<TelegramAdvertiserChannel[]>(key, rows =>
+          rows?.map(row => row.id === channel.id ? { ...row, promoType: creatives.promoType } : row));
+      }
       if (amount !== saved.leadUnitPrice || code !== saved.leadCurrency)
         replace(await telegramAdSalesApi.setAdvertiserChannelLeadPrice(advertiserId, channel.id, amount, code));
     },
@@ -94,6 +102,9 @@ function PriceEditor({ advertiserId, saved, channel, compact, close }: {
     <fieldset className="grid min-w-0 gap-2" disabled={change.isPending}>
       {channel && <StepField label={t("crmClients.channels.name")}>
         <Input value={title} maxLength={160} aria-label={t("crmClients.channels.name")} onChange={event => setTitle(event.target.value)} />
+      </StepField>}
+      {channel?.promoType !== undefined && <StepField label={t("crmClients.channels.promoType")} hint={t("crmClients.channels.promoTypeHint")} plain>
+        <PromoTypeSelect label={t("crmClients.channels.promoType")} emptyLabel={t("crmClients.channels.anyPromoType")} value={promoType} onChange={setPromoType} />
       </StepField>}
       <StepField label={t("crmClients.channels.leadPrice")}>
         <CurrencyAmountInput aria-label={t("crmClients.channels.leadPrice")} inputMode="decimal" currency={currency} value={price} onChange={event => setPrice(event.target.value)} />

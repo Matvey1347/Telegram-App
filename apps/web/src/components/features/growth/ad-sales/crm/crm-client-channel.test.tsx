@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { TelegramAdvertiserChannel, TelegramAdvertiserLink } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderWithI18n } from "@/test/render-with-i18n";
 import { CrmClientLinks } from "./crm-client-links";
 import { ClientLeadPrice } from "./crm-client-channel-price";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
@@ -15,6 +16,7 @@ const api = vi.hoisted(() => ({
   createAdvertiserChannel: vi.fn(),
   renameAdvertiserChannel: vi.fn(),
   setAdvertiserChannelLeadPrice: vi.fn(),
+  setAdvertiserChannelPromoType: vi.fn(),
   archiveAdvertiserChannel: vi.fn(),
   restoreAdvertiserChannel: vi.fn(),
   deleteAdvertiserChannel: vi.fn(),
@@ -24,7 +26,8 @@ const api = vi.hoisted(() => ({
   getClientLeadPrice: vi.fn(),
   setClientLeadPrice: vi.fn(),
 }));
-vi.mock("@/lib/api", () => ({ telegramAdSalesApi: api }));
+const promos = vi.hoisted(() => ({ leadTypes: vi.fn(), leadTypeCatalog: vi.fn() }));
+vi.mock("@/lib/api", () => ({ telegramAdSalesApi: api, promosApi: promos }));
 vi.mock("@/components/icons/icon-picker", () => ({
   IconPicker: ({ buttonLabel, onEmojiChange }: { buttonLabel: string; onEmojiChange: (emoji: string) => void }) =>
     <button type="button" aria-label={buttonLabel} onClick={() => onEmojiChange("🔥")} />,
@@ -54,6 +57,8 @@ describe("the client's channels", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     localStorage.clear();
+    promos.leadTypes.mockResolvedValue([]);
+    promos.leadTypeCatalog.mockResolvedValue([{ name: "Скидки", iconId: null, iconPresentation: null, color: "#ef4444" }]);
     api.listAdvertiserLinks.mockResolvedValue([link()]);
     api.listAdvertiserChannels.mockResolvedValue([channel()]);
     api.listAdvertiserChannelPages.mockResolvedValue([]);
@@ -67,6 +72,31 @@ describe("the client's channels", () => {
     expect(screen.queryByRole("heading", { name: "Client's channels" })).toBeNull();
     expect(screen.queryByText(/Paste a channel link/)).toBeNull();
     expect(screen.getByRole("button", { name: "Add channel" })).toBeInTheDocument();
+  });
+
+  it("shows the channel's creative type as its badge and saves a new one from the edit form", async () => {
+    api.listAdvertiserChannels.mockResolvedValue([channel({ promoType: null })]);
+    api.setAdvertiserChannelPromoType.mockResolvedValue({ promoType: "Скидки", canEdit: true, used: [] });
+    renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <CrmClientLinks advertiserId="client-1" canEdit />
+    </QueryClientProvider>);
+    await screen.findByText("Cooking");
+    expect(document.querySelector("[data-promo-type]")).toBeNull();
+    press("Edit Cooking");
+    fireEvent.click(screen.getByRole("button", { name: /Type of creatives/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Скидки" }));
+    press("Save");
+    await waitFor(() => expect(api.setAdvertiserChannelPromoType).toHaveBeenCalledWith("client-1", "channel-1", "Скидки"));
+    await waitFor(() => expect(document.querySelector('[data-promo-type="Скидки"]')).toHaveStyle({ backgroundColor: "#ef4444" }));
+    expect(api.renameAdvertiserChannel).not.toHaveBeenCalled();
+    expect(api.setAdvertiserChannelLeadPrice).not.toHaveBeenCalled();
+  });
+
+  it("does not offer the type when the API does not send it", async () => {
+    show();
+    await screen.findByText("Cooking");
+    press("Edit Cooking");
+    expect(screen.queryByRole("button", { name: /Type of creatives/ })).toBeNull();
   });
 
   it("uses the displayed currency in one money field in the side panel", async () => {

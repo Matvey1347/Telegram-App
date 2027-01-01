@@ -85,7 +85,7 @@ export function ownLinkCount(choice: AdSaleClientLink, placementKeys: string[]) 
 }
 
 /** Who buys, and the link they gave. `mixed`: the publications that share the post have different links. */
-export type CreativeClient = { advertiserId: string | null; linkId?: string; url?: string; mixed?: boolean };
+export type CreativeClient = { advertiserId: string | null; linkId?: string; /** The client's channel when it is chosen without a link. */ channelId?: string; url?: string; mixed?: boolean };
 
 /** The client of the publications that share one post. */
 export function creativeClient(
@@ -101,7 +101,8 @@ export function creativeClient(
   }
   const ids = new Set(postKeys.map((key) => placementLinkId(choice, advertiserId, key, placements)));
   const [linkId] = ids;
-  return ids.size === 1 ? { advertiserId, linkId, url: linkId ? choice?.urls?.[linkId] : undefined, mixed: false } : { advertiserId, mixed: ids.size > 1 };
+  const channelId = !linkId && choice?.advertiserId === advertiserId ? choice?.channelId : undefined;
+  return ids.size === 1 ? { advertiserId, linkId, ...(channelId ? { channelId } : {}), url: linkId ? choice?.urls?.[linkId] : undefined, mixed: false } : { advertiserId, mixed: ids.size > 1 };
 }
 
 /** What a creative is copied for. There is none for `mixed`: one post cannot carry different links. */

@@ -3129,6 +3129,8 @@ model TelegramAdvertiserChannel {
   telegramChatId    String?
   /// The same channel in our own list, when it is there.
   telegramChannelId String?
+  /// Only leads creatives of this type suit the channel; empty means any.
+  promoTypeId       String?
   archivedAt        DateTime?
   createdByUserId   String?
   createdAt         DateTime  @default(now())
@@ -3136,12 +3138,14 @@ model TelegramAdvertiserChannel {
 
   advertiser      TelegramAdvertiser       @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   telegramChannel TelegramChannel?         @relation(fields: [telegramChannelId], references: [id], onDelete: SetNull)
+  promoType       PromoLeadType?           @relation(fields: [promoTypeId], references: [id], onDelete: SetNull)
   links           TelegramAdvertiserLink[]
   regionalEntries TelegramAdvertiserRegionalGridEntry[]
 
   @@unique([workspaceId, advertiserId, telegramChatId])
   @@index([advertiserId, workspaceId])
   @@index([telegramChannelId])
+  @@index([promoTypeId])
 }
 
 /// A batch of distinct client channels used together as a regional grid.
@@ -3810,6 +3814,7 @@ model PromoLeadType {
   aliases     String[]  @default([])
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   icon        Icon?     @relation(fields: [iconId], references: [id], onDelete: SetNull)
+  clientChannels TelegramAdvertiserChannel[]
   createdAt   DateTime  @default(now())
 
   @@unique([workspaceId, nameKey])
