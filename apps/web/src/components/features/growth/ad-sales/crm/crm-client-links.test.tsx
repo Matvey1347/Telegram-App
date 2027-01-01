@@ -8,6 +8,7 @@ import { CrmClientLinks } from "./crm-client-links";
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   channels: vi.fn(),
+  grids: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
   archive: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appe
 vi.mock("@/lib/api", () => ({
   telegramAdSalesApi: {
     listAdvertiserChannels: mocks.channels,
+    listRegionalGrids: mocks.grids,
     listAdvertiserLinks: mocks.list,
     createAdvertiserLink: mocks.create,
     updateAdvertiserLink: mocks.update,
@@ -58,6 +60,7 @@ describe("CrmClientLinks", () => {
     vi.resetAllMocks();
     vi.unstubAllEnvs();
     design.value = "v2";
+    mocks.grids.mockResolvedValue([]);
     // An API without channels: the links stay one list.
     mocks.channels.mockRejectedValue({ response: { status: 404 } });
     mocks.list.mockResolvedValue([
@@ -70,6 +73,25 @@ describe("CrmClientLinks", () => {
         plannedAt: "2026-12-25T10:00:00.000Z",
       }),
     ]);
+  });
+
+  it("offers bulk regional channels from the client's channel list", async () => {
+    mocks.channels.mockResolvedValue([]);
+    mocks.list.mockResolvedValue([]);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add multiple channels" }));
+    expect(screen.getByLabelText("Regional channels")).toBeInTheDocument();
+  });
+
+  it("keeps existing channel controls usable while the API has not deployed regional grids", async () => {
+    mocks.channels.mockResolvedValue([]);
+    mocks.list.mockResolvedValue([]);
+    mocks.grids.mockRejectedValue({ response: { status: 404 } });
+    show();
+    expect(await screen.findByRole("button", { name: "Add channel" })).toBeInTheDocument();
+    await waitFor(() => expect(mocks.grids).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Add multiple channels" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows each link with when it was last used and when it is planned", async () => {

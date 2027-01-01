@@ -110,6 +110,7 @@ function TagsRow({ conversationId, contact, canEdit }: { conversationId: string;
 function ChannelsRow({ contactId, name, canEdit }: { contactId: string; name: string; canEdit: boolean }) {
   const t = useCrmSalesCopy();
   const [open, setOpen] = useState(false);
+  const [regionalBusy, setRegionalBusy] = useState(false);
   // The live list of the window below, so an added channel shows here at once.
   const channels = useQuery({
     queryKey: [...clientChannelsKey(contactId), false],
@@ -125,8 +126,8 @@ function ChannelsRow({ contactId, name, canEdit }: { contactId: string; name: st
         <StepAvatar channel size="sm" name={channelName(channel.title)} url={channel.photoUrl} /><span className="min-w-0 wrap-anywhere">{channelName(channel.title)}</span></li>)}</ul>
         : channels.isError ? <Failure text={t("crmDetails.channelsFailed")} onRetry={() => void channels.refetch()} />
         : <span className="text-neutral-500">{t(channels.isPending ? "crmDetails.loading" : "crmDetails.noChannels")}</span>} />
-    {open && <Modal open size="sm" title={`${label} · ${name}`} onClose={() => setOpen(false)}>
-      <div className="[&>section]:border-0 [&>section]:pt-0"><CrmClientLinks advertiserId={contactId} canEdit={canEdit} compact /></div>
+    {open && <Modal open size="sm" title={`${label} · ${name}`} closeDisabled={regionalBusy} onClose={() => setOpen(false)}>
+      <div className="[&>section]:border-0 [&>section]:pt-0"><CrmClientLinks advertiserId={contactId} canEdit={canEdit} compact onBusyChange={setRegionalBusy} /></div>
     </Modal>}
   </>;
 }

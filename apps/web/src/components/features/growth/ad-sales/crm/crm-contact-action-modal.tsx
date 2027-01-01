@@ -102,6 +102,7 @@ function CrmContactDetailActionModal({
   onClose,
   initialContact,
 }: Props & { action: Exclude<CrmContactAction, "conversations"> }) {
+  const [regionalBusy, setRegionalBusy] = useState(false);
   const t = useContactInfoText();
   const tx = useUiText();
   const i18n = useOptionalI18n();
@@ -184,6 +185,7 @@ function CrmContactDetailActionModal({
       open
       onClose={onClose}
       loading={update.isPending || syncTelegram.isPending}
+      closeDisabled={regionalBusy}
       size={crmContactActionSizes[action]}
       titleIcon={v2 && headerContact ? null : undefined}
       title={
@@ -227,6 +229,7 @@ function CrmContactDetailActionModal({
           updateError={Boolean(update.error)}
           onInfoSave={(payload) => update.mutate(payload, { onSuccess: onClose })}
           onSyncTelegram={(reference) => syncTelegram.mutate(reference)}
+          onRegionalBusyChange={setRegionalBusy}
         />
       ) : null}
     </Modal>
@@ -243,6 +246,7 @@ function ContactActionContent({
   updateError,
   onInfoSave,
   onSyncTelegram,
+  onRegionalBusyChange,
 }: {
   action: Exclude<CrmContactAction, "conversations">;
   contact: CrmContactDetail;
@@ -253,6 +257,7 @@ function ContactActionContent({
   updateError: boolean;
   onInfoSave: (payload: UpdateCrmContactPayload) => void;
   onSyncTelegram: (reference: string) => void;
+  onRegionalBusyChange: (busy: boolean) => void;
 }) {
   const t = useContactInfoText();
   const tx = useUiText();
@@ -325,7 +330,7 @@ function ContactActionContent({
         peerUsername={contact.peers[0]?.username}
         initialChannels={contact.contactChannels}
       />
-      <CrmClientLinks advertiserId={contact.id} canEdit={canEdit} />
+      <CrmClientLinks advertiserId={contact.id} canEdit={canEdit} onBusyChange={onRegionalBusyChange} />
       <CrmContactInfoForm
         contact={contact}
         canEdit={canEdit}
