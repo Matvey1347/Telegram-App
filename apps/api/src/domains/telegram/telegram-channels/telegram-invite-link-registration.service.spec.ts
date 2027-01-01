@@ -435,7 +435,7 @@ describe('TelegramInviteLinkRegistrationService', () => {
 
   it('passes the requested Telegram-only link settings to the MTProto creator', async () => {
     const { service, inviteCreator } = createService();
-    const expiresAt = '2027-01-01T12:00:00.000Z';
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
     await service.create('user-1', 'channel-1', {
       title: 'Paid VP',

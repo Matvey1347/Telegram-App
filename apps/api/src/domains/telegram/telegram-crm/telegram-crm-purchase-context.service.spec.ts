@@ -8,6 +8,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramCrmLegacyAuthorizationService } from './telegram-crm-legacy-authorization.service';
 import { TelegramCrmPurchaseContextService } from './telegram-crm-purchase-context.service';
+import * as advertised from '../telegram-ad-sales/telegram-advertised-channel';
 import { encodeSalesContextCursor } from './telegram-crm-sales-context-cursor';
 
 const stamp = new Date('2026-10-31T09:00:00Z');
@@ -19,7 +20,7 @@ const placement = (index: number) => ({
   currency: index % 2 ? 'USD' : 'UAH',
   telegramChannel: { id: `channel-${index}`, title: `Channel ${index}` },
   product: { name: 'Recorded product', workspaceId: 'workspace-a' },
-  network: { id: 'network-a', name: 'Recorded network', workspaceId: 'workspace-a', icon: { id: 'icon-a', type: 'emoji', emoji: '🌊', name: null, imageUrl: null, workspaceId: 'workspace-a' } },
+  network: { id: 'network-a', name: 'Recorded network', workspaceId: 'workspace-a', _count: { channels: 8 }, icon: { id: 'icon-a', type: 'emoji', emoji: '🌊', name: null, imageUrl: null, workspaceId: 'workspace-a' } },
 });
 const sale = (id: string) => ({
   id,
@@ -29,11 +30,12 @@ const sale = (id: string) => ({
   createdAt: stamp,
   settlementCurrency: 'EUR',
   dealKind: 'LEADS',
-  externalAgreedAmount: null,
+  externalAgreedAmount: null as Prisma.Decimal | null,
   placements: [placement(1), placement(2)],
 });
 function setup(rows = [sale('sale-c')]) {
   const tx = {
+    telegramChannelNetwork: { findMany: jest.fn().mockResolvedValue([]) },
     telegramAdSale: {
       findMany: jest
         .fn<Promise<typeof rows>, [unknown]>()
@@ -89,6 +91,7 @@ function setup(rows = [sale('sale-c')]) {
     can: jest.fn((_userId: string, permission: string) =>
       Promise.resolve(permission.endsWith('editOwn')),
     ),
+    scope: jest.fn().mockResolvedValue({ assignedMemberId: 'member-a' }),
   };
   const crm = {
     requireReadContact: jest.fn().mockResolvedValue('workspace-a'),
@@ -102,6 +105,93 @@ function setup(rows = [sale('sale-c')]) {
 }
 
 describe('CRM compact purchase context', () => {
+  it('identifies an unambiguous partial network for website deals without recorded networks', async () => {
+    const row = sale('sale-c');
+    row.placements.forEach((item) => Object.assign(item, { network: null }));
+    const { service, tx } = setup([row]);
+    tx.telegramChannelNetwork.findMany.mockResolvedValue([{ id: 'net', name: 'Network', workspaceId: 'workspace-a', icon: null, channels: [
+      { telegramChannelId: 'channel-1' }, { telegramChannelId: 'channel-2' }, { telegramChannelId: 'channel-3' },
+    ] }]);
+    const result = await service.list('user-a', 'contact-a', { view: 'compact' });
+    expect(result.items[0].placements.map((item) => item.network)).toEqual([
+      expect.objectContaining({ id: 'net', channelCount: 3 }), expect.objectContaining({ id: 'net', channelCount: 3 }),
+    ]);
+    expect(tx.telegramChannelNetwork.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ workspaceId: 'workspace-a' }) }));
+  });
+  it('does not guess between overlapping networks', async () => {
+    const row = sale('sale-c');
+    row.placements.forEach((item) => Object.assign(item, { network: null }));
+    const { service, tx } = setup([row]);
+    const channels = [{ telegramChannelId: 'channel-1' }, { telegramChannelId: 'channel-2' }];
+    tx.telegramChannelNetwork.findMany.mockResolvedValue([
+      { id: 'net-a', name: 'A', icon: null, channels },
+      { id: 'net-b', name: 'B', icon: null, channels },
+    ]);
+    const result = await service.list('user-a', 'contact-a', { view: 'compact' });
+    expect(result.items[0].placements.map((item) => item.network)).toEqual([null, null]);
+  });
+  it('recognizes a unique exact network when another network shares a channel', async () => {
+    const row = sale('sale-c');
+    row.placements.push(placement(3));
+    row.placements.forEach((item) => Object.assign(item, { network: null }));
+    const { service, tx } = setup([row]);
+    tx.telegramChannelNetwork.findMany.mockResolvedValue([
+      { id: 'net-a', name: 'A', icon: null, channels: [1, 2, 3].map((id) => ({ telegramChannelId: `channel-${id}` })) },
+      { id: 'net-b', name: 'B', icon: null, channels: [3, 9].map((id) => ({ telegramChannelId: `channel-${id}` })) },
+    ]);
+    const result = await service.list('user-a', 'contact-a', { view: 'compact' });
+    expect(result.items[0].placements.map((item) => item.network?.id)).toEqual(['net-a', 'net-a', 'net-a']);
+  });
+  it('returns advertised channels with photos and network size only for deals on this page', async () => {
+    const { service, auth } = setup();
+    auth.can.mockImplementation((_userId: string, permission: string) =>
+      Promise.resolve(permission === 'adSales.crm.view' || permission.endsWith('editOwn')),
+    );
+    const lookup = jest.spyOn(advertised, 'readDealAdvertisedChannels').mockResolvedValue([
+      { title: 'Client channel', photoUrl: 'photo', placementIds: ['placement-1', 'elsewhere'] },
+      { title: 'Unrelated', photoUrl: null, placementIds: ['elsewhere'] },
+    ]);
+    try {
+      const result = await service.list('user-a', 'contact-a', { view: 'compact' });
+      expect(result.items[0].advertisedChannels).toEqual([
+        { title: 'Client channel', photoUrl: 'photo', placementIds: ['placement-1'] },
+      ]);
+      expect(result.items[0].placements[0].network?.channelCount).toBe(8);
+    } finally { lookup.mockRestore(); }
+  });
+  it('returns a deal page without the lifetime financial summary for the client panel', async () => {
+    const { service, tx } = setup();
+    const result = await service.list('user-a', 'contact-a', { view: 'compact', displayCurrency: 'UAH' });
+    expect(result.summary).toBeNull();
+    expect(result.items).toHaveLength(1);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+  it('excludes cancelled placements from agreed amounts', async () => {
+    const { service, tx } = setup();
+    await service.list('user-a', 'contact-a', { view: 'compact' });
+    const sql = (tx.$queryRaw.mock.calls[0][0] as Prisma.Sql).sql;
+    expect(sql).toContain('placement."status" <>');
+    expect(sql).toContain("'CANCELLED'");
+  });
+  it('uses the deal list payment status when a placement was cancelled', async () => {
+    const row = sale('sale-c');
+    row.placements[1].status = 'CANCELLED';
+    row.placements.forEach((item) => { item.currency = 'UAH'; });
+    const { service, tx } = setup([row]);
+    tx.$queryRaw.mockResolvedValue([
+      { saleId: 'sale-c', kind: 'received', currency: 'UAH', amount: '100.10' },
+      { saleId: 'sale-c', kind: 'agreed', currency: 'UAH', amount: '100.10' },
+    ]);
+    const result = await service.list('user-a', 'contact-a', { view: 'compact' });
+    expect(result.items[0].paymentStatus).toBe('PARTIALLY_PAID');
+    expect(result.items[0].agreedByCurrency).toEqual([{ currency: 'UAH', amount: '100.1' }]);
+  });
+  it('includes the explicitly agreed amount for a leads deal without placement pricing', async () => {
+    const row = { ...sale('sale-c'), externalAgreedAmount: new Prisma.Decimal('500'), placements: [] };
+    const { service } = setup([row]);
+    const result = await service.list('user-a', 'contact-a', { view: 'compact' });
+    expect(result.items[0].agreedByCurrency).toEqual([{ currency: 'EUR', amount: '500' }]);
+  });
   it('includes the deal type, payment state and compact network presentation', async () => {
     const { service } = setup();
     const result = await service.list('user-a', 'contact-a', {});
