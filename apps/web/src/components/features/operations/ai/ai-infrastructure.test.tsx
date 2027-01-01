@@ -108,6 +108,7 @@ describe("AI spending page", () => {
   });
 
   it("opens the filter panel from the button and loads the period only after Apply", async () => {
+    vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
     wrap(<AiUsagePage />);
     await screen.findByText("$23.76");
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
@@ -122,6 +123,7 @@ describe("AI spending page", () => {
   });
 
   it("returns to the current month in another workspace", async () => {
+    vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
     const client = wrap(<AiUsagePage />);
     await screen.findByText("$23.76");
     fireEvent.click(screen.getByRole("button", { name: "common.filters" }));
