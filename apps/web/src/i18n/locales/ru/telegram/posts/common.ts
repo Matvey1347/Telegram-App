@@ -305,6 +305,7 @@ const messages = {
   "telegram.posts.history.beforeEdit": "Перед редактированием",
   "telegram.posts.history.beforePublish": "Перед публикацией",
   "telegram.posts.history.beforeSchedule": "Перед планированием",
+  "telegram.posts.history.beforeConfirmNotPublished": "Перед подтверждением, что поста в канале нет",
   "telegram.posts.history.beforeManualLink": "Перед добавлением ссылки вручную",
   "telegram.posts.history.beforeSyncMissing":
     "Перед синхронизацией: отсутствует в Telegram",
@@ -374,6 +375,13 @@ const messages = {
   "telegram.posts.telegramLink.checkQueue": "Сверить очередь Telegram",
   "telegram.posts.telegramLink.queueChecked":
     "Telegram проверен: этот пост там не ждёт отправки. Его можно запланировать снова.",
+  "telegram.posts.telegramLink.checksStoppedDescription":
+    "Telegram так и не подтвердил отправку, автоматическая сверка остановлена. Посмотрите в канал: если пост вышел, вставьте ссылку на него; если его нет, подтвердите это. Сам пост повторно не отправится.",
+  "telegram.posts.telegramLink.absent": "Поста в канале нет",
+  "telegram.posts.telegramLink.absentConfirmed":
+    "Подтверждено: поста в канале нет. Теперь его можно заменить или опубликовать заново.",
+  "telegram.posts.telegramLink.absentError":
+    "Не удалось сохранить подтверждение.",
   "telegram.posts.telegramLink.save": "Сохранить ссылку",
   "telegram.posts.telegramLink.remove": "Удалить ссылку",
 } as const satisfies Record<keyof typeof en, string>;

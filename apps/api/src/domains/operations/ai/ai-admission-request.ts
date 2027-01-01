@@ -20,6 +20,8 @@ export type AiExecutionRequest = {
   revisionDraft?: boolean;
   postingDraft?: boolean;
   postingReview?: boolean;
+  /** Server-only text whose paid editorial check must not repeat within 24 hours. */
+  postingReviewText?: string;
   /** Text classification or judgement: runs on the cheap model. */
   simple?: boolean;
   postcardReview?: boolean;
@@ -39,7 +41,7 @@ export type AiExecutionRequest = {
     publicationIndex?: number;
     attempt?: number;
     postingMode: AiPostingMode;
-    /** Channel budgets are not enforced: the workspace month is the only money limit. */
+    /** The channel daily limit applies to paid AI Posting operations. */
     dailyBudget?: string | null;
     monthlyBudget?: string | null;
   };
@@ -66,6 +68,7 @@ export const operationFingerprint = (request: AiExecutionRequest) =>
         ...(request.imageDefectReview ? ['image-defect-review'] : []),
         ...(request.postingImageSize ? [request.postingImageSize] : []),
         ...(request.postingReview ? [TELEGRAM_POSTING_REVIEW_SCHEMA_ID] : []),
+        ...(request.postingReviewText !== undefined ? [createHash('sha256').update(request.postingReviewText).digest('hex')] : []),
         ...(request.postingImageSearch ? [AI_POSTING_SEARCH_PROMPT_VERSION, request.postingImageSearch.domain ?? null] : []),
         request.businessObjectId ?? null,
         request.aiPosting

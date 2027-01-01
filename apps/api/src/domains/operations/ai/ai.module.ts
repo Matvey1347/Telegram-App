@@ -18,7 +18,6 @@ import { AiUsageRetentionService } from './ai-usage-retention.service';
 import { AiUsageController } from './ai-usage.controller';
 import { AgentDecisionService } from './agent-decision.service';
 import { AgentToolRunner } from './agent-tool-runner';
-import { SalesAgentService } from './sales-agent.service';
 import { McpAgentController } from './mcp-agent.controller';
 import { McpController } from './mcp.controller';
 import { McpReadersService } from './mcp-readers.service';
@@ -49,7 +48,6 @@ import { McpReadersService } from './mcp-readers.service';
     AiUsageRetentionService,
     AgentDecisionService,
     AgentToolRunner,
-    SalesAgentService,
     McpReadersService,
   ],
   exports: [
@@ -58,7 +56,6 @@ import { McpReadersService } from './mcp-readers.service';
     AiUsageRetentionService,
     AgentDecisionService,
     AgentToolRunner,
-    SalesAgentService,
   ],
 })
 export class AiModule {}

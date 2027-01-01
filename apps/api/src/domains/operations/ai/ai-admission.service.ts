@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { AI_POSTING_SEARCH_CALL_USD, AI_POSTING_SEARCH_MODEL, AI_POSTING_SEARCH_PROMPT_VERSION } from './ai-posting-image-search';
 import { AI_POSTING_MODES, MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import {
@@ -307,7 +308,7 @@ export class AiAdmissionService {
         !config.enabled
       )
         throw new ServiceUnavailableException('AI_DISABLED');
-      // The workspace month is the only money limit. Until it is set, only AI
+      // Without a workspace monthly limit, only AI
       // Posting that was explicitly allowed to run without one may spend.
       const postingWithoutLimit =
         workspace.aiPostingUnlimited === true &&
@@ -360,6 +361,23 @@ export class AiAdmissionService {
         )
           throw new ConflictException('AI_MEDIA_PILOT_BUDGET_EXHAUSTED');
       }
+      const reviewTextHash = !subscription && request.category === 'TELEGRAM_POSTING_REVIEW' && request.postingReviewText !== undefined
+        ? createHash('sha256').update(request.postingReviewText).digest('hex')
+        : null;
+      if (reviewTextHash && request.aiPosting) {
+        const previousReview = await tx.aiOperation.findFirst({
+          where: {
+            workspaceId: request.workspaceId,
+            aiPostingChannelId: request.aiPosting.channelId,
+            reviewTextHash,
+            createdAt: { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) },
+            pricingStatus: { not: 'NOT_SENT' },
+            reservedCost: { gt: 0 },
+          },
+          select: { id: true },
+        });
+        if (previousReview) throw new ConflictException('AI_POSTING_REVIEW_ALREADY_CHECKED');
+      }
       const [active, categoryActive] = await Promise.all([
         tx.aiOperation.count({
           where: {
@@ -384,7 +402,7 @@ export class AiAdmissionService {
         userId: request.userId,
         now,
       });
-      // Every scope keeps its spend for the statistics; only one of them limits it.
+      // Every scope keeps its spend; the workspace month and channel day can limit it.
       const budgetScopes = subscription ? [] : ['WORKSPACE', request.category as string];
       if (request.aiPosting && !subscription)
         budgetScopes.push(`TELEGRAM_CHANNEL:${request.aiPosting.channelId}`);
@@ -411,6 +429,14 @@ export class AiAdmissionService {
               .gt(workspace.monthlyBudget)
           )
             throw new ConflictException('AI_BUDGET_EXHAUSTED');
+          if (
+            request.aiPosting?.dailyBudget != null &&
+            scope === `TELEGRAM_CHANNEL:${request.aiPosting.channelId}` &&
+            period.period === 'DAY' &&
+            bucket.spent.add(bucket.reserved).add(reservedCost)
+              .gt(new Prisma.Decimal(request.aiPosting.dailyBudget))
+          )
+            throw new ConflictException('AI_POSTING_CHANNEL_DAILY_BUDGET_EXHAUSTED');
           await tx.aiBudgetPeriod.update({
             where: { id: bucket.id },
             data: { reserved: { increment: reservedCost } },
@@ -437,6 +463,7 @@ export class AiAdmissionService {
           aiPostingPublicationIndex: request.aiPosting?.publicationIndex,
           aiPostingAttempt: request.aiPosting?.attempt,
           aiPostingMode: request.aiPosting?.postingMode,
+          reviewTextHash,
           configurationSnapshot: config,
           pricingSnapshot: request.postingImageSearch ? { ...price, webSearchCallUsd: AI_POSTING_SEARCH_CALL_USD } : price,
           pricingVersion: price.version,

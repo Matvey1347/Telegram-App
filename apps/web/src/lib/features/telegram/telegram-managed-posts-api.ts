@@ -314,6 +314,18 @@ export function createTelegramManagedPostsApi({
           { telegramUrl },
         )
       ).data,
+    managedPostSendCheck: async (channelId: string, postId: string) =>
+      (
+        await api.get<import("@telegram-system/shared").TelegramManagedPostSendCheck>(
+          `/telegram-channels/${channelId}/managed-posts/${postId}/send-check`,
+        )
+      ).data,
+    confirmManagedPostNotPublished: async (channelId: string, postId: string) =>
+      (
+        await api.post<TelegramManagedPost>(
+          `/telegram-channels/${channelId}/managed-posts/${postId}/confirm-not-published`,
+        )
+      ).data,
     verifyManagedPostTelegramId: async (channelId: string, postId: string) =>
       (
         await api.post<TelegramManagedPost>(

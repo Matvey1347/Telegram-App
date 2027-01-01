@@ -287,6 +287,7 @@ const messages = {
   "telegram.posts.history.beforeEdit": "Before edit",
   "telegram.posts.history.beforePublish": "Before publish",
   "telegram.posts.history.beforeSchedule": "Before schedule",
+  "telegram.posts.history.beforeConfirmNotPublished": "Before confirming the post is not in the channel",
   "telegram.posts.history.beforeManualLink": "Before manual link",
   "telegram.posts.history.beforeSyncMissing":
     "Before sync: missing in Telegram",
@@ -347,6 +348,13 @@ const messages = {
   "telegram.posts.telegramLink.checkQueue": "Check Telegram queue",
   "telegram.posts.telegramLink.queueChecked":
     "Telegram checked: nothing is waiting for this post. It can be scheduled again.",
+  "telegram.posts.telegramLink.checksStoppedDescription":
+    "Telegram never confirmed this send, and automatic checks have stopped. Look in the channel: if the post is there, paste its link; if not, confirm that it is absent. The post will not be sent again by itself.",
+  "telegram.posts.telegramLink.absent": "Not in the channel",
+  "telegram.posts.telegramLink.absentConfirmed":
+    "Confirmed: the post is not in the channel. It can now be replaced or published again.",
+  "telegram.posts.telegramLink.absentError":
+    "Could not save the confirmation.",
   "telegram.posts.telegramLink.save": "Save link",
   "telegram.posts.telegramLink.remove": "Remove link",
 } as const satisfies TranslationCatalog;

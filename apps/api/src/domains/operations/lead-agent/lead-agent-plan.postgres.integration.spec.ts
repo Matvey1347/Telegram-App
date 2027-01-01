@@ -5,7 +5,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { AgentControlService } from '../agents/agent-control.service';
 import { AgentRegistry } from '../agents/agent-registry';
-import type { PlanDraft } from './lead-agent-plan';
+import type { PlanDraft } from '../agents/agent-plan.service';
 import { LeadAgentPlanController } from './lead-agent-plan.controller';
 import { LeadAgentPlanService } from './lead-agent-plan.service';
 
