@@ -20,7 +20,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact } from "../../../crm/crm-client-field";
 import { useClientLeadPrice } from "../../crm/crm-client-channel-price";
 import { useSaleLinks } from "./client-link-choice";
-import { useDefaultClientLink } from "./use-default-client-link";
+import { useOnlyClientLink } from "./use-only-client-link";
 import { clientChannelsKey } from "../../crm/crm-client-link-text";
 import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-modal-controller";
 import { saleDraftRows, savedSaleDraftRows, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
@@ -118,7 +118,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const chosenChannelIds = [...new Set([...(pricedChannelId ? [pricedChannelId] : []), ...chosenIds.map(id => channelRows?.find(channel => channel.links.some(link => link.id === id))?.id ?? "")])];
   const clientLead = useClientLeadPrice(sale.selectedAdvertiserId ?? "", suggests && sale.leads);
   const clientLinks = useSaleLinks(suggests && sale.leads ? sale.selectedAdvertiserId ?? "" : "");
-  useDefaultClientLink({ sale, links: clientLinks.data, enabled: suggests && !locked && !held });
+  useOnlyClientLink({ sale, links: clientLinks.data, enabled: suggests && !locked && !held });
   // An API without the client's price answers with an error: the client then has none.
   const clientPrice = clientLead.data ?? (clientLead.isError ? null : undefined);
   const channelPrices = useMemo(() => channelRows?.map(channel => ({ id: channel.id, leadUnitPrice: channel.leadUnitPrice ?? null, leadCurrency: channel.leadCurrency ?? null })), [channelRows]);
