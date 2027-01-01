@@ -18,7 +18,7 @@ import { placementAutoTitle, placementLinkName } from "./placement-link-name";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
 import { hasInlineButtons, postFingerprint } from "./cross-promotion-edit-changes";
-import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
+import { useCrossPromotionReplacement } from "./use-cross-promotion-replacement";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { deferredOwnExits } from "./deferred-own-plan";
 import { canSaveCrossPromotionDraft, isLegacyCrossPromotionDraft } from "./cross-promotion-plan-actions";
@@ -100,8 +100,7 @@ export function CrossPromotionPlanModal({
   const wizard = v2 && !legacyDraft && (!initial || mode === "edit" || canSaveDraft);
   const wizardForm = promotionForm(state, kind);
   const [botFlowTarget, setBotFlowTarget] = useState("post");
-  const [confirmPublishNow, setConfirmPublishNow] = useState<string | null>(null);
-  const [confirmationError, setConfirmationError] = useState("");
+  const replacement = useCrossPromotionReplacement({ isDraft: initial?.status === "DRAFT", saving });
   const resolvedTargets = useRef(
     new Map<string, EditSource>(),
   );
@@ -268,7 +267,7 @@ export function CrossPromotionPlanModal({
     },
     placementChannelIds, productsByChannelId, productsReady: productsQuery.isSuccess && !productsQuery.isPlaceholderData,
     publicationChanges, requiresRepublish, hasOutboundPost, promoReady,
-    resolvedTargets, resolvedTarget, askPublishNow: setConfirmPublishNow,
+    resolvedTargets, resolvedTarget, askPublishNow: replacement.ask,
   });
   useEffect(() => {
     if (!open) return;
@@ -289,7 +288,7 @@ export function CrossPromotionPlanModal({
         plan={initial}
         lockedDraft={Boolean(initial && initial.status === "DRAFT" && !deferred && !canSaveDraft)}
         deferred={deferred}
-        notice={confirmationError}
+        notice={replacement.notice}
         drafts={drafts}
         meaningful={state.meaningful}
         timezone={timezone}
@@ -303,20 +302,12 @@ export function CrossPromotionPlanModal({
         onClose={background ? background.close : onClose}
         onSaveDraft={saveDraft}
         onSchedule={(sources) => {
-          setConfirmationError("");
+          replacement.clearNotice();
           resolvedTargets.current = new Map(Object.entries(sources).map(([id, source]) => [id, { ...source, inviteLink: source.link }]));
           return submit();
         }}
       />
-      <CrossPromotionPublishConfirmation open={Boolean(confirmPublishNow)} isDraft={initial?.status === "DRAFT"} saving={saving}
-        onClose={() => setConfirmPublishNow(null)} onConfirm={() => {
-          const publicationId = confirmPublishNow === "all" ? undefined : (confirmPublishNow ?? undefined);
-          setConfirmPublishNow(null);
-          void submit(true,publicationId).then(result=>{
-            if (result === false) return;
-            if (result) setConfirmationError(result.message); else onClose();
-          });
-        }}/>
+      {replacement.dialog((id) => submit(true, id), onClose)}
     </>);
   }
   return (
@@ -341,7 +332,7 @@ export function CrossPromotionPlanModal({
         }
         onReplacePublicationAndPublishNow={
           initial?.status !== "DRAFT" && onReplacePublicationAndPublishNow
-            ? (publicationId) => setConfirmPublishNow(publicationId)
+            ? replacement.ask
             : undefined
         }
         onUpdatePublicationChannelSchedule={
@@ -394,19 +385,7 @@ export function CrossPromotionPlanModal({
           void botFlow.send(publisherPost);
         }}
       />
-      <CrossPromotionPublishConfirmation
-        open={Boolean(confirmPublishNow)}
-        isDraft={initial?.status === "DRAFT"}
-        saving={saving}
-        onClose={() => setConfirmPublishNow(null)}
-        onConfirm={() => {
-          setConfirmPublishNow(null);
-          void submit(
-            true,
-            confirmPublishNow === "all" ? undefined : (confirmPublishNow ?? undefined),
-          );
-        }}
-      />
+      {replacement.dialog((id) => submit(true, id))}
     </>
   );
 }
