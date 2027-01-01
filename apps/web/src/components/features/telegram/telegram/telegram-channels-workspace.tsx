@@ -62,6 +62,7 @@ import { useTelegramChannelsWorkspaceMutations } from "./use-telegram-channels-w
 import { type ChannelSort, DEFAULT_DIRECTION, type SortDirection } from "./v2/channel-figures";
 import { ChannelListV2 } from "./v2/channel-list-v2";
 import { NetworkListV2 } from "./v2/network-list-v2";
+import { IntakeTableEntryV2 } from "./v2/intake-table-v2";
 import { ChannelsHeadV2 } from "./v2/channels-head-v2";
 import v2Styles from "./v2/channels-v2.module.css";
 import { useUiText } from "@/i18n/ui-text";
@@ -321,6 +322,7 @@ function TelegramChannelsContent() {
         ))}
       </div>
       </>}
+      {tab === "channels" && v2 && can.canSeeIntake ? <IntakeTableEntryV2 /> : null}
       {tab === "channels" && v2 ? (
         <ChannelListV2
           channels={filteredChannels}

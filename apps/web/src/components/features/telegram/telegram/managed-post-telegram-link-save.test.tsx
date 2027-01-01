@@ -4,12 +4,15 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import type { TelegramManagedPost } from "@/lib/api";
+import { createAppQueryClient } from "@/providers/query-provider";
 import { ManagedPostTelegramLink } from "./managed-post-telegram-link";
 
 const mocks = vi.hoisted(() => ({
   pushToast: vi.fn(),
   setUrl: vi.fn(),
   verify: vi.fn(),
+  absent: vi.fn(),
+  check: vi.fn(),
 }));
 
 vi.mock("@/providers/toast-provider", () => ({
@@ -17,7 +20,7 @@ vi.mock("@/providers/toast-provider", () => ({
 }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
-  telegramChannelsApi: { setManagedPostTelegramUrl: mocks.setUrl, verifyManagedPostTelegramId: mocks.verify },
+  telegramChannelsApi: { setManagedPostTelegramUrl: mocks.setUrl, verifyManagedPostTelegramId: mocks.verify, confirmManagedPostNotPublished: mocks.absent, managedPostSendCheck: mocks.check },
   withQuietApiFeedback: (action: () => Promise<unknown>) => action(),
 }));
 vi.mock("./managed-post-cache", () => ({
@@ -35,10 +38,10 @@ const post = {
   lastError: null,
 } as unknown as TelegramManagedPost;
 
-function setup() {
+function setup(overrides: Partial<TelegramManagedPost> = {}) {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ManagedPostTelegramLink channelId="c1" post={post} canManage />
+      <ManagedPostTelegramLink channelId="c1" post={{ ...post, ...overrides }} canManage />
     </QueryClientProvider>,
   );
 }
@@ -106,5 +109,48 @@ describe("ManagedPostTelegramLink save UX", () => {
     expect(mocks.pushToast.mock.calls[0][0]).toMatch(message);
     if (!released)
       expect(mocks.pushToast.mock.calls[0][0]).not.toMatch(/scheduled again/);
+  });
+
+  it("lets a person confirm the post is absent once the checks stopped, whatever the last error says", async () => {
+    mocks.check.mockResolvedValue({ checksStopped: true });
+    mocks.absent.mockResolvedValue({ ...post, status: "FAILED" });
+    setup({ status: "FAILED", lastError: "Telegram send outcome is unknown" });
+    await userEvent.click(screen.getByRole("button", { name: /set or verify/i }));
+    await userEvent.click(await screen.findByRole("button", { name: "Not in the channel" }));
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    expect(mocks.check).toHaveBeenCalledWith("c1", "p1");
+    expect(mocks.absent).toHaveBeenCalledWith("c1", "p1");
+  });
+
+  it("does not offer that answer while the checks still run", async () => {
+    mocks.check.mockReset().mockResolvedValue({ checksStopped: false });
+    setup({ status: "FAILED" });
+    await userEvent.click(screen.getByRole("button", { name: /set or verify/i }));
+    await waitFor(() => expect(mocks.check).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Not in the channel" })).toBeNull();
+  });
+
+  it("takes the answer back after a confirmation and never shows another post's", async () => {
+    let absent = false;
+    mocks.check.mockReset().mockImplementation(async (_channel: string, id: string) =>
+      id === "p1" ? { checksStopped: !absent } : new Promise(() => undefined));
+    mocks.absent.mockImplementation(async () => { absent = true; return { ...post, status: "FAILED" }; });
+    const client = createAppQueryClient();
+    const view = (id: string) => (
+      <QueryClientProvider client={client}>
+        <ManagedPostTelegramLink channelId="c1" post={{ ...post, id, status: "FAILED" }} canManage />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view("p1"));
+    await userEvent.click(screen.getByRole("button", { name: /set or verify/i }));
+    await screen.findByRole("button", { name: "Not in the channel" });
+    rerender(view("p2"));
+    expect(screen.queryByRole("button", { name: "Not in the channel" })).toBeNull();
+    rerender(view("p1"));
+    await userEvent.click(await screen.findByRole("button", { name: "Not in the channel" }));
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: /set or verify/i }));
+    await screen.findByRole("textbox");
+    expect(screen.queryByRole("button", { name: "Not in the channel" })).toBeNull();
   });
 });

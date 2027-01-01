@@ -63,10 +63,11 @@ export async function removeLinkedPosts(
         userId,
         placement.telegramChannelId,
         placement.managedPostId,
-        { onlyUnpublished: true },
+        { onlyUnpublished: true, onlySettled: true },
       );
     } catch (error) {
-      // 409: it went live after the read; a retry removes it remotely.
+      // 409: it went live after the read, or Telegram has not confirmed its
+      // send; a retry sees the final state.
       if (has(error, 409)) return false;
       if (!has(error, 404)) throw error;
     }

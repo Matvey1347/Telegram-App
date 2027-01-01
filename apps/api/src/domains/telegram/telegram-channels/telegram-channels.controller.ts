@@ -195,6 +195,26 @@ export class TelegramChannelsController {
     );
   }
 
+  @Get(':id/managed-posts/:postId/send-check')
+  async managedPostSendCheck(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('postId') postId: string,
+  ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
+    return this.service.managedPostSendCheck(user.sub, id, postId);
+  }
+
+  @Post(':id/managed-posts/:postId/confirm-not-published')
+  async confirmManagedPostNotPublished(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('postId') postId: string,
+  ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
+    return this.service.confirmManagedPostNotPublished(user.sub, id, postId);
+  }
+
   @Patch(':id/managed-posts/:postId/telegram-url')
   async setManagedPostTelegramUrl(
     @CurrentUser() user: JwtUser,
