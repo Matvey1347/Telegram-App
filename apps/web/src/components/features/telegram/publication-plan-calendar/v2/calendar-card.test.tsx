@@ -131,7 +131,8 @@ it("replaces the channels with their network only when the set is exactly that n
 });
 
 it("shows the network and its partial coverage for a leads deal",()=>{
-  const networks = [{id:"n",name:"News network",iconPresentation:{type:"image" as const,id:"i",url:"/network.jpg"},channels:[{id:"a"},{id:"b"},{id:"c"}]}];
+  const networks = [{id:"n",name:"News network",iconPresentation:{type:"image" as const,id:"i",url:"/network.jpg"},channels:[{id:"a"},{id:"b"},{id:"c"}]},
+    {id:"system-all",name:"All",iconPresentation:null,channels:[{id:"a"},{id:"b"},{id:"c"},{id:"d"}]}];
   show([ad("a",{leadsDeal:true}),ad("b",{leadsDeal:true})],{networks});
   expect(card(/Shop/)).toHaveTextContent(/Залив.*News network.*2 из 3/);
   expect(card(/Shop/)).not.toHaveTextContent(/2 кан\./);
@@ -154,7 +155,7 @@ it("keeps channels outside the inferred network and never guesses an advertised 
 
 it("shows the advertised channel with its picture on a leads deal",()=>{
   show([ad("a",{leadsDeal:true, advertisedChannels:[{title:"Advertised",photoUrl:"/advertised.jpg"}]})]);
-  expect(card(/Shop/)).toHaveTextContent("Advertised");
+  expect(card(/Shop/)).toHaveTextContent(/Рекламируем:.*Advertised/);
   expect(pictures(card(/Shop/))).toContain("/advertised.jpg");
 });
 

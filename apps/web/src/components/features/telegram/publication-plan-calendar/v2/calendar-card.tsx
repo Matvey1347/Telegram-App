@@ -6,6 +6,7 @@ import { inferPlacementNetworks } from "@telegram-system/shared/telegram-placeme
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { channelName } from "@/lib/channel-name";
+import { ALL_CHANNELS } from "@/lib/features/telegram/exact-network";
 import { dealGroupAmount } from "../publication-calendar-deal-groups";
 import { formatViewsInThousands } from "../publication-calendar-metrics";
 import { Avatar } from "./calendar-avatar";
@@ -34,7 +35,7 @@ export function matchingNetwork(channels: Channel[], networks: TelegramChannelNe
 
 function Places({ channels, networks, vp, leads = false, ru }: { channels: Channel[]; networks: TelegramChannelNetworkOption[]; vp: boolean; leads?: boolean; ru: boolean }) {
   if (leads) {
-    const inferred = inferPlacementNetworks(new Set(channels.map(c => c.id)), networks, n => n.channels.map(c => c.id));
+    const inferred = inferPlacementNetworks(new Set(channels.map(c => c.id)), networks.filter(n => n.id !== ALL_CHANNELS), n => n.channels.map(c => c.id));
     const selected = [...new Map([...inferred.values()].map(n => [n.id, n])).values()];
     return <span className={s.leadPlaces}>{selected.map(n => {
       const count = channels.filter(c => inferred.get(c.id)?.id === n.id).length;
@@ -80,6 +81,7 @@ export function CardContent({ group, channels, networks, ru, now, results = true
         {(first.payment === "UNPAID" || first.payment === "LEADS" || first.payment === "PARTIALLY_PAID") &&
           <span className="sr-only">{copy.due}</span>}
       </>}
+      {leads && advertised.length > 0 && <span>{ru ? "Рекламируем: " : "Advertises: "}</span>}
       {leads && advertised.map((channel, i) => <span className={s.place} key={channel.channelId ?? i} title={channel.title}>
         <Avatar channel={{ id: channel.channelId ?? channel.title, title: channel.title, photoUrl: channel.photoUrl }}/>
         <span className={s.networkName}>{channelName(channel.title)}</span></span>)}

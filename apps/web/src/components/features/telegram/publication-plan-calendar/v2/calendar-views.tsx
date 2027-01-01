@@ -81,6 +81,7 @@ export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWind
   const [more,setMore] = useState(false);
   const { ru, channels } = p;
   const { groups, slots } = entries(p,d);
+  const grouped = new Map(groups.flatMap(group => group.map(event => [event.id, group] as const)));
   return <>
     {channels.slice(0,more ? undefined : 12).map(c => {
       const mine = groups.flat().filter(e => e.channelId === c.id);
@@ -93,9 +94,9 @@ export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWind
             <button key={item.slotId} data-warning={item.top} disabled={!p.add || !isOpenSlot(item,p.now)}
               onClick={() => { if (isOpenSlot(item,Date.now())) p.add?.(d,item); }}>
               {item.time}{item.state==="OCCUPIED" ? " · "+calendarCopy(ru).occupied : item.top && (ru ? " топ" : " top")}</button> :
-            <button key={item.id} data-kind={tone(item)} data-past={Date.parse(item.scheduledAt)<=p.now} onClick={() => p.open([item])}>
-              {item.kind === "AD" && (item.leadsDeal || item.payment === "LEADS") ? <CardContent group={groups.find(group => group.includes(item)) ?? [item]}
-                channels={p.channels.filter(channel => (groups.find(group => group.includes(item)) ?? [item]).some(event => event.channelId === channel.id))}
+            <button key={item.id} data-kind={tone(item)} data-past={Date.parse(item.scheduledAt)<=p.now} onClick={() => p.open(item.leadsDeal || item.payment === "LEADS" ? grouped.get(item.id) ?? [item] : [item])}>
+              {item.kind === "AD" && (item.leadsDeal || item.payment === "LEADS") ? <CardContent group={grouped.get(item.id) ?? [item]}
+                channels={p.channels.filter(channel => (grouped.get(item.id) ?? [item]).some(event => event.channelId === channel.id))}
                 networks={p.networks ?? []} ru={ru} now={p.now}/> : <><b>{item.time}</b> {item.title}</>}</button>)}
           {!p.partial && !items.length && (ru ? "мест для рекламы нет" : "No ad slots")}
         </div>
