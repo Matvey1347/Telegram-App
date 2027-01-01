@@ -10,10 +10,10 @@ import type { NewSale } from "./shared";
 export function useOnlyClientLink({ sale, links, enabled }: { sale: NewSale; links?: TelegramAdvertiserLink[]; enabled: boolean }) {
   const { leads, selectedAdvertiserId, clientLink, setClientLink, placements } = sale;
   const only = links?.length === 1 ? links[0] : undefined;
-  const chosen = clientLink && (clientLink.manualFor !== undefined || clientLink.advertiserId === selectedAdvertiserId);
+  const chosen = clientLink?.advertiserId === selectedAdvertiserId;
   const wanted = enabled && leads && selectedAdvertiserId && !chosen && !placements.some(item => item.telegramPostId || hasPost(item.managedPostDraft)) ? only : undefined;
   useEffect(() => {
     if (wanted && selectedAdvertiserId) setClientLink({ advertiserId: selectedAdvertiserId, linkId: wanted.id, label: wanted.channelName,
-      urls: { [wanted.id]: wanted.url }, own: {}, fromPost: true });
+      urls: { [wanted.id]: wanted.url }, own: {}, fromPost: true, auto: true });
   }, [wanted, selectedAdvertiserId, setClientLink]);
 }

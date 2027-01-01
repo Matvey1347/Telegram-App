@@ -3,6 +3,7 @@ import { render, renderHook, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { TelegramAdvertiserLink } from "@telegram-system/shared";
 import { I18nProvider } from "@/providers/i18n-provider";
+import { hasMeaningfulAdSaleDraft, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
 import { ClientLinkChoice } from "./client-link-choice";
 import type { NewSale } from "./shared";
 import { useOnlyClientLink } from "./use-only-client-link";
@@ -37,16 +38,22 @@ const filled = (sale: object, links: TelegramAdvertiserLink[]) => {
 };
 
 it("chooses the client's only link, also after another client", () => {
-  const expected = { advertiserId: "buyer", linkId: "a", urls: { a: "https://t.me/+a" }, fromPost: true };
+  const expected = { advertiserId: "buyer", linkId: "a", urls: { a: "https://t.me/+a" }, fromPost: true, auto: true };
   expect(filled({}, [link("a", "General")])).toMatchObject(expected);
   expect(filled({ clientLink: { advertiserId: "previous", linkId: "x", label: "", own: {} } }, [link("a", "General")])).toMatchObject(expected);
+  expect(filled({ clientLink: { advertiserId: "", manualFor: "@new", linkId: "", label: "", own: {} } }, [link("a", "General")])).toMatchObject(expected);
 });
 
 it("does not replace a choice, touch a written post or guess among several links", () => {
   const only = [link("a", "General")];
   expect(filled({ clientLink: { advertiserId: "buyer", linkId: "hand", label: "", own: {} } }, only)).toBeUndefined();
-  expect(filled({ clientLink: { advertiserId: "", manualFor: "@buyer", linkId: "", label: "", own: {} } }, only)).toBeUndefined();
   expect(filled({ placements: [{ managedPostDraft: { text: "Ready", imageUrls: [] } }] }, only)).toBeUndefined();
   expect(filled({ leads: false }, only)).toBeUndefined();
   expect(filled({}, [...only, link("b", "Informer")])).toBeUndefined();
+});
+
+it("is no answer of the seller, so looking at a draft does not change it", () => {
+  const draft = { clientLink: null, placements: [] } as unknown as AdSaleModalDraft, clientLink = filled({}, [link("a", "General")]);
+  expect(hasMeaningfulAdSaleDraft({ ...draft, clientLink }, draft)).toBe(false);
+  expect(hasMeaningfulAdSaleDraft({ ...draft, clientLink: { ...clientLink, auto: undefined } }, draft)).toBe(true);
 });

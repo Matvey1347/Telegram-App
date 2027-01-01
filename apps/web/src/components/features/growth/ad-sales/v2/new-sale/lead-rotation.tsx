@@ -44,7 +44,7 @@ export function LeadRotationList({ clients: unsorted, selectedId, selectedChanne
         </button>
         {missing && <p className="pb-2 pl-11 text-[13px] text-neutral-500">{t("newSale.rotation.unconfigured")} · {missing}</p>}
         {channels.map(channel => <button key={channel.id} type="button" onClick={() => choose(client, channel)} aria-pressed={selectedId === client.id && selectedChannelId === channel.id}
-          className="flex min-h-14 w-full min-w-0 items-center gap-2 border-t border-neutral-800 py-2 text-left focus-visible:bg-neutral-800/60 focus-visible:outline-none aria-pressed:text-blue-300">
+          className="flex min-h-14 w-full min-w-0 items-center gap-2 border-t border-neutral-800 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--focus) aria-pressed:text-blue-300">
           <StepAvatar channel name={channel.title} url={channel.photoUrl} />
           <span className="min-w-0 flex-1"><span className="block break-words text-[15px] font-medium">{channel.title}</span>
             <span className={`block text-[13px] ${!channel.plannedAt && !channel.lastUsedAt ? "font-semibold text-emerald-700" : "text-neutral-500"}`}>{status(channel)}</span></span>
