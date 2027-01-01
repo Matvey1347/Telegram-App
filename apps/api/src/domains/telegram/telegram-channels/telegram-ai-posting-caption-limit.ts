@@ -24,3 +24,8 @@ export function aiPostingCaptionLimit(capabilities: TelegramPublishingCapabiliti
   if (viaBot || capabilities.isFallback || capabilities.source?.sourceType !== 'MTPROTO' || !capabilities.source.isPremium || !fresh) return 1024;
   return Math.min(4096, capabilities.captionLengthMax);
 }
+
+/** Telegram counts the visible characters of a caption, not its links and formatting marks. */
+export function exceedsAiPostingTextLimit(markup: string, limit: number): boolean {
+  return telegramAiPostingVisibleText(markup).length > limit;
+}

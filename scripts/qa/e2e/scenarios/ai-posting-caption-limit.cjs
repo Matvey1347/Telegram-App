@@ -58,7 +58,9 @@ module.exports = {
     const premiumAccount = await addSender(premium, true);
 
     await refused(regular, 'regular account');
-    await accepted(regular, 'edit', 'A'.repeat(1000), 'regular account, fitting text');
+    // 990 + 8 visible characters, over 1024 with the link address.
+    await accepted(regular, 'edit', 'A'.repeat(990) + ' [Channel](https://t.me/' + 'a'.repeat(100) + ')', 'regular account, fitting visible text');
+    await accepted(regular, 'approve', undefined, 'regular account approval');
 
     await accepted(premium, 'edit', LONG, 'Premium account');
     await accepted(premium, 'approve', undefined, 'Premium account approval');

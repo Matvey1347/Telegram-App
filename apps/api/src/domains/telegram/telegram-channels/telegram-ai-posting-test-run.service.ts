@@ -1,4 +1,4 @@
-import { aiPostingCaptionLimit } from './telegram-ai-posting-caption-limit';
+import { aiPostingCaptionLimit, exceedsAiPostingTextLimit } from './telegram-ai-posting-caption-limit';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { readStoredPostcardLettering, telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
 import { validateBotWatermark } from './telegram-ai-posting-bot-watermark';
@@ -267,7 +267,7 @@ export class TelegramAiPostingTestRunService {
         );
         if (!saved) throw new ConflictException('AI_POSTING_SETTINGS_CHANGED');
       }
-      if (item.text.length > imageTextLimit)
+      if (exceedsAiPostingTextLimit(item.text, imageTextLimit))
         throw new ConflictException('AI_POSTING_TELEGRAM_LENGTH_WITH_IMAGE');
       const preference = resolveTelegramAiPostingMediaPreference(config, item);
       let resolved: Awaited<ReturnType<TelegramAiPostingImageService['resolve']>>;
@@ -441,7 +441,7 @@ export class TelegramAiPostingTestRunService {
     if (action === 'reject' && !value?.trim())
       throw new ConflictException('AI_POSTING_REJECTION_REASON_REQUIRED');
     if (action === 'edit') {
-      if (!value?.trim() || value.length > textLimit)
+      if (!value?.trim() || exceedsAiPostingTextLimit(value, textLimit))
         throw new ConflictException('AI_POSTING_EDIT_TEXT_INVALID');
       item.text = value;
       item.status = 'EDITED';
@@ -450,7 +450,7 @@ export class TelegramAiPostingTestRunService {
     } else if (action === 'approve') {
       if (item.status === 'REJECTED')
         throw new ConflictException('AI_POSTING_REJECTED_CONTENT_MUST_CHANGE');
-      if (!item.text.trim() || item.text.length > textLimit)
+      if (!item.text.trim() || exceedsAiPostingTextLimit(item.text, textLimit))
         throw new ConflictException('AI_POSTING_EDIT_TEXT_INVALID');
       item.status = 'APPROVED';
       item.rejectionReason = null;
@@ -462,7 +462,7 @@ export class TelegramAiPostingTestRunService {
         throw new ConflictException('AI_POSTING_APPROVAL_REQUIRED');
       if (value !== undefined && value !== item.text)
         throw new ConflictException('AI_POSTING_APPROVED_CONTENT_CHANGED');
-      if (!item.text.trim() || item.text.length > textLimit)
+      if (!item.text.trim() || exceedsAiPostingTextLimit(item.text, textLimit))
         throw new ConflictException('AI_POSTING_EDIT_TEXT_INVALID');
       const prepared = await this.posts.prepareManagedPostCreate(
         userId,
