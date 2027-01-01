@@ -86,10 +86,11 @@ export function paymentOf(a: NonNullable<TelegramAdAvailabilitySlot["existingPla
 
 export type Price = Pick<Event, "placementAmount" | "dealAmount">;
 
-/** The price of an ad that is missing from the plan calendar, e.g. its channel has no schedule. */
+/** The price of an ad that is missing from the plan calendar, e.g. its channel has no schedule.
+ * Like the plan calendar, it gives none for a free deal. */
 export function priceOf(a: NonNullable<TelegramAdAvailabilitySlot["existingPlacement"]>): Price | undefined {
   const placementAmount = a.displayAgreedPrice ?? (a.agreedPrice && a.currency ? { amount: a.agreedPrice, currency: a.currency } : undefined);
-  if (!placementAmount) return undefined;
+  if (a.financeSkipped || !placementAmount || !(Number(placementAmount.amount) > 0)) return undefined;
   return a.saleAgreedAmount && a.settlementCurrency === placementAmount.currency
     ? { placementAmount, dealAmount: { amount: a.saleAgreedAmount, currency: a.settlementCurrency } } : { placementAmount };
 }

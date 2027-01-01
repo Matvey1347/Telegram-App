@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
 import { CalendarViews, type ViewProps } from "./calendar-views";
 import { weekSpans } from "./calendar-spans";
-import { calendarDays, combineCalendar, type Event, type Slot } from "./calendar-data";
+import { calendarDays, combineCalendar, priceOf, type Event, type Slot } from "./calendar-data";
 
 const day = "2030-01-02", next = "2030-01-03";
 const channels = ["a","b","c"].map(id=>({id,title:"Channel "+id,photoUrl:"/"+id+".jpg"}));
@@ -137,4 +137,18 @@ it("keeps an empty slot to one short line, past or free",()=>{
   show([],{now:Date.parse(next)},[slot("AVAILABLE"),slot("OCCUPIED",{channelId:"b"})]);
   expect(card(/14:10.*Занято 1/)).toBeDisabled();
   expect(card(/14:10/)).toHaveTextContent(/^14:10 Не занято$/);
+});
+
+it("leaves a free ad without a schedule out of the month total and calls it free",()=>{
+  const sale = {id:"c",saleId:"gift",status:"RESERVED" as const,agreedPrice:"70",currency:"USD",saleAgreedAmount:"70",settlementCurrency:"USD",financeSkipped:true};
+  const price = priceOf(sale);
+  const gift = {id:"c",channelId:"c",adSaleId:"gift",title:"Gift",scheduledAt:day+"T12:00:00Z",publishedAt:null} as never;
+  const data = combineCalendar([ad("a",{dealAmount:uah("1000"),placementAmount:uah("1000")})],
+    [{placements:[gift],carriedTops:[],adSlotsByChannel:{},publications:[]}],"UTC",new Map([["c","FREE" as const]]),"overview",new Set(),false,
+    Date.parse(day),new Map(price ? [["c",price] as const] : []));
+  show([],{period:"month",days:calendarDays("month",day),data});
+  expect(card(/Gift/)).toHaveTextContent("бесплатно");
+  const total = screen.getByText(/Реклама этого месяца/);
+  expect(total).toHaveTextContent(/1.000/);
+  expect(total).not.toHaveTextContent(/USD|\$|70/);
 });

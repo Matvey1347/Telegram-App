@@ -141,6 +141,9 @@ it("prices an ad the plan calendar did not return from its availability, keeping
   // A converted price cannot be compared with a deal kept in its own currency.
   expect(priceOf({...sale,displayAgreedPrice:{amount:"160",currency:"PLN"}})).toEqual({ placementAmount:{amount:"160",currency:"PLN"} });
   expect(priceOf({...sale,agreedPrice:undefined})).toBeUndefined();
+  // A free deal stays free, and a zero must not join the month total as a currency of its own.
+  expect(priceOf({...sale,financeSkipped:true})).toBeUndefined();
+  expect(priceOf({...sale,agreedPrice:"0"})).toBeUndefined();
   const known = { id:"known", channelId:"b", title:"Shop", kind:"AD" as const, adSaleId:"s", scheduledAt:at, slotId:null, placementAmount:{amount:"60",currency:"USD"} };
   const prices = new Map([["missing",priceOf(sale)!],["known",priceOf(sale)!]]);
   const events = combineCalendar([known],[{placements:[placement("missing")],carriedTops:[],adSlotsByChannel:{},publications:[]}],"UTC",
