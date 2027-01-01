@@ -83,7 +83,7 @@ export class TelegramCrmAudiencePurchaseEventService
           >`
             SELECT "id", "workspaceId", "advertiserId", "tagId"
             FROM "TelegramCrmAudiencePurchaseEvent"
-            WHERE "availableAt" <= CURRENT_TIMESTAMP
+            WHERE "availableAt" <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
             ORDER BY "availableAt", "createdAt", "id" FOR UPDATE SKIP LOCKED LIMIT 1
           `;
           if (!event) return false;

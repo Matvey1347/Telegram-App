@@ -23,6 +23,109 @@ if (database) {
 (database ? describe : describe.skip)(
   'purchase tag retry on PostgreSQL',
   () => {
+    it.each(['Asia/Tokyo', 'America/New_York'])(
+      'processes future and due retries correctly in %s',
+      async (timezone) => {
+        const db = testPrismaClient({
+          adapter: new PrismaPg({ connectionString: database! }),
+        });
+        const shifted = testPrismaClient({
+          adapter: new PrismaPg({
+            connectionString: database!,
+            options: `-c timezone=${timezone}`,
+          }),
+        });
+        const workspaceId = `zz-timezone-${randomUUID()}`;
+        const worker = new TelegramCrmAudiencePurchaseEventService(
+          shifted as never,
+        );
+        try {
+          await db.workspace.create({
+            data: { id: workspaceId, name: 'ZZ timezone test' },
+          });
+          const contact = await db.telegramAdvertiser.create({
+            data: { workspaceId, displayName: 'ZZ client' },
+          });
+          const tag = await db.telegramAdvertiserTag.create({
+            data: { workspaceId, name: 'внут', audienceKey: 'внут' },
+          });
+          const event = await db.telegramCrmAudiencePurchaseEvent.create({
+            data: {
+              workspaceId,
+              advertiserId: contact.id,
+              tagId: tag.id,
+              availableAt: new Date(Date.now() + 60_000),
+            },
+          });
+          await worker.drain();
+          expect(
+            await db.telegramCrmAudiencePurchaseEvent.count({
+              where: { id: event.id },
+            }),
+          ).toBe(1);
+          expect(
+            await db.telegramAdvertiserTagAssignment.count({
+              where: { workspaceId },
+            }),
+          ).toBe(0);
+          await db.telegramCrmAudiencePurchaseEvent.update({
+            where: { id: event.id },
+            data: { availableAt: new Date(Date.now() - 60_000) },
+          });
+          await worker.drain();
+          expect(
+            await db.telegramAdvertiserTagAssignment.count({
+              where: { workspaceId, tagId: tag.id },
+            }),
+          ).toBe(1);
+          expect(
+            await db.telegramCrmAudiencePurchaseEvent.count({
+              where: { id: event.id },
+            }),
+          ).toBe(0);
+          const secondContact = await db.telegramAdvertiser.create({
+            data: { workspaceId, displayName: 'ZZ second client' },
+          });
+          await db.telegramAdCrmWorkspaceSettings.create({
+            data: { workspaceId, purchaseTagId: tag.id },
+          });
+          await shifted.$transaction((tx) =>
+            recalculateAdvertiserStats(
+              { prisma: shifted } as never,
+              workspaceId,
+              secondContact.id,
+              tx,
+            ),
+          );
+          const recorded =
+            await db.telegramCrmAudiencePurchaseEvent.findFirstOrThrow({
+              where: { workspaceId, advertiserId: secondContact.id },
+            });
+          expect(
+            Math.abs(recorded.availableAt.getTime() - Date.now()),
+          ).toBeLessThan(30_000);
+          await worker.drain();
+          expect(
+            await db.telegramAdvertiserTagAssignment.count({
+              where: {
+                workspaceId,
+                advertiserId: secondContact.id,
+                tagId: tag.id,
+              },
+            }),
+          ).toBe(1);
+        } finally {
+          worker.onModuleDestroy();
+          await db.telegramCrmAudiencePurchaseEvent.deleteMany({
+            where: { workspaceId },
+          });
+          await db.workspace.deleteMany({ where: { id: workspaceId } });
+          await Promise.all([db.$disconnect(), shifted.$disconnect()]);
+        }
+      },
+      30_000,
+    );
+
     it('recovers a committed purchase event when a new worker starts', async () => {
       const db = testPrismaClient({
         adapter: new PrismaPg({ connectionString: database! }),
@@ -55,19 +158,25 @@ if (database) {
             where: { workspaceId },
           }),
         ).toBe(1);
-        worker = new TelegramCrmAudiencePurchaseEventService(db as never);
+        const newWorker = new TelegramCrmAudiencePurchaseEventService(
+          db as never,
+        );
+        worker = newWorker;
         const completed = new Promise<void>((resolve, reject) => {
-          const drain = worker!.drain.bind(worker);
-          jest.spyOn(worker!, 'drain').mockImplementation(async () => {
+          jest.spyOn(newWorker, 'drain').mockImplementation(async () => {
             try {
-              await drain();
+              await TelegramCrmAudiencePurchaseEventService.prototype.drain.call(
+                newWorker,
+              );
               resolve();
             } catch (error) {
-              reject(error);
+              reject(
+                error instanceof Error ? error : new Error('drain failed'),
+              );
             }
           });
         });
-        worker.onApplicationBootstrap();
+        newWorker.onApplicationBootstrap();
         await completed;
         expect(
           await db.telegramAdvertiserTagAssignment.count({

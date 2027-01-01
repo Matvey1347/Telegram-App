@@ -318,7 +318,12 @@ export async function syncPurchasedCrmTags(
   if (deferAudience) wakeAudienceRepairAfterCommit();
   if (audienceSide(configuredTag) && deferAudience) {
     await db.telegramCrmAudiencePurchaseEvent.create({
-      data: { workspaceId, advertiserId, tagId: configuredTag!.id },
+      data: {
+        workspaceId,
+        advertiserId,
+        tagId: configuredTag!.id,
+        availableAt: new Date(),
+      },
     });
     configuredTag = null;
   } else if (audienceSide(configuredTag)) {
