@@ -45,7 +45,7 @@ const open = async () => {
   fireEvent.click(screen.getByRole("button", { name: "Saved creative" }));
 };
 const choose = async (name: string) => { await open(); fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) })); };
-const options = () => screen.getAllByRole("option").map(item => item.querySelector(":scope > span:not(.ml-auto):not([aria-hidden])")?.textContent).filter(Boolean);
+const options = () => screen.getAllByRole("option").map(item => item.querySelector(":scope > span:not(.justify-end):not([aria-hidden])")?.textContent).filter(Boolean);
 
 it("asks the server for this client's creatives, shows theirs first and filters the rest by type", async () => {
   renderWithI18n(<Picker />);

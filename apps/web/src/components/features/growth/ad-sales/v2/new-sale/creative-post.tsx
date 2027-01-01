@@ -38,7 +38,7 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
   const usable = (promos.data ?? []).filter(item => postFromPromo(item).text.trim() || postFromPromo(item).mediaItems?.length);
   const types = [...new Set(usable.filter(item => !item.advertiserId).flatMap(item => item.leadTypes ?? []))];
   const catalog = useQuery({ queryKey: ["promos", "lead-type-catalog"], queryFn: promosApi.leadTypeCatalog, enabled: usable.some(item => item.leadTypes?.length) });
-  const badge = ([name]: string[] = []) => name && <span className="ml-auto flex max-w-[45%] shrink-0"><PromoTypeBadge name={name} type={findPromoType(catalog.data, name)} /></span>;
+  const badge = ([name]: string[] = []) => name && <span className="flex min-w-[30%] flex-1 justify-end"><PromoTypeBadge name={name} type={findPromoType(catalog.data, name)} /></span>;
   const shown = [...usable.filter(item => item.advertiserId),
     ...usable.filter(item => !item.advertiserId && (!type || item.leadTypes?.includes(type)))];
   const chosen = usable.find(item => item.id === draft?.promoId);
