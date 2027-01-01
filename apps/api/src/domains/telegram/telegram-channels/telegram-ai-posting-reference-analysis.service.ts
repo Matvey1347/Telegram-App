@@ -40,7 +40,7 @@ export class TelegramAiPostingReferenceAnalysisService {
       this.images.prepareReferenceSheet(references),
       this.prisma.telegramAiPostingSettings.findFirst({
         where: channelScope,
-        select: { aiMonthlyBudget: true },
+        select: { aiDailyBudget: true, aiMonthlyBudget: true },
       }),
     ]);
     if (!image || grid?.count !== references.length)
@@ -55,6 +55,7 @@ export class TelegramAiPostingReferenceAnalysisService {
       aiPosting: {
         channelId,
         postingMode: 'TEST',
+        dailyBudget: settings?.aiDailyBudget?.toString() ?? null,
         monthlyBudget: settings?.aiMonthlyBudget?.toString(),
       },
       instructions: [

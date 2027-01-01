@@ -69,7 +69,7 @@ export class TelegramAiPostingRuleFeedbackService {
         testRunId: run.id,
         attempt,
         postingMode: 'TEST',
-        dailyBudget: null,
+        dailyBudget: postingSettings?.aiDailyBudget?.toString() ?? null,
         monthlyBudget: postingSettings?.aiMonthlyBudget?.toString() ?? null,
       },
     });

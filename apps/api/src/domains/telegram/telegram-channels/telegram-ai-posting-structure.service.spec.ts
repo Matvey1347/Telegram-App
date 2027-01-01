@@ -134,6 +134,17 @@ describe('TelegramAiPostingStructureService', () => {
     });
   });
 
+  it('passes the channel daily limit to admission before generating', async () => {
+    const { service, prisma, gateway } = make();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ aiDailyBudget: '0', aiMonthlyBudget: null });
+    gateway.execute.mockImplementation(async (request) => {
+      if (request.aiPosting.dailyBudget === '0') throw new Error('AI_BUDGET_EXHAUSTED');
+      return { operation: { status: 'SUCCEEDED' }, result: { reply: '{"groups":[],"hypotheses":[]}' } };
+    });
+    await expect(service.generate('user-1', 'channel-1', '', '')).rejects.toThrow('AI_BUDGET_EXHAUSTED');
+    expect(prisma.telegramAiPostingSettings.findFirst).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ aiDailyBudget: true }) }));
+  });
+
   it('does not call AI for a channel outside the workspace', async () => {
     const { service, prisma, gateway } = make();
     prisma.telegramChannel.findFirst.mockResolvedValue(null);

@@ -29,6 +29,17 @@ describe('TelegramAiPostingRuleFeedbackService', () => {
   );
   beforeEach(() => jest.clearAllMocks());
 
+  it('passes the channel daily limit to admission before suggesting a rule', async () => {
+    prisma.telegramAiPostingTestRun.findFirst.mockResolvedValue({ ...run, operations: [] });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ aiDailyBudget: '0', aiMonthlyBudget: null });
+    gateway.execute.mockImplementation(async (request) => {
+      if (request.aiPosting.dailyBudget === '0') throw new Error('AI_BUDGET_EXHAUSTED');
+      return { operation: { status: 'FAILED' }, result: null };
+    });
+    await expect(service.suggestRuleChange('user-1', 'channel-1', 'run-1', 3, 'feedback')).rejects.toThrow('AI_BUDGET_EXHAUSTED');
+    expect(prisma.telegramAiPostingTestRun.updateMany).not.toHaveBeenCalled();
+  });
+
   it('stores a pending rule proposal without applying channel settings', async () => {
     prisma.telegramAiPostingTestRun.findFirst.mockResolvedValue(run);
     prisma.telegramAiPostingTestRun.updateMany.mockResolvedValue({ count: 1 });
