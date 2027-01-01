@@ -213,10 +213,35 @@ export class TelegramCrmPurchaseContextService {
             ? Promise.resolve(null)
             : purchaseSummary(tx, scope, display),
         ]);
+        const channelIds = [...new Set(page.flatMap((row) => row.placements
+          .filter((placement) => !placement.network && placement.status !== 'CANCELLED')
+          .map((placement) => placement.telegramChannel.id)))];
+        const networks = query.view === 'compact' && channelIds.length
+          ? await tx.telegramChannelNetwork.findMany({
+              where: { workspaceId, channels: { some: { workspaceId, telegramChannelId: { in: channelIds }, telegramChannel: { workspaceId } } } },
+              select: { id: true, name: true, workspaceId: true, icon: { select: { id: true, type: true, emoji: true, name: true, imageUrl: true, workspaceId: true } }, channels: { where: { workspaceId, telegramChannel: { workspaceId } }, select: { telegramChannelId: true } } },
+            })
+          : [];
         const last = page.at(-1);
         return {
           summary,
           items: page.map((row) => {
+            const activeIds = new Set(row.placements
+              .filter((placement) => !placement.network && placement.status !== 'CANCELLED')
+              .map((placement) => placement.telegramChannel.id));
+            const candidates = networks.map((network) => ({
+              network,
+              matched: network.channels.filter((member) => activeIds.has(member.telegramChannelId)),
+            })).filter(({ network, matched }) => matched.length >= 2 || (matched.length === 1 && network.channels.length === 1));
+            const inferred = new Map<string, (typeof candidates)[number]['network']>();
+            for (const candidate of candidates) {
+              const ambiguous = candidate.matched.some((member) => networks.some((other) =>
+                other.id !== candidate.network.id && other.channels.some((item) => item.telegramChannelId === member.telegramChannelId),
+              ));
+              if (!ambiguous && row.placements.length <= 100) {
+                for (const member of candidate.matched) inferred.set(member.telegramChannelId, candidate.network);
+              }
+            }
             const total = (kind: 'received' | 'agreed') =>
               amounts
                 .filter(
@@ -278,7 +303,18 @@ export class TelegramCrmPurchaseContextService {
                             ? iconToResolvedEmoji(placement.network.icon)
                             : null,
                       }
-                    : null,
+                    : inferred.has(placement.telegramChannel.id) && placement.status !== 'CANCELLED'
+                      ? (() => {
+                          const network = inferred.get(placement.telegramChannel.id)!;
+                          return {
+                            id: network.id,
+                            name: network.name,
+                            channelCount: network.channels.length,
+                            iconPresentation: !network.icon?.workspaceId || network.icon.workspaceId === workspaceId
+                              ? iconToResolvedEmoji(network.icon) : null,
+                          };
+                        })()
+                      : null,
                 status: placement.status,
                 agreedPrice: placement.agreedPrice.toFixed(),
                 currency: placement.currency,

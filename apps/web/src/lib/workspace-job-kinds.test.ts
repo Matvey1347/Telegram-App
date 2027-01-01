@@ -101,7 +101,7 @@ describe("workspaceJobKinds", () => {
   });
 
   it("refreshes after an edit of a deal its posts, its money and the balances of its accounts", async () => {
-    const changed = [telegramAdSalesKeys.detail("sale-1", "UAH"), telegramPostKeys.managedList("c1", {}), dashboardKeys.summary(), accountKeys.transactions(), accountKeys.accounts(), memberFinanceKeys.all()];
+    const changed = [telegramAdSalesKeys.detail("sale-1", "UAH"), telegramPostKeys.managedList("c1", {}), dashboardKeys.summary(), accountKeys.transactions(), accountKeys.accounts(), memberFinanceKeys.all(), telegramCrmKeys.contactDetail("old-client"), telegramCrmKeys.contactDetail("new-client")];
     const client = new QueryClient();
     for (const key of changed) client.setQueryData(key, []);
     const job = { subject: { type: "TELEGRAM_AD_SALE", id: "sale-1", title: "" } } as WorkspaceJob;

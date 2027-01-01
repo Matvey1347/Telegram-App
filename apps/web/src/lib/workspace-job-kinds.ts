@@ -91,6 +91,8 @@ const adSaleEdit: WorkspaceJobKindPresentation = {
   title: "workspaceJobs.kind.ad_sale.edit",
   refresh: (job) => [
     ...adSaleCancellation.refresh(job),
+    // The job does not include both the old and new advertiser IDs.
+    telegramCrmKeys.contactDetails(),
     accountKeys.accounts(),
     memberFinanceKeys.all(),
   ],

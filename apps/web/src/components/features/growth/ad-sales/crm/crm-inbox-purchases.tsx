@@ -43,9 +43,10 @@ function PurchaseList({ contactId, conversationId, workspaceId }: Omit<Props, "d
   const returnTo = `/ad-sales/inbox?${new URLSearchParams({ conversationId, workspaceId, details: "1" })}`;
   return <div className="space-y-3">
     {items.map((sale) => {
-      const channels = [...new Set(sale.placements.filter((placement) => !placement.network).map((placement) => placement.channel.title))];
-      const networks = [...new Map(sale.placements.flatMap((placement) => placement.network ? [[placement.network.id, placement.network] as const] : [])).values()];
-      const payment = sale.status === "CANCELLED" ? null : sale.paymentStatus === "UNPAID" ? tx("Not paid") : sale.paymentStatus === "PARTIALLY_PAID" ? tx("Partially paid") : sale.paymentStatus === "PAID" || sale.paymentStatus === "OVERPAID" ? tx("Paid") : null;
+      const placements = sale.placements.filter((placement) => placement.status !== "CANCELLED");
+      const channels = [...new Set(placements.filter((placement) => !placement.network).map((placement) => placement.channel.title))];
+      const networks = [...new Map(placements.flatMap((placement) => placement.network ? [[placement.network.id, placement.network] as const] : [])).values()];
+      const payment = sale.status === "CANCELLED" ? tx("Cancelled") : sale.paymentStatus === "UNPAID" ? tx("Not paid") : sale.paymentStatus === "PARTIALLY_PAID" ? tx("Partially paid") : sale.paymentStatus === "PAID" || sale.paymentStatus === "OVERPAID" ? tx("Paid") : null;
       const advertised = sale.advertisedChannels ?? [];
       const agreed = sale.agreedByCurrency.filter((amount) => Number(amount.amount) !== 0);
       const amounts = agreed.length ? agreed : sale.receivedByCurrency.filter((amount) => Number(amount.amount) !== 0);
@@ -53,7 +54,7 @@ function PurchaseList({ contactId, conversationId, workspaceId }: Omit<Props, "d
         {advertised.length ? advertised.map((channel) => <span key={channel.channelId ?? channel.title} className="flex min-w-0 items-center gap-2 font-medium text-neutral-100"><IconAvatar icon={channel.photoUrl ? { type: "image", id: channel.channelId ?? channel.title, name: channel.title, url: channel.photoUrl } : null} label={channel.title} size="xs" decorative /><span className="truncate">{channel.title}</span></span>) : sale.title ? <span className="block truncate font-medium text-neutral-100">{sale.title}</span> : null}
         <span className="mt-1 flex flex-wrap gap-x-2 text-xs text-neutral-400"><span>{sale.dealKind === "LEADS" ? tx("Leads") : tx("Advertising")}</span>{payment && <span>{payment}</span>}<span>{formatDateTime(sale.createdAt)}</span></span>
         {(networks.length > 0 || channels.length > 0) && <span className="mt-1 flex flex-wrap gap-2 text-xs text-neutral-400">{networks.map((network) => {
-          const count = new Set(sale.placements.filter((placement) => placement.network?.id === network.id).map((placement) => placement.channel.id)).size;
+          const count = new Set(placements.filter((placement) => placement.network?.id === network.id).map((placement) => placement.channel.id)).size;
           return <span key={network.id} className="inline-flex min-w-0 max-w-full items-center gap-1 break-words"><IconAvatar icon={network.iconPresentation} label={network.name} size="xs" decorative />{network.name}{!sale.hasMorePlacements && network.channelCount && count < network.channelCount ? ` · ${tx("{count} of {total}", { count, total: network.channelCount })}` : null}</span>;
         })}{channels.map((channel) => <span key={channel} className="min-w-0 max-w-full break-words">{channel}</span>)}</span>}
         {amounts.length > 0 && <span className="mt-2 block text-sm font-semibold text-neutral-100"><CrmContactRevenue amounts={amounts} /></span>}

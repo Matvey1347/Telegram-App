@@ -35,6 +35,7 @@ const sale = (id: string) => ({
 });
 function setup(rows = [sale('sale-c')]) {
   const tx = {
+    telegramChannelNetwork: { findMany: jest.fn().mockResolvedValue([]) },
     telegramAdSale: {
       findMany: jest
         .fn<Promise<typeof rows>, [unknown]>()
@@ -104,6 +105,31 @@ function setup(rows = [sale('sale-c')]) {
 }
 
 describe('CRM compact purchase context', () => {
+  it('identifies an unambiguous partial network for website deals without recorded networks', async () => {
+    const row = sale('sale-c');
+    row.placements.forEach((item) => Object.assign(item, { network: null }));
+    const { service, tx } = setup([row]);
+    tx.telegramChannelNetwork.findMany.mockResolvedValue([{ id: 'net', name: 'Network', workspaceId: 'workspace-a', icon: null, channels: [
+      { telegramChannelId: 'channel-1' }, { telegramChannelId: 'channel-2' }, { telegramChannelId: 'channel-3' },
+    ] }]);
+    const result = await service.list('user-a', 'contact-a', { view: 'compact' });
+    expect(result.items[0].placements.map((item) => item.network)).toEqual([
+      expect.objectContaining({ id: 'net', channelCount: 3 }), expect.objectContaining({ id: 'net', channelCount: 3 }),
+    ]);
+    expect(tx.telegramChannelNetwork.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ workspaceId: 'workspace-a' }) }));
+  });
+  it('does not guess between overlapping networks', async () => {
+    const row = sale('sale-c');
+    row.placements.forEach((item) => Object.assign(item, { network: null }));
+    const { service, tx } = setup([row]);
+    const channels = [{ telegramChannelId: 'channel-1' }, { telegramChannelId: 'channel-2' }];
+    tx.telegramChannelNetwork.findMany.mockResolvedValue([
+      { id: 'net-a', name: 'A', icon: null, channels },
+      { id: 'net-b', name: 'B', icon: null, channels },
+    ]);
+    const result = await service.list('user-a', 'contact-a', { view: 'compact' });
+    expect(result.items[0].placements.map((item) => item.network)).toEqual([null, null]);
+  });
   it('returns advertised channels with photos and network size only for deals on this page', async () => {
     const { service, auth } = setup();
     auth.can.mockImplementation((_userId: string, permission: string) =>
@@ -127,6 +153,13 @@ describe('CRM compact purchase context', () => {
     expect(result.summary).toBeNull();
     expect(result.items).toHaveLength(1);
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+  it('excludes cancelled placements from agreed amounts', async () => {
+    const { service, tx } = setup();
+    await service.list('user-a', 'contact-a', { view: 'compact' });
+    const sql = (tx.$queryRaw.mock.calls[0][0] as Prisma.Sql).sql;
+    expect(sql).toContain('placement."status" <>');
+    expect(sql).toContain("'CANCELLED'");
   });
   it('includes the explicitly agreed amount for a leads deal without placement pricing', async () => {
     const row = { ...sale('sale-c'), externalAgreedAmount: new Prisma.Decimal('500'), placements: [] };

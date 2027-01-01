@@ -22,6 +22,17 @@ function mount(children: React.ReactNode) {
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValue(first); });
 
 describe("lazy sales context", () => {
+  it("marks cancelled deals and excludes cancelled placements from the network count", async () => {
+    const network = { id: "network-a", name: "My network", iconPresentation: null, channelCount: 2 };
+    vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValue({ ...first, items: [{ ...sale, status: "CANCELLED", placements: [
+      { ...sale.placements[0], network }, { ...sale.placements[1], network, status: "CANCELLED" },
+    ] }] });
+    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" dealCount={1} />);
+    await userEvent.click(screen.getByRole("button", { name: /Deals · 1/ }));
+    const link = await screen.findByRole("link", { name: /Seven-channel package/ });
+    expect(link).toHaveTextContent("Cancelled");
+    expect(link).toHaveTextContent("1 of 2");
+  });
   it("shows the count immediately and loads deals only when expanded, reusing cached data on reopening", async () => {
     mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" dealCount={3} />);
     const toggle = screen.getByRole("button", { name: /Deals · 3/ });
