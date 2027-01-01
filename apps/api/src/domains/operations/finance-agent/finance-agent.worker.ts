@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../../prisma/prisma.service';
 import type { AgentRunContext, AgentWorker } from '../agents/agent-registry';
+import { dashboardWallClock } from '../dashboard/dashboard-ad-sale-recognition';
 import { DashboardService } from '../dashboard/dashboard.service';
-import { type FinancePeriod, financeReport } from './finance-agent-report';
+import {
+  type FinancePeriod,
+  financeReport,
+  financeUnavailable,
+} from './finance-agent-report';
 
 const DAY = 86_400_000;
 const PERIOD = 28;
@@ -9,15 +15,24 @@ const PERIOD = 28;
 /** Reads the same money summary the dashboard shows. It has nothing to write. */
 @Injectable()
 export class FinanceAgentWorker implements AgentWorker {
-  constructor(private readonly dashboard: DashboardService) {}
+  constructor(
+    private readonly dashboard: DashboardService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   subjects() {
     return Promise.resolve([{ key: '', title: 'Весь сервис' }]);
   }
 
-  async run({ userId, now }: AgentRunContext) {
+  async run({ workspaceId, userId, now }: AgentRunContext) {
+    const { timezone } = await this.prisma.workspace.findUniqueOrThrow({
+      where: { id: workspaceId },
+      select: { timezone: true },
+    });
+    // Days are the workspace's calendar days, as on the dashboard.
+    const today = dashboardWallClock(now, timezone).getTime();
     const day = (ago: number) =>
-      new Date(now.getTime() - ago * DAY).toISOString().slice(0, 10);
+      new Date(today - ago * DAY).toISOString().slice(0, 10);
     const [current, previous] = await Promise.all(
       [0, PERIOD].map((shift) =>
         this.dashboard.summary(userId, {
@@ -26,6 +41,8 @@ export class FinanceAgentWorker implements AgentWorker {
         }),
       ),
     );
+    // Hidden money is deleted from the summary; zeros would be a false report.
+    if (current.incomeForPeriod === undefined) return financeUnavailable();
     const period = (summary: typeof current): FinancePeriod => ({
       income: summary.incomeForPeriod ?? 0,
       expenses: summary.expensesForPeriod ?? 0,

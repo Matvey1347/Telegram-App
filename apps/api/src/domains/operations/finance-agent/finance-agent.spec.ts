@@ -1,3 +1,4 @@
+import type { PrismaService } from '../../../prisma/prisma.service';
 import type { DashboardService } from '../dashboard/dashboard.service';
 import type { AgentRunContext } from '../agents/agent-registry';
 import { type FinanceSnapshot, financeReport } from './finance-agent-report';
@@ -55,31 +56,65 @@ describe('financeReport', () => {
 });
 
 describe('FinanceAgentWorker', () => {
-  it('reads two 28-day periods as the owner, without a model call', async () => {
-    const summary = jest.fn().mockResolvedValue({
-      primaryCurrency: 'USD',
-      totalBalancePrimary: 10,
-      incomeForPeriod: 5,
-      expensesForPeriod: 1,
-      profitForPeriod: 4,
-      advertisingRevenueForPeriod: 0,
-      remainingToBreakEven: 8,
-      projectedPaybackMonths: 2,
-    });
+  const money = {
+    primaryCurrency: 'USD',
+    totalBalancePrimary: 10,
+    incomeForPeriod: 5,
+    expensesForPeriod: 1,
+    profitForPeriod: 4,
+    advertisingRevenueForPeriod: 0,
+    remainingToBreakEven: 8,
+    projectedPaybackMonths: 2,
+  };
+  const run = async (answer: object, timezone: string, now: string) => {
+    const summary = jest.fn().mockResolvedValue(answer);
     const ask = jest.fn();
-    const worker = new FinanceAgentWorker({ summary } as unknown as DashboardService);
+    const prisma = {
+      workspace: { findUniqueOrThrow: jest.fn().mockResolvedValue({ timezone }) },
+    };
+    const worker = new FinanceAgentWorker(
+      { summary } as unknown as DashboardService,
+      prisma as unknown as PrismaService,
+    );
     const result = await worker.run({
+      workspaceId: 'workspace',
       userId: 'owner',
-      now: new Date('2027-03-01T12:00:00Z'),
+      now: new Date(now),
       ask,
     } as unknown as AgentRunContext);
-    expect(summary.mock.calls).toEqual([
+    expect(ask).not.toHaveBeenCalled();
+    return { result, periods: summary.mock.calls };
+  };
+
+  it('reads two 28-day periods as the owner, without a model call', async () => {
+    const { result, periods } = await run(money, 'UTC', '2027-03-01T12:00:00Z');
+    expect(periods).toEqual([
       ['owner', { dateFrom: '2027-02-01', dateTo: '2027-02-28' }],
       ['owner', { dateFrom: '2027-01-04', dateTo: '2027-01-31' }],
     ]);
-    expect(ask).not.toHaveBeenCalled();
     expect(result.report.sections[0].items).toContain(
       'До окупаемости осталось 8 USD, при нынешнем темпе это 2 мес.',
     );
+  });
+
+  it.each([
+    ['Pacific/Auckland', '2027-02-28T12:00:00Z', '2027-02-01', '2027-02-28'],
+    ['America/New_York', '2027-03-01T02:00:00Z', '2027-01-31', '2027-02-27'],
+  ])('takes days from the %s calendar, not UTC', async (zone, now, from, to) => {
+    const { periods } = await run(money, zone, now);
+    expect(periods[0][1]).toEqual({ dateFrom: from, dateTo: to });
+  });
+
+  it('says that hidden finance is unavailable instead of reporting zeros', async () => {
+    // The dashboard deletes the money fields when Finance cannot be read.
+    const { result } = await run({}, 'UTC', '2027-03-01T12:00:00Z');
+    expect(result).toEqual({
+      title: 'Финансы за 28 дней',
+      quiet: true,
+      report: {
+        summary: 'Раздел «Финансы» недоступен, поэтому суммы не посчитаны.',
+        sections: [],
+      },
+    });
   });
 });

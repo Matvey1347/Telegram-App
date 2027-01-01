@@ -58,16 +58,28 @@ function payback({ remaining, paybackMonths, currency }: FinanceSnapshot) {
     : `${left}, при нынешнем темпе это ${reportNumber(paybackMonths)} мес.`;
 }
 
+const TITLE = 'Финансы за 28 дней';
+
+export function financeUnavailable(): AgentRunResult {
+  return {
+    title: TITLE,
+    quiet: true,
+    report: {
+      summary: 'Раздел «Финансы» недоступен, поэтому суммы не посчитаны.',
+      sections: [],
+    },
+  };
+}
+
 /** Code counts everything: the report needs no model and changes no money. */
 export function financeReport(data: FinanceSnapshot): AgentRunResult {
   const { current, previous, currency } = data;
-  const title = 'Финансы за 28 дней';
   const moved = [current, previous].some(
     ({ income, expenses }) => income || expenses,
   );
   if (!moved)
     return {
-      title,
+      title: TITLE,
       quiet: true,
       report: { summary: 'За 56 дней нет доходов и расходов.', sections: [] },
     };
@@ -82,7 +94,7 @@ export function financeReport(data: FinanceSnapshot): AgentRunResult {
       : 'Рисков не видно.',
   ].join(' ');
   return {
-    title,
+    title: TITLE,
     report: {
       summary,
       sections: [
