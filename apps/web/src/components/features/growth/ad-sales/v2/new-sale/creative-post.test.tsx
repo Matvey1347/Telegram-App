@@ -255,7 +255,10 @@ describe("the type of the client's channel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Other link" }));
     await waitFor(() => expect(screen.queryByText("Only creatives of this type are shown.")).toBeNull());
     const field = screen.getByRole("button", { name: /Saved creative/ });
-    if (channelId) return expect(field).toBeDisabled();
+    if (channelId) {
+      expect(field).toBeDisabled();
+      return;
+    }
     await waitFor(() => expect(field).toBeEnabled());
     expect(screen.getByRole("group", { name: "Types of creatives" })).toBeInTheDocument();
     fireEvent.click(field);
