@@ -33,6 +33,7 @@ import { wirePromotionTargets } from "./cross-promotion-wire-targets";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import type { StepProblem } from "@/components/ui/v2/step-window";
+import { deferredExitsChanged, deferredOwnExits, promotionStarted } from "./deferred-own-plan";
 import { canSaveCrossPromotionDraft, isLegacyCrossPromotionDraft } from "./cross-promotion-plan-actions";
 import { importCrossPromotionPost } from "./cross-promotion-bot-flow-status";
 import { draftToSave } from "./mutual-promotion/v2/post-answer";
@@ -76,6 +77,8 @@ export function CrossPromotionPlanModal({
   const backgroundSession = useOptionalBackgroundModal();
   const background = initial && initial.status !== "DRAFT" ? null : backgroundSession;
   const v2 = useIsV2();
+  /** Only the new window edits own exits that are all added later as its own rows. */
+  const deferredRows = v2 && !initial?.activeJob;
   const state = useCrossPromotionDraftState({
     publisherDefaults: v2 ? { loading, networks, channels, networkOptionsState } : undefined,
     open,
@@ -83,6 +86,7 @@ export function CrossPromotionPlanModal({
     kind,
     initialDraftId,
     slot,
+    deferredRows,
   });
   const {
     iconId,
@@ -113,7 +117,9 @@ export function CrossPromotionPlanModal({
     drafts,
   } = state;
   const canSaveDraft = canSaveCrossPromotionDraft(initial, mode);
-  const legacyDraft = isLegacyCrossPromotionDraft(initial, canSaveDraft);
+  const deferredExits = deferredRows ? deferredOwnExits(initial) : [];
+  const deferred = deferredExits.length > 0;
+  const legacyDraft = !deferred && isLegacyCrossPromotionDraft(initial, canSaveDraft);
   const wizard = v2 && !legacyDraft && (!initial || mode === "edit" || canSaveDraft);
   const wizardForm = promotionForm(state, kind);
   const [botFlowTarget, setBotFlowTarget] = useState("post");
@@ -319,19 +325,24 @@ export function CrossPromotionPlanModal({
       ? publisherIds.map((id) => ownPromotionPost(outboundMode, post, targets, resolvedTarget, id))
       : [];
     const publicationPost = kind === "OWN_CHANNELS" ? ownPosts[0] : post;
-    const allowPending = wizard && kind === "DIRECT_MUTUAL" && (!initial || initial.status === "DRAFT");
+    const allowPending = wizard && kind === "DIRECT_MUTUAL" && (!initial || initial.status === "DRAFT" || deferred);
     const publisherPlacements = publisherIds.map((id) => placement(id, publisherSettings, date));
     const additionalPlacements = additionalPublisherPosts.map((item) => ({
       id: item.id, post: item.post, answer: item.answer, placements: publisherIds.map((id) => placement(id, item.settings, date)),
     }));
     const desiredPlacements = [
       ...(uniqueLinks ? publisherPlacements.map((slot) => ({ id: `publisher-${slot.telegramChannelId}`, placements: [slot] }))
-        : [{ id: initial?.publicationPost.publisherPublications?.[0]?.id ?? "publisher-1", placements: publisherPlacements }]),
+        : [{ id: initial?.publicationPost.publisherPublications?.[0]?.id ?? (deferred && state.mainPublication?.id || "publisher-1"), placements: publisherPlacements }]),
       ...additionalPlacements,
     ];
     const unifiedEdit = initial && initial.status !== "DRAFT" && !publicationId && !replaceAndPublishNow;
-    const scheduleChanged = unifiedEdit && promotionScheduleChanged(initial, desiredPlacements);
-    const changedIds = Object.keys(publicationChanges).filter((id) => publicationChanges[id]);
+    const exitsChanged = Boolean(unifiedEdit && deferred && deferredExitsChanged(initial, [
+      { ...desiredPlacements[0], post, answer: state.mainPublication?.answer }, ...additionalPlacements]));
+    // Once its time has come nothing is replaced as a whole: a post is added to its own debt on the card.
+    if (exitsChanged && promotionStarted(initial!))
+      return fail(tx("The promotion has started. Add the post or drop the publication on its card."));
+    const scheduleChanged = unifiedEdit && (deferred ? exitsChanged : promotionScheduleChanged(initial, desiredPlacements));
+    const changedIds = deferred ? [] : Object.keys(publicationChanges).filter((id) => publicationChanges[id]);
     const outgoingChanged = kind === "OWN_CHANNELS" && (
       JSON.stringify(ownPromotionTargets(targets, publisherIds)) !== JSON.stringify(initial?.targets ?? []) ||
       outboundMode !== (initial?.publicationPost.partnerPostSource ?? "PROMO")
@@ -353,7 +364,6 @@ export function CrossPromotionPlanModal({
       publicationPost,
       ownPosts,
       allowPending,
-      allowDebtOnly: !initial,
     });
     if (invalidFields.length) {
       setShowValidationErrors(true);
@@ -502,6 +512,8 @@ export function CrossPromotionPlanModal({
             ).toISOString()
           : null,
         ...(pending.length || partnerPending.length ? { pendingPlacements: [...pending, ...partnerPending] } : {}),
+        // These debts are rows of this form, so what it holds now comes instead of them; the candidates are what a failed first try saved.
+        ...(allowPending && initial && (deferred || canSaveDraft) ? { replacedPendingIds: [...new Set([...deferredExits, ...candidates].map(({ id }) => id))] } : {}),
       } satisfies ScheduleCrossPromotionPlanPayload;
       if (publicationId && channelId && onReplacePublicationChannelSchedule) {
         await onReplacePublicationChannelSchedule(publicationId, channelId, payload);
@@ -628,7 +640,8 @@ export function CrossPromotionPlanModal({
       <PromotionWizard
         form={wizardForm}
         plan={initial}
-        lockedDraft={Boolean(initial && initial.status === "DRAFT" && !canSaveCrossPromotionDraft(initial, mode))}
+        lockedDraft={Boolean(initial && initial.status === "DRAFT" && !deferred && !canSaveDraft)}
+        deferred={deferred}
         notice={confirmationError}
         drafts={drafts}
         meaningful={state.meaningful}
