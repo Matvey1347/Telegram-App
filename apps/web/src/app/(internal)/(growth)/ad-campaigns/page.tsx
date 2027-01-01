@@ -1,6 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { legacyPromoTarget } from "@/lib/features/growth/promo-redirect";
 import { useAdsFilterVisibility } from "@/components/features/growth/ad-campaigns/use-ads-filter-visibility";
 import { FilterButton, useFilterPresentation } from "@/components/ui/filter-presentation";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
@@ -51,7 +54,14 @@ const LazyCrossPromotionPlansPage = dynamic(
 );
 
 export default function AdsPage() {
-  const section: AdsSection = useAdsSection();
+  const rememberedSection = useAdsSection();
+  const router = useRouter();
+  const params = useSearchParams();
+  const redirect = legacyPromoTarget(params.toString());
+  useEffect(() => {
+    if (redirect) router.replace(`${redirect}${window.location.hash}`);
+  }, [redirect, router]);
+  const section: AdsSection = rememberedSection === "promo" ? "campaigns" : rememberedSection;
   const [filtersOpen, toggleFilters] = useAdsFilterVisibility();
   const v2 = useIsV2();
   const filterPresentation = useFilterPresentation(v2 ? "v2" : undefined);
@@ -62,6 +72,7 @@ export default function AdsPage() {
       trailing={showFilterToggle ? <FilterButton presentation={filterPresentation} desktopOpen={filtersOpen} toggleDesktop={toggleFilters} /> : undefined}
     />
   );
+  if (redirect) return null;
   return section === "mutual-promotion" || section === "own-promotion" ? (
     <LazyCrossPromotionPlansPage
       kind="DIRECT_MUTUAL"

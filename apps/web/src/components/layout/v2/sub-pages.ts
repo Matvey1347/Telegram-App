@@ -19,7 +19,6 @@ const SUB_PAGES: Record<string, readonly SubPage[]> = {
   "/ad-campaigns": [
     { id: "campaigns", label: "navigation.sub.campaigns", href: "/ad-campaigns?section=campaigns" },
     { id: "hypotheses", label: "navigation.sub.hypotheses", href: "/ad-campaigns?section=hypotheses" },
-    { id: "promo", label: "navigation.sub.promo", href: "/ad-campaigns?section=promo" },
     { id: "mutual-promotion", label: "navigation.sub.mutual", href: "/ad-campaigns?section=mutual-promotion" },
   ],
 };

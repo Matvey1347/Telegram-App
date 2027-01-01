@@ -6,11 +6,12 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { renderInRussian } from "@/test/render-with-i18n";
 
 const state = vi.hoisted(() => ({ section: "campaigns" }));
+const replace = vi.hoisted(() => vi.fn());
 const reads = vi.hoisted(() => vi.fn());
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2", theme: "light" } }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/ad-campaigns", useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  usePathname: () => "/ad-campaigns", useRouter: () => ({ replace, push: vi.fn() }),
   useSearchParams: () => new URLSearchParams({ section: state.section }),
 }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn(), startOperation: vi.fn() }) }));
@@ -21,25 +22,40 @@ vi.mock("@/components/features/growth/ad-campaigns/use-promo-deep-link", () => (
 vi.mock("@/components/features/growth/ad-campaigns/use-ads-workspace-reads", () => ({ useAdsWorkspaceReads: reads }));
 
 import AdsPage from "@/app/(internal)/(growth)/ad-campaigns/page";
+import PromosPage from "@/app/(internal)/(growth)/promos/page";
 
 const show = () => renderInRussian(<QueryClientProvider client={new QueryClient()}><AdsPage /></QueryClientProvider>);
 
 beforeEach(() => {
   state.section = "campaigns";
+  replace.mockReset();
   localStorage.clear();
   reads.mockReset().mockReturnValue({ channels: [], channelNetworks: [], data: { items: [], pagination: { page: 1, pageSize: 5, total: 0, totalPages: 1 } }, hypotheses: [], promos: [] });
 });
 
-it("has no «Ещё» menu: hypotheses and promo are in the tabs", () => {
+it("keeps hypotheses in advertising tabs and removes promo", () => {
   show();
   expect(screen.getByRole("button", { name: "Создать кампанию" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Ещё" })).toBeNull();
   const tabs = within(screen.getByRole("navigation"));
   expect(tabs.getByRole("link", { name: "Гипотезы" })).toHaveAttribute("href", "/ad-campaigns?section=hypotheses");
-  expect(tabs.getByRole("link", { name: "Промо" })).toHaveAttribute("href", "/ad-campaigns?section=promo");
+  expect(tabs.queryByRole("link", { name: "Промо" })).toBeNull();
 });
 
-it.each(["campaigns", "hypotheses", "promo"])("keeps one filters button right of the scrolling tabs in %s", (section) => {
+it("redirects the old promo address", () => {
+  state.section = "promo";
+  show();
+  expect(replace).toHaveBeenCalledWith("/promos");
+});
+
+it("shows promo filters without advertising tabs", () => {
+  renderInRussian(<QueryClientProvider client={new QueryClient()}><PromosPage /></QueryClientProvider>);
+  expect(screen.getByRole("button", { name: "Фильтры" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Кампании" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Гипотезы" })).toBeNull();
+});
+
+it.each(["campaigns", "hypotheses"])("keeps one filters button right of the scrolling tabs in %s", (section) => {
   state.section = section;
   show();
   const filters = screen.getByRole("button", { name: "Фильтры" });
@@ -70,7 +86,7 @@ it("names the campaigns period only in campaigns: the other lists are not filter
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
   const chip = () => screen.queryByRole("button", { name: /^Очистить: / });
   expect(chip()).toHaveAccessibleName(/\d{4}/);
-  for (const section of ["promo", "hypotheses"]) {
+  for (const section of ["hypotheses"]) {
     state.section = section;
     view.rerender(page());
     expect(chip()).toBeNull();

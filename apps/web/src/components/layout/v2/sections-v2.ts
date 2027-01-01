@@ -1,4 +1,5 @@
 import { type NavigationAccess, type NavigationItem, routeIsActive, visibleNavigation } from "../navigation-model";
+import { Images } from "lucide-react";
 
 const inSettings = (item: NavigationItem) => item.href === "/scheduled-tasks" || item.href === "/trash";
 
@@ -9,7 +10,11 @@ export function sectionsV2(access: NavigationAccess) {
     primary,
     settings: groups.flatMap((group) => group.children.filter(inSettings)),
     groups: groups
-      .map((group) => ({ ...group, children: group.children.filter((item) => !inSettings(item)) }))
+      .map((group) => ({ ...group, children: group.children.filter((item) => !inSettings(item)).flatMap((item) =>
+        item.href === "/ad-campaigns"
+          ? [{ ...item, label: "navigation.sub.promo" as const, href: "/promos", icon: Images }, item]
+          : [item],
+      ) }))
       .filter((group) => group.children.length > 0),
   };
 }
