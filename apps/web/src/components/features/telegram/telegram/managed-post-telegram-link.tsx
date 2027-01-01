@@ -2,7 +2,7 @@
 
 
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -22,7 +22,6 @@ import {
   invalidateManagedPostScheduleReads,
   reconcileManagedPost,
 } from "./managed-post-cache";
-import { TELEGRAM_SEND_CHECKS_STOPPED_MESSAGE } from "@telegram-system/shared";
 import { useAppToast } from "@/providers/toast-provider";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useI18n, type TranslationFunction } from "@/providers/i18n-provider";
@@ -145,11 +144,17 @@ export function ManagedPostTelegramLink({
   const hasUnsavedUrl = telegramUrl.trim() !== storedUrl;
   // Without a link the check asks Telegram about an unfinished scheduling.
   const checksQueue = !storedUrl && post.status !== "PUBLISHED";
-  // The automatic checks gave up: only a person can tell whether it went out.
-  const checksStopped =
-    !storedUrl &&
-    post.status === "FAILED" &&
-    post.lastError === TELEGRAM_SEND_CHECKS_STOPPED_MESSAGE;
+  // Whether the automatic checks gave up is the server's answer: the text of
+  // the last error also changes with every attempt to publish by hand.
+  const mayBeUnconfirmed =
+    !storedUrl && (post.status === "FAILED" || post.status === "DRAFT");
+  const sendCheck = useQuery({
+    queryKey: telegramPostKeys.managedSendCheck(channelId, post.id),
+    queryFn: () => telegramChannelsApi.managedPostSendCheck(channelId, post.id),
+    enabled: open && canManage && mayBeUnconfirmed,
+    gcTime: 0,
+  });
+  const checksStopped = mayBeUnconfirmed && sendCheck.data?.checksStopped === true;
   const isLocalSchedule =
     post.status === "SCHEDULED" && post.scheduleMode === "LOCAL";
   const scheduledStatusLabel = isLocalSchedule

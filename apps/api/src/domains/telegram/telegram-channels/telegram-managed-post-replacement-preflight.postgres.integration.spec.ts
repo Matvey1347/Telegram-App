@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { testPrismaClient } from '@api/test-support/test-prisma-client';
-import { TELEGRAM_SEND_CHECKS_STOPPED_MESSAGE } from '@telegram-system/shared';
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
 import { TelegramManagedPostLinksService } from './telegram-managed-post-links.service';
 import { TelegramManagedPostMoveService } from './telegram-managed-post-move.service';
@@ -126,6 +125,7 @@ integration('Replacing a managed post (PostgreSQL)', () => {
     );
     return {
       publishManagedPost,
+      sendCheck: () => links.managedPostSendCheck(userId, channel.id, post.id),
       confirmAbsent: () =>
         links.confirmManagedPostNotPublished(userId, channel.id, post.id),
       dispatch: () =>
@@ -174,15 +174,27 @@ integration('Replacing a managed post (PostgreSQL)', () => {
   );
 
   const dayAgo = () => new Date(Date.now() - 25 * 3_600_000);
-  const stopped = { lastError: TELEGRAM_SEND_CHECKS_STOPPED_MESSAGE };
-
   it('asks to check the channel once the checks stopped, then lets the post go', async () => {
-    const { check, confirmAbsent, dispatch, publishManagedPost, remove, left } =
-      await world(
-        { ...stopped, scheduledAt: dayAgo(), telegramRemoteStatus: 'UNKNOWN' },
-        'UNKNOWN',
-        dayAgo(),
-      );
+    const {
+      check,
+      confirmAbsent,
+      dispatch,
+      publishManagedPost,
+      remove,
+      left,
+      sendCheck,
+    } = await world(
+      {
+        scheduledAt: dayAgo(),
+        telegramRemoteStatus: 'UNKNOWN',
+        // "Publish now" and a retry by hand store their own error text.
+        lastError:
+          'Telegram send outcome is unknown; reconcile before retrying.',
+      },
+      'UNKNOWN',
+      dayAgo(),
+    );
+    await expect(sendCheck()).resolves.toEqual({ checksStopped: true });
     const refusal = refused('TELEGRAM_POST_SEND_CHECKS_STOPPED');
     await expect(check()).rejects.toMatchObject({ status: 409, ...refusal });
     await expect(remove()).rejects.toMatchObject(refusal);
@@ -192,6 +204,7 @@ integration('Replacing a managed post (PostgreSQL)', () => {
       telegramRemoteStatus: 'NONE',
       lastError: null,
     });
+    await expect(sendCheck()).resolves.toEqual({ checksStopped: false });
     // The confirmation is not a retry: nothing sends the post again by itself.
     await expect(dispatch()).rejects.toThrow('permanently rejected');
     expect(publishManagedPost).not.toHaveBeenCalled();
@@ -216,7 +229,7 @@ integration('Replacing a managed post (PostgreSQL)', () => {
     ],
     [
       'Telegram accepted a part of it',
-      { ...stopped, telegramMessageIds: ['7'] },
+      { telegramMessageIds: ['7'] },
       dayAgo(),
       'TELEGRAM_POST_RECOVERY_CHANGED',
     ],

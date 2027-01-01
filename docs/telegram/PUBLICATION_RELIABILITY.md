@@ -82,7 +82,9 @@ became uncertain meanwhile also keeps the post. Moving a whole plan
 Automatic checks of an uncertain send end 24 hours after it. From then on the
 refusal is `TELEGRAM_POST_SEND_CHECKS_STOPPED`, and a person decides in the post's
 Telegram link window: save the link of the published message, or confirm that it
-is not in the channel (`POST …/confirm-not-published`). The confirmation is
+is not in the channel (`POST …/confirm-not-published`). Whether the
+checks ended is the server's answer (`GET …/send-check`), never the text of
+`lastError`: a publication by hand stores its own. The confirmation is
 refused while checks still run or when Telegram accepted any part. It turns the
 send into `BLOCKED`, so the post can be replaced, deleted or published by hand,
 and no automatic delivery sends it again.

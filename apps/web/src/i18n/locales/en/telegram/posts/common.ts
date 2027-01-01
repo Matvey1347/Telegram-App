@@ -287,6 +287,7 @@ const messages = {
   "telegram.posts.history.beforeEdit": "Before edit",
   "telegram.posts.history.beforePublish": "Before publish",
   "telegram.posts.history.beforeSchedule": "Before schedule",
+  "telegram.posts.history.beforeConfirmNotPublished": "Before confirming the post is not in the channel",
   "telegram.posts.history.beforeManualLink": "Before manual link",
   "telegram.posts.history.beforeSyncMissing":
     "Before sync: missing in Telegram",

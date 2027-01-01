@@ -4,6 +4,9 @@ const HOUR_MS = 60 * MINUTE_MS;
 /** Automatic checks of an uncertain send end this long after it started. */
 const UNKNOWN_CHECK_HORIZON_MS = 24 * HOUR_MS;
 
+export const UNKNOWN_CHECKS_STOPPED_MESSAGE =
+  'Telegram outcome is still unknown after 24 hours; automatic checks stopped. Check the channel, then verify the post manually';
+
 /** Statuses of a send (or a native recovery) whose Telegram outcome is unknown. */
 export const UNCERTAIN_SEND_STATUSES = ['STARTED', 'UNKNOWN'];
 
@@ -27,6 +30,17 @@ export function nextUnknownCheckAt(since: Date, now = new Date()) {
     ),
   );
 }
+
+/** What `sendChecksStopped` reads of a post. */
+export const sendChecksSelect = {
+  status: true,
+  deliveryClaimOwner: true,
+  deliveryNextAttemptAt: true,
+  sendOperations: {
+    select: { status: true, startedAt: true, createdAt: true },
+  },
+  nativeRecovery: { select: { status: true } },
+} as const;
 
 type UncertainPost = {
   status: string;

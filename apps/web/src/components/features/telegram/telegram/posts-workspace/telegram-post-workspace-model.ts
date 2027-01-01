@@ -170,6 +170,8 @@ export function formatManagedPostRevisionReason(
       return t("telegram.posts.history.beforeSchedule");
     case "before_manual_link":
       return t("telegram.posts.history.beforeManualLink");
+    case "before_confirm_not_published":
+      return t("telegram.posts.history.beforeConfirmNotPublished");
     case "before_sync_missing":
       return t("telegram.posts.history.beforeSyncMissing");
     case "before_sync_broken":

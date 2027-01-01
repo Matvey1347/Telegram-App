@@ -305,6 +305,7 @@ const messages = {
   "telegram.posts.history.beforeEdit": "Перед редактированием",
   "telegram.posts.history.beforePublish": "Перед публикацией",
   "telegram.posts.history.beforeSchedule": "Перед планированием",
+  "telegram.posts.history.beforeConfirmNotPublished": "Перед подтверждением, что поста в канале нет",
   "telegram.posts.history.beforeManualLink": "Перед добавлением ссылки вручную",
   "telegram.posts.history.beforeSyncMissing":
     "Перед синхронизацией: отсутствует в Telegram",

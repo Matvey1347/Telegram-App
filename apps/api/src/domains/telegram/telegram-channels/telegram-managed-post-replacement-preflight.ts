@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
+  sendChecksSelect,
   sendChecksStopped,
   UNCERTAIN_SEND_STATUSES,
 } from './managed-post-unknown-check';
@@ -41,15 +42,7 @@ export async function assertSettledSends(
 ) {
   const unsettled = await prisma.telegramManagedPost.findMany({
     where: { workspaceId, id: { in: postIds }, AND: [unsettledSendWhere] },
-    select: {
-      status: true,
-      deliveryClaimOwner: true,
-      deliveryNextAttemptAt: true,
-      sendOperations: {
-        select: { status: true, startedAt: true, createdAt: true },
-      },
-      nativeRecovery: { select: { status: true } },
-    },
+    select: sendChecksSelect,
   });
   if (!unsettled.length) return;
   if (unsettled.some((post) => sendChecksStopped(post)))
