@@ -14,18 +14,18 @@ module.exports = {
   async run({ page, channels: [channel] }) {
     const broken = [];
     page.on('pageerror', (error) => broken.push(`${page.url()}: ${error.message}`));
+    page.on('response', (response) => { if (response.status() >= 500) broken.push(`${page.url()}: ${response.status()} ${new URL(response.url()).pathname}`); });
     await page.context().addCookies([{ name: 'nexeloq-design-choice', value: 'v2.light', url: ORIGIN }]);
     const state = () => page.evaluate(() => ({
       design: document.documentElement.dataset.design,
       wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      title: document.querySelector('main h1, main h2')?.textContent ?? '',
       text: document.querySelector('main')?.innerText.length ?? 0,
     }));
     for (const size of SIZES) {
       await page.setViewportSize(size);
       for (const path of PAGES) {
-        await page.goto(ORIGIN + '/new' + path);
         const at = `${path}, ${size.width}px`;
+        assert.equal((await page.goto(ORIGIN + '/new' + path)).status(), 200, at);
         await eventually(state, (now) => now.design === 'v2' && now.text > 20, at + ' to open');
         for (const theme of ['light', 'dark']) {
           await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
