@@ -96,7 +96,7 @@ async function prompts(
       read: jest.fn().mockResolvedValue({ schedule: null, hypotheses: [] }),
     } as never,
     images as never,
-    { publishingCapabilitiesForChannel: async () => ({ captionLengthMax: 4096 }) } as never,
+    { publishingCapabilitiesForChannel: async () => ({ captionLengthMax: 4096, source: { sourceType: 'MTPROTO', isPremium: true }, checkedAt: new Date().toISOString(), isFallback: false }) } as never,
   );
   await service.generate(
     'user',

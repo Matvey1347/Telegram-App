@@ -65,7 +65,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     sources as never,
     planningContext as never,
     images as never,
-    { publishingCapabilitiesForChannel: async () => ({ captionLengthMax: 4096 }) } as never,
+    { publishingCapabilitiesForChannel: async () => ({ captionLengthMax: 4096, source: { sourceType: 'MTPROTO', isPremium: true }, checkedAt: new Date().toISOString(), isFallback: false }) } as never,
   );
   const testRuns = new TelegramAiPostingTestRunService(
     prisma as never,
@@ -74,6 +74,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     posts as never,
     revisions as never,
     images as never,
+    { publishingCapabilitiesForChannel: async () => ({ captionLengthMax: 1024 }) } as never,
   );
   beforeEach(() => {
     jest.clearAllMocks();

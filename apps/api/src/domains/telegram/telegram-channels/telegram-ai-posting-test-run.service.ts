@@ -1,3 +1,5 @@
+import { aiPostingCaptionLimit } from './telegram-ai-posting-caption-limit';
+import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { readStoredPostcardLettering, telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
 import { validateBotWatermark } from './telegram-ai-posting-bot-watermark';
 import {
@@ -48,6 +50,7 @@ export class TelegramAiPostingTestRunService {
     private readonly posts: TelegramManagedPostCommandService,
     private readonly revisions: TelegramManagedPostRevisionStore,
     private readonly images: TelegramAiPostingImageService,
+    private readonly sourceAccess: TelegramSourceAccessService,
   ) {}
 
   async listRuns(userId: string, channelId: string) {
@@ -188,10 +191,15 @@ export class TelegramAiPostingTestRunService {
     const { sourceDiagnostics } = decoded;
     const item = publications[index];
     if (!item) throw new NotFoundException('AI Posting publication not found');
-    const imageTextLimit = Number(item.editorialMetadata?.length?.minCharacters) >= 700 ? 4096 : 1024;
-    const textLimit = item.imageUrl ? imageTextLimit : 4096;
     if (item.savedPostId || item.status === 'SAVED_DRAFT')
       throw new ConflictException('AI_POSTING_PUBLICATION_ALREADY_SAVED');
+    const [capabilities, settings] = await Promise.all([
+      this.sourceAccess.publishingCapabilitiesForChannel(workspaceId, channelId),
+      this.prisma.telegramAiPostingSettings.findFirst({ where: { workspaceId, telegramChannelId: channelId }, select: { configuration: true } }),
+    ]);
+    const config = settings?.configuration as { autopilotScheduleViaBot?: boolean } | null;
+    const imageTextLimit = aiPostingCaptionLimit(capabilities, config?.autopilotScheduleViaBot === true);
+    const textLimit = item.imageUrl ? imageTextLimit : 4096;
     if ((action === 'approve' || action === 'save') && (!item.imageUrl || (item.mediaReadiness && item.mediaReadiness !== 'READY')))
       throw new ConflictException('AI_POSTING_IMAGE_REQUIRED');
     if (action === 'regenerate-text') {

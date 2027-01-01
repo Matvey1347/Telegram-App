@@ -1,3 +1,5 @@
+import type { TelegramPublishingCapabilities } from '@telegram-system/shared';
+import { TELEGRAM_ACCOUNT_CAPABILITY_CONFIG } from '../telegram-user-accounts/telegram-capability.config';
 import { telegramAiPostingVisibleText } from './telegram-ai-posting-render';
 
 /** Keep authored-text requirements achievable after the channel ending is added. */
@@ -13,4 +15,12 @@ export function fitAiPostingLength<T extends { minCharacters: number; maxCharact
     ? Math.max(1, Math.floor(maxCharacters * 0.8))
     : length.minCharacters;
   return { ...length, minCharacters, maxCharacters };
+}
+
+/** Deferred delivery uses the conservative limit when account data is stale. */
+export function aiPostingCaptionLimit(capabilities: TelegramPublishingCapabilities, viaBot: boolean): number {
+  const checkedAt = capabilities.checkedAt ? Date.parse(capabilities.checkedAt) : NaN;
+  const fresh = Number.isFinite(checkedAt) && Date.now() - checkedAt <= TELEGRAM_ACCOUNT_CAPABILITY_CONFIG.ttlHours * 60 * 60 * 1000;
+  if (viaBot || capabilities.isFallback || capabilities.source?.sourceType !== 'MTPROTO' || !capabilities.source.isPremium || !fresh) return 1024;
+  return Math.min(4096, capabilities.captionLengthMax);
 }

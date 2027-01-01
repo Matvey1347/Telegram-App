@@ -1,3 +1,4 @@
+import { aiPostingCaptionLimit } from './telegram-ai-posting-caption-limit';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
 import { channelPostEnding } from './telegram-managed-post-ending';
@@ -258,7 +259,7 @@ export class TelegramAiPostingGeneratorService {
       : undefined;
     const config = settings.configuration as Record<string, any>;
     const capabilities = await this.sourceAccess.publishingCapabilitiesForChannel(workspaceId, channelId);
-    const captionLengthMax = config.autopilotScheduleViaBot === true ? 1024 : capabilities.captionLengthMax;
+    const captionLengthMax = aiPostingCaptionLimit(capabilities, config.autopilotScheduleViaBot === true);
     const sphereSources = (Array.isArray(config.spheres) ? config.spheres : [])
       .flatMap((sphere: any) =>
         Array.isArray(sphere?.sources)

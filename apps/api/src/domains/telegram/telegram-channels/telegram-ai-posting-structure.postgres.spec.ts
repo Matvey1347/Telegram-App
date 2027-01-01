@@ -317,6 +317,7 @@ const isDisposableLocalDatabase = (() => {
         posts as never,
         { createManagedPostRevision: jest.fn() } as never,
         {} as never,
+        { publishingCapabilitiesForChannel: async () => ({ captionLengthMax: 1024 }) } as never,
       );
       await testRuns.reviewPublication(userId, channelId, run.id, 0, 1, 'save');
       const post = await prisma.telegramManagedPost.findFirstOrThrow({

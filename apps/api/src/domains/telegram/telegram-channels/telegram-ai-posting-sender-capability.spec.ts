@@ -2,7 +2,7 @@ import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generat
 import { telegramAiPostingVisibleText } from './telegram-ai-posting-render';
 
 describe('AI Posting selected sender', () => {
-  it.each([{ captionLengthMax: 1024, viaBot: false, expected: 1024 }, { captionLengthMax: 4096, viaBot: false, expected: 4096 }, { captionLengthMax: 4096, viaBot: true, expected: 1024 }])('generates for sender capacity $captionLengthMax (bot: $viaBot)', async ({ captionLengthMax, viaBot, expected }) => {
+  it.each([{ captionLengthMax: 1024, viaBot: false, expected: 1024 }, { captionLengthMax: 4096, viaBot: false, expected: 4096 }, { captionLengthMax: 4096, viaBot: true, expected: 1024 }, { captionLengthMax: 4096, viaBot: false, expected: 1024, stale: true }])('generates for sender capacity $captionLengthMax (bot: $viaBot)', async ({ captionLengthMax, viaBot, expected, ...options }) => {
     const prisma = {
       $queryRaw: jest.fn(), $executeRaw: jest.fn().mockResolvedValue(0),
       telegramChannel: { findFirst: jest.fn().mockResolvedValue({ language: 'en', title: 'Channel' }) },
@@ -21,7 +21,7 @@ describe('AI Posting selected sender', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
-    const sourceAccess = { publishingCapabilitiesForChannel: jest.fn().mockResolvedValue({ captionLengthMax }) };
+    const sourceAccess = { publishingCapabilitiesForChannel: jest.fn().mockResolvedValue({ captionLengthMax, source: { sourceType: 'MTPROTO', isPremium: captionLengthMax === 4096 }, checkedAt: new Date(Date.now() - ('stale' in options ? 25 * 60 * 60 * 1000 : 0)).toISOString(), isFallback: false }) };
     const gateway = { execute: jest.fn(async ({ category, input }: { category: string; input: string }) => ({
       operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
       result: { reply: category === 'TELEGRAM_POSTING_PLAN' ? '{"topics":["A useful decision"]}'
