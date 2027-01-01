@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { calendarDays, requestRanges, combineCalendar, paymentOf, canEstimateSchedule } from "./calendar-data";
+import { calendarDays, requestRanges, combineCalendar, paymentOf, priceOf, canEstimateSchedule } from "./calendar-data";
 
 it("only estimates from schedules when the owner can see every publication kind", () => {
   const access = {isOwner:true,roleId:null,roleVersion:1,featureIds:["adSales.sales","advertising","channels"],permissionKeys:[]};
@@ -131,4 +131,20 @@ it("retains passed and anonymous occupied slots, and keeps a delayed ad on its p
   }}],"UTC",undefined,"overview").get("2030-01-02")!;
   expect(result.events.map(e=>e.time)).toEqual(["10:00"]);
   expect(result.slots.map(s=>[s.channelId,s.state])).toEqual([["b","PAST"],["c","OCCUPIED"]]);
+});
+
+it("prices an ad the plan calendar did not return from its availability, keeping the plan's own price",()=>{
+  const at = "2030-01-01T12:00:00.000Z";
+  const placement = (id: string) => ({ id, channelId:"a", adSaleId:"s", title:"Shop", scheduledAt:at, publishedAt:null }) as never;
+  const sale = { id:"missing", saleId:"s", status:"RESERVED" as const, agreedPrice:"40", currency:"USD", saleAgreedAmount:"100", settlementCurrency:"USD" };
+  expect(priceOf(sale)).toEqual({ placementAmount:{amount:"40",currency:"USD"}, dealAmount:{amount:"100",currency:"USD"} });
+  // A converted price cannot be compared with a deal kept in its own currency.
+  expect(priceOf({...sale,displayAgreedPrice:{amount:"160",currency:"PLN"}})).toEqual({ placementAmount:{amount:"160",currency:"PLN"} });
+  expect(priceOf({...sale,agreedPrice:undefined})).toBeUndefined();
+  const known = { id:"known", channelId:"b", title:"Shop", kind:"AD" as const, adSaleId:"s", scheduledAt:at, slotId:null, placementAmount:{amount:"60",currency:"USD"} };
+  const prices = new Map([["missing",priceOf(sale)!],["known",priceOf(sale)!]]);
+  const events = combineCalendar([known],[{placements:[placement("missing")],carriedTops:[],adSlotsByChannel:{},publications:[]}],"UTC",
+    new Map(),"overview",new Set(),false,Date.parse(at),prices).get("2030-01-01")!.events;
+  expect(events.find(e=>e.id==="missing")?.placementAmount?.amount).toBe("40");
+  expect(events.find(e=>e.id==="known")?.placementAmount?.amount).toBe("60");
 });
