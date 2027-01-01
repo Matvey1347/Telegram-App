@@ -1037,6 +1037,7 @@ enum PublicationConfirmationDestination {
 }
 
 model Workspace {
+  crmAudienceRepairJob            TelegramCrmAudienceRepairJob?
   creatives                       WorkspaceCreative[]
   telegramSupportTickets TelegramSupportTicket[]
   id                              String              @id @default(cuid())
@@ -3353,6 +3354,15 @@ model TelegramAdCrmMemberSettings {
   workspaceMember WorkspaceMember @relation(fields: [workspaceMemberId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
+}
+
+model TelegramCrmAudienceRepairJob {
+  workspaceId String @id
+  claimToken  String?
+  leaseUntil  DateTime?
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([leaseUntil])
 }
 
 model TelegramAdCrmWorkspaceSettings {

@@ -10,6 +10,7 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 import { TelegramCrmAccountAccessService } from './telegram-crm-account-access.service';
 import { UpdateCrmWorkspaceSettingsDto } from './telegram-crm.dto';
 import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
+import { AUDIENCE_TAG_WHERE, audienceSide } from './telegram-crm-audience-tag';
 
 const settingsSelect = {
   workspaceId: true,
@@ -93,6 +94,7 @@ export class TelegramCrmSettingsService {
       select: settingsSelect,
     });
     const effectiveImportTagIds = importTagIds ?? current?.importTagIds ?? [];
+    let audiencePurchaseTag = false;
     if (dto.purchaseTagId) {
       if (!effectiveImportTagIds.includes(dto.purchaseTagId)) {
         throw new BadRequestException(
@@ -105,9 +107,10 @@ export class TelegramCrmSettingsService {
           workspaceId: workspaceId,
           systemKey: null,
         },
-        select: { id: true },
+        select: { id: true, name: true, audienceKey: true, systemKey: true },
       });
       if (!tag) throw new BadRequestException('Purchase tag is invalid');
+      audiencePurchaseTag = audienceSide(tag) !== null;
     }
     if (
       current &&
@@ -144,7 +147,7 @@ export class TelegramCrmSettingsService {
           select: settingsSelect,
         });
     if (dto.purchaseTagId)
-      await this.applyPurchaseTag(tx, workspaceId, dto.purchaseTagId);
+      await this.applyPurchaseTag(tx, workspaceId, dto.purchaseTagId, audiencePurchaseTag);
     return this.map(row);
   }
 
@@ -174,6 +177,7 @@ export class TelegramCrmSettingsService {
     tx: Prisma.TransactionClient,
     workspaceId: string,
     tagId: string,
+    audienceTag: boolean,
   ) {
     const placements = await tx.telegramAdSalePlacement.findMany({
       where: {
@@ -198,13 +202,21 @@ export class TelegramCrmSettingsService {
       },
       select: { sale: { select: { advertiserId: true } } },
     });
-    const advertiserIds = [
+    let advertiserIds = [
       ...new Set(
         placements.flatMap((item) =>
           item.sale.advertiserId ? [item.sale.advertiserId] : [],
         ),
       ),
     ];
+    if (!advertiserIds.length) return;
+    if (audienceTag) {
+      const existing = await tx.telegramAdvertiserTagAssignment.findMany({
+        where: { workspaceId, advertiserId: { in: advertiserIds }, tag: AUDIENCE_TAG_WHERE }, select: { advertiserId: true },
+      });
+      const tagged = new Set(existing.map(({ advertiserId }) => advertiserId));
+      advertiserIds = advertiserIds.filter((id) => !tagged.has(id));
+    }
     if (!advertiserIds.length) return;
     await tx.telegramAdvertiserTagAssignment.createMany({
       data: advertiserIds.map((advertiserId) => ({

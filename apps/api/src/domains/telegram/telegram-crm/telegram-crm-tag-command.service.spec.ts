@@ -8,6 +8,80 @@ import { Prisma } from '@prisma/client';
 import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
 
 describe('TelegramCrmTagCommandService', () => {
+  it('replaces the internal audience tag when adding external to an unlinked conversation', async () => {
+    const external = { id: 'external', name: 'Внеш', color: null, emoji: null, systemKey: null, audienceKey: 'внеш' };
+    const internal = { id: 'internal', name: 'Внут', color: null, emoji: null, systemKey: null, audienceKey: 'внут' };
+    let assigned = [internal];
+    const tx = {
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'dialog', manualSalesStatus: 'LEADS' }]),
+      telegramCrmConversation: { findFirst: jest.fn().mockResolvedValue({ contactId: null }) },
+      telegramAdvertiserTag: { findMany: jest.fn(async ({ where }) => [internal, external].filter((tag) => where.id.in.includes(tag.id))) },
+      telegramCrmConversationTagAssignment: {
+        findMany: jest.fn(async () => assigned.map((tag) => ({ tagId: tag.id, tag }))),
+        deleteMany: jest.fn(async ({ where }) => { assigned = assigned.filter((tag) => where.tagId.in ? !where.tagId.in.includes(tag.id) : where.tagId.notIn.includes(tag.id)); }),
+        createMany: jest.fn(async () => { assigned.push(external); }),
+      },
+    };
+    const service = new TelegramCrmTagCommandService({ $transaction: (work: (db: typeof tx) => unknown) => work(tx) } as never, {
+      require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+      scope: jest.fn().mockResolvedValue({}),
+    } as never);
+    const result = await service.setConversationTags('user', 'dialog', { tagIds: ['internal', 'external'] });
+    expect(result.map(({ id }) => id)).toEqual(['external']);
+  });
+
+  it('replaces the external audience tag when adding internal to an unlinked conversation', async () => {
+    const external = { id: 'external', name: 'Внеш', color: null, emoji: null, systemKey: null, audienceKey: null };
+    const internal = { id: 'internal', name: 'Внут', color: null, emoji: null, systemKey: null, audienceKey: 'внут' };
+    let assigned: Array<typeof internal | typeof external> = [external];
+    const tx = {
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'dialog', manualSalesStatus: null }]),
+      telegramCrmConversation: { findFirst: jest.fn().mockResolvedValue({ contactId: null }) },
+      telegramAdvertiserTag: { findMany: jest.fn(async ({ where }) => [internal, external].filter((tag) => where.id.in.includes(tag.id))) },
+      telegramCrmConversationTagAssignment: {
+        findMany: jest.fn(async () => assigned.map((tag) => ({ tagId: tag.id, tag }))),
+        deleteMany: jest.fn(async ({ where }) => { assigned = assigned.filter((tag) => !where.tagId.in.includes(tag.id)); }),
+        createMany: jest.fn(async () => { assigned.push(internal); }),
+      },
+    };
+    const service = new TelegramCrmTagCommandService({ $transaction: (work: (db: typeof tx) => unknown) => work(tx) } as never, {
+      require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+      scope: jest.fn().mockResolvedValue({}),
+    } as never);
+    const result = await service.addConversationTags('user', 'dialog', { tagIds: ['internal'] });
+    expect(result.map(({ id }) => id)).toEqual(['internal']);
+  });
+
+  it('replaces internal with external on the linked contact even when it is a lead', async () => {
+    const internal = { id: 'internal', name: 'внут', color: null, emoji: null, systemKey: null, audienceKey: 'внут' };
+    const external = { id: 'external', name: 'внеш', color: null, emoji: null, systemKey: null, audienceKey: 'внеш' };
+    let assigned = [internal];
+    const tx = {
+      $executeRaw: jest.fn(),
+      telegramAdvertiser: { findFirst: jest.fn().mockResolvedValue({ manualSalesStatus: 'LEADS' }) },
+      telegramAdvertiserTag: { findMany: jest.fn(async ({ where }) => [internal, external].filter((tag) => where.id?.in?.includes(tag.id))) },
+      telegramAdvertiserTagAssignment: {
+        findMany: jest.fn(async () => assigned.map((tag) => ({ tagId: tag.id, tag }))),
+        deleteMany: jest.fn(async ({ where }) => { assigned = assigned.filter((tag) => where.tagId.in ? !where.tagId.in.includes(tag.id) : where.tagId.notIn.includes(tag.id)); }),
+        createMany: jest.fn(async () => { assigned.push(external); }),
+      },
+    };
+    const service = new TelegramCrmTagCommandService({
+      $transaction: (work: (db: typeof tx) => unknown) => work(tx),
+      telegramAdvertiser: { findFirst: jest.fn().mockResolvedValue({ id: 'contact', workspaceId: 'workspace-1', ownerMemberId: null, archivedAt: null }) },
+      telegramAdvertiserTag: { findMany: jest.fn(async () => assigned) },
+    } as never, {
+      require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+      context: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1', memberId: 'member' }),
+      can: jest.fn().mockResolvedValue(true),
+      requireOwnOrAny: jest.fn(),
+    } as never);
+    const result = await service.setTags('user', 'contact', { tagIds: ['internal', 'external'] });
+    expect(result.map(({ id }) => id)).toEqual(['external']);
+  });
+
   it('assigns only changed workspace-local tags to an unlinked conversation', async () => {
     const tag = {
       id: 'tag-a', name: 'Preferred', color: null, emoji: null,

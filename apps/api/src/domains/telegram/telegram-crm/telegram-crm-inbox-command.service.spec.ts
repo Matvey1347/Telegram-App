@@ -126,7 +126,7 @@ describe('TelegramCrmInboxCommandService', () => {
         findMany: jest.fn().mockResolvedValue([{ tagId: 'preferred' }]),
         deleteMany: jest.fn(),
       },
-      telegramAdvertiserTagAssignment: { createMany: jest.fn() },
+      telegramAdvertiserTagAssignment: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn() },
     };
     const prisma = {
       $transaction: jest.fn(

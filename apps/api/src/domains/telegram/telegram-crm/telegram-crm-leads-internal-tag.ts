@@ -1,10 +1,11 @@
 import { Prisma } from '@prisma/client';
 import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
+import { audienceSide } from './telegram-crm-audience-tag';
 
 export const INTERNAL_AUDIENCE_TAG = {
   OR: [
     { audienceKey: 'внут' },
-    { audienceKey: null, systemKey: null, name: 'внут' },
+    { audienceKey: null, systemKey: null, name: { equals: 'внут', mode: 'insensitive' } },
   ],
 } satisfies Prisma.TelegramAdvertiserTagWhereInput;
 
@@ -14,13 +15,7 @@ export function isInternalAudienceTag(
     | null
     | undefined,
 ) {
-  return Boolean(
-    tag &&
-    (tag.audienceKey === 'внут' ||
-      (tag.audienceKey === null &&
-        tag.systemKey === null &&
-        tag.name === 'внут')),
-  );
+  return audienceSide(tag) === 'внут';
 }
 
 /** Finds, adopts or creates the internal tag. The caller must be in a transaction. */
@@ -35,7 +30,7 @@ async function requireInternalTagId(
   });
   if (!tag) {
     const legacy = await tx.telegramAdvertiserTag.findFirst({
-      where: { workspaceId, name: 'внут', systemKey: null, audienceKey: null },
+      where: { workspaceId, name: { equals: 'внут', mode: 'insensitive' }, systemKey: null, audienceKey: null },
       select: { id: true },
     });
     if (legacy) {
@@ -91,16 +86,29 @@ export async function assignLeadsInternalTags(
   if (!contactIds.length && !conversationIds.length) return false;
   const tagId = await requireInternalTagId(tx, workspaceId);
   let created = 0;
+  const externalTag = {
+    OR: [{ audienceKey: 'внеш' }, { audienceKey: null, systemKey: null, name: { equals: 'внеш', mode: 'insensitive' } }],
+  } satisfies Prisma.TelegramAdvertiserTagWhereInput;
   if (contactIds.length) {
+    const external = await tx.telegramAdvertiserTagAssignment.findMany({
+      where: { workspaceId, advertiserId: { in: contactIds }, tag: externalTag },
+      select: { advertiserId: true },
+    });
+    const protectedIds = new Set(external.map(({ advertiserId }) => advertiserId));
     const result = await tx.telegramAdvertiserTagAssignment.createMany({
-      data: contactIds.map((advertiserId) => ({ workspaceId, advertiserId, tagId })),
+      data: contactIds.filter((id) => !protectedIds.has(id)).map((advertiserId) => ({ workspaceId, advertiserId, tagId })),
       skipDuplicates: true,
     });
     created += result.count;
   }
   if (conversationIds.length) {
+    const external = await tx.telegramCrmConversationTagAssignment.findMany({
+      where: { workspaceId, conversationId: { in: conversationIds }, tag: externalTag },
+      select: { conversationId: true },
+    });
+    const protectedIds = new Set(external.map(({ conversationId }) => conversationId));
     const result = await tx.telegramCrmConversationTagAssignment.createMany({
-      data: conversationIds.map((conversationId) => ({ workspaceId, conversationId, tagId })),
+      data: conversationIds.filter((id) => !protectedIds.has(id)).map((conversationId) => ({ workspaceId, conversationId, tagId })),
       skipDuplicates: true,
     });
     created += result.count;

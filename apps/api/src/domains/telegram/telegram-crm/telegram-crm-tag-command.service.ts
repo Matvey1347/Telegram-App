@@ -1,4 +1,5 @@
 import { INTERNAL_AUDIENCE_TAG, isInternalAudienceTag } from './telegram-crm-leads-internal-tag';
+import { audienceSide } from './telegram-crm-audience-tag';
 import {
   BadRequestException,
   ConflictException,
@@ -148,7 +149,7 @@ export class TelegramCrmTagCommandService {
 
   async setConversationTags(userId: string, conversationId: string, dto: SetCrmConversationTagsDto, keep = false) {
     const { workspaceId, ownerMemberId } = await crmConversationWriteScope(this.authorization, userId);
-    const tagIds = [...new Set(dto.tagIds)];
+    let tagIds = [...new Set(dto.tagIds)];
     const result = await this.prisma.$transaction(async (tx) => {
       const conversation = await tx.telegramCrmConversation.findFirst({
         where: { id: conversationId, workspaceId, ...(ownerMemberId ? { contact: { ownerMemberId } } : {}) },
@@ -164,7 +165,7 @@ export class TelegramCrmTagCommandService {
           WHERE "id" = ${conversationId} AND "workspaceId" = ${workspaceId} AND "contactId" IS NULL
           FOR UPDATE`;
       if (!unlinked) throw new ConflictException('CRM conversation was linked to a contact');
-      const tags = tagIds.length ? await tx.telegramAdvertiserTag.findMany({
+      let tags = tagIds.length ? await tx.telegramAdvertiserTag.findMany({
         where: { workspaceId, id: { in: tagIds }, systemKey: null },
         orderBy: [{ position: 'asc' }, { name: 'asc' }, { id: 'asc' }],
         select: crmTagSelect,
@@ -176,9 +177,26 @@ export class TelegramCrmTagCommandService {
         where: { workspaceId, conversationId },
         select: { tagId: true, tag: { select: { name: true, audienceKey: true, systemKey: true } } },
       });
+      const currentIds = new Set(previous.map(({ tagId }) => tagId));
+      const internal = tags.find(isInternalAudienceTag);
+      const external = tags.find((tag) => audienceSide(tag) === 'внеш');
+      if (internal && external) {
+        const newInternal = !currentIds.has(internal.id);
+        const newExternal = !currentIds.has(external.id);
+        if (newInternal === newExternal) throw new BadRequestException('Select only one audience tag');
+        const removeId = newInternal ? external.id : internal.id;
+        tagIds = tagIds.filter((id) => id !== removeId);
+        tags = tags.filter((tag) => tag.id !== removeId);
+      }
       const desired = new Set(tagIds);
       const current = new Set(previous.map(({ tagId }) => tagId));
-      const remove = keep ? [] : previous.filter(({ tagId, tag }) => !desired.has(tagId) && !(unlinked.manualSalesStatus === 'LEADS' && isInternalAudienceTag(tag))).map(({ tagId }) => tagId);
+      const assignsExternal = tags.some((tag) => audienceSide(tag) === 'внеш');
+      const assignsInternal = tags.some(isInternalAudienceTag);
+      const remove = previous.filter(({ tagId, tag }) =>
+        (assignsExternal && isInternalAudienceTag(tag)) ||
+        (assignsInternal && audienceSide(tag) === 'внеш') ||
+        (!keep && !desired.has(tagId) && !(unlinked.manualSalesStatus === 'LEADS' && isInternalAudienceTag(tag))),
+      ).map(({ tagId }) => tagId);
       const append = tagIds.filter((tagId) => !current.has(tagId));
       if (remove.length) {
         await tx.telegramCrmConversationTagAssignment.deleteMany({
@@ -223,7 +241,7 @@ export class TelegramCrmTagCommandService {
       userId,
       contactId,
     );
-    const tagIds = [...new Set(dto.tagIds)];
+    let tagIds = [...new Set(dto.tagIds)];
     await this.prisma.$transaction(async (tx) => {
       await lockCrmTagSettings(tx, contact.workspaceId);
       const tags = tagIds.length
@@ -233,7 +251,7 @@ export class TelegramCrmTagCommandService {
               workspaceId: contact.workspaceId,
               ...CRM_VISIBLE_TAG_WHERE,
             },
-            select: { id: true },
+            select: { id: true, name: true, audienceKey: true, systemKey: true },
           })
         : [];
       if (tags.length !== tagIds.length) {
@@ -241,9 +259,34 @@ export class TelegramCrmTagCommandService {
           'One or more tags are invalid or managed automatically',
         );
       }
+      let internal = tags.find(isInternalAudienceTag);
+      let external = tags.find((tag) => audienceSide(tag) === 'внеш');
+      if (internal || external) {
+        const previous = await tx.telegramAdvertiserTagAssignment.findMany({
+          where: { workspaceId: contact.workspaceId, advertiserId: contact.id },
+          select: { tagId: true, tag: { select: { name: true, audienceKey: true, systemKey: true } } },
+        });
+        if (internal && external) {
+          const current = new Set(previous.map(({ tagId }) => tagId));
+          const newInternal = !current.has(internal.id);
+          const newExternal = !current.has(external.id);
+          if (newInternal === newExternal) throw new BadRequestException('Select only one audience tag');
+          const removeId = newInternal ? external.id : internal.id;
+          tagIds = tagIds.filter((id) => id !== removeId);
+          if (newInternal) external = undefined;
+          else internal = undefined;
+        }
+        const opposite = previous.filter(({ tag }) =>
+          external ? isInternalAudienceTag(tag) :
+            internal && audienceSide(tag) === 'внеш',
+        ).map(({ tagId }) => tagId);
+        if (opposite.length) await tx.telegramAdvertiserTagAssignment.deleteMany({
+          where: { workspaceId: contact.workspaceId, advertiserId: contact.id, tagId: { in: opposite } },
+        });
+      }
       const state = !keep ? await tx.telegramAdvertiser.findFirst({ where: { id: contact.id, workspaceId: contact.workspaceId }, select: { manualSalesStatus: true } }) : null;
       // Kept by id: NOT over the nullable audienceKey would match no ordinary tag in SQL.
-      const required = state?.manualSalesStatus === 'LEADS'
+      const required = state?.manualSalesStatus === 'LEADS' && !external
         ? await tx.telegramAdvertiserTag.findMany({ where: { workspaceId: contact.workspaceId, ...INTERNAL_AUDIENCE_TAG }, select: { id: true } })
         : [];
       if (!keep) await tx.telegramAdvertiserTagAssignment.deleteMany({

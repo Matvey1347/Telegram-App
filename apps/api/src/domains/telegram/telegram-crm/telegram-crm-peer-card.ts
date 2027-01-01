@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { findCanonicalAdvertiser } from './telegram-advertiser-identity-resolver';
 import { crmContactSelect } from './telegram-crm-contact.mapper';
 import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
+import { audienceSide } from './telegram-crm-audience-tag';
 
 type CardActor = { ownerMemberId: string | null; userId: string | null };
 
@@ -172,12 +173,25 @@ async function moveChatOrganization(
   });
   const assignments = await tx.telegramCrmConversationTagAssignment.findMany({
     where: { workspaceId, conversation: conversations },
-    select: { tagId: true },
+    select: { tagId: true, createdAt: true, tag: { select: { name: true, audienceKey: true, systemKey: true } } },
+    orderBy: { createdAt: 'desc' },
     distinct: ['tagId'],
   });
   if (assignments.length) {
+    const existing = await tx.telegramAdvertiserTagAssignment.findMany({
+      where: { workspaceId, advertiserId: contactId },
+      select: { tag: { select: { name: true, audienceKey: true, systemKey: true } } },
+    });
+    let selectedSide = existing.map(({ tag }) => audienceSide(tag)).find(Boolean) ?? null;
+    const transferable = assignments.filter(({ tag }) => {
+      const currentSide = audienceSide(tag);
+      if (!currentSide) return true;
+      if (selectedSide && selectedSide !== currentSide) return false;
+      selectedSide = currentSide;
+      return true;
+    });
     await tx.telegramAdvertiserTagAssignment.createMany({
-      data: assignments.map(({ tagId }) => ({ workspaceId, advertiserId: contactId, tagId, assignedByUserId: userId })),
+      data: transferable.map(({ tagId }) => ({ workspaceId, advertiserId: contactId, tagId, assignedByUserId: userId })),
       skipDuplicates: true,
     });
     await tx.telegramCrmConversationTagAssignment.deleteMany({
