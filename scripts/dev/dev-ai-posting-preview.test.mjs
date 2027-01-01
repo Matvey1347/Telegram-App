@@ -377,6 +377,17 @@ test("--clean-web stops the launcher, deletes only the web cache and starts the 
   assert.equal(run(worktree, "status", "--porcelain"), "");
 });
 
+test("a failed web cleanup is reported but does not leave the stand down", { concurrency: true, skip: noLsof || process.getuid?.() === 0 }, async (t) => {
+  const { worktree, ports, preview } = await previewFixture();
+  const locked = join(worktree, "apps/web/.next/locked");
+  t.after(() => { chmodSync(locked, 0o755); return stopRegisteredDevLaunchers(ports, worktree); });
+  put(worktree, "apps/web/.next/locked/file", "stale");
+  assert.equal(preview("--start").status, 0);
+  chmodSync(locked, 0o555);
+  assert.equal(preview("--clean-web").status, 1);
+  assert.equal((await fetch(`http://localhost:${ports[1]}`)).status, 200);
+});
+
 test("every start and restart of the stand keeps the scheduled database sync off", { concurrency: true, skip: noLsof }, async (t) => {
   const { root, worktree, ports, env, preview, push, boot } = await previewFixture();
   t.after(() => stopRegisteredDevLaunchers(ports, worktree));

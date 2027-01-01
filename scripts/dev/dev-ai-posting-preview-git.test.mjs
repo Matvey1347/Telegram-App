@@ -399,3 +399,17 @@ test("a state file written before the conflict marker still loads", () => {
   writeFileSync(file, JSON.stringify(old));
   assert.deepEqual(readState(file), old);
 });
+
+test("a squash-merged branch leaves the list even when main changed the same lines afterwards; an open one stays", () => {
+  const { agent, preview, branch } = fixture();
+  branch("feat-squashed", "a.txt", "one\ntwo\n");
+  branch("feat-open", "a.txt", "one\nopen\n");
+  run(agent, "checkout", "-B", "main", "origin/main");
+  run(agent, "merge", "--squash", "origin/feat-squashed"); run(agent, "commit", "-m", "Feature under another title (#7)");
+  writeFileSync(join(agent, "a.txt"), "three\n"); run(agent, "commit", "-am", "later change");
+  run(agent, "push", "origin", "main");
+  const refs = ["feat-squashed", "feat-open"].map((name) => ({ kind: "branch", name }));
+  const { state, notes } = refreshPreview(preview, { refs });
+  assert.deepEqual(state.refs.map(({ name }) => name), ["feat-open"]);
+  assert.match(notes.join("\n"), /feat-squashed: уже в main/u);
+});
