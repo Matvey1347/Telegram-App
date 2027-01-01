@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, Pencil } from "lucide-react";
 import { FieldLabelScope, framedName, useFieldScope } from "@/components/ui/field-frame";
 import { Input } from "@/components/ui/primitives";
 import { useAppearance } from "@/providers/appearance-provider";
@@ -20,6 +20,7 @@ export type CampaignSelectOption = {
   description?: string;
   searchText?: string;
   badgeClassName?: string;
+  edit?: { label: string; onClick: () => void };
 };
 
 function SelectOptionVisual({ option }: { option: CampaignSelectOption }) {
@@ -237,9 +238,9 @@ export function CampaignMultiValueSelect({
                   ) : null}
                   {!loading &&
                     filteredOptions.map((option) => (
+                      <div key={option.value} className="flex items-center">
                       <button
                         type="button"
-                        key={option.value}
                         onClick={() => toggle(option.value)}
                         className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-neutral-200 hover:bg-neutral-800"
                       >
@@ -260,6 +261,8 @@ export function CampaignMultiValueSelect({
                           {selectedIds.has(option.value) ? "✓" : ""}
                         </span>
                       </button>
+                      {option.edit && <button type="button" aria-label={option.edit.label} title={option.edit.label} className="flex size-11 shrink-0 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-800" onClick={() => { setOpen(false); setSearch(""); triggerRef.current?.focus(); option.edit?.onClick(); }}><Pencil size={16} aria-hidden /></button>}
+                      </div>
                     ))}
                   {!loading && canCreate ? (
                     <button

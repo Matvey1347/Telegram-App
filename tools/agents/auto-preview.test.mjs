@@ -126,3 +126,9 @@ test("only a refused merge counts as a conflict", () => {
   assert.equal(conflictsOf("[preview-conflicts] []").length, 1);
   assert.equal(conflictsOf("[preview] git fetch не удался"), null);
 });
+
+test("an open PR shared by several Issues is added once", async () => {
+  const w = stand({ issues: [issue(1, "<!-- pr: 12 -->"), issue(2, "<!-- pr: 12 -->")], pulls: [pull(12)], conflicts: { 12: ["a.ts"] } });
+  assert.equal(await w.pass(), null);
+  assert.deepEqual(w.log.added, [12]);
+});

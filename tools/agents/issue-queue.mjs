@@ -48,18 +48,51 @@ const field = (body, key) => new RegExp(`^<!-- ${key}: *(.*?) *-->`, "m").exec(b
 export const taskIdOf = (issue) => Number(field(issue.body, "task")) || ISSUE_ID_BASE + issue.number;
 // PRs whose branch carries no task id, or the id of another task: `<!-- pr: 2624, 2628 -->`.
 const prsNamed = (issue) => (field(issue.body, "pr") ?? "").match(/\d+/g)?.map(Number) ?? [];
-// Open PRs for the dispatcher, each with the task whose Issue names it.
+// {[PR number]: task ids of all the Issues that name it}.
+const namedBy = (rows, idOf) => {
+  const out = new Map();
+  for (const row of rows) for (const n of prsNamed(row)) out.set(n, [...(out.get(n) ?? []), idOf(row)]);
+  return out;
+};
+// Open PRs for the dispatcher, once per task whose Issue names it.
 export function withNamedTask(pulls, tasks) {
-  const named = new Map(tasks.filter((t) => t.issue).flatMap((t) => prsNamed(t).map((n) => [n, t.id])));
-  return pulls.map((pr) => (named.has(pr.number) ? { ...pr, taskId: named.get(pr.number) } : pr));
+  const named = namedBy(tasks.filter((t) => t.issue), (t) => t.id);
+  return pulls.flatMap((pr) => named.get(pr.number)?.map((taskId) => ({ ...pr, taskId })) ?? [pr]);
+}
+
+const WORKABLE = ["in_progress", "queued", "accepting"];
+// Tasks connected by a shared open PR are one piece of work: at most one of them may
+// build or finish it. Returns the ids to hold. A group holds all of them while any
+// member is `busy`; otherwise one leader is free: started work first, then new work.
+export function heldBySharedPr(tasks, prs, busy) {
+  const byPr = new Map();
+  for (const pr of prs) if (pr.number && pr.taskId) byPr.set(pr.number, [...(byPr.get(pr.number) ?? []), pr.taskId]);
+  let groups = [];
+  for (const ids of byPr.values()) {
+    const linked = groups.filter((g) => ids.some((id) => g.has(id)));
+    groups = [...groups.filter((g) => !linked.includes(g)), new Set([...ids, ...linked.flatMap((g) => [...g])])];
+  }
+  const rank = (t) => [WORKABLE.indexOf(t.status), t.stage ?? 9, t.order ?? 0, t.id];
+  const held = new Set();
+  for (const group of groups.filter((g) => g.size > 1)) {
+    const members = tasks.filter((t) => group.has(t.id));
+    const leader = members.some(busy) ? null : members.filter((t) => WORKABLE.includes(t.status))
+      .sort((a, b) => rank(a).reduce((diff, value, i) => diff || value - rank(b)[i], 0))[0];
+    for (const id of group) if (id !== leader?.id) held.add(id);
+  }
+  return held;
 }
 // {[task id]: {open, merged}} for the given Issues; a PR closed without a merge is left out.
 export function prsOf(issues, pulls) {
-  const named = new Map(issues.flatMap((i) => prsNamed(i).map((n) => [n, taskIdOf(i)])));
+  const named = namedBy(issues, taskIdOf);
   const byTask = new Map(issues.map((i) => [taskIdOf(i), { open: [], merged: [] }]));
   for (const pr of pulls) {
-    const row = byTask.get(named.get(pr.number) ?? prTaskId({ head: pr.head.ref, title: pr.title }));
-    if (row && (pr.state === "open" || pr.merged_at)) (pr.merged_at ? row.merged : row.open).push({ number: pr.number, sha: pr.merge_commit_sha, ...(pr.merged_at && { at: pr.merged_at }) });
+    if (pr.state !== "open" && !pr.merged_at) continue;
+    for (const id of named.get(pr.number) ?? [prTaskId({ head: pr.head.ref, title: pr.title })]) {
+      const row = byTask.get(id);
+      // A new object for each Issue: sync adds the deploy targets to it.
+      if (row) (pr.merged_at ? row.merged : row.open).push({ number: pr.number, sha: pr.merge_commit_sha, ...(pr.merged_at && { at: pr.merged_at }) });
+    }
   }
   return byTask;
 }
@@ -154,7 +187,7 @@ const TIME = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Warsaw", day: 
 export const when = (at) => (at ? TIME.format(new Date(at)) : "—");
 
 // The text of the pinned report Issue. `times` is {[number]: {localhost, prod}}.
-export function reportBody({ issues, times = {}, costs = {}, missing = [], migrations = [], repo, now = Date.now(), days = ARCHIVE_DAYS }) {
+export function reportBody({ issues, times = {}, costs = {}, missing = [], migrations = [], prs, repo, now = Date.now(), days = ARCHIVE_DAYS }) {
   const queue = issues.filter((i) => inQueue(i) && !names(i).includes("archived"));
   const by = (...s) => queue.filter((i) => i.state === "open" && s.includes(labelValue(i, "status")));
   const done = queue.filter((i) => i.state === "closed" && i.state_reason !== "not_planned");
@@ -163,7 +196,13 @@ export function reportBody({ issues, times = {}, costs = {}, missing = [], migra
     ? ["| Правка | localhost | Прод | Стоимость |", "|---|---|---|---|", ...rows.map((i) =>
       `| #${i.number} ${cell(i.title)} | ${when(times[i.number]?.localhost)} | ${when(times[i.number]?.prod)} | ${costs[i.number] ? usd(costs[i.number].total) : "—"} |`)].join("\n")
     : empty;
-  const list = (rows, empty) => (rows.length ? rows.map((i) => `- #${i.number} ${i.title}`).join("\n") : empty);
+  const list = (rows, empty, note = () => "") => (rows.length ? rows.map((i) => `- #${i.number} ${i.title}${note(i)}`).join("\n") : empty);
+  // Merged by its status, but no PR is linked: sync can never move it.
+  const unlinked = by("merged", "on-localhost").filter((i) => prs?.get(taskIdOf(i))?.merged.length === 0);
+  const why = (i) => {
+    const open = prs.get(taskIdOf(i)).open.map((pr) => pr.number);
+    return open.length ? `: PR ${open.join(", ")} ещё открыт, его надо влить` : ": допишите в текст Issue строку `<!-- pr: N -->`";
+  };
   const link = (text, q) => `[${text}](https://github.com/${repo}/issues?q=${encodeURIComponent(q)})`;
   const expensive = queue.filter((i) => costs[i.number]).sort((a, b) => costs[b.number].total - costs[a.number].total).slice(0, 10);
   const share = (c) => `${Math.round((100 * (c.coordination + c.review)) / c.total)}%`;
@@ -171,6 +210,7 @@ export function reportBody({ issues, times = {}, costs = {}, missing = [], migra
     `Обновлено ${when(now)}. Пишет скрипт, без AI.`,
     `${link("В работе", "is:open label:queue label:status:in-progress")} · ${link("Все текущие", "is:open label:queue")} · ${link("Сделано давно", "is:closed label:archived")}`,
     "## Ждут вас", list(by("needs-owner"), "Ничего."),
+    ...(unlinked.length ? ["## Влитый PR не найден", "Статус сам не сдвинется.", list(unlinked, "", why)] : []),
     `## Сделано за ${days} дней`, table(done, "Пока ничего."),
     "## Уже на проде, идёт проверка", table(by("on-prod"), "Ничего."),
     "## На localhost", table(by("on-localhost"), "Ничего."),

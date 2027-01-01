@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { costLabel, costLine, costOf, deployTargets, issueToTask, labelSet, mergeQueue, nextStatus, prsOf, reportBody, toArchive, withLabel, withNamedTask } from "./issue-queue.mjs";
-import { plan } from "./dispatch.mjs";
-import { advance, markStarted, writeCost } from "./issues.mjs";
+import { brief, plan } from "./dispatch.mjs";
+import { advance, linkPr, markStarted, writeCost } from "./issues.mjs";
 import { classifyCwd, withIssueIds } from "./usage-collect.mjs";
 
 const issue = (number, status, extra = {}) => ({ number, title: `edit ${number}`, author_association: "OWNER", body: "", state: "open", labels: ["queue", `status:${status}`, "area:crm"], ...extra });
@@ -186,4 +186,83 @@ test("an open PR named by an Issue keeps the dispatcher from building it again",
 test("a t3/<id>- branch belongs to the task without a letter", () => {
   const got = prsOf([{ number: 134, body: "<!-- task: 9857 -->" }], [{ number: 2157, title: "fix", head: { ref: "t3/9857-dev-bot" }, state: "closed", merged_at: "2026-12-25T00:00:00Z", merge_commit_sha: "a" }]);
   assert.deepEqual(got.get(9857).merged.map((p) => p.number), [2157]);
+});
+
+test("one PR named by several Issues belongs to each of them", () => {
+  const issues = [196, 197, 198].map((n) => issue(n, "merged", { body: "<!-- pr: 2698 -->" }));
+  const got = prsOf(issues, [{ number: 2698, title: "x", head: { ref: "r20191-ai-limits" }, state: "closed", merged_at: "2026-12-27T22:13:32Z", merge_commit_sha: "a" }]);
+  for (const i of issues) {
+    const row = got.get(20000 + i.number);
+    assert.deepEqual(row.merged.map((p) => p.number), [2698], `Issue ${i.number}`);
+    row.merged[0].targets = ["web"];
+    assert.equal(nextStatus({ status: "merged", ...row, contains: () => true }), "on-prod");
+  }
+});
+
+test("a shared open PR stops every build and starts one finisher, not a done task's", () => {
+  const task = (number, state = "open") => issueToTask(issue(number, "new", { state, body: "<!-- pr: 2698 -->" }));
+  const tasks = [task(5, "closed"), task(6), task(7)];
+  const pulls = withNamedTask([{ number: 2698, title: "x", head: "t3/shared" }], tasks);
+  const { launch } = plan({ tasks, threads: [], prs: pulls });
+  assert.deepEqual(launch.map((l) => [l.lane, l.task.id]), [["finish", 20006]]);
+});
+
+test("the report names merged work whose PR is not linked", () => {
+  const issues = [issue(7, "merged"), issue(8, "merged"), issue(9, "on-localhost")];
+  const prs = new Map([[20007, { open: [], merged: [] }], [20008, { open: [], merged: [{ number: 1 }] }], [20009, { open: [], merged: [] }]]);
+  const section = reportBody({ issues, prs, repo: "o/r", now: 0 }).split("## ").find((s) => s.startsWith("Влитый PR не найден"));
+  assert.match(section, /#7 /);
+  assert.match(section, /#9 /);
+  assert.doesNotMatch(section, /#8 /);
+  assert.match(section, /<!-- pr: N -->/);
+});
+
+test("the executor of an Issue is told when to add the pr line", () => {
+  const text = brief("build", issueToTask(issue(7, "new")), "abc");
+  assert.match(text, /issues\.mjs link 7 /);
+});
+
+test("the link command adds a PR to the pr line once and keeps the text", async () => {
+  let body = "<!-- task: 9857 -->\n\ntext";
+  const gh = { call: async (path, o = {}) => { if (o.method === "PATCH") body = o.body.body; return { number: 7, body }; } };
+  await linkPr(gh, { number: 7, body }, 2698);
+  assert.equal(body, "<!-- task: 9857 -->\n\ntext\n\n<!-- pr: 2698 -->");
+  await linkPr(gh, { number: 7, body }, 2710);
+  await linkPr(gh, { number: 7, body }, 2698);
+  assert.equal(body, "<!-- task: 9857 -->\n\ntext\n\n<!-- pr: 2698, 2710 -->");
+  await assert.rejects(linkPr(gh, { number: 7, body }, NaN), /PR number/);
+});
+
+// Tasks 20006 and 20007 (and on) share the open PR 2698.
+const sharing = (statuses, { labels = [], prs = [2698], ...input } = {}) => {
+  const tasks = statuses.map((status, i) => issueToTask(issue(6 + i, status, { body: "<!-- pr: 2698 -->", labels: ["queue", `status:${status}`, ...(labels[i] ?? [])] })));
+  const pulls = withNamedTask(prs.map((number) => ({ number, title: "x", head: "t3/shared" })), tasks);
+  return plan({ tasks, threads: [], prs: pulls, ...input }).launch.map((l) => `${l.lane}:${l.task.id}`);
+};
+
+test("two started tasks with one open PR get one finisher", () => {
+  assert.deepEqual(sharing(["in-progress", "in-progress"]), ["finish:20006"]);
+});
+
+test("a blocked task does not hide the one that can finish the shared PR", () => {
+  for (const blocked of ["needs-owner", "backlog"]) assert.deepEqual(sharing([blocked, "new"]), ["finish:20007"], blocked);
+  assert.deepEqual(sharing(["new", "in-progress"]), ["finish:20007"]);
+});
+
+test("a live thread or a manual chat of any task of the shared PR holds the whole group", () => {
+  for (const title of ["R20007 · x", "V20007 · x"]) assert.deepEqual(sharing(["new", "in-progress"], { threads: [{ title, status: "running" }] }), [], title);
+  assert.deepEqual(sharing(["new", "in-progress"], { labels: [[], ["manual"]] }), []);
+});
+
+test("a recent attempt on one task of the shared PR is not repeated through another", () => {
+  const now = Date.now();
+  assert.deepEqual(sharing(["new", "in-progress"], { now, state: { "finish:20006": now - 1000 } }), []);
+  assert.deepEqual(sharing(["new", "new"], { now, state: { "fail:finish:20007": now - 1000 } }), []);
+});
+
+test("the report does not ask to link a PR that is linked and still open", () => {
+  const prs = new Map([[20007, { open: [{ number: 12 }], merged: [] }], [20008, { open: [], merged: [] }]]);
+  const section = reportBody({ issues: [issue(7, "merged"), issue(8, "merged")], prs, repo: "o/r", now: 0 }).split("## ").find((s) => s.startsWith("Влитый PR не найден"));
+  assert.match(section, /#7 .*PR 12 ещё открыт/);
+  assert.match(section, /#8 .*<!-- pr: N -->/);
 });
