@@ -1,6 +1,7 @@
 import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
 import { channelPostEnding } from './telegram-managed-post-ending';
 import { dispatchOrdinaryAutopilotRequest } from './telegram-ai-posting-dispatch';
+import { telegramAiPostingEvergreenRule, usesAutopilotEvergreen } from './telegram-ai-posting-evergreen';
 import { HOLIDAY_POSTCARD_RUBRIC, upcomingPostcardOccasions } from './telegram-ai-posting-postcard-calendar';
 import { normalizeTelegramAiPostingWatermarkLook } from './telegram-ai-posting-glass-emblem';
 import { telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
@@ -521,9 +522,10 @@ export class TelegramAiPostingGeneratorService {
             ? `The final slot is reserved for ${holiday.name} on ${holiday.date}. Other topics must be everyday greetings, varying the daypart, audience and situation according to their rubrics.`
             : 'Use everyday greetings that vary by daypart, audience and situation. Do not invent a date or plan a named calendar holiday in this batch.'
           : '';
+        const evergreen = usesAutopilotEvergreen(generationConfig, mode) ? `\n${telegramAiPostingEvergreenRule(isPostcard)}` : '';
         const prompt = telegramAiPostingPlanPrompt(
           generationConfig, sourceContext, `${holidayInstruction} ${planning}`, count, [...previousDrafts, ...(inventory?.titles ?? []).map((title) => ({ title, topic: title, text: '' }))], editorialSelections, assignedPreferences, visualDirections,
-        );
+        ) + evergreen;
         for (const attempt of [1, 2]) {
           try {
             const reply = await invoke('planning', 'TELEGRAM_POSTING_PLAN', attempt === 1

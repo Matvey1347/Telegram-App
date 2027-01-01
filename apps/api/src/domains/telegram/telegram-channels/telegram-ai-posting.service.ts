@@ -152,6 +152,7 @@ export class TelegramAiPostingService {
         boldHeading: stored.boldHeading === true,
         autopilotScheduleViaBot: stored.autopilotScheduleViaBot === true,
         ...(typeof stored.autopilotStockOnly === 'boolean' ? { autopilotStockOnly: stored.autopilotStockOnly } : {}),
+        ...(typeof stored.autopilotEvergreen === 'boolean' ? { autopilotEvergreen: stored.autopilotEvergreen } : {}),
         // A stored value from an older or hand-edited config must never reach the preview requests unvalidated.
         channelAvatarWatermarkLook: normalizeTelegramAiPostingWatermarkLook(stored.channelAvatarWatermarkLook),
         autopilotStockTarget: readAutopilotStockTarget(stored),
@@ -299,7 +300,7 @@ export class TelegramAiPostingService {
     const current = await this.get(userId, channelId);
     const imported = value.configuration as Record<string, unknown>;
     const supportedFields = new Set([
-      'autopilotStockTarget', 'autopilotCoverageDays', 'autopilotSharedBatch', 'slotLengthOrder',
+      'autopilotStockTarget', 'autopilotCoverageDays', 'autopilotEvergreen', 'autopilotSharedBatch', 'slotLengthOrder',
       'audience', 'topic', 'language', 'historyMode', 'historyFrom',
       'editorialRotation',
       'variedLength', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'singleSourceFooter', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
@@ -338,7 +339,7 @@ export class TelegramAiPostingService {
       expectedConfigurationVersion: current.configurationVersion,
     });
     const sections = [
-      { id: 'autopilot', label: 'Автопилот', keys: ['autopilotStockTarget', 'autopilotCoverageDays', 'autopilotScheduleViaBot', 'autopilotStockOnly', 'autopilotSharedBatch', 'slotLengthOrder'] },
+      { id: 'autopilot', label: 'Автопилот', keys: ['autopilotStockTarget', 'autopilotCoverageDays', 'autopilotScheduleViaBot', 'autopilotStockOnly', 'autopilotEvergreen', 'autopilotSharedBatch', 'slotLengthOrder'] },
       { id: 'idea', label: 'Идея канала', keys: ['audience', 'topic', 'language'] },
       { id: 'writing', label: 'Как писать', keys: ['historyMode', 'historyFrom', 'variedLength', 'editorialRotation', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'style'] },
       { id: 'media', label: 'Медиа', keys: ['imageMode', 'hybridSearchPercent', 'imageSearchSources', 'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia', 'visualStyle', 'visualVariety'] },
@@ -386,6 +387,9 @@ export class TelegramAiPostingService {
     const stockOnly = configuration.autopilotStockOnly;
     if (stockOnly !== undefined && typeof stockOnly !== 'boolean')
       throw new BadRequestException('AI_POSTING_AUTOPILOT_STOCK_ONLY_INVALID');
+    const evergreen = configuration.autopilotEvergreen;
+    if (evergreen !== undefined && typeof evergreen !== 'boolean')
+      throw new BadRequestException('AI_POSTING_AUTOPILOT_EVERGREEN_INVALID');
     // Omitted keeps the saved cut-off (the editor does not show it); null removes it.
     const draftsSince = configuration.autopilotDraftsSince;
     // A future cut-off would hide freshly generated drafts from the stock and refill it forever.
@@ -523,6 +527,7 @@ export class TelegramAiPostingService {
         boldHeading: boolean | null;
         autopilotScheduleViaBot: boolean | null;
         autopilotStockOnly: unknown;
+        autopilotEvergreen: unknown;
         autopilotDraftsSince: string | null;
         autopilotSharedBatch: unknown;
         slotLengthOrder: unknown;
@@ -531,6 +536,7 @@ export class TelegramAiPostingService {
                  ("configuration"->'boldHeading' = 'true'::jsonb) as "boldHeading",
                  ("configuration"->'autopilotScheduleViaBot' = 'true'::jsonb) as "autopilotScheduleViaBot",
                  "configuration"->'autopilotStockOnly' as "autopilotStockOnly",
+                 "configuration"->'autopilotEvergreen' as "autopilotEvergreen",
                  "configuration"->>'autopilotDraftsSince' as "autopilotDraftsSince",
                  "configuration"->'autopilotSharedBatch' as "autopilotSharedBatch",
                  "configuration"->'slotLengthOrder' as "slotLengthOrder"
@@ -548,6 +554,7 @@ export class TelegramAiPostingService {
         ...(dailyEnabled === undefined ? {} : { aiDailyBudgetEnabled: dailyEnabled as boolean }),
       };
       const savedStockOnly = stockOnly ?? current?.autopilotStockOnly;
+      const savedEvergreen = evergreen ?? current?.autopilotEvergreen;
       const savedDraftsSince = draftsSince === undefined ? current?.autopilotDraftsSince : draftsSince;
       const savedSharedBatch = sharedBatch === undefined ? current?.autopilotSharedBatch : sharedBatch;
       const batchDates = (value: unknown) =>
@@ -558,6 +565,7 @@ export class TelegramAiPostingService {
         // An unreadable stored value is kept: it holds paid generation off.
         ...(savedSharedBatch ? { autopilotSharedBatch: savedSharedBatch } : {}),
         ...(typeof savedStockOnly === 'boolean' ? { autopilotStockOnly: savedStockOnly } : {}),
+        ...(typeof savedEvergreen === 'boolean' ? { autopilotEvergreen: savedEvergreen } : {}),
         boldHeading: typeof configuration.boldHeading === 'boolean'
           ? configuration.boldHeading
           : current?.boldHeading === true,

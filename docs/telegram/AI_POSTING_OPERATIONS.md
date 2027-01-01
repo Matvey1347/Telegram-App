@@ -303,7 +303,7 @@ publication already scheduled.
 - Channels with content slots default to 150 ready drafts. To change one
   channel's target, send `POST /api/telegram-channels/{channelId}/ai-posting/settings/import`
   with `{"schemaVersion":2,"configuration":{"autopilotStockTarget":225}}`.
-  The accepted range is 100–250 whole drafts. Set the value to 150 to restore
+  The accepted range is 100–700 whole drafts. Set the value to 150 to restore
   the default. The Autopilot status endpoint returns it as `targetReadyDrafts`.
 - A channel whose old drafts were written to previous settings can keep them
   without the Autopilot using them: save `configuration.autopilotDraftsSince`
@@ -314,7 +314,15 @@ publication already scheduled.
   the cut-off; omitting the key keeps it.
 - The coverage horizon is 20 days. When moving a channel to Bot API scheduling,
   import `"autopilotScheduleViaBot":true,"autopilotCoverageDays":30` to widen it
-  (20–30 whole days). Without the Bot API opt-in the horizon stays 20 days.
+  (20–400 whole days). Without the Bot API opt-in the horizon stays 20 days.
+  A horizon above 30 days starts filling the newly opened days on the next run
+  (40 slots per run, every two hours while slots stay open, never above the
+  channel's daily plan); one or a few freed slots wait for an ordinary refill.
+- Evergreen drafts: `"autopilotEvergreen":true` (import or `PUT`) makes every
+  automatic topic, text, review and picture request ask for a post with no
+  season, weather, date, holiday, news or price, because a draft may go out up
+  to a year later. Omitting the key keeps the saved value; `false` turns it off.
+  Manual batches are not affected, and postcards keep time-of-day greetings.
 - Shared batch: channels with the same `configuration.autopilotSharedBatch`
   (`{"firstRunOn":"2027-01-08","firstThrough":"2027-01-30"}`, Kyiv dates, both
   inclusive, at most 31 days apart) plan together and repeat every 20 days with

@@ -123,7 +123,17 @@ describe('TelegramAiPostingService', () => {
     });
   });
 
-  it.each([99, 251, 225.5, '225', null])(
+  it.each([100, 600, 700])('accepts the stock target %p', async (autopilotStockTarget) => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    prisma.telegramAiPostingSettings.upsert.mockImplementationOnce(({ create }) => Promise.resolve(create));
+    const saved = await service.save('user-a', 'channel-a', {
+      configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', autopilotStockTarget },
+    });
+    expect((saved.configuration as Record<string, unknown>).autopilotStockTarget).toBe(autopilotStockTarget);
+  });
+
+  it.each([99, 701, 225.5, '225', null])(
     'rejects the invalid stock target %p before saving',
     async (autopilotStockTarget) => {
       prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
@@ -141,7 +151,7 @@ describe('TelegramAiPostingService', () => {
     },
   );
 
-  it('imports a 30-day Bot API coverage horizon together with the channel move', async () => {
+  it.each([30, 400])('imports a %p-day Bot API coverage horizon together with the channel move', async (autopilotCoverageDays) => {
     prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValueOnce(null);
     prisma.$queryRaw.mockResolvedValueOnce([]);
@@ -152,17 +162,17 @@ describe('TelegramAiPostingService', () => {
 
     await expect(service.importSettings('user-a', 'channel-a', {
       schemaVersion: 2,
-      configuration: { autopilotScheduleViaBot: true, autopilotCoverageDays: 30 },
+      configuration: { autopilotScheduleViaBot: true, autopilotCoverageDays },
     })).resolves.toMatchObject({
-      saved: { configuration: { autopilotScheduleViaBot: true, autopilotCoverageDays: 30 } },
+      saved: { configuration: { autopilotScheduleViaBot: true, autopilotCoverageDays } },
       report: { ignoredFields: [] },
     });
     await expect(service.get('user-a', 'channel-a')).resolves.toMatchObject({
-      configuration: { autopilotScheduleViaBot: true, autopilotCoverageDays: 30 },
+      configuration: { autopilotScheduleViaBot: true, autopilotCoverageDays },
     });
   });
 
-  it.each([19, 31, 25.5, '30', null])(
+  it.each([19, 401, 25.5, '30', null])(
     'rejects the invalid coverage horizon %p before saving',
     async (autopilotCoverageDays) => {
       prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
@@ -228,6 +238,32 @@ describe('TelegramAiPostingService', () => {
       expect(read.configuration.autopilotStockOnly).toBe(expected);
     },
   );
+
+  it.each([[true, undefined, true], [undefined, true, true], [false, true, false], [undefined, undefined, undefined]])(
+    'round-trips the evergreen option %p with existing setting %p',
+    async (autopilotEvergreen, stored, expected) => {
+      prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a', language: 'en' });
+      prisma.$queryRaw.mockResolvedValueOnce([{ configurationVersion: 1, autopilotEvergreen: stored }]);
+      prisma.telegramAiPostingSettings.upsert.mockImplementationOnce(({ update }) => {
+        prisma.telegramAiPostingSettings.findFirst.mockResolvedValueOnce(update);
+        return Promise.resolve(update);
+      });
+      const saved = await service.save('user-a', 'channel-a', {
+        configuration: { historyMode: 'all', hashtags: 'disabled', imageMode: 'hybrid', autopilotEvergreen },
+      });
+      const read = await service.get('user-a', 'channel-a');
+      expect((saved.configuration as Record<string, unknown>).autopilotEvergreen).toBe(expected);
+      expect((read.configuration as Record<string, unknown>).autopilotEvergreen).toBe(expected);
+    },
+  );
+
+  it('rejects a non-boolean evergreen option before saving', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-a' });
+    await expect(service.save('user-a', 'channel-a', {
+      configuration: { autopilotEvergreen: 'true' },
+    })).rejects.toThrow('AI_POSTING_AUTOPILOT_EVERGREEN_INVALID');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 
   const since = '2026-12-23T00:00:00.000Z';
   it.each([
