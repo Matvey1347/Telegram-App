@@ -51,6 +51,32 @@ describe('purchase audience event recovery', () => {
       jest.useRealTimers();
     }
   });
+
+  it('continues a full batch and becomes idle after the queue is empty', async () => {
+    jest.useFakeTimers();
+    const transaction = jest.fn();
+    for (let i = 0; i < 50; i++) transaction.mockResolvedValueOnce(true);
+    transaction.mockResolvedValue(false);
+    const prisma = {
+      $transaction: transaction,
+      telegramCrmAudiencePurchaseEvent: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+    };
+    const worker = new TelegramCrmAudiencePurchaseEventService(prisma as never);
+    try {
+      worker.onApplicationBootstrap();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(transaction).toHaveBeenCalledTimes(50);
+      await jest.advanceTimersByTimeAsync(250);
+      expect(transaction).toHaveBeenCalledTimes(51);
+      await jest.advanceTimersByTimeAsync(15 * 60_000);
+      expect(transaction).toHaveBeenCalledTimes(51);
+    } finally {
+      worker.onModuleDestroy();
+      jest.useRealTimers();
+    }
+  });
   it('retries after a transient database failure without a new purchase', async () => {
     jest.useFakeTimers();
     const prisma = {
