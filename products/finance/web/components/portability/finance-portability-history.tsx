@@ -64,38 +64,38 @@ export function FinancePortabilityHistory({
         : t.portabilityImport;
 
   return (
-    <section className="mt-6 border-t border-neutral-800 pt-5">
+    <section className="mt-6 border-t border-[#e4ebe3] pt-5">
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 rounded-lg bg-neutral-800 p-2 text-neutral-300">
+        <span className="mt-0.5 rounded-lg bg-[#edf3eb] p-2 text-[#194d38]">
           <History aria-hidden size={18} />
         </span>
         <div>
           <h3 className="font-medium">{t.portabilityHistory}</h3>
-          <p className="mt-1 text-sm text-neutral-400">
+          <p className="mt-1 text-sm text-[#527861]">
             {t.portabilityHistoryHelp}
           </p>
         </div>
       </div>
 
       {restored ? (
-        <p className="mt-4 text-sm text-emerald-300" role="status">
+        <p className="mt-4 text-sm text-[#257a55]" role="status">
           {t.portabilityRollbackSuccess}
         </p>
       ) : null}
-      {categoryConflict ? <p className="mt-4 text-sm text-rose-300" role="alert">{t.importCategoryPreferencesError}</p> : null}
+      {categoryConflict ? <p className="mt-4 text-sm text-[#a74343]" role="alert">{t.importCategoryPreferencesError}</p> : null}
       {history.isPending ? (
-        <p className="mt-4 text-sm text-neutral-400" role="status">
+        <p className="mt-4 text-sm text-[#527861]" role="status">
           {t.portabilityHistoryLoading}
         </p>
       ) : history.isError ? (
         <div className="mt-4 flex items-center gap-3" role="alert">
-          <p className="text-sm text-rose-300">{t.portabilityHistoryError}</p>
+          <p className="text-sm text-[#a74343]">{t.portabilityHistoryError}</p>
           <Button variant="secondary" onClick={() => void history.refetch()}>
             {t.portabilityRetry}
           </Button>
         </div>
       ) : history.data.items.length === 0 ? (
-        <p className="mt-4 text-sm text-neutral-400">
+        <p className="mt-4 text-sm text-[#527861]">
           {t.portabilityHistoryEmpty}
         </p>
       ) : (
@@ -103,21 +103,21 @@ export function FinancePortabilityHistory({
           {history.data.items.map((item) => (
             <li
               key={item.id}
-              className="flex flex-col gap-3 rounded-xl border border-neutral-800 bg-neutral-950/40 p-3 sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-3 rounded-xl border border-[#e4ebe3] bg-[#f7f8f4] p-3 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="flex min-w-0 items-start gap-3">
-                <span className="mt-0.5 text-neutral-400">
+                <span className="mt-0.5 text-[#527861]">
                   <OperationIcon operation={item.operation} />
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-neutral-100">
+                  <p className="truncate text-sm font-medium text-[#18382d]">
                     {operationLabel(item)}
                     {item.mode
                       ? ` · ${item.mode === "ADD" ? t.portabilityAdd : t.portabilityReplace}`
                       : ""}
                     {item.sourceFileName ? ` · ${item.sourceFileName}` : ""}
                   </p>
-                  <p className="mt-1 text-xs text-neutral-500">
+                  <p className="mt-1 text-xs text-[#527861]">
                     {new Intl.DateTimeFormat(financeIntlLocale(locale), {
                       dateStyle: "medium",
                       timeStyle: "short",
@@ -141,7 +141,7 @@ export function FinancePortabilityHistory({
                     {t.portabilityRollbackAction}
                   </Button>
                 ) : (
-                  <span className="shrink-0 text-xs text-neutral-500">
+                  <span className="shrink-0 text-xs text-[#527861]">
                     {item.rolledBackAt
                       ? t.portabilityRolledBack
                       : t.portabilityRollbackUnavailable}

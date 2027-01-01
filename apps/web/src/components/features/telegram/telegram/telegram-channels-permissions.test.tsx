@@ -40,10 +40,12 @@ async function openMenu(title: string) {
 
 describe("channel catalog permissions", () => {
   it("maps workspace access to the keys the API requires", () => {
-    expect(telegramChannelsPermissions(access("channels.view"))).toEqual({ canCreate: false, canEdit: false, canDelete: false });
-    expect(telegramChannelsPermissions(access("channels.editAny"))).toEqual({ canCreate: false, canEdit: true, canDelete: false });
-    expect(telegramChannelsPermissions({ isOwner: true, permissionKeys: [] })).toEqual({ canCreate: true, canEdit: true, canDelete: true });
-    expect(telegramChannelsPermissions(undefined)).toEqual({ canCreate: false, canEdit: false, canDelete: false });
+    expect(telegramChannelsPermissions(access("channels.view"))).toEqual({ canCreate: false, canEdit: false, canDelete: false, canSeeIntake: false });
+    expect(telegramChannelsPermissions(access("channels.editAny"))).toEqual({ canCreate: false, canEdit: true, canDelete: false, canSeeIntake: false });
+    expect(telegramChannelsPermissions({ isOwner: true, permissionKeys: [] })).toEqual({ canCreate: true, canEdit: true, canDelete: true, canSeeIntake: true });
+    expect(telegramChannelsPermissions(access("channels.view", "dashboard.view")).canSeeIntake).toBe(false);
+    expect(telegramChannelsPermissions(access("dashboard.view", "advertising.view")).canSeeIntake).toBe(true);
+    expect(telegramChannelsPermissions(undefined)).toEqual({ canCreate: false, canEdit: false, canDelete: false, canSeeIntake: false });
   });
 
   it("shows an investor no archive or delete on an owned channel card", async () => {

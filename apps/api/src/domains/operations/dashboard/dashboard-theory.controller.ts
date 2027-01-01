@@ -53,6 +53,11 @@ export class DashboardTheoryController {
     return this.service.intakeTest(user.sub, channels, since);
   }
 
+  @Get('intake-table')
+  intakeTable(@CurrentUser() user: JwtUser) {
+    return this.service.intakeTable(user.sub);
+  }
+
   @Post()
   create(@CurrentUser() user: JwtUser, @Body() dto: CreateTheoryDto) {
     return this.service.create(user.sub, dto);

@@ -8,6 +8,7 @@ import {
   useId,
   useRef,
 } from "react";
+import { createPortal } from "react-dom";
 
 export function Modal({
   open,
@@ -94,7 +95,7 @@ export function Modal({
   }, [open]);
 
   if (!open) return null;
-  return (
+  const layer = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1rem,env(safe-area-inset-top))]"
       onMouseDown={(event) => {
@@ -109,7 +110,7 @@ export function Modal({
         aria-labelledby={titleId}
         aria-busy={loading || undefined}
         tabIndex={-1}
-        className={`relative flex max-h-[calc(100dvh-1rem)] w-full flex-col rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl sm:max-h-[84vh] ${allowOverflow ? "overflow-visible" : "overflow-hidden"} ${size === "sm" ? "max-w-[560px]" : size === "xl" ? "max-w-[1280px]" : "max-w-[660px]"}`}
+        className={`relative flex max-h-full w-full flex-col rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl sm:max-h-[84vh] ${allowOverflow ? "overflow-visible" : "overflow-hidden"} ${size === "sm" ? "max-w-[560px]" : size === "xl" ? "max-w-[1280px]" : "max-w-[660px]"}`}
       >
         <div className="mb-1 flex items-center justify-between p-4 pb-3 sm:p-5 sm:pb-3">
           <h3 id={titleId} className="text-lg font-semibold sm:text-xl">
@@ -155,4 +156,8 @@ export function Modal({
       </div>
     </div>
   );
+  // An animated or scrolling page traps fixed children under the shell's header
+  // and tab bar, so a shell may offer a host above them.
+  const host = document.querySelector("[data-finance-modal-host]");
+  return host ? createPortal(layer, host) : layer;
 }
