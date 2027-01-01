@@ -1,3 +1,5 @@
+import { aiPostingCaptionLimit } from './telegram-ai-posting-caption-limit';
+import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
 import { channelPostEnding } from './telegram-managed-post-ending';
 import { dispatchOrdinaryAutopilotRequest } from './telegram-ai-posting-dispatch';
@@ -72,6 +74,7 @@ export class TelegramAiPostingGeneratorService {
     private readonly sources: TelegramAiPostingSourceService,
     private readonly planningContext: TelegramChannelAiPlanningContextService,
     private readonly images: TelegramAiPostingImageService,
+    private readonly sourceAccess: TelegramSourceAccessService,
   ) {}
 
   async generate(
@@ -260,6 +263,8 @@ export class TelegramAiPostingGeneratorService {
       ? () => assertTelegramAiPostingRunActive(this.prisma, workspaceId, testRunId)
       : undefined;
     const config = settings.configuration as Record<string, any>;
+    const capabilities = await this.sourceAccess.publishingCapabilitiesForChannel(workspaceId, channelId);
+    const captionLengthMax = aiPostingCaptionLimit(capabilities, config.autopilotScheduleViaBot === true);
     const sphereSources = (Array.isArray(config.spheres) ? config.spheres : [])
       .flatMap((sphere: any) =>
         Array.isArray(sphere?.sources)
@@ -650,6 +655,7 @@ export class TelegramAiPostingGeneratorService {
               channelId,
               channelUsername: channel?.username,
               channelTitle: channel?.title,
+              captionLengthMax,
               topic,
               postcardOrdinal: editorialAssignment.postcardOrdinal ?? editorialOffset + publicationIndex,
               occasionDate: holiday && offset === count - 1 ? holiday.date : undefined,

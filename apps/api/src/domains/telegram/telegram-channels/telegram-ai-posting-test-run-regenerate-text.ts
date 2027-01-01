@@ -9,6 +9,7 @@ import {
 import { parseTelegramAiPostingJson } from './telegram-ai-posting-test-run-errors';
 import { resolveTelegramAiPostingLanguage } from './telegram-ai-posting-language';
 import { publicationEmojiInstruction } from './telegram-ai-posting-prompts';
+import { exceedsAiPostingTextLimit } from './telegram-ai-posting-caption-limit';
 import { renderTelegramAiPostingText } from './telegram-ai-posting-render';
 import { channelPostEnding } from './telegram-managed-post-ending';
 import { normalizeChannelAvatarEmojiAlt } from './channel-avatar-emoji-alt';
@@ -180,7 +181,7 @@ export async function regenerateTestRunText(
     hashtags: 'disabled',
   });
   item.text = applyTelegramAiPostingTestRunFormatting(revisedText, effectiveConfig);
-  if (item.text.length > textLimit)
+  if (exceedsAiPostingTextLimit(item.text, textLimit))
     throw new BadGatewayException('AI_POSTING_TELEGRAM_LENGTH');
   if (typeof rewritten.imagePrompt === 'string')
     item.imagePrompt = rewritten.imagePrompt;
