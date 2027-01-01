@@ -102,6 +102,7 @@ export async function withAutopilotLease<T>(
       })
       .catch(() => undefined);
   }, LEASE_RENEWAL_MS);
+  timer.unref(); // A batch that never returns must not keep a stopping process alive.
   try {
     return await work();
   } finally {

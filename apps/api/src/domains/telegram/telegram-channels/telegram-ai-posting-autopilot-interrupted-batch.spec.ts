@@ -316,4 +316,17 @@ describe('AI Posting Autopilot batch that does not reach its end', () => {
       jest.useRealTimers();
     }
   });
+
+  it('lets a stopping process exit while a batch hangs', () => {
+    const setInterval = jest.spyOn(global, 'setInterval');
+    void withAutopilotLease(
+      {} as never,
+      {},
+      () => new Promise<void>(() => undefined),
+    );
+    const timer = setInterval.mock.results[0].value as NodeJS.Timeout;
+    setInterval.mockRestore();
+    expect(timer.hasRef()).toBe(false);
+    clearInterval(timer);
+  });
 });
