@@ -114,6 +114,7 @@ export function AdCampaignsPage({
   const [promoFormOpen, setPromoFormOpen] = useState(false);
   const [editingPromo, setEditingPromo] = useState<Promo | null>(null);
   const [deletingPromo, setDeletingPromo] = useState<Promo | null>(null);
+  const [deletingPromoIds, setDeletingPromoIds] = useState<ReadonlySet<string>>(() => new Set());
   const [previewPromo, setPreviewPromo] = useState<Promo | null>(null);
   const deferredSearch = useDeferredValue(search.trim());
   const campaignsPagination = usePagination({ initialPageSize: 5 });
@@ -519,6 +520,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
             }
           }}
           onDelete={setDeletingPromo}
+          deletingIds={deletingPromoIds}
           onToggleClient={(promo) => {
             void updatePromoMutation.mutateAsync({ id: promo.id, payload: { isClient: !promo.isClient } })
               .then(() => pushToast(tx("Promo category updated."), "success"))
@@ -712,10 +714,21 @@ const requestedPromoId = searchParams.get("promoId") || "";
         onConfirm={async () => {
           if (!deletingPromo) return;
           const promoId = deletingPromo.id;
-          return deleteAction.run(() => deletePromoMutation.mutateAsync(promoId), {
-            successMessage: tx("Promo deleted."),
-            errorMessage: (error) => getErrorMessage(error, tx("Failed to delete promo.")),
-          });
+          // The dialog closes at once, so the card carries the loader until the server answers.
+          const markDeleting = (deleting: boolean) =>
+            setDeletingPromoIds((ids) => {
+              const next = new Set(ids);
+              if (deleting) next.add(promoId);
+              else next.delete(promoId);
+              return next;
+            });
+          markDeleting(true);
+          return deleteAction
+            .run(() => deletePromoMutation.mutateAsync(promoId), {
+              successMessage: tx("Promo deleted."),
+              errorMessage: (error) => getErrorMessage(error, tx("Failed to delete promo.")),
+            })
+            .finally(() => markDeleting(false));
         }}
         label={tx("Delete")}
       />

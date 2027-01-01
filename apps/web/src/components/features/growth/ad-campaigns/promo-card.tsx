@@ -6,6 +6,7 @@ import {
   ArchiveRestore,
   BarChart3,
   BriefcaseBusiness,
+  LoaderCircle,
   Megaphone,
   Send,
 } from "lucide-react";
@@ -36,6 +37,7 @@ export function PromoCard({
   onToggleClient,
   botActions,
   canSend = true,
+  deleting = false,
   leadTypeCatalog = [],
 }: {
   promo: Promo;
@@ -43,6 +45,8 @@ export function PromoCard({
   onEdit?: () => void;
   onDelete?: () => void;
   canSend?: boolean;
+  /** The delete request is in flight: show the loader and hide every action. */
+  deleting?: boolean;
   botActions?: { onPlace?: () => void; onAnalytics: () => void };
   onToggleArchive?: () => void;
   onToggleClient?: () => void;
@@ -79,7 +83,7 @@ export function PromoCard({
     onEdit || onDelete || onToggleArchive || onToggleClient || botActions || canSend,
   );
 
-  const menu = hasMenu ? (
+  const menu = hasMenu && !deleting ? (
     <CardActionsMenu
       label={
         i18n?.t("ads.promo_actions_for", { title: promo.title }) ??
@@ -180,7 +184,20 @@ export function PromoCard({
   const creator = promo.createdByUser?.name?.trim() || tx("Unknown creator");
 
   return (
-    <article className="relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-950/80 transition-colors hover:border-neutral-700">
+    <article
+      aria-busy={deleting || undefined}
+      className="relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-950/80 transition-colors hover:border-neutral-700"
+    >
+      {deleting ? (
+        <div
+          role="status"
+          aria-label={tx("Deleting…")}
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-neutral-950/70 text-sm text-neutral-200"
+        >
+          <LoaderCircle size={22} aria-hidden className="animate-spin" />
+          <span>{tx("Deleting…")}</span>
+        </div>
+      ) : null}
       {named ? null : (
         <div className="flex min-h-12 items-center justify-between gap-3 border-b border-neutral-800 px-3 py-2">
           {botActions ? (

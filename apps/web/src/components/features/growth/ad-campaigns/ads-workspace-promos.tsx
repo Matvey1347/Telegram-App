@@ -40,6 +40,7 @@ export function PromosSection({
   access,
   grouping,
   onlyType,
+  deletingIds,
 }: {
   /** Splits the list into groups with counts; `promos` must then be the whole list. */
   grouping?: PromoGrouping;
@@ -49,6 +50,8 @@ export function PromosSection({
   promos: Promo[];
   loading: boolean;
   error: unknown;
+  /** Promos whose delete request has not answered yet. */
+  deletingIds?: ReadonlySet<string>;
   onEdit: (promo: Promo) => void;
   onDelete: (promo: Promo) => void;
   onToggleArchive: (promo: Promo) => void;
@@ -71,6 +74,7 @@ export function PromosSection({
       onToggleArchive={workspaceCan(access, "advertising.editAny") ? () => onToggleArchive(promo) : undefined}
       onToggleClient={workspaceCan(access, "advertising.editAny") ? () => onToggleClient(promo) : undefined}
       canSend={workspaceCan(access, "posts.create")}
+      deleting={deletingIds?.has(promo.id) ?? false}
     />)}
   </MasonryGrid>;
   const cards = (catalog: PromoLeadType[]) => grouping
