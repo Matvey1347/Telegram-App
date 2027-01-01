@@ -207,9 +207,26 @@ describe('CrossPromotionRescheduleJob', () => {
       'user-1',
       'c2',
       'local-post',
-      { onlyUnpublished: true },
+      { onlyUnpublished: true, onlySettled: true },
     );
     expect(calls).not.toContain('finish');
+  });
+
+  it('keeps a post whose send is STARTED or UNKNOWN, and the plan with it', async () => {
+    const { run, ports, calls } = setup();
+    (ports.posts.deleteManagedPost as jest.Mock).mockImplementationOnce(
+      (_user, _channel, id: string, options?: { onlySettled?: boolean }) => {
+        if (options?.onlySettled)
+          return Promise.reject(new ConflictException('send unconfirmed'));
+        calls.push(`local:${id}`);
+        return Promise.resolve();
+      },
+    );
+    await expect(run()).resolves.toMatchObject({
+      status: 'FAILED',
+      errorCode: 'CROSS_PROMOTION_CLEANUP_FAILED',
+    });
+    expect(calls).toEqual(['remote']);
   });
 
   it('stops without scheduling when the plan changed under the job', async () => {

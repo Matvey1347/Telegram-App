@@ -888,3 +888,14 @@ API process for three minutes, including failures and absent quotes. The fetch
 times out after 2.5 seconds. Only requested currencies are persisted, with
 overlapping writes shared by currency. No timer runs while idle.
 The shared table expires at UTC midnight. Quotes use the UTC day on which the provider request started.
+
+### AI Posting paid editorial review guards
+
+Each paid editorial text review adds one workspace-and-channel-scoped indexed
+lookup under the existing admission lock. It stores one text fingerprint on the
+existing operation row; operations retain their existing 90-day cleanup. The
+24-hour duplicate window needs no timer or idle query. For 100 channels with R
+paid editorial checks each per day, the extra load is at most 100 × R indexed
+reads per day and no additional rows. Channel daily limits reuse the existing
+budget buckets and reservations. Subscription requests remain uncharged.
+Production resource measurements are pending.

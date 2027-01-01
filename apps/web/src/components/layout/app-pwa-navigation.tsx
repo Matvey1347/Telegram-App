@@ -79,7 +79,7 @@ export function buildPwaNavigation(
       label: "navigation.ads",
       href: "/ad-campaigns",
       Icon: Megaphone,
-      active: (pathname) => pathname.startsWith("/ad-campaigns"),
+      active: (pathname) => pathname.startsWith("/ad-campaigns") || pathname === "/promos" || pathname.startsWith("/promos/"),
     });
   }
   return items;

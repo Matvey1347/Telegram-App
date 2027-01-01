@@ -480,6 +480,7 @@ const ru: Record<string, string> = {
   "AI verdict:": "AI-вердикт:",
   "not received": "не получен",
   "Processing:": "Обработка:",
+  "Deleting…": "Удаляем…",
   "Not subscribed": "Нет подписки",
   "For this private channel the connected Telegram account must be a member.": "Для этого приватного канала подключённый Telegram-аккаунт должен быть участником.",
   "Not a channel": "Не канал",

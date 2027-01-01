@@ -212,6 +212,7 @@ describe('DashboardTheoryService', () => {
       featureIds: [],
     });
     expect((await local.intakeTest('actor')).channels).toEqual([]);
+    expect((await local.intakeTable('actor')).rows).toEqual([]);
     expect(channel.telegramChannel.findMany).not.toHaveBeenCalled();
     authorization.require.mockResolvedValue({
       workspaceId: 'workspace-a',
