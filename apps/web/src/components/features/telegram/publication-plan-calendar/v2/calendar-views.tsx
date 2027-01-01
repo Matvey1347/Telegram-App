@@ -94,7 +94,9 @@ export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWind
               onClick={() => { if (isOpenSlot(item,Date.now())) p.add?.(d,item); }}>
               {item.time}{item.state==="OCCUPIED" ? " · "+calendarCopy(ru).occupied : item.top && (ru ? " топ" : " top")}</button> :
             <button key={item.id} data-kind={tone(item)} data-past={Date.parse(item.scheduledAt)<=p.now} onClick={() => p.open([item])}>
-              <b>{item.time}</b> {item.title}</button>)}
+              {item.kind === "AD" && (item.leadsDeal || item.payment === "LEADS") ? <CardContent group={groups.find(group => group.includes(item)) ?? [item]}
+                channels={p.channels.filter(channel => (groups.find(group => group.includes(item)) ?? [item]).some(event => event.channelId === channel.id))}
+                networks={p.networks ?? []} ru={ru} now={p.now}/> : <><b>{item.time}</b> {item.title}</>}</button>)}
           {!p.partial && !items.length && (ru ? "мест для рекламы нет" : "No ad slots")}
         </div>
         {p.withPosts && !p.partial && d >= p.today && !p.kind && <small>{posts.length ? (ru ? "посты: " : "posts: ") + posts.map(e => e.time).join(", ")

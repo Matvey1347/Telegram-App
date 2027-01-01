@@ -14,6 +14,9 @@
 .places>img { flex:none; width:16px; height:16px; }
 .places[data-vp-network=true]>:is(span:not(.networkName),img) { width:28px; height:28px; font-size:18px; }
 .networkName { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.leadPlaces { display:flex; flex:1 1 100%; flex-wrap:wrap; gap:3px 6px; min-width:0; }
+.place { display:inline-flex; align-items:center; gap:3px; min-width:0; max-width:100%; }
+.place>span:first-child { flex:none; width:14px; height:14px; font-size:6px; }
 .slot { width:100%; min-height:24px; padding:2px 7px; overflow:hidden; text-align:left; text-overflow:ellipsis; white-space:nowrap;
   font-size:12px; font-variant-numeric:tabular-nums; border-radius:8px; color:var(--color-neutral-400); }
 .slot:disabled { color:var(--color-neutral-500); cursor:default; }

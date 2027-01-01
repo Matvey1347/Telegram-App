@@ -2,6 +2,7 @@
 
 import { Eye, TriangleAlert } from "lucide-react";
 import type { TelegramChannelNetworkOption } from "@telegram-system/shared";
+import { inferPlacementNetworks } from "@telegram-system/shared/telegram-placement-networks";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { channelName } from "@/lib/channel-name";
@@ -31,7 +32,17 @@ export function matchingNetwork(channels: Channel[], networks: TelegramChannelNe
     : undefined;
 }
 
-function Places({ channels, networks, vp }: { channels: Channel[]; networks: TelegramChannelNetworkOption[]; vp: boolean }) {
+function Places({ channels, networks, vp, leads = false, ru }: { channels: Channel[]; networks: TelegramChannelNetworkOption[]; vp: boolean; leads?: boolean; ru: boolean }) {
+  if (leads) {
+    const inferred = inferPlacementNetworks(new Set(channels.map(c => c.id)), networks, n => n.channels.map(c => c.id));
+    const selected = [...new Map([...inferred.values()].map(n => [n.id, n])).values()];
+    return <span className={s.leadPlaces}>{selected.map(n => {
+      const count = channels.filter(c => inferred.get(c.id)?.id === n.id).length;
+      return <span key={n.id} className={s.place}><IconAvatar icon={n.iconPresentation} label={n.name} size="xs" plain bordered={false}/>
+        <span className={s.networkName}>{n.name}</span>{count < n.channels.length && <span>{count} {ru ? "из" : "of"} {n.channels.length}</span>}</span>;
+    })}{channels.filter(c => !inferred.has(c.id)).map(c => <span key={c.id} className={s.place} title={channelName(c.title)}>
+      <Avatar channel={c}/><span className={s.networkName}>{channelName(c.title)}</span></span>)}</span>;
+  }
   const network = matchingNetwork(channels, networks);
   const extra = channels.length > 4 ? channels.length - 3 : 0;
   return <span className={s.places} data-vp-network={Boolean(vp && network)} title={network ? network.name : channels.map(c => channelName(c.title)).join(", ")}>
@@ -49,6 +60,8 @@ export function CardContent({ group, channels, networks, ru, now, results = true
   const ahead = group.filter(e => isAhead(e, now));
   const alert = ahead.some(e => e.conflict) ? copy.overlap : ahead.some(e => e.placement?.violation) ? copy.broken : "";
   const count = channels.length, sum = kind === "AD" ? price(group) : undefined;
+  const leads = kind === "AD" && group.some(e => e.leadsDeal || e.payment === "LEADS");
+  const advertised = [...new Map(group.flatMap(e => e.advertisedChannels ?? []).map(channel => [channel.channelId ?? channel.title, channel])).values()];
   const { observedViews, observedRequests, observedSubscribers }: Partial<Event> = results ? first : {};
   const end = group.at(-1)?.crossPromotionDay?.index;
   return <>
@@ -60,19 +73,23 @@ export function CardContent({ group, channels, networks, ru, now, results = true
         ? <span className={s.who}><IconAvatar icon={first.avatarPresentation} size="xs" plain bordered={false} decorative/></span>
         : <span className={s.who}><Avatar kind="person" channel={{ id: first.id, title: first.title, photoUrl: first.avatarUrl }}/></span>)}
       {kind === "AD" && <>
-        {count > 1 && <span>{count} {ru ? "кан." : "ch."}</span>}
+        {leads && <span>{ru ? "Залив" : "Leads"}</span>}
+        {!leads && count > 1 && <span>{count} {ru ? "кан." : "ch."}</span>}
         {sum ? <b><DisplayMoneyAmounts amounts={sum.amounts}/>{sum.partial && <small> {copy.part}</small>}</b>
           : first.payment === "FREE" && <span>{copy.gift}</span>}
         {(first.payment === "UNPAID" || first.payment === "LEADS" || first.payment === "PARTIALLY_PAID") &&
           <span className="sr-only">{copy.due}</span>}
       </>}
+      {leads && advertised.map((channel, i) => <span className={s.place} key={channel.channelId ?? i} title={channel.title}>
+        <Avatar channel={{ id: channel.channelId ?? channel.title, title: channel.title, photoUrl: channel.photoUrl }}/>
+        <span className={s.networkName}>{channelName(channel.title)}</span></span>)}
       {kind === "VP" && <span className={s.metrics}>
         <span>{copy.vp}{span && span.count > 1 && " " + span.index + (end !== span.index ? "–" + end : "") + "/" + span.count}</span>
         {observedViews != null && <span title={copy.views}><Eye size={12} aria-label={copy.views}/> {views(observedViews, ru)}</span>}
         {observedRequests != null && <b>{counted(observedRequests, copy.requests, ru)}</b>}
         {observedSubscribers != null && <span title={copy.subscribers}>{observedSubscribers.toLocaleString(ru ? "ru" : "en-GB")} {copy.joined}</span>}
       </span>}
-      <Places channels={channels} networks={networks} vp={kind === "VP"}/>
+      <Places channels={channels} networks={networks} vp={kind === "VP"} leads={leads} ru={ru}/>
     </span>
   </>;
 }

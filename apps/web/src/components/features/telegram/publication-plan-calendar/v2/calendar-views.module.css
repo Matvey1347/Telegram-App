@@ -56,6 +56,7 @@
 .channel { display:flex; align-items:flex-start; gap:12px; padding:12px 0; border-top:1px solid var(--nx-line); font-size:14.5px; overflow-wrap:anywhere; }
 .places { display:flex; flex-wrap:wrap; gap:6px; color:var(--gray); margin:6px 0 4px; }
 .places button { padding:0 12px; min-height:44px; border-radius:12px; max-width:100%; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; background:var(--color-neutral-950); color:var(--color-neutral-300); }
+.places button:has([data-kind=AD]) { min-width:0; text-align:left; white-space:normal; padding:5px 12px; }
 .places [data-kind] { background:color-mix(in srgb,var(--tone) 12%,transparent); color:color-mix(in srgb,var(--tone) 70%,var(--nx-ink)); }
 .places [data-past=true] { opacity:.6; }
 .places [data-warning=true] { color:var(--color-amber-300); }
@@ -67,5 +68,12 @@
 }
 @media(min-width:900px) {
   .months { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:24px; }
+}
+@media(max-width:600px) {
+  .scroller { overflow-x:hidden; }
+  .week { display:flex; flex-direction:column; min-width:0; background:none; }
+  .date { display:block; }
+  .date+.date { border-top:1px solid var(--nx-line); }
+  .event[data-days] { width:100% !important; }
 }
 .week [data-kind=due],.grid [data-kind=due],.places [data-kind=due] { --tone:var(--color-amber-500); }

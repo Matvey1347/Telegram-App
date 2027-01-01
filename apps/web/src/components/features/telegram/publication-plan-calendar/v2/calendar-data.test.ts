@@ -75,6 +75,17 @@ it("keeps the CRM partner photo on an ad when the plan has no avatar", () => {
   expect(result.get("2030-01-02")?.events[0].avatarUrl).toBe("/crm/avatar");
 });
 
+it("matches advertised channels to their placements without inventing one", () => {
+  const at = "2030-01-02T18:00:00Z";
+  const placement = {id:"ad",channelId:"a",adSaleId:"s",title:"Dima",paid:false,hasPost:true,scheduledAt:at,publishedAt:null,
+    topMinutes:null,feedHours:null,permanent:false,plannedDeleteAt:null,deletedAt:null,actualTopMinutes:null,projectedTopMinutes:null,
+    violation:null,reason:null};
+  const events = combineCalendar([], [{placements:[placement,{...placement,id:"other"}],publications:[],carriedTops:[],adSlotsByChannel:{},
+    advertisedChannels:[{title:"Advertised",photoUrl:"/advertised.jpg",placementIds:["ad"]}]}], "UTC").get("2030-01-02")!.events;
+  expect(events.find(e=>e.id==="ad")?.advertisedChannels).toEqual([{title:"Advertised",photoUrl:"/advertised.jpg",channelId:undefined}]);
+  expect(events.find(e=>e.id==="other")?.advertisedChannels).toBeUndefined();
+});
+
 it("estimates a planned ad's top time from the next scheduled post on its channel", () => {
   const at = "2030-01-02T18:00:00Z";
   const placement = {id:"ad",channelId:"a",adSaleId:"s",title:"Dima",paid:false,hasPost:true,scheduledAt:at,publishedAt:null,

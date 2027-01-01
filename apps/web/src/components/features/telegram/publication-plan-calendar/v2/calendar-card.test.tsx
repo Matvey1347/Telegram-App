@@ -130,6 +130,40 @@ it("replaces the channels with their network only when the set is exactly that n
   expect(pictures(card(/Shop/))).toEqual(["/a.jpg","/b.jpg"]);
 });
 
+it("shows the network and its partial coverage for a leads deal",()=>{
+  const networks = [{id:"n",name:"News network",iconPresentation:{type:"image" as const,id:"i",url:"/network.jpg"},channels:[{id:"a"},{id:"b"},{id:"c"}]}];
+  show([ad("a",{leadsDeal:true}),ad("b",{leadsDeal:true})],{networks});
+  expect(card(/Shop/)).toHaveTextContent(/Залив.*News network.*2 из 3/);
+  expect(card(/Shop/)).not.toHaveTextContent(/2 кан\./);
+  expect(pictures(card(/Shop/))).toContain("/network.jpg");
+});
+
+it("keeps ambiguous and outside channels visible without assigning a network",()=>{
+  const networks = ["n", "other"].map(id=>({id,name:id,iconPresentation:null,channels:[{id:"a"},{id:"b"},{id:id === "n" ? "c" : "d"}]}));
+  show([ad("a",{leadsDeal:true}),ad("b",{leadsDeal:true})],{networks});
+  expect(card(/Shop/)).toHaveTextContent(/Channel a.*Channel b/);
+  expect(pictures(card(/Shop/))).toEqual(["/a.jpg","/b.jpg"]);
+});
+
+it("keeps channels outside the inferred network and never guesses an advertised channel",()=>{
+  const networks = [{id:"n",name:"News network",iconPresentation:null,channels:[{id:"a"},{id:"b"}]}];
+  show([ad("a",{leadsDeal:true}),ad("b",{leadsDeal:true}),ad("c",{leadsDeal:true})],{networks});
+  expect(card(/Shop/)).toHaveTextContent(/Залив.*News network.*Channel c/);
+  expect(pictures(card(/Shop/))).toEqual(["/c.jpg"]);
+});
+
+it("shows the advertised channel with its picture on a leads deal",()=>{
+  show([ad("a",{leadsDeal:true, advertisedChannels:[{title:"Advertised",photoUrl:"/advertised.jpg"}]})]);
+  expect(card(/Shop/)).toHaveTextContent("Advertised");
+  expect(pictures(card(/Shop/))).toContain("/advertised.jpg");
+});
+
+it.each(["day", "threeMonths"] as const)("shows a leads deal in the %s channel list", period=>{
+  show([ad("a",{leadsDeal:true,advertisedChannels:[{title:"Advertised",photoUrl:"/advertised.jpg"}]})],{period});
+  expect(card(/Shop/)).toHaveTextContent(/Залив.*Advertised/);
+  expect(pictures(card(/Shop/))).toContain("/advertised.jpg");
+});
+
 it("keeps an empty slot to one short line, past or free",()=>{
   const {unmount} = show([],{},[slot("AVAILABLE"),slot("AVAILABLE",{channelId:"b"}),slot("OCCUPIED",{channelId:"c"})]);
   expect(card(/14:10/)).toHaveTextContent(/^14:10 Свободно 2$/);
