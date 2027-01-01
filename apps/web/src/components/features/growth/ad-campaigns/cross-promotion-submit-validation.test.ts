@@ -63,6 +63,18 @@ describe("cross-promotion submit validation", () => {
     expect(canSubmitCrossPromotion({ ...argumentsFor({ post: emptyCrossPromotionPost(), mainPublication: { id: "main", answer: later.answer }, additionalPublisherPosts: [{ ...later, post }] }), allowPending: true })).toBe(true);
   });
 
+  it("requires an explicit own debt and a ready partner post with a link", () => {
+    const empty = emptyCrossPromotionPost();
+    const target = { telegramChannelId: "partner", promoId: "promo", inviteLinkId: "link" };
+    const form = { post: empty, targets: [target], mainPublication: { id: "main", answer: { source: "later" as const, laterChosen: true as const } } };
+    const args = { ...argumentsFor(form), publicationPost: empty, allowPending: true };
+    expect(canSubmitCrossPromotion(args)).toBe(true);
+    expect(canSubmitCrossPromotion({ ...args, allowPending: false })).toBe(false);
+    expect(canSubmitCrossPromotion({ ...args, form: { ...args.form, targets: [{ ...target, inviteLinkId: "" }] } })).toBe(false);
+    expect(canSubmitCrossPromotion({ ...args, form: { ...args.form, targets: [{ ...target, promoId: null }] } })).toBe(false);
+    expect(canSubmitCrossPromotion({ ...args, form: { ...args.form, mainPublication: { id: "main", answer: { source: "later" } } } })).toBe(false);
+  });
+
   it("requires a selector value for channels that have publication formats", () => {
     const productsByChannelId = { publisher: [{ id: "format" }] };
     expect(canSubmitCrossPromotion({ ...argumentsFor(), productsByChannelId })).toBe(false);

@@ -29,12 +29,11 @@ module.exports = {
     const partner = 'partner_' + ctx.marker.split('-').pop();
     await page.getByLabel('Partner', { exact: true }).fill('@' + partner);
     await next('Next');
-    // Promos are added one by one: a channel, then its ready promo; the default link arrives by itself.
+    // Both sides deferred: the completely unfinished promotion stays a draft.
     await question('What does the partner advertise?');
     await tap(page.getByRole('button', { name: /Add a promo/ }));
     await next(beta.title);
-    await tap(page.getByRole('radio', { name: beta.title + ' post' }));
-    await page.getByRole('button', { name: new RegExp(beta.title + ' link') }).waitFor();
+    await tap(page.getByRole('button', { name: /Add later/ }));
     await next('Next');
     // My channels, the day and the time of the partner post are asked together with the post itself.
     await question('What goes out on my side and when?');
@@ -47,7 +46,7 @@ module.exports = {
     await tap(page.getByRole('button', { name: /^Add the post for this placement/ }));
     await tap(page.getByRole('radio', { name: /Add later/ }));
     await next('Next');
-    await page.getByText(/Missing: the partner post\./).waitFor();
+    await page.getByText(/Missing:.*the partner post/).waitFor();
     await next('Save as a draft');
     const [draft] = await eventually(() => ctx.db.crossPromotionPlan.findMany({ where: { workspaceId: ctx.workspaceId } }), (rows) => rows.length === 1, 'the draft');
     assert.equal(draft.status, 'DRAFT');

@@ -3,7 +3,7 @@ import type { TelegramAdProduct, TelegramChannelNetworkOption, TelegramSystemBot
 import type { TelegramChannel } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import type { ReviewBlock } from "@/components/ui/v2/step-window";
-import { hasCrossPromotionPostContent, isExplicitLater, isExplicitPartnerLater } from "../../cross-promotion-submit-validation";
+import { hasCrossPromotionPostContent, hasReadyPartner, isExplicitLater, isExplicitPartnerLater } from "../../cross-promotion-submit-validation";
 import { SummaryAvatar, SummaryChannels, SummaryEmoji, SummaryValue } from "../../../ad-sales/v2/new-sale/summary-value";
 import { estimateViews } from "../../cross-promotion-plan-summary";
 import { ownPromotionPost } from "../../own-promotion-publications";
@@ -31,7 +31,7 @@ type Input = {
 };
 
 /** What the promotion still lacks. It is saved as a draft until this list is empty. */
-export function missingParts({ copy: { say }, form, channels, sources }: Pick<Input, "copy" | "form" | "channels" | "sources">) {
+export function missingParts({ copy: { say }, form, channels, sources, allowDebtOnly = true }: Pick<Input, "copy" | "form" | "channels" | "sources"> & { allowDebtOnly?: boolean }) {
   const { exits, targets, direct } = form;
   // A default post or link that is still on its way is not missing yet.
   const arrived = (target: (typeof targets)[number]) => sources[target.clientId ?? target.telegramChannelId]?.loading === false;
@@ -39,15 +39,16 @@ export function missingParts({ copy: { say }, form, channels, sources }: Pick<In
   const parts: string[] = [];
   const placements = direct ? orderedPublications(exits) : [];
   const ready = placements.some((item) => hasCrossPromotionPostContent(item.post));
-  parts.push(...placements.flatMap((item, index) => hasCrossPromotionPostContent(item.post) || ready && isExplicitLater(item) ? []
+  const canDefer = ready || allowDebtOnly && direct && hasReadyPartner(targets, form.usesOwnPost ? "CUSTOM" : "PROMO", form.ownPost);
+  parts.push(...placements.flatMap((item, index) => hasCrossPromotionPostContent(item.post) || canDefer && isExplicitLater(item) ? []
     : [placements.length > 1 ? `${say("пост", "the post of")} «${publicationName({ say }, index)}»` : say("пост партнёра", "the partner post")]));
   const needsPost = direct ? targets : targets.slice(0, 1);
   if (form.usesOwnPost) {
     if (!hasCrossPromotionPostContent(form.ownPost)) parts.push(say("свой пост", "your own post"));
-  } else parts.push(...needsPost.filter((target) => !(direct && ready && isExplicitPartnerLater(target)) && !target.customPost && (target.promoId === null || !target.promoId && arrived(target))).map((target) => `${say("пост для", "a post for")} «${title(target.telegramChannelId)}»`));
+  } else parts.push(...needsPost.filter((target) => !(direct && canDefer && isExplicitPartnerLater(target)) && !target.customPost && (target.promoId === null || !target.promoId && arrived(target))).map((target) => `${say("пост для", "a post for")} «${title(target.telegramChannelId)}»`));
   const linked = (target: (typeof targets)[number]) => target.inviteLinkId ||
     !direct && exits.publisherIds.every((id) => target.publisherInviteLinks?.[id]);
-  parts.push(...targets.filter((target) => !(direct && ready && !form.usesOwnPost && isExplicitPartnerLater(target)) && !linked(target) && arrived(target)).map((target) => `${say("ссылка", "a link")} «${title(target.telegramChannelId)}»`));
+  parts.push(...targets.filter((target) => !(direct && canDefer && !form.usesOwnPost && isExplicitPartnerLater(target)) && !linked(target) && arrived(target)).map((target) => `${say("ссылка", "a link")} «${title(target.telegramChannelId)}»`));
   return parts;
 }
 

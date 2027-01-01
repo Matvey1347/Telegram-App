@@ -40,8 +40,8 @@ export function OverlapWarning({ overlap, channel, timezone, onMove }: { overlap
 }
 
 /** One question of the sale window about one placement, over the same drafts and save as the classic editor. */
-export function PlacementView({ part, overlap, onCancel, onPending, ...props }: PlacementEditorProps & {
-  part: DealPart; overlap?: BusyTime; onCancel: () => Promise<void>; onPending?: (pending: boolean) => void;
+export function PlacementView({ part, overlap, adding, onCancel, onPending, ...props }: PlacementEditorProps & {
+  part: DealPart; overlap?: BusyTime; adding?: boolean; onCancel: () => Promise<void>; onPending?: (pending: boolean) => void;
 }) {
   const { t, locale } = useDealText();
   const format = useDealMoney();
@@ -108,7 +108,7 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
       <span className="text-neutral-500">{t("dealCard.placement.left")}</span><b className="font-[600] tabular-nums">{format(left, placement.currency)}</b></p>}
     </>}
 
-    {part === "post" && <PlacementPost {...props} onPending={onPending} />}
+    {part === "post" && <PlacementPost {...props} adding={adding} onPending={onPending} />}
 
     {part === "where" && canCancelPlacement(placement) && <div className="mb-3">
       <button type="button" disabled={paid || livePost} onClick={() => setConfirming(true)}

@@ -37,6 +37,16 @@ export const isExplicitLater = (item: { post: TelegramSystemBotPostDraft; answer
 export const isExplicitPartnerLater = (target: CrossPromotionTargetInput) =>
   target.partnerPostLater === true && !target.promoId && !target.customPost;
 
+/** A deferred-only promotion needs at least one partner post with a link. */
+export const hasReadyPartner = (
+  targets: readonly CrossPromotionTargetInput[],
+  mode: "PROMO" | "CUSTOM",
+  outboundPost: TelegramSystemBotPostDraft,
+) => targets.some((target) => Boolean(target.telegramChannelId && target.inviteLinkId && (
+  target.customPost ? hasCrossPromotionPostContent(target.customPost)
+    : mode === "CUSTOM" ? hasCrossPromotionPostContent(outboundPost) : target.promoId
+)));
+
 type SubmitArgs = {
   form: CrossPromotionForm;
   kind: CrossPromotionPlanKind;
@@ -49,6 +59,7 @@ type SubmitArgs = {
   publicationPost: TelegramSystemBotPostDraft | undefined | null;
   ownPosts: ReadonlyArray<TelegramSystemBotPostDraft | undefined | null>;
   allowPending?: boolean;
+  allowDebtOnly?: boolean;
 };
 
 /** Names of the fields that block submitting, so the error can say what to fix. */
@@ -60,11 +71,13 @@ export function invalidCrossPromotionFields({
   publicationPost,
   ownPosts,
   allowPending = false,
+  allowDebtOnly = true,
 }: SubmitArgs): string[] {
   const invalid: string[] = [];
   const pendingAllowed = allowPending && kind === "DIRECT_MUTUAL";
   const ready = hasCrossPromotionPostContent(form.post) || Boolean(form.additionalPublisherPosts?.some(({ post }) => hasCrossPromotionPostContent(post)));
-  const later = (item: { post: TelegramSystemBotPostDraft; answer?: PostAnswer }) => pendingAllowed && ready && isExplicitLater(item);
+  const canDefer = ready || allowDebtOnly && hasReadyPartner(form.targets, form.outboundMode, form.outboundPost);
+  const later = (item: { post: TelegramSystemBotPostDraft; answer?: PostAnswer }) => pendingAllowed && canDefer && isExplicitLater(item);
   // "Own channels" has no format selector in the UI, so a format is never required there.
   const hasFormats = (ids: string[], settings: CrossPromotionPlacementSettingsValue) =>
     kind === "OWN_CHANNELS" ||
@@ -85,7 +98,7 @@ export function invalidCrossPromotionFields({
   if (kind === "DIRECT_MUTUAL") {
     if (!hasCrossPromotionPostContent(form.post) && !later({ post: form.post, answer: form.mainPublication?.answer })) invalid.push("Post text");
     if (form.targets.some((target) =>
-      !target.telegramChannelId || (!(pendingAllowed && ready && form.outboundMode === "PROMO" && isExplicitPartnerLater(target)) &&
+      !target.telegramChannelId || (!(pendingAllowed && canDefer && form.outboundMode === "PROMO" && isExplicitPartnerLater(target)) &&
         (!target.inviteLinkId || (form.outboundMode === "PROMO" && !target.promoId && !(target.customPost && hasCrossPromotionPostContent(target.customPost)))))
     )) invalid.push("Partner channel, invite link or promo");
     if (form.targets.length && form.outboundMode === "CUSTOM" && !hasCrossPromotionPostContent(form.outboundPost)) {
