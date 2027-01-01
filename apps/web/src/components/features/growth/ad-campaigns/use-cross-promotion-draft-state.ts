@@ -25,6 +25,7 @@ import {
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import { withSavedAnswers } from "./mutual-promotion/v2/post-answer";
+import { deferredOwnSide } from "./deferred-own-plan";
 import { promotionDraftNamespace } from "./promotion-draft-namespace";
 import {
   emptyCrossPromotionPost as emptyPost,
@@ -243,10 +244,16 @@ export function useCrossPromotionDraftState({
           ),
         })),
       );
-      setMainPublication(undefined);
-      setDate(channelLocalDateKey(instant, timezone));
+      // A promotion without own posts keeps its exits as debts: the form shows them, not an empty post.
+      const deferred = deferredOwnSide(initial, timezone);
+      if (deferred) {
+        setPost(deferred.post);
+        setAdditionalPublisherPosts(deferred.additionalPublisherPosts ?? []);
+      }
+      setMainPublication(deferred?.mainPublication);
+      setDate(deferred?.date ?? channelLocalDateKey(instant, timezone));
       setPartnerDate(channelLocalDateKey(partnerInstant, timezone));
-      setTime(channelLocalTime(instant, timezone));
+      setTime(deferred?.time ?? channelLocalTime(instant, timezone));
       const publisherStored = placementSettingsFromStored(
         publisherPlacements,
         timezone,
@@ -255,7 +262,7 @@ export function useCrossPromotionDraftState({
         partnerPlacements,
         timezone,
       );
-      setPublisherSettings(publisherStored);
+      setPublisherSettings(deferred?.publisherSettings ?? publisherStored);
       setPartnerSettings(partnerStored);
       setOutboundMode(initialPost?.partnerPostSource ?? "PROMO");
       setOutboundPost(initialPost?.partnerPublicationPost ?? emptyPost());

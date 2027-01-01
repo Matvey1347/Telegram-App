@@ -186,6 +186,7 @@ const ru: Record<string, string> = {
   "Could not schedule publication.": "Не удалось запланировать публикацию.",
   "The saved result differs from the request. Check the promotion.": "Сохранённый результат отличается от запроса. Проверьте ВП.",
   "The result could not be confirmed. Close this window and check the promotion before trying again.": "Не удалось подтвердить результат. Закройте окно и проверьте ВП перед повтором.",
+  "The promotion has started. Add the post or drop the publication on its card.": "ВП уже началась. Добавьте пост или уберите публикацию на её карточке.",
   "The pending publication will be removed without creating a post.": "Выход без поста будет снят без создания публикации.",
   "Posts with this campaign link in partner channels. Other placements may exist.": "Посты со ссылкой этой кампании в каналах партнёров. Могут быть и другие размещения.",
   "Partner posts with the invite link of this promotion. Other placements may exist.": "Посты партнёров со ссылкой этого продвижения. Могут быть и другие размещения.",
