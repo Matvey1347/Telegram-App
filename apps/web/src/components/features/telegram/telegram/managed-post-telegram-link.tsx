@@ -152,6 +152,9 @@ export function ManagedPostTelegramLink({
     queryKey: telegramPostKeys.managedSendCheck(channelId, post.id),
     queryFn: () => telegramChannelsApi.managedPostSendCheck(channelId, post.id),
     enabled: open && canManage && mayBeUnconfirmed,
+    // Never another post's answer, nor an old one after a confirmation.
+    staleTime: 0,
+    placeholderData: undefined,
     gcTime: 0,
   });
   const checksStopped = mayBeUnconfirmed && sendCheck.data?.checksStopped === true;
@@ -179,6 +182,9 @@ export function ManagedPostTelegramLink({
       }),
       queryClient.invalidateQueries({
         queryKey: telegramPostKeys.managedHistory(channelId, updated.id),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: telegramPostKeys.managedSendCheck(channelId, updated.id),
       }),
       queryClient.invalidateQueries({
         queryKey: telegramPostKeys.postGroups(channelId),

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import type { TelegramManagedPost } from "@/lib/api";
+import { createAppQueryClient } from "@/providers/query-provider";
 import { ManagedPostTelegramLink } from "./managed-post-telegram-link";
 
 const mocks = vi.hoisted(() => ({
@@ -126,6 +127,30 @@ describe("ManagedPostTelegramLink save UX", () => {
     setup({ status: "FAILED" });
     await userEvent.click(screen.getByRole("button", { name: /set or verify/i }));
     await waitFor(() => expect(mocks.check).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Not in the channel" })).toBeNull();
+  });
+
+  it("takes the answer back after a confirmation and never shows another post's", async () => {
+    let absent = false;
+    mocks.check.mockReset().mockImplementation(async (_channel: string, id: string) =>
+      id === "p1" ? { checksStopped: !absent } : new Promise(() => undefined));
+    mocks.absent.mockImplementation(async () => { absent = true; return { ...post, status: "FAILED" }; });
+    const client = createAppQueryClient();
+    const view = (id: string) => (
+      <QueryClientProvider client={client}>
+        <ManagedPostTelegramLink channelId="c1" post={{ ...post, id, status: "FAILED" }} canManage />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view("p1"));
+    await userEvent.click(screen.getByRole("button", { name: /set or verify/i }));
+    await screen.findByRole("button", { name: "Not in the channel" });
+    rerender(view("p2"));
+    expect(screen.queryByRole("button", { name: "Not in the channel" })).toBeNull();
+    rerender(view("p1"));
+    await userEvent.click(await screen.findByRole("button", { name: "Not in the channel" }));
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: /set or verify/i }));
+    await screen.findByRole("textbox");
     expect(screen.queryByRole("button", { name: "Not in the channel" })).toBeNull();
   });
 });
