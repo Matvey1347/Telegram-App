@@ -4,6 +4,8 @@ import type { CrmPurchasesPage } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { soldAdSalesFormatName } from '../telegram-ad-sales/telegram-ad-sales-format-aliases';
 import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
+import { readDealAdvertisedChannels } from '../telegram-ad-sales/telegram-advertised-channel';
+import { advertisedChannelScope } from '../telegram-ad-sales/telegram-advertised-channel-scope';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
@@ -47,6 +49,7 @@ const purchaseSelect = {
           id: true,
           name: true,
           workspaceId: true,
+          _count: { select: { channels: true } },
           icon: {
             select: {
               id: true,
@@ -123,7 +126,12 @@ export class TelegramCrmPurchaseContextService {
   async list(
     userId: string,
     contactId: string,
-    query: { cursor?: string; limit?: number; displayCurrency?: string },
+    query: {
+      cursor?: string;
+      limit?: number;
+      displayCurrency?: string;
+      view?: 'compact';
+    },
   ): Promise<CrmPurchasesPage> {
     const workspaceId = await this.crmAuthorization.requireReadContact(
       userId,
@@ -146,13 +154,14 @@ export class TelegramCrmPurchaseContextService {
     };
     const limit = salesContextLimit(query.limit);
     const cursor = decodeSalesContextCursor(query.cursor, 'purchases');
-    const display = query.displayCurrency
-      ? {
-          currency: query.displayCurrency,
-          conversion: this.currencyConversionService,
-        }
-      : undefined;
-    return this.prisma.$transaction(
+    const display =
+      query.displayCurrency && query.view !== 'compact'
+        ? {
+            currency: query.displayCurrency,
+            conversion: this.currencyConversionService,
+          }
+        : undefined;
+    const result = await this.prisma.$transaction(
       async (tx) => {
         const rows = await tx.telegramAdSale.findMany({
           where: {
@@ -176,6 +185,17 @@ export class TelegramCrmPurchaseContextService {
             placements: {
               ...purchaseSelect.placements,
               where: { workspaceId, telegramChannel: { workspaceId } },
+              select: {
+                ...purchaseSelect.placements.select,
+                network: {
+                  select: {
+                    ...purchaseSelect.placements.select.network.select,
+                    _count: {
+                      select: { channels: { where: { workspaceId } } },
+                    },
+                  },
+                },
+              },
             },
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -189,12 +209,44 @@ export class TelegramCrmPurchaseContextService {
             page.map((row) => row.id),
             display,
           ),
-          cursor ? Promise.resolve(null) : purchaseSummary(tx, scope, display),
+          cursor || query.view === 'compact'
+            ? Promise.resolve(null)
+            : purchaseSummary(tx, scope, display),
         ]);
+        const channelIds = [...new Set(page.flatMap((row) => row.placements
+          .filter((placement) => !placement.network && placement.status !== 'CANCELLED')
+          .map((placement) => placement.telegramChannel.id)))];
+        const networks = query.view === 'compact' && channelIds.length
+          ? await tx.telegramChannelNetwork.findMany({
+              where: { workspaceId, channels: { some: { workspaceId, telegramChannelId: { in: channelIds }, telegramChannel: { workspaceId } } } },
+              select: { id: true, name: true, workspaceId: true, icon: { select: { id: true, type: true, emoji: true, name: true, imageUrl: true, workspaceId: true } }, channels: { where: { workspaceId, telegramChannel: { workspaceId } }, select: { telegramChannelId: true } } },
+            })
+          : [];
         const last = page.at(-1);
         return {
           summary,
           items: page.map((row) => {
+            const activeIds = new Set(row.placements
+              .filter((placement) => !placement.network && placement.status !== 'CANCELLED')
+              .map((placement) => placement.telegramChannel.id));
+            const candidates = networks.map((network) => ({
+              network,
+              matched: network.channels.filter((member) => activeIds.has(member.telegramChannelId)),
+            })).filter(({ network, matched }) => matched.length >= 2 || (matched.length === 1 && network.channels.length === 1));
+            const inferred = new Map<string, (typeof candidates)[number]['network']>();
+            const exact = candidates.filter(({ network, matched }) =>
+              matched.length === activeIds.size && matched.length === network.channels.length,
+            );
+            for (const candidate of candidates) {
+              const ambiguous = exact.length === 1
+                ? candidate.network.id !== exact[0].network.id
+                : candidate.matched.some((member) => networks.some((other) =>
+                    other.id !== candidate.network.id && other.channels.some((item) => item.telegramChannelId === member.telegramChannelId),
+                  ));
+              if (!ambiguous && row.placements.length <= 100) {
+                for (const member of candidate.matched) inferred.set(member.telegramChannelId, candidate.network);
+              }
+            }
             const total = (kind: 'received' | 'agreed') =>
               amounts
                 .filter(
@@ -208,9 +260,18 @@ export class TelegramCrmPurchaseContextService {
             const currencies = new Set(amounts
               .filter((amount) => amount.saleId === row.id && !new Prisma.Decimal(amount.nativeAmount ?? amount.amount).isZero())
               .map((amount) => amount.nativeCurrency ?? amount.currency));
+            const cancelled = row.placements.filter((placement) => placement.status === 'CANCELLED');
+            for (const placement of cancelled) {
+              if (!placement.agreedPrice.isZero()) currencies.add(placement.currency.toUpperCase());
+            }
+            // Match the existing deal list's settlement calculation; the visible
+            // agreed amounts still exclude cancelled placements.
+            const settlementAgreed = cancelled.reduce(
+              (sum, placement) => sum.add(placement.agreedPrice), total('agreed'),
+            );
             if (row.externalAgreedAmount && !row.externalAgreedAmount.isZero()) currencies.add(row.settlementCurrency.toUpperCase());
             const paymentStatus = paid.isZero() || currencies.size <= 1
-              ? settleSale({ dealKind: row.dealKind, paid, agreed: row.externalAgreedAmount ?? total('agreed') }).status
+              ? settleSale({ dealKind: row.dealKind, paid, agreed: row.externalAgreedAmount ?? settlementAgreed }).status
               : null;
             return {
               id: row.id,
@@ -221,7 +282,15 @@ export class TelegramCrmPurchaseContextService {
               paymentStatus,
               createdAt: row.createdAt.toISOString(),
               settlementCurrency: row.settlementCurrency,
-              agreedByCurrency: amountsFor(amounts, 'agreed', row.id),
+              agreedByCurrency:
+                query.view === 'compact' && row.externalAgreedAmount
+                  ? [
+                      {
+                        currency: row.settlementCurrency,
+                        amount: row.externalAgreedAmount.toString(),
+                      },
+                    ]
+                  : amountsFor(amounts, 'agreed', row.id),
               receivedByCurrency: amountsFor(amounts, 'received', row.id),
               placements: row.placements.slice(0, 100).map((placement) => ({
                 id: placement.id,
@@ -241,13 +310,25 @@ export class TelegramCrmPurchaseContextService {
                     ? {
                         id: placement.network.id,
                         name: placement.network.name,
+                        channelCount: placement.network._count?.channels ?? 0,
                         iconPresentation:
                           !placement.network.icon?.workspaceId ||
                           placement.network.icon.workspaceId === workspaceId
                             ? iconToResolvedEmoji(placement.network.icon)
                             : null,
                       }
-                    : null,
+                    : inferred.has(placement.telegramChannel.id) && placement.status !== 'CANCELLED'
+                      ? (() => {
+                          const network = inferred.get(placement.telegramChannel.id)!;
+                          return {
+                            id: network.id,
+                            name: network.name,
+                            channelCount: network.channels.length,
+                            iconPresentation: !network.icon?.workspaceId || network.icon.workspaceId === workspaceId
+                              ? iconToResolvedEmoji(network.icon) : null,
+                          };
+                        })()
+                      : null,
                 status: placement.status,
                 agreedPrice: placement.agreedPrice.toFixed(),
                 currency: placement.currency,
@@ -276,5 +357,36 @@ export class TelegramCrmPurchaseContextService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
+    if (query.view !== 'compact') return result;
+    const advertisedScope = await advertisedChannelScope(
+      this.authorization,
+      userId,
+    );
+    if (!advertisedScope) return result;
+    const channels = await readDealAdvertisedChannels(
+      this.prisma,
+      workspaceId,
+      result.items.flatMap((item) =>
+        item.placements.map((placement) => placement.id),
+      ),
+      {
+        scope: advertisedScope,
+        includeAllKinds: true,
+        includeSelectedWithoutPost: true,
+      },
+    );
+    return {
+      ...result,
+      items: result.items.map((item) => {
+        const ids = new Set(item.placements.map((placement) => placement.id));
+        return {
+          ...item,
+          advertisedChannels: channels.flatMap((channel) => {
+            const placementIds = channel.placementIds.filter((id) => ids.has(id));
+            return placementIds.length ? [{ ...channel, placementIds }] : [];
+          }),
+        };
+      }),
+    };
   }
 }

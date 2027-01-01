@@ -10,6 +10,7 @@ import {
 import { accountKeys, authKeys, networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
 import {
   invalidateTelegramAdSalesDerivedQueries,
+  invalidateCrmPurchasesForSale,
   telegramAdSalesKeys,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
@@ -63,6 +64,7 @@ export function CrmAdSaleLauncher({
       const { sale, workspaceId: attemptWorkspaceId } = await recordSale(payload, workspaceId);
       if (!isAdSaleCheckoutWorkspace(attemptWorkspaceId)) return { sale };
       void Promise.all([
+        invalidateCrmPurchasesForSale(queryClient, sale.id, sale.advertiserId),
         queryClient.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() }),
         queryClient.invalidateQueries({ queryKey: telegramCrmKeys.analytics() }),
         queryClient.invalidateQueries({ queryKey: telegramAdSalesKeys.listRoot() }),

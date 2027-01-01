@@ -68,6 +68,7 @@ export async function purchaseAmounts(
     FROM "TelegramAdSale" sale JOIN "TelegramAdSalePlacement" placement
       ON placement."telegramAdSaleId" = sale."id" AND placement."workspaceId" = sale."workspaceId"
     WHERE ${predicate(scope, ids)}
+      AND placement."status" <> 'CANCELLED'::"TelegramAdPlacementStatus"
       ${ids ? Prisma.empty : Prisma.sql`AND sale."status" NOT IN ('DRAFT'::"TelegramAdSaleStatus", 'CANCELLED'::"TelegramAdSaleStatus")`}
     GROUP BY ${ids ? Prisma.sql`sale."id",` : Prisma.empty} UPPER(TRIM(placement."currency"))
     LIMIT ${maxRows + 1}

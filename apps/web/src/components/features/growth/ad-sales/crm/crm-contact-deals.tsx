@@ -13,6 +13,7 @@ import { SalesTab } from "../ad-sales-sales-tab";
 import { telegramAdSalesApi, telegramChannelsApi } from "@/lib/api";
 import {
   invalidateTelegramAdSalesDerivedQueries,
+  invalidateCrmPurchasesForSale,
   telegramAdSalesKeys,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { telegramChannelKeys } from "@/lib/query-keys";
@@ -68,6 +69,7 @@ export function CrmContactDeals({ contact }: { contact: CrmContactDetail }) {
       onDeleteSale={async (sale) => {
         const result = await telegramAdSalesApi.deleteSale(sale.id);
         await Promise.all([
+          invalidateCrmPurchasesForSale(queryClient, sale.id, contact.id),
           queryClient.invalidateQueries({
             queryKey: telegramAdSalesKeys.listRoot(),
           }),
