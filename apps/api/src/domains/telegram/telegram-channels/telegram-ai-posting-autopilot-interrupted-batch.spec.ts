@@ -110,6 +110,11 @@ function pipeline(image: (topic: string) => Promise<unknown>) {
   const workspace = {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace'),
   };
+  const sourceAccess = {
+    publishingCapabilitiesForChannel: jest
+      .fn()
+      .mockResolvedValue({ captionLengthMax: 1024 }),
+  };
   const generator = new TelegramAiPostingGeneratorService(
     prisma as never,
     workspace as never,
@@ -128,6 +133,7 @@ function pipeline(image: (topic: string) => Promise<unknown>) {
       read: jest.fn().mockResolvedValue({ schedule: null, hypotheses: [] }),
     } as never,
     images as never,
+    sourceAccess as never,
   );
   const testRuns = new TelegramAiPostingTestRunService(
     prisma as never,
@@ -144,6 +150,7 @@ function pipeline(image: (topic: string) => Promise<unknown>) {
     } as never,
     { createManagedPostRevision: jest.fn() } as never,
     images as never,
+    sourceAccess as never,
   );
   return { row, drafts, generator, testRuns };
 }
