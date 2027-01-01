@@ -2,12 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { testPrismaClient } from '@api/test-support/test-prisma-client';
+import { TELEGRAM_SEND_CHECKS_STOPPED_MESSAGE } from '@telegram-system/shared';
+import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
+import { TelegramManagedPostLinksService } from './telegram-managed-post-links.service';
 import { TelegramManagedPostMoveService } from './telegram-managed-post-move.service';
 import {
   assertReplaceable,
   type ReplacementPost,
 } from './telegram-managed-post-replacement-preflight';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
+import { TelegramManagedPostSendJournalService } from './telegram-managed-post-send-journal.service';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
@@ -51,7 +55,11 @@ integration('Replacing a managed post (PostgreSQL)', () => {
   type PostData = Partial<Prisma.TelegramManagedPostUncheckedCreateInput>;
 
   /** The old post of a channel, with one journalled send when it has a status. */
-  async function world(old: PostData = {}, sendStatus?: string) {
+  async function world(
+    old: PostData = {},
+    sendStatus?: string,
+    startedAt = new Date(),
+  ) {
     const { id: workspaceId } = await db.workspace.create({
       data: { name: 'Synthetic workspace', primaryCurrency: 'UAH' },
     });
@@ -86,7 +94,7 @@ integration('Replacing a managed post (PostgreSQL)', () => {
           ordinal: 0,
           payloadHash: 'fixture',
           status: sendStatus,
-          startedAt: new Date(),
+          startedAt,
         },
       });
     const moves = new TelegramManagedPostMoveService(
@@ -99,7 +107,33 @@ integration('Replacing a managed post (PostgreSQL)', () => {
       {} as never,
       {} as never,
     );
+    const links = new TelegramManagedPostLinksService(
+      db as never,
+      { workspace: () => Promise.resolve(workspaceId) } as never,
+      {} as never,
+      new TelegramManagedPostRevisionStore(db as never),
+      {} as never,
+      { attachManagedPostIcons: (posts: unknown) => posts } as never,
+      {} as never,
+      {} as never,
+    );
+    const publishManagedPost = jest.fn();
+    const dispatcher = new TelegramManagedPostDeliveryDispatcherService(
+      db as never,
+      { publishManagedPost } as never,
+      new TelegramManagedPostSendJournalService(db as never),
+      {} as never,
+    );
     return {
+      publishManagedPost,
+      confirmAbsent: () =>
+        links.confirmManagedPostNotPublished(userId, channel.id, post.id),
+      dispatch: () =>
+        dispatcher.dispatch({
+          id: post.id,
+          workspaceId,
+          telegramChannelId: channel.id,
+        }),
       managed,
       check: (next: Partial<ReplacementPost> = {}) =>
         assertReplaceable(
@@ -135,6 +169,67 @@ integration('Replacing a managed post (PostgreSQL)', () => {
       const refusal = refused('TELEGRAM_POST_SEND_UNCONFIRMED');
       await expect(check()).rejects.toMatchObject({ status: 409, ...refusal });
       await expect(remove()).rejects.toMatchObject(refusal);
+      expect(await left()).toEqual({ posts: 1, journal: 1 });
+    },
+  );
+
+  const dayAgo = () => new Date(Date.now() - 25 * 3_600_000);
+  const stopped = { lastError: TELEGRAM_SEND_CHECKS_STOPPED_MESSAGE };
+
+  it('asks to check the channel once the checks stopped, then lets the post go', async () => {
+    const { check, confirmAbsent, dispatch, publishManagedPost, remove, left } =
+      await world(
+        { ...stopped, scheduledAt: dayAgo(), telegramRemoteStatus: 'UNKNOWN' },
+        'UNKNOWN',
+        dayAgo(),
+      );
+    const refusal = refused('TELEGRAM_POST_SEND_CHECKS_STOPPED');
+    await expect(check()).rejects.toMatchObject({ status: 409, ...refusal });
+    await expect(remove()).rejects.toMatchObject(refusal);
+
+    await expect(confirmAbsent()).resolves.toMatchObject({
+      status: 'FAILED',
+      telegramRemoteStatus: 'NONE',
+      lastError: null,
+    });
+    // The confirmation is not a retry: nothing sends the post again by itself.
+    await expect(dispatch()).rejects.toThrow('permanently rejected');
+    expect(publishManagedPost).not.toHaveBeenCalled();
+
+    await expect(check()).resolves.toBeUndefined();
+    await remove();
+    expect(await left()).toEqual({ posts: 0, journal: 0 });
+  });
+
+  it.each<[string, PostData, Date, string]>([
+    [
+      'the checks still run',
+      { deliveryNextAttemptAt: new Date(Date.now() + 60_000) },
+      new Date(),
+      'TELEGRAM_POST_SEND_UNCONFIRMED',
+    ],
+    [
+      'one more check is due',
+      { deliveryNextAttemptAt: new Date() },
+      dayAgo(),
+      'TELEGRAM_POST_SEND_UNCONFIRMED',
+    ],
+    [
+      'Telegram accepted a part of it',
+      { ...stopped, telegramMessageIds: ['7'] },
+      dayAgo(),
+      'TELEGRAM_POST_RECOVERY_CHANGED',
+    ],
+  ])(
+    'does not take the word that the post is absent while %s',
+    async (_name, old, startedAt, code) => {
+      const { confirmAbsent, left, check } = await world(
+        old,
+        'UNKNOWN',
+        startedAt,
+      );
+      await expect(confirmAbsent()).rejects.toMatchObject(refused(code));
+      await expect(check()).rejects.toMatchObject({ status: 409 });
       expect(await left()).toEqual({ posts: 1, journal: 1 });
     },
   );

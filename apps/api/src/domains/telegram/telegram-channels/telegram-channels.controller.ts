@@ -195,6 +195,16 @@ export class TelegramChannelsController {
     );
   }
 
+  @Post(':id/managed-posts/:postId/confirm-not-published')
+  async confirmManagedPostNotPublished(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('postId') postId: string,
+  ) {
+    await this.authorization.require(user.sub, 'posts.editAny');
+    return this.service.confirmManagedPostNotPublished(user.sub, id, postId);
+  }
+
   @Patch(':id/managed-posts/:postId/telegram-url')
   async setManagedPostTelegramUrl(
     @CurrentUser() user: JwtUser,

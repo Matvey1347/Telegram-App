@@ -314,6 +314,12 @@ export function createTelegramManagedPostsApi({
           { telegramUrl },
         )
       ).data,
+    confirmManagedPostNotPublished: async (channelId: string, postId: string) =>
+      (
+        await api.post<TelegramManagedPost>(
+          `/telegram-channels/${channelId}/managed-posts/${postId}/confirm-not-published`,
+        )
+      ).data,
     verifyManagedPostTelegramId: async (channelId: string, postId: string) =>
       (
         await api.post<TelegramManagedPost>(

@@ -2,6 +2,7 @@ import { TelegramManagedPostDeliveryAlertsService } from './telegram-managed-pos
 import { managedPostDeliveryEligibility } from './managed-post-delivery-eligibility';
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
+import { TELEGRAM_SEND_CHECKS_STOPPED_MESSAGE } from '@telegram-system/shared';
 import { TelegramManagedPostSendJournalService } from './telegram-managed-post-send-journal.service';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -12,10 +13,7 @@ import {
   type ManagedPostDelivery,
 } from './telegram-managed-post-delivery-context';
 import { shouldSwitchAfterRateLimit } from './telegram-rate-limit-failover';
-import {
-  nextUnknownCheckAt,
-  UNKNOWN_CHECKS_STOPPED_MESSAGE,
-} from './managed-post-unknown-check';
+import { nextUnknownCheckAt } from './managed-post-unknown-check';
 
 // Primary bot, reserves, system bot and MTProto: bounded so a bad channel cannot spin.
 const MAX_SENDER_ATTEMPTS = 4;
@@ -163,7 +161,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
       select: { status: true, deliveryNextAttemptAt: true },
     });
     if (current?.status === 'FAILED' && !current.deliveryNextAttemptAt)
-      throw new ManagedPostChecksStoppedError(UNKNOWN_CHECKS_STOPPED_MESSAGE);
+      throw new ManagedPostChecksStoppedError(TELEGRAM_SEND_CHECKS_STOPPED_MESSAGE);
   }
 
   /** The 429 senders a reserve may replace for this post; empty means wait. */
@@ -437,7 +435,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
           status: 'FAILED',
           lastError:
             outcome.state === 'UNKNOWN' && !retryAt
-              ? UNKNOWN_CHECKS_STOPPED_MESSAGE
+              ? TELEGRAM_SEND_CHECKS_STOPPED_MESSAGE
               : reason,
           deliveryNextAttemptAt: retryAt,
         },

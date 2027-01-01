@@ -4,12 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import type { TelegramManagedPost } from "@/lib/api";
+import { TELEGRAM_SEND_CHECKS_STOPPED_MESSAGE } from "@telegram-system/shared";
 import { ManagedPostTelegramLink } from "./managed-post-telegram-link";
 
 const mocks = vi.hoisted(() => ({
   pushToast: vi.fn(),
   setUrl: vi.fn(),
   verify: vi.fn(),
+  absent: vi.fn(),
 }));
 
 vi.mock("@/providers/toast-provider", () => ({
@@ -17,7 +19,7 @@ vi.mock("@/providers/toast-provider", () => ({
 }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
-  telegramChannelsApi: { setManagedPostTelegramUrl: mocks.setUrl, verifyManagedPostTelegramId: mocks.verify },
+  telegramChannelsApi: { setManagedPostTelegramUrl: mocks.setUrl, verifyManagedPostTelegramId: mocks.verify, confirmManagedPostNotPublished: mocks.absent },
   withQuietApiFeedback: (action: () => Promise<unknown>) => action(),
 }));
 vi.mock("./managed-post-cache", () => ({
@@ -35,10 +37,10 @@ const post = {
   lastError: null,
 } as unknown as TelegramManagedPost;
 
-function setup() {
+function setup(overrides: Partial<TelegramManagedPost> = {}) {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ManagedPostTelegramLink channelId="c1" post={post} canManage />
+      <ManagedPostTelegramLink channelId="c1" post={{ ...post, ...overrides }} canManage />
     </QueryClientProvider>,
   );
 }
@@ -106,5 +108,24 @@ describe("ManagedPostTelegramLink save UX", () => {
     expect(mocks.pushToast.mock.calls[0][0]).toMatch(message);
     if (!released)
       expect(mocks.pushToast.mock.calls[0][0]).not.toMatch(/scheduled again/);
+  });
+
+  it("lets a person confirm the post is absent once the checks stopped", async () => {
+    const stopped = {
+      status: "FAILED" as const,
+      lastError: TELEGRAM_SEND_CHECKS_STOPPED_MESSAGE,
+    };
+    mocks.absent.mockResolvedValue({ ...post, status: "FAILED" });
+    setup(stopped);
+    await userEvent.click(screen.getByRole("button", { name: /set or verify/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Not in the channel" }));
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    expect(mocks.absent).toHaveBeenCalledWith("c1", "p1");
+  });
+
+  it("does not offer that answer while the checks still run", async () => {
+    setup({ status: "FAILED", lastError: "Telegram timed out" });
+    await userEvent.click(screen.getByRole("button", { name: /set or verify/i }));
+    expect(screen.queryByRole("button", { name: "Not in the channel" })).toBeNull();
   });
 });

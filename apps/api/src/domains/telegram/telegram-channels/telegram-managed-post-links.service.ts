@@ -13,6 +13,7 @@ import {
   parseTelegramPostUrl,
 } from '@api/telegram/shared/imports/telegram-post-url';
 import { ManagedPostLinkTargetsQueryDto } from './dto';
+import { confirmNotPublished } from './managed-post-confirm-not-published';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
@@ -76,6 +77,38 @@ export class TelegramManagedPostLinksService {
       },
     },
   } as const;
+
+  /** The person's answer to a send the automatic checks could not resolve. */
+  async confirmManagedPostNotPublished(
+    userId: string,
+    channelId: string,
+    postId: string,
+  ) {
+    const workspaceId =
+      await this.telegramChannelsSupportService.workspace(userId);
+    await requireNonBatchManagedPosts(this.prisma, {
+      workspaceId,
+      channelId,
+      postIds: [postId],
+    });
+    const post = await this.prisma.$transaction(async (tx) => {
+      await confirmNotPublished(
+        tx,
+        this.telegramManagedPostRevisionStore,
+        { id: postId, workspaceId, telegramChannelId: channelId },
+        userId,
+      );
+      return tx.telegramManagedPost.findUniqueOrThrow({
+        where: { id: postId },
+        include: this.managedPostInclude,
+      });
+    });
+    const [hydrated] =
+      await this.telegramManagedPostGroupPresentationService.attachManagedPostIcons(
+        [post],
+      );
+    return hydrated;
+  }
 
   async setManagedPostTelegramUrl(
     userId: string,

@@ -76,7 +76,16 @@ claimed. It refuses an old post whose send is `STARTED`/`UNKNOWN` (409
 `TELEGRAM_POST_SEND_UNCONFIRMED`, the post and its journal stay) and a new post
 without content, with unusable media or a dead link, or identical to one already scheduled at that
 time. The row delete repeats the send condition (`onlySettled`), so a send that
-became uncertain meanwhile also keeps the post.
+became uncertain meanwhile also keeps the post. Moving a whole plan
+(`removeLinkedPosts`) deletes with the same flag.
+
+Automatic checks of an uncertain send end 24 hours after it. From then on the
+refusal is `TELEGRAM_POST_SEND_CHECKS_STOPPED`, and a person decides in the post's
+Telegram link window: save the link of the published message, or confirm that it
+is not in the channel (`POST …/confirm-not-published`). The confirmation is
+refused while checks still run or when Telegram accepted any part. It turns the
+send into `BLOCKED`, so the post can be replaced, deleted or published by hand,
+and no automatic delivery sends it again.
 
 ## Recovering a missing future native schedule
 
