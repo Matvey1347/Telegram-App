@@ -50,6 +50,18 @@ The settings page checks connection status only while a user-initiated link is v
 This is the production engineering standard for Neon and Railway. Cost must
 follow useful work, not application uptime or the number of rows stored.
 
+### Leads deal composition in the calendar
+
+An authorized calendar read with visible leads placements adds one workspace-scoped
+batch read for those deal IDs, selecting sale and channel IDs plus the explicitly
+assigned network's ID and workspace. It reads at
+most 5,001 placement rows; if the budget is exceeded, no composition is returned
+and the UI does not infer a network from an incomplete set. No leads placements
+or no sales right means no additional read. For 2, 100, or 1,000 channels the
+extra query count remains one per existing calendar batch; rows and response
+size depend on the visible deals, capped by that budget. There are no timers,
+writes, external calls, or new retained data. Production resource use is not yet measured.
+
 ## Core principles
 
 - An idle system should approach zero useful compute and zero database activity.
