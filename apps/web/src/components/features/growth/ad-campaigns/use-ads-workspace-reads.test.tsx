@@ -34,6 +34,8 @@ vi.mock("@/components/layout/app-shell", () => ({
   ),
 }));
 
+vi.mock("@/components/features/telegram/telegram/telegram-post-preview", () => ({ TelegramPostPreview: () => null }));
+
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/api")>(),
   adCampaignsApi: { listPage: vi.fn() },
@@ -113,6 +115,21 @@ it("applies the v2 Promo tab selectors to the server list and clears the active 
   await waitFor(() => expect(promosApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({
     isLeads: true, leadType: "Sports", advertiserId: undefined, telegramChannelIds: undefined,
   })));
+});
+
+it("groups every page of «Заливы» by type, with counts of the whole list and no pages", async () => {
+  route.section = "";
+  route.design = "v2";
+  vi.mocked(promosApi.leadTypes).mockResolvedValue([]);
+  const lead = (id: string, type: string) => ({ id, title: id, text: id, isLeads: true, leadTypes: [type] }) as never;
+  vi.mocked(promosApi.listPage).mockImplementation(async (params) => ({
+    items: params?.page === 2 ? [lead("c", "News")] : [lead("a", "News"), lead("b", "Sales")],
+    pagination: { ...emptyPage.pagination, page: params?.page ?? 1, totalItems: 3, totalPages: 2 },
+  }));
+  renderWithProviders(<PromosPage />);
+  fireEvent.click(screen.getByRole("tab", { name: "ads.promo_tab_leads" }));
+  expect(await screen.findByRole("button", { name: "News 2" })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: "Sales 1" })).toBeVisible();
 });
 
 it("retains the Hypotheses channel control and applies search through the v2 dialog", async () => {

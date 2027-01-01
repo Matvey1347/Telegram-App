@@ -8,16 +8,17 @@ import { renderAdSaleInviteLink } from "../../ad-sale-invite-template";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 import { CreativePost } from "./creative-post";
 
-const api = vi.hoisted(() => ({ list: vi.fn(), links: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), links: vi.fn(), catalog: vi.fn() }));
 vi.mock("@/lib/api", async original => {
   const actual = await original<typeof import("@/lib/api")>();
-  return { ...actual, promosApi: { ...actual.promosApi, listPage: api.list },
+  return { ...actual, promosApi: { ...actual.promosApi, listPage: api.list, leadTypeCatalog: api.catalog },
     telegramAdSalesApi: { ...actual.telegramAdSalesApi, listAdvertiserLinks: api.links } };
 });
 
 const promo = (id: string, title: string, text: string, more: object = {}) =>
   ({ id, title, text, imageUrls: [], buttonRows: [], leadTypes: [], advertiserId: null, ...more });
 beforeEach(() => {
+  api.catalog.mockResolvedValue([{ name: "Кулинария", iconId: "i", iconPresentation: { type: "unicode", value: "🍲" }, color: "#f97316" }]);
   api.list.mockResolvedValue({ items: [
     promo("food", "Food", "Join https://t.me/+old", { leadTypes: ["Кулинария"] }),
     promo("sport", "Sport", "Run https://t.me/+one or https://t.me/two", { leadTypes: ["Спорт"] }),
@@ -43,8 +44,8 @@ const open = async () => {
   await waitFor(() => expect(api.links).toHaveBeenCalled());
   fireEvent.click(screen.getByRole("button", { name: "Saved creative" }));
 };
-const choose = async (name: string) => { await open(); fireEvent.click(await screen.findByRole("option", { name })); };
-const options = () => screen.getAllByRole("option").map(item => item.textContent).filter(Boolean);
+const choose = async (name: string) => { await open(); fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) })); };
+const options = () => screen.getAllByRole("option").map(item => item.querySelector(":scope > span:not(.justify-end):not([aria-hidden])")?.textContent).filter(Boolean);
 
 it("asks the server for this client's creatives, shows theirs first and filters the rest by type", async () => {
   renderWithI18n(<Picker />);
@@ -56,6 +57,22 @@ it("asks the server for this client's creatives, shows theirs first and filters 
   await open();
   expect(options().slice(-2)).toEqual(["Dima only", "Sport"]);
   expect(options()).not.toContain("Food");
+});
+
+it("shows each creative's emoji and its type in the type's color, in the list, the filter and the chosen value", async () => {
+  api.list.mockResolvedValue({ items: [promo("food", "Food", "Join https://t.me/+old", { leadTypes: ["Кулинария"], iconPresentation: { type: "unicode", value: "🥕" } })] });
+  renderWithI18n(<Picker />);
+  const filled = (parent: HTMLElement) => parent.querySelector('[data-promo-type="Кулинария"]');
+  await waitFor(() => expect(filled(screen.getByRole("button", { name: "Кулинария" }))).toHaveStyle({ backgroundColor: "#f97316", color: "#ffffff" }));
+  await open();
+  const option = screen.getByRole("option", { name: /Food/ });
+  expect(option).toHaveTextContent("🥕");
+  expect(option).toHaveTextContent("🍲");
+  expect(filled(option)).toHaveStyle({ backgroundColor: "#f97316" });
+  fireEvent.click(option);
+  const field = screen.getByRole("button", { name: /Saved creative/ });
+  await waitFor(() => expect(filled(field)).toHaveStyle({ backgroundColor: "#f97316" }));
+  expect(field).toHaveTextContent("🥕");
 });
 
 it("puts the client's link instead of the only link of the creative, and remembers the creative", async () => {

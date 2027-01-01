@@ -62,6 +62,7 @@ function read({
   posts = [] as object[],
   history = [] as object[],
   ads = [ad] as object[],
+  dealPlacements = [] as object[],
   scope = channels,
   range = query,
   permissions = ['dashboard.view', 'adSales.sales.view'],
@@ -100,7 +101,18 @@ function read({
         return Promise.resolve(posts);
       },
     },
-    telegramAdSalePlacement: rows(ads),
+    telegramAdSalePlacement: {
+      findMany: (args: {
+        select?: { scheduledAt?: boolean; advertiserLinkId?: boolean };
+      }) =>
+        Promise.resolve(
+          args.select?.scheduledAt
+            ? ads
+            : args.select?.advertiserLinkId
+              ? []
+              : dealPlacements,
+        ),
+    },
     // The history, its protected messages, the tops carried into the range and the VP plans are raw reads.
     $queryRaw: (...sql: unknown[]) => {
       const text = JSON.stringify(sql);
@@ -167,6 +179,65 @@ it('checks 1/24 against the next Telegram post across local midnight on a DST da
     },
   ]);
   expect(result.publications.map((p) => p.id)).not.toContain('cover');
+});
+
+it('returns the whole leads deal composition even when the calendar shows one channel and day', async () => {
+  const result = await read({
+    ads: [{ ...ad, sale: { ...ad.sale, dealKind: 'LEADS' } }],
+    dealPlacements: [
+      { telegramAdSaleId: 'sale', telegramChannelId: 'a' },
+      { telegramAdSaleId: 'sale', telegramChannelId: 'b' },
+    ],
+  });
+  expect(result.dealCompositions).toEqual([
+    { adSaleId: 'sale', channelIds: ['a', 'b'] },
+  ]);
+});
+
+it('retains the explicitly selected network for a leads placement', async () => {
+  const result = await read({
+    ads: [{ ...ad, sale: { ...ad.sale, dealKind: 'LEADS' } }],
+    dealPlacements: [
+      {
+        telegramAdSaleId: 'sale',
+        telegramChannelId: 'a',
+        network: { id: 'n', workspaceId: 'workspace' },
+      },
+    ],
+  });
+  expect(result.dealCompositions).toMatchObject([
+    {
+      adSaleId: 'sale',
+      networkAssignments: [{ channelId: 'a', networkId: 'n' }],
+    },
+  ]);
+});
+
+it('does not expose a network from a different workspace', async () => {
+  const result = await read({
+    ads: [{ ...ad, sale: { ...ad.sale, dealKind: 'LEADS' } }],
+    dealPlacements: [
+      {
+        telegramAdSaleId: 'sale',
+        telegramChannelId: 'a',
+        network: { id: 'foreign', workspaceId: 'other' },
+      },
+    ],
+  });
+  expect(result.dealCompositions).toEqual([
+    { adSaleId: 'sale', channelIds: ['a'] },
+  ]);
+});
+
+it('does not present a truncated deal composition as complete', async () => {
+  const result = await read({
+    ads: [{ ...ad, sale: { ...ad.sale, dealKind: 'LEADS' } }],
+    dealPlacements: Array.from({ length: 5001 }, (_, i) => ({
+      telegramAdSaleId: 'sale',
+      telegramChannelId: String(i),
+    })),
+  });
+  expect(result.dealCompositions).toBeUndefined();
 });
 
 it('distinguishes no successor from disabled history sync', async () => {
