@@ -3,6 +3,7 @@ import type {
   TelegramManagedPostSendOperation,
 } from '@prisma/client';
 import type { TelegramManagedPostCalendarTransport } from '@telegram-system/shared';
+import { UNCERTAIN_SEND_STATUSES } from './managed-post-unknown-check';
 
 type CalendarDeliveryEvidence = Pick<
   TelegramManagedPost,
@@ -25,8 +26,10 @@ type CalendarDeliveryEvidence = Pick<
   >[];
 };
 
-const uncertainSendStatuses = ['STARTED', 'UNKNOWN'];
-export const calendarFailedSendStatuses = ['BLOCKED', ...uncertainSendStatuses];
+export const calendarFailedSendStatuses = [
+  'BLOCKED',
+  ...UNCERTAIN_SEND_STATUSES,
+];
 export const calendarSendOperationStatuses = [
   'ACKED',
   ...calendarFailedSendStatuses,
@@ -36,7 +39,7 @@ export function calendarDeliveryTransport(
   post: CalendarDeliveryEvidence,
 ): TelegramManagedPostCalendarTransport {
   const uncertain = post.sendOperations.some(({ status }) =>
-    uncertainSendStatuses.includes(status),
+    UNCERTAIN_SEND_STATUSES.includes(status),
   );
   if (post.status !== 'PUBLISHED') {
     if (post.telegramRemoteStatus === 'MISSING') return 'MISSING';

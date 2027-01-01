@@ -36,11 +36,14 @@ export function PromosSection({
   onToggleArchive,
   onToggleClient,
   access,
+  deletingIds,
 }: {
   access: Pick<EffectiveWorkspaceAccess, "isOwner" | "permissionKeys"> | null | undefined;
   promos: Promo[];
   loading: boolean;
   error: unknown;
+  /** Promos whose delete request has not answered yet. */
+  deletingIds?: ReadonlySet<string>;
   onEdit: (promo: Promo) => void;
   onDelete: (promo: Promo) => void;
   onToggleArchive: (promo: Promo) => void;
@@ -62,6 +65,7 @@ export function PromosSection({
       onToggleArchive={workspaceCan(access, "advertising.editAny") ? () => onToggleArchive(promo) : undefined}
       onToggleClient={workspaceCan(access, "advertising.editAny") ? () => onToggleClient(promo) : undefined}
       canSend={workspaceCan(access, "posts.create")}
+      deleting={deletingIds?.has(promo.id) ?? false}
     />)}
   </MasonryGrid>;
   return (

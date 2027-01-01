@@ -6,6 +6,7 @@ import type {
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { PostIdsDto } from './dto';
+import { UNCERTAIN_SEND_STATUSES } from './managed-post-unknown-check';
 import { bulkActionCounts, postActionErrorCode } from './post-groups.helpers';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
@@ -32,9 +33,6 @@ import {
   liveVpPlacementGuard,
   requireNonBatchManagedPosts,
 } from './telegram-managed-post-ownership';
-
-/** Send operations whose Telegram outcome is not known yet. */
-const UNCERTAIN_SEND_STATUSES = ['STARTED', 'UNKNOWN'];
 
 /** Same wording as the single-post guard in telegram-managed-post-move.service. */
 const HELD_ADMISSION_REASON =

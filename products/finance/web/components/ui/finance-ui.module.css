@@ -91,6 +91,11 @@
   color: #bb6b5c !important;
 }
 
+.groshlySurface :global(.text-amber-200),
+.groshlySurface :global(.text-amber-300) {
+  color: #7a4f00 !important;
+}
+
 .groshlySurface :global(input),
 .groshlySurface :global(textarea),
 .groshlySurface :global(select) {

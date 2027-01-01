@@ -12,6 +12,7 @@ import {
   type ManagedPostMoveOutcome,
   TelegramManagedPostScheduleIntentService,
 } from './telegram-managed-post-schedule-intent.service';
+import { UNCERTAIN_SEND_STATUSES } from './managed-post-unknown-check';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 /** Both the current and the new time must be further ahead than this. */
@@ -28,12 +29,12 @@ const movable = (workspaceId: string, id: string) =>
     workspaceId,
     status: 'SCHEDULED',
     deliveryClaimOwner: null,
-    sendOperations: { none: { status: { in: ['STARTED', 'UNKNOWN'] } } },
+    sendOperations: { none: { status: { in: UNCERTAIN_SEND_STATUSES } } },
     OR: [
       { nativeRecovery: { is: null } },
       {
         nativeRecovery: {
-          is: { status: { notIn: ['PREPARED', 'STARTED', 'UNKNOWN'] } },
+          is: { status: { notIn: ['PREPARED', ...UNCERTAIN_SEND_STATUSES] } },
         },
       },
     ],

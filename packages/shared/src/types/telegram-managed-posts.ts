@@ -1,6 +1,11 @@
 import type { BulkActionResult } from "./post-groups";
 import type { ResolvedEmoji } from "./resolved-emoji";
 
+export type TelegramManagedPostSendCheck = {
+  /** Telegram never answered and no automatic check will run again: a person decides. */
+  checksStopped: boolean;
+};
+
 /** Maximum IDs accepted by one workspace- and channel-scoped lookup request. */
 export const TELEGRAM_MANAGED_POST_LOOKUP_MAX_IDS = 1_000;
 

@@ -143,6 +143,31 @@ describe("Groshly Finance privacy", () => {
     await waitFor(() => expect(api.startup.mock.calls.length).toBeGreaterThanOrEqual(3));
   });
 
+  it("opens the import window above the shell, in the shell's language", async () => {
+    // The shell shows Ukrainian to a profile saved in Russian; privacy must not mix the two.
+    api.startup.mockResolvedValue({
+      authenticated: true,
+      profile: {
+        id: "profile-1", locale: "ru", defaultCurrency: "USD", timezone: "UTC",
+        telegramUser: { displayName: "Finance tester", username: null, avatarUrl: null },
+      },
+      accounts: [],
+      categories: [],
+    });
+    api.portabilityHistory.mockResolvedValue({ items: [] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <GroshlyFinanceApp botId="finance-bot" bootstrap={{ status: "browser" }} />
+    </QueryClientProvider>);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Імпортувати дані" }));
+    const importer = await screen.findByRole("dialog");
+    // The scrolling page is animated, so a window inside it sits under the header and the tab bar.
+    expect(importer.closest(".app-main")).toBeNull();
+    expect(importer.closest(".app-shell")).not.toBeNull();
+    expect(screen.queryByText(/[ыэъё]/iu)).not.toBeInTheDocument();
+  });
+
   it("keeps preview controls local without querying portability history", () => {
     render(<Preview initialData={{ ...initial(), lang: "en" }} previewScreen="privacy" />);
 
