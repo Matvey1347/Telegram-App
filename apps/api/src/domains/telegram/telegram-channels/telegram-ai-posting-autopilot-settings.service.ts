@@ -12,12 +12,12 @@ import {
   AUTOPILOT_REFILL_DAYS,
   AUTOPILOT_STOCK_DAYS,
   autopilotReadyDraftWhere,
-  readAutopilotBatchRequest,
   automaticPostingAiAvailable,
   readAutopilotCadence,
   readAutopilotStockTarget,
   usesAutopilotStockOnly,
 } from './telegram-ai-posting-autopilot-policy';
+import { readAutopilotBatchRequest } from './telegram-ai-posting-autopilot-batch-request';
 
 @Injectable()
 export class TelegramAiPostingAutopilotSettingsService {

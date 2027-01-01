@@ -9,6 +9,7 @@ import {
   telegramAiPostingGenerationFailures,
 } from './telegram-ai-posting-generation-outcome';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
+import type { TelegramAiPostingReadySaver } from './telegram-ai-posting-generation-store';
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
@@ -17,6 +18,7 @@ import { takeDraftForSlot, draftIsEmojiVote } from './telegram-ai-posting-vote-d
 import { automaticContentSlots } from './telegram-automatic-content-slots';
 import { slotsOutsideAdTops } from './telegram-ad-tops';
 import { draftLengthId } from './telegram-ai-posting-slot-lengths';
+import { readAutopilotBatchRequest, trackAutopilotBatchRequest, withAutopilotLease } from './telegram-ai-posting-autopilot-batch-request';
 import { readAutopilotOccurrences } from './telegram-ai-posting-autopilot-occurrences';
 import { readWantedSlotLengths } from './telegram-ai-posting-slot-length-plan';
 import { publicationScheduleLocalDateFormatter, publicationScheduleLocalDateParts } from './telegram-publication-schedule-times';
@@ -32,7 +34,6 @@ import {
   usesAutopilotBotApi,
   usesAutopilotStockOnly,
   autopilotReadyDraftWhere,
-  readAutopilotBatchRequest,
   autopilotContentSlots,
   automaticPostingAiAvailable,
   monthlyAiLimitReached,
@@ -392,16 +393,31 @@ export class TelegramAiPostingAutopilotChannelService {
     );
     const needsRefill = batchRequest > 0 ||
       (postcardGaps.length ? recoveryPlan.length > 0 : needsStockRefill);
-    /** Spends the batch request once, under the live lease, before any paid call: a failed or stopped run never repeats it. */
-    const consumeBatchRequest = async () => {
-      const { batchRequest: _spent, ...rest } = previous as Record<string, unknown>;
-      const consumed = await this.prisma.telegramAiPostingSettings.updateMany({
-        where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: new Date() } },
-        data: { autopilotLastSummary: rest as Prisma.InputJsonObject },
-      });
-      if (!consumed.count) stopped = true;
-      return consumed.count > 0;
+    const batch = trackAutopilotBatchRequest(this.prisma, scope, leaseOwner, previous);
+    /** Counted under the live lease before any paid call; what this run does not save stays for the next one. */
+    const beginBatchRequest = async () => {
+      const started = await batch.begin();
+      if (!started) stopped = true;
+      return started;
     };
+    const keepDraft = async (postId: string, metadata: unknown) => {
+      const { sphere, rubric } = (metadata ?? {}) as { sphere?: { name?: string } | null; rubric?: { name?: string } | null };
+      freshIds.push(postId);
+      summary.generated++;
+      if (sphere?.name) summary.spheres.push(sphere.name);
+      if (rubric?.name) summary.rubrics.push(rubric.name);
+      if (batchRequest > 0) await batch.saved();
+    };
+    const saveReady: TelegramAiPostingReadySaver | undefined = reviewOnly ? undefined
+      : async ({ runId: testRunId, index, version, publication }) => {
+        const saved = await this.testRuns.reviewPublication(
+          userId, telegramChannelId, testRunId, index, version, 'save', undefined, true,
+        );
+        const savedPostId = saved.publications?.[index]?.savedPostId;
+        if (!savedPostId) throw new Error('AI_POSTING_SAVE_FAILED');
+        await keepDraft(savedPostId, publication.editorialMetadata);
+        return { version: saved.version, savedPostId };
+      };
     /** Saved before the first paid call: a stopped run or a killed process never writes its summary. */
     const markTopUpPending = () => this.prisma.telegramAiPostingSettings.updateMany({
       where: { ...leaseWhere, autopilotLeaseExpiresAt: { gt: new Date() } },
@@ -434,7 +450,7 @@ export class TelegramAiPostingAutopilotChannelService {
           : 0;
     const amount = reviewOnly ? Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, requested) : requested;
     if (amount && !summary.errors.length && !stopped && (await lease()) &&
-        (batchRequest === 0 || !canGenerate || (await consumeBatchRequest()))) {
+        (batchRequest === 0 || !canGenerate || (await beginBatchRequest()))) {
       if (!canGenerate) {
         summary.errors.push(limitReached ? 'AI_BUDGET_OR_QUOTA' : 'AI_AUTOMATIC_DISABLED');
       } else {
@@ -479,10 +495,9 @@ export class TelegramAiPostingAutopilotChannelService {
             const readyBeforeBatch = freshIds.length;
             let generated: Awaited<ReturnType<TelegramAiPostingGeneratorService['generate']>>;
             try {
-              generated = target
-                ? await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId,
-                  undefined, undefined, undefined, undefined, target.rubricIds)
-                : await this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId);
+              generated = await withAutopilotLease(this.prisma, leaseWhere, () =>
+                this.generator.generate(userId, telegramChannelId, count, 'AUTOMATIC', runId,
+                  undefined, undefined, undefined, undefined, target?.rubricIds, saveReady));
             } catch (error) {
               const code = telegramAiPostingGenerationErrorCode(error);
               if ((!target && batchRequest > 0) || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
@@ -507,7 +522,7 @@ export class TelegramAiPostingAutopilotChannelService {
             };
             let version = generated.version;
             for (const [index, item] of generated.generated.entries()) {
-              if (reviewOnly || item.mediaReadiness !== 'READY' || !item.imageUrl)
+              if (reviewOnly || ('savedPostId' in item && item.savedPostId) || item.mediaReadiness !== 'READY' || !item.imageUrl)
                 continue;
               if (!(await lease())) {
                 stopped = true;
@@ -532,14 +547,7 @@ export class TelegramAiPostingAutopilotChannelService {
               );
               version = saved.version;
               const savedPostId = saved.publications?.[index]?.savedPostId;
-              if (savedPostId) {
-                freshIds.push(savedPostId);
-                summary.generated++;
-                if (item.editorialMetadata?.sphere?.name)
-                  summary.spheres.push(item.editorialMetadata.sphere.name);
-                if (item.editorialMetadata?.rubric?.name)
-                  summary.rubrics.push(item.editorialMetadata.rubric.name);
-              }
+              if (savedPostId) await keepDraft(savedPostId, item.editorialMetadata);
             }
             if (reviewOnly)
               await markTelegramAiPostingRunForReview(

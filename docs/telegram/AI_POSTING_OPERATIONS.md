@@ -318,6 +318,10 @@ publication already scheduled.
   A horizon above 30 days starts filling the newly opened days on the next run
   (40 slots per run, every two hours while slots stay open, never above the
   channel's daily plan); one or a few freed slots wait for an ordinary refill.
+- An automatic batch saves every finished post as a draft at once and renews its
+  run lease every 10 minutes while it works, so a redeploy or a batch longer
+  than an hour loses only the posts still being made. A stopped owner batch
+  (`requestBatch`) goes on with the missing drafts only, in at most five runs.
 - Evergreen drafts: `"autopilotEvergreen":true` (import or `PUT`) makes every
   automatic topic, text, review and picture request ask for a post with no
   season, weather, date, holiday, news or price, because a draft may go out up
