@@ -234,10 +234,15 @@ export class TelegramCrmPurchaseContextService {
               matched: network.channels.filter((member) => activeIds.has(member.telegramChannelId)),
             })).filter(({ network, matched }) => matched.length >= 2 || (matched.length === 1 && network.channels.length === 1));
             const inferred = new Map<string, (typeof candidates)[number]['network']>();
+            const exact = candidates.filter(({ network, matched }) =>
+              matched.length === activeIds.size && matched.length === network.channels.length,
+            );
             for (const candidate of candidates) {
-              const ambiguous = candidate.matched.some((member) => networks.some((other) =>
-                other.id !== candidate.network.id && other.channels.some((item) => item.telegramChannelId === member.telegramChannelId),
-              ));
+              const ambiguous = exact.length === 1
+                ? candidate.network.id !== exact[0].network.id
+                : candidate.matched.some((member) => networks.some((other) =>
+                    other.id !== candidate.network.id && other.channels.some((item) => item.telegramChannelId === member.telegramChannelId),
+                  ));
               if (!ambiguous && row.placements.length <= 100) {
                 for (const member of candidate.matched) inferred.set(member.telegramChannelId, candidate.network);
               }
@@ -255,9 +260,18 @@ export class TelegramCrmPurchaseContextService {
             const currencies = new Set(amounts
               .filter((amount) => amount.saleId === row.id && !new Prisma.Decimal(amount.nativeAmount ?? amount.amount).isZero())
               .map((amount) => amount.nativeCurrency ?? amount.currency));
+            const cancelled = row.placements.filter((placement) => placement.status === 'CANCELLED');
+            for (const placement of cancelled) {
+              if (!placement.agreedPrice.isZero()) currencies.add(placement.currency.toUpperCase());
+            }
+            // Match the existing deal list's settlement calculation; the visible
+            // agreed amounts still exclude cancelled placements.
+            const settlementAgreed = cancelled.reduce(
+              (sum, placement) => sum.add(placement.agreedPrice), total('agreed'),
+            );
             if (row.externalAgreedAmount && !row.externalAgreedAmount.isZero()) currencies.add(row.settlementCurrency.toUpperCase());
             const paymentStatus = paid.isZero() || currencies.size <= 1
-              ? settleSale({ dealKind: row.dealKind, paid, agreed: row.externalAgreedAmount ?? total('agreed') }).status
+              ? settleSale({ dealKind: row.dealKind, paid, agreed: row.externalAgreedAmount ?? settlementAgreed }).status
               : null;
             return {
               id: row.id,
@@ -367,9 +381,10 @@ export class TelegramCrmPurchaseContextService {
         const ids = new Set(item.placements.map((placement) => placement.id));
         return {
           ...item,
-          advertisedChannels: channels.filter((channel) =>
-            channel.placementIds.some((id) => ids.has(id)),
-          ),
+          advertisedChannels: channels.flatMap((channel) => {
+            const placementIds = channel.placementIds.filter((id) => ids.has(id));
+            return placementIds.length ? [{ ...channel, placementIds }] : [];
+          }),
         };
       }),
     };

@@ -63,6 +63,7 @@ describe("workspaceJobKinds", () => {
       telegramPostKeys.managedList("c1", {}),
       telegramPostKeys.managedCalendar("c1"),
       telegramPublicationScheduleKeys.calendarRoot(),
+      telegramCrmKeys.purchases("client", "UAH"),
     ];
     const untouched = [telegramAdSalesKeys.detail("sale-2"), telegramAdSalesKeys.drafts()];
     for (const key of [...changed, ...untouched]) client.setQueryData(key, []);
@@ -80,12 +81,11 @@ describe("workspaceJobKinds", () => {
       networkKeys.list(),
       telegramChannelKeys.financialSummary("c1", "UAH"),
       telegramChannelKeys.analytics("c1"),
-      telegramCrmKeys.purchases("client", "UAH"),
       telegramCrmKeys.contactLists(),
       telegramCrmKeys.analytics("UAH"),
       channelAdSaleKeys.campaignTracking("sale-1", "w1"),
     ];
-    const deal = [telegramAdSalesKeys.list(), telegramAdSalesKeys.detail("sale-1", "UAH"), telegramPostKeys.managedList("c1", {})];
+    const deal = [telegramAdSalesKeys.list(), telegramAdSalesKeys.detail("sale-1", "UAH"), telegramPostKeys.managedList("c1", {}), telegramCrmKeys.purchases("client", "UAH")];
     const untouched = [telegramAdSalesKeys.detail("sale-2"), channelAdSaleKeys.campaignTracking("sale-2", "w1"), telegramChannelKeys.audience("c1")];
     const job = { subject: { type: "TELEGRAM_AD_SALE", id: "sale-1", title: "" } } as WorkspaceJob;
     const staleAfter = async (kind: "ad_sale.cancel_publications" | "ad_sale.checkout") => {

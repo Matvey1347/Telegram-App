@@ -130,13 +130,25 @@ describe('CRM compact purchase context', () => {
     const result = await service.list('user-a', 'contact-a', { view: 'compact' });
     expect(result.items[0].placements.map((item) => item.network)).toEqual([null, null]);
   });
+  it('recognizes a unique exact network when another network shares a channel', async () => {
+    const row = sale('sale-c');
+    row.placements.push(placement(3));
+    row.placements.forEach((item) => Object.assign(item, { network: null }));
+    const { service, tx } = setup([row]);
+    tx.telegramChannelNetwork.findMany.mockResolvedValue([
+      { id: 'net-a', name: 'A', icon: null, channels: [1, 2, 3].map((id) => ({ telegramChannelId: `channel-${id}` })) },
+      { id: 'net-b', name: 'B', icon: null, channels: [3, 9].map((id) => ({ telegramChannelId: `channel-${id}` })) },
+    ]);
+    const result = await service.list('user-a', 'contact-a', { view: 'compact' });
+    expect(result.items[0].placements.map((item) => item.network?.id)).toEqual(['net-a', 'net-a', 'net-a']);
+  });
   it('returns advertised channels with photos and network size only for deals on this page', async () => {
     const { service, auth } = setup();
     auth.can.mockImplementation((_userId: string, permission: string) =>
       Promise.resolve(permission === 'adSales.crm.view' || permission.endsWith('editOwn')),
     );
     const lookup = jest.spyOn(advertised, 'readDealAdvertisedChannels').mockResolvedValue([
-      { title: 'Client channel', photoUrl: 'photo', placementIds: ['placement-1'] },
+      { title: 'Client channel', photoUrl: 'photo', placementIds: ['placement-1', 'elsewhere'] },
       { title: 'Unrelated', photoUrl: null, placementIds: ['elsewhere'] },
     ]);
     try {
@@ -160,6 +172,19 @@ describe('CRM compact purchase context', () => {
     const sql = (tx.$queryRaw.mock.calls[0][0] as Prisma.Sql).sql;
     expect(sql).toContain('placement."status" <>');
     expect(sql).toContain("'CANCELLED'");
+  });
+  it('uses the deal list payment status when a placement was cancelled', async () => {
+    const row = sale('sale-c');
+    row.placements[1].status = 'CANCELLED';
+    row.placements.forEach((item) => { item.currency = 'UAH'; });
+    const { service, tx } = setup([row]);
+    tx.$queryRaw.mockResolvedValue([
+      { saleId: 'sale-c', kind: 'received', currency: 'UAH', amount: '100.10' },
+      { saleId: 'sale-c', kind: 'agreed', currency: 'UAH', amount: '100.10' },
+    ]);
+    const result = await service.list('user-a', 'contact-a', { view: 'compact' });
+    expect(result.items[0].paymentStatus).toBe('PARTIALLY_PAID');
+    expect(result.items[0].agreedByCurrency).toEqual([{ currency: 'UAH', amount: '100.1' }]);
   });
   it('includes the explicitly agreed amount for a leads deal without placement pricing', async () => {
     const row = { ...sale('sale-c'), externalAgreedAmount: new Prisma.Decimal('500'), placements: [] };
