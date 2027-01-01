@@ -4,6 +4,7 @@
 //   status <n> <status> set the status label (executors use this)
 //   close <n>           write the cost and close a checked Issue
 //   comment <n> <text>  add a comment (executors and verifiers)
+//   link <n> <pr>       add a PR to the Issue's pr line (branch without the task id, shared PR)
 //   sync                statuses, board columns, costs, archive and the report Issue
 // Add --dry-run to print the writes instead of sending them.
 import { execFileSync } from "node:child_process";
@@ -84,6 +85,17 @@ async function commentOnce(gh, n, key, body) {
   const mark = `<!-- ${key} -->`;
   if ((await gh.all(`/issues/${n}/comments`)).some((c) => c.body?.includes(mark))) return;
   await gh.call(`/issues/${n}/comments`, { method: "POST", body: { body: `${body}\n\n${mark}` } });
+}
+
+// The `<!-- pr: … -->` line of the body, which links a PR that the branch name does not.
+export async function linkPr(gh, issue, number) {
+  if (!Number.isInteger(number) || number <= 0) throw new Error("link needs a PR number");
+  const body = issue.body ?? "";
+  const line = /^<!-- pr: *(.*?) *-->/m.exec(body);
+  const have = (line?.[1].match(/\d+/g) ?? []).map(Number);
+  if (have.includes(number)) return;
+  const mark = `<!-- pr: ${[...have, number].join(", ")} -->`;
+  await gh.call(`/issues/${issue.number}`, { method: "PATCH", body: { body: line ? body.replace(line[0], mark) : `${body.trimEnd()}\n\n${mark}` } });
 }
 
 // Issues whose executor has started leave `new`. An executor may set its own status at
@@ -255,7 +267,7 @@ export async function sync(gh, { dryRun = false } = {}) {
   if (!dryRun) issues = await queueIssues(gh);
   try { await syncBoard(gh, issues); } catch (e) { console.error(`board: ${e.message}`); }
   const migrations = read(join(STATE_DIR, "auto-preview.json"), {}).migrations ?? [];
-  const body = reportBody({ issues, times: state.times, costs: state.costs, missing, migrations, repo: gh.repo });
+  const body = reportBody({ issues, times: state.times, costs: state.costs, missing, migrations, prs, repo: gh.repo });
   const report = (await gh.all("/issues?state=open&labels=report"))[0];
   if (!report) await gh.call("/issues", { method: "POST", body: { title: REPORT_TITLE, body, labels: ["report"] } });
   // The first line is the time; the report is rewritten only when something else changed.
@@ -268,7 +280,7 @@ async function main([command, number, value]) {
   const gh = client({ dryRun });
   if (command === "labels") return labels(gh);
   if (command === "sync") return sync(gh, { dryRun });
-  if (!["status", "close", "comment"].includes(command)) throw new Error("usage: issues.mjs labels | sync | status <issue> <status> | close <issue> | comment <issue> <text>");
+  if (!["status", "close", "comment", "link"].includes(command)) throw new Error("usage: issues.mjs labels | sync | status <issue> <status> | close <issue> | comment <issue> <text> | link <issue> <pr>");
   const issue = await gh.call(`/issues/${Number(number)}`);
   if (!inQueue(issue)) throw new Error(`Issue ${number} is not in the queue`);
   if (command === "comment") {
@@ -276,6 +288,7 @@ async function main([command, number, value]) {
     return gh.call(`/issues/${issue.number}/comments`, { method: "POST", body: { body: value } });
   }
   if (command === "status") return setStatus(gh, issue, value);
+  if (command === "link") return linkPr(gh, issue, Number(value));
   if (labelValue(issue, "status") !== "on-prod") throw new Error(`Issue ${number} is not on production yet`);
   return gh.call(`/issues/${issue.number}`, { method: "PATCH", body: { state: "closed", state_reason: "completed" } });
 }

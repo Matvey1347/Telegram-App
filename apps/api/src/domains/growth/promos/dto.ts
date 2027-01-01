@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  Matches,
 } from 'class-validator';
 import type {
   TelegramPostButtonRows,
@@ -19,6 +20,7 @@ import { IsTelegramFormattedHtml } from '../../../common/http/is-telegram-format
 export class CreatePromoLeadTypeDto {
   @IsString() @MaxLength(40) name!: string;
   @IsOptional() @IsString() iconId?: string | null;
+  @IsOptional() @Matches(/^#[0-9a-fA-F]{6}$/) color?: string | null;
 }
 
 export class CreatePromoDto {

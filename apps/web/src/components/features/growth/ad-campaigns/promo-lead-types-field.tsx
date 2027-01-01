@@ -10,6 +10,7 @@ import { CreateTypeDialog } from "./promo-lead-type-create";
 import { CampaignMultiValueSelect } from "./campaign-multi-value-select";
 import { useAuth } from "@/hooks/use-auth";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
+import type { PromoLeadType } from "@/lib/features/growth/marketing-api";
 
 /** Choose types from the workspace catalog or create one. */
 export function PromoLeadTypesField({
@@ -21,7 +22,7 @@ export function PromoLeadTypesField({
 }) {
   const i18n = useOptionalI18n();
   const { workspace } = useAuth();
-  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<PromoLeadType | "new" | null>(null);
   const known = useQuery({
     queryKey: ["promos", "lead-types"],
     queryFn: promosApi.leadTypes,
@@ -48,13 +49,20 @@ export function PromoLeadTypesField({
           placeholder={typesLabel}
           options={types.map((type) => {
             const item = catalog.data?.find((entry) => same(entry.name, type));
-            return { value: type, label: type, icon: item?.iconPresentation ? <IconAvatar icon={item.iconPresentation} size="xs" decorative plain /> : undefined };
+            return { value: type, label: type,
+              labelContent: <span className="inline-flex min-w-0 items-center gap-1.5">{item?.color && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />}<span className="truncate">{type}</span></span>,
+              icon: item?.iconPresentation ? <IconAvatar icon={item.iconPresentation} size="xs" decorative plain /> : undefined,
+              edit: item && "color" in item && workspaceCan(workspace?.access, "advertising.editAny") ? {
+                label: `${i18n?.t("ads.promo_edit_type") ?? "Edit type"}: ${type}`,
+                onClick: () => setEditing(item),
+              } : undefined,
+            };
           })}
-          action={workspaceCan(workspace?.access, "advertising.create") ? { label: i18n?.t("ads.promo_add_type") ?? "Add type", onClick: () => setCreating(true) } : undefined}
+          action={workspaceCan(workspace?.access, "advertising.create") ? { label: i18n?.t("ads.promo_add_type") ?? "Add type", onClick: () => setEditing("new") } : undefined}
         />
         <p className="text-xs text-neutral-400">{hint}</p>
-        {creating && <CreateTypeDialog onClose={() => setCreating(false)} onCreated={(name) => {
-          if (!value.some((item) => same(item, name))) onChange([...value, name]);
+        {editing && <CreateTypeDialog existing={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} onCreated={(name) => {
+          if (editing === "new" && !value.some((item) => same(item, name))) onChange([...value, name]);
         }} />}
       </div>
     </FormField>

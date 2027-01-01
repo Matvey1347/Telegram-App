@@ -7,6 +7,9 @@ import type { Promo } from "@/lib/api";
 import { PromoCard } from "./promo-card";
 import { PromosSection } from "./ads-workspace-promos";
 import { PromoLibraryTabs } from "./promo-library-tabs";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { promosApi } from "@/lib/api";
+import { CRM_TAG_COLORS } from "@/components/ui/crm-tag-colors";
 
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({
@@ -47,6 +50,31 @@ const ru = (node: React.ReactNode) =>
   );
 
 describe("promo card header", () => {
+  it("shows the first type and emoji in the header with the remaining count", () => {
+    renderWithI18n(<PromoCard promo={{ ...promo, isLeads: true, leadTypes: ["Travel", "Sport"] }} leadTypeCatalog={[
+      { name: "Travel", iconId: "i", iconPresentation: { type: "unicode", value: "🌍" }, color: "#3b82f6" },
+    ]} />);
+    const header = screen.getByText("Крео 1").closest(".telegram-preview-header");
+    expect(header).toContainElement(screen.getByText("Travel"));
+    expect(header).toHaveTextContent("🌍");
+    expect(header).toHaveTextContent("+1");
+    expect(screen.getByText("Travel")).toHaveStyle({ color: "rgb(32, 71, 135)" });
+    expect(screen.getAllByText("Travel")).toHaveLength(1);
+  });
+  it("shows a neutral type when the catalog comes from an older API", () => {
+    renderWithI18n(<PromoCard promo={{ ...promo, isLeads: true, leadTypes: ["Travel"] }} leadTypeCatalog={[
+      { name: "Travel", iconId: null, iconPresentation: null },
+    ]} />);
+    expect(screen.getByText("Travel")).toHaveStyle({ color: "rgb(82, 82, 82)" });
+  });
+  it.each(CRM_TAG_COLORS)("keeps %s type text readable on the white header", (_label, color) => {
+    renderWithI18n(<PromoCard promo={{ ...promo, isLeads: true, leadTypes: ["Travel"] }} leadTypeCatalog={[
+      { name: "Travel", iconId: null, iconPresentation: null, color },
+    ]} />);
+    const rgb = screen.getByText("Travel").style.color.match(/\d+/g)!.map(Number);
+    const luminance = rgb.map((v) => v / 255).map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    expect(1.05 / (0.2126 * luminance[0] + 0.7152 * luminance[1] + 0.0722 * luminance[2] + 0.05)).toBeGreaterThanOrEqual(4.5);
+  });
   it("shows the channel avatar, the promo emoji and the promo title, with the menu beside them in the preview zone", () => {
     const onEdit = vi.fn();
     renderWithI18n(<PromoCard promo={promo} onEdit={onEdit} />);
@@ -123,6 +151,17 @@ describe("promo card header", () => {
 });
 
 describe("promo library in Russian", () => {
+  it("loads type presentation once for cards in the library", async () => {
+    const catalog = vi.spyOn(promosApi, "leadTypeCatalog").mockResolvedValue([{ name: "Travel", iconId: null, iconPresentation: null, color: "#3b82f6" }]);
+    const typed = { ...promo, isLeads: true, leadTypes: ["Travel"] };
+    renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <PromosSection promos={[typed, { ...typed, id: "promo-2" }]} loading={false} error={null} access={null} onEdit={vi.fn()} onDelete={vi.fn()} onToggleArchive={vi.fn()} onToggleClient={vi.fn()} />
+    </QueryClientProvider>);
+    expect(await screen.findAllByText("Travel")).toHaveLength(2);
+    await vi.waitFor(() => expect(screen.getAllByText("Travel")[0]).toHaveStyle({ color: "rgb(32, 71, 135)" }));
+    expect(catalog).toHaveBeenCalledTimes(1);
+    catalog.mockRestore();
+  });
   it("names the tabs, the menu and the empty state in Russian", () => {
     ru(<PromoLibraryTabs value="active" onChange={vi.fn()} />);
     expect(
