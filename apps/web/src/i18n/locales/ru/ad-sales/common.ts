@@ -587,7 +587,6 @@ const messages = {
   "ads.promo_types_hint": "Выберите тип. Закреплённому за клиентом тип не нужен.",
   "ads.promo_field_client": "Клиент",
   "ads.promo_no_client": "Без клиента",
-  "ads.promo_no_type": "Без типа",
   "ads.promo_groups_close": "Свернуть все",
   "ads.promo_groups_open": "Развернуть все",
   "ads.promo_client_search": "Поиск по клиентам",

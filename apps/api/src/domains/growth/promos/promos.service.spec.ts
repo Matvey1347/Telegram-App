@@ -110,6 +110,46 @@ describe('PromosService.findAll', () => {
     });
   });
 
+  it("falls back to the client's own Telegram photo when no CRM peer is linked", async () => {
+    const own = 'data:image/webp;base64,AAAA';
+    const item = {
+      id: 'promo-1',
+      icon: null,
+      assignedMember: null,
+      advertiser: {
+        id: 'client-1',
+        displayName: '@client',
+        telegramPhotoUrl: own,
+        crmPeers: [],
+      },
+    };
+    let select: unknown;
+    const findMany = jest.fn((query: { select: unknown }) => {
+      select = query.select;
+      return Promise.resolve([item]);
+    });
+    const service = new PromosService(
+      {
+        promo: { findMany, count: jest.fn().mockResolvedValue(1) },
+        $transaction: (operations: Array<Promise<unknown>>) =>
+          Promise.all(operations),
+      } as never,
+      {
+        resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
+      } as never,
+      {} as never,
+    );
+
+    const result = await service.findAll('user-1');
+
+    expect(result.items[0].advertiser).toEqual({
+      id: 'client-1',
+      displayName: '@client',
+      photoUrl: own,
+    });
+    expect(select).toHaveProperty('advertiser.select.telegramPhotoUrl', true);
+  });
+
   it('searches compact promo pages by text, status, and channel with one shared predicate', async () => {
     let findWhere: unknown;
     let countWhere: unknown;

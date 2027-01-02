@@ -21,6 +21,7 @@ import {
 } from './dto';
 import { Prisma, PromoStatus } from '@prisma/client';
 import { assertImageUpload } from '../../../common/security/image-signature';
+import { advertiserPhotoUrl } from '../../telegram/telegram-crm/telegram-advertiser-photo.service';
 import { adsChannelWhere } from '../ads-channel-scope';
 import {
   leadsFields,
@@ -55,10 +56,12 @@ const promoAdvertiserSelect = {
   select: {
     id: true,
     displayName: true,
+    telegramPhotoUrl: true,
     crmPeers: {
       where: { photoUrl: { not: null } },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       select: { photoUrl: true },
-      take: 1,
+      take: 10,
     },
   },
 } satisfies Prisma.Promo$advertiserArgs;
@@ -66,6 +69,7 @@ const promoAdvertiserSelect = {
 type PromoAdvertiserRow = {
   id: string;
   displayName: string;
+  telegramPhotoUrl: string | null;
   crmPeers: Array<{ photoUrl: string | null }>;
 } | null;
 
@@ -100,7 +104,7 @@ function presentPromo<
       ? {
           id: advertiser.id,
           displayName: advertiser.displayName,
-          photoUrl: advertiser.crmPeers[0]?.photoUrl ?? null,
+          photoUrl: advertiserPhotoUrl(advertiser),
         }
       : null,
   };

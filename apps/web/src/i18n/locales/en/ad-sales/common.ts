@@ -580,7 +580,6 @@ const messages = {
   "ads.promo_types_hint": "Pick a type. A creative pinned to a client needs none.",
   "ads.promo_field_client": "Client",
   "ads.promo_no_client": "No client",
-  "ads.promo_no_type": "No type",
   "ads.promo_groups_close": "Collapse all",
   "ads.promo_groups_open": "Expand all",
   "ads.promo_client_search": "Search clients",
