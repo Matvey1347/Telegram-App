@@ -1,3 +1,4 @@
+import { onAudienceMessageWake } from './telegram-crm-audience-message-wake';
 const containing = (value: Record<string, unknown>): unknown =>
   expect.objectContaining(value);
 import {
@@ -72,6 +73,18 @@ const row = {
 const context = { workspaceId: 'workspace-1', accountId: 'account-1' };
 
 describe('TelegramCrmMessageBatchWriter', () => {
+  it('wakes pending audience work when a later message batch is committed', () => {
+    const wake = jest.fn();
+    const unsubscribe = onAudienceMessageWake(wake);
+    try {
+      const writer = new TelegramCrmMessageBatchWriter({ emit: jest.fn() } as never);
+      writer.emitAfterCommit('workspace-1', { created: [], edited: 0, inputs: [input()] }, 'live');
+      expect(wake).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('discards delayed history at or below a conversation deletion watermark', async () => {
     const events = { emit: jest.fn() };
     const writer = new TelegramCrmMessageBatchWriter(events as never);

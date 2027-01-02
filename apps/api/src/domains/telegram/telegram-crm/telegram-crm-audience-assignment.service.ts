@@ -32,7 +32,12 @@ export class TelegramCrmAudienceAssignmentService {
         deletedAt: null,
         hiddenByHistoryDeletion: false,
       },
-      select: { text: true, sentAt: true, conversationId: true },
+      select: {
+        text: true,
+        sentAt: true,
+        editedAt: true,
+        conversationId: true,
+      },
     });
     if (!message?.text)
       return { changed: false, currentCpm: false, approximateViews: false };
@@ -78,13 +83,14 @@ export class TelegramCrmAudienceAssignmentService {
         Array<{
           text: string | null;
           sentAt: Date;
+          editedAt: Date | null;
           conversationId: string;
           deletedAt: Date | null;
           hiddenByHistoryDeletion: boolean;
           direction: string;
         }>
       >`
-        SELECT "text", "sentAt", "conversationId", "deletedAt", "hiddenByHistoryDeletion", "direction"
+        SELECT "text", "sentAt", "editedAt", "conversationId", "deletedAt", "hiddenByHistoryDeletion", "direction"
         FROM "TelegramCrmMessage" WHERE "id" = ${messageId} AND "workspaceId" = ${workspaceId} FOR UPDATE
       `;
       if (
@@ -94,6 +100,7 @@ export class TelegramCrmAudienceAssignmentService {
         current.direction !== 'OUTBOUND' ||
         current.text !== message.text ||
         current.sentAt.getTime() !== message.sentAt.getTime() ||
+        current.editedAt?.getTime() !== message.editedAt?.getTime() ||
         current.conversationId !== message.conversationId
       )
         return false;
@@ -125,6 +132,7 @@ export class TelegramCrmAudienceAssignmentService {
               assignedByUserId: true,
               audiencePriceAt: true,
               audiencePriceMessageId: true,
+              audiencePriceEditedAt: true,
               audiencePriceTextHash: true,
             },
             take: 2,
@@ -141,6 +149,7 @@ export class TelegramCrmAudienceAssignmentService {
               assignedByUserId: true,
               audiencePriceAt: true,
               audiencePriceMessageId: true,
+              audiencePriceEditedAt: true,
               audiencePriceTextHash: true,
             },
             take: 2,
@@ -155,7 +164,11 @@ export class TelegramCrmAudienceAssignmentService {
             (message.sentAt.getTime() === existing.audiencePriceAt.getTime() &&
               (messageId > (existing.audiencePriceMessageId ?? '') ||
                 (messageId === existing.audiencePriceMessageId &&
-                  textHash !== existing.audiencePriceTextHash))));
+                  ((message.editedAt?.getTime() ?? 0) >
+                    (existing.audiencePriceEditedAt?.getTime() ?? 0) ||
+                    ((message.editedAt?.getTime() ?? 0) ===
+                      (existing.audiencePriceEditedAt?.getTime() ?? 0) &&
+                      textHash !== existing.audiencePriceTextHash))))));
         if (
           existing.assignedByUserId ||
           (existing.audienceSource !== 'LEAD_SEARCH' && !newerPrice)
@@ -181,6 +194,7 @@ export class TelegramCrmAudienceAssignmentService {
         audienceSource: 'PRICE_OFFER',
         audiencePriceAt: message.sentAt,
         audiencePriceMessageId: messageId,
+        audiencePriceEditedAt: message.editedAt,
         audiencePriceTextHash: textHash,
       };
       if (existing) {

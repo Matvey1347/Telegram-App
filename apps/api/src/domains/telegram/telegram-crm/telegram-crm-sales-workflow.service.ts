@@ -214,7 +214,7 @@ export class TelegramCrmSalesWorkflowService {
           },
           select: { id: true, ownerMemberId: true, manualSalesStatus: true, salesStatusChangedAt: true, archivedAt: true, nextContactAt: true },
         });
-        const tags = await tx.telegramAdvertiserTagAssignment.findMany({ where: { workspaceId, advertiserId: contact.id }, select: { tagId: true, assignedByUserId: true, audienceSource: true, audiencePriceAt: true, audiencePriceMessageId: true, audiencePriceTextHash: true } });
+        const tags = await tx.telegramAdvertiserTagAssignment.findMany({ where: { workspaceId, advertiserId: contact.id }, select: { tagId: true, assignedByUserId: true, audienceSource: true, audiencePriceAt: true, audiencePriceMessageId: true, audiencePriceEditedAt: true, audiencePriceTextHash: true } });
         if (tags.length) await tx.telegramAdvertiserTagAssignment.createMany({ data: tags.map((tag) => ({ workspaceId, advertiserId: newContact.id, ...tag })), skipDuplicates: true });
         if (input.manualStatus === 'LEADS' && await assignLeadsInternalTag(tx, workspaceId, { contactId: newContact.id })) tagRefresh = { contactId: newContact.id, ownerMemberId: newContact.ownerMemberId };
         const movedConversations = await tx.telegramCrmConversation.findMany({ where: { workspaceId, telegramCrmPeerId: peer.id, contactId: contact.id }, select: { id: true } });

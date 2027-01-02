@@ -3306,6 +3306,7 @@ model TelegramCrmConversationTagAssignment {
   audienceSource   String? @db.VarChar(32)
   audiencePriceAt   DateTime?
   audiencePriceMessageId String?
+  audiencePriceEditedAt DateTime?
   audiencePriceTextHash String? @db.VarChar(64)
   createdAt      DateTime @default(now())
 
@@ -3325,6 +3326,7 @@ model TelegramAdvertiserTagAssignment {
   audienceSource   String? @db.VarChar(32)
   audiencePriceAt   DateTime?
   audiencePriceMessageId String?
+  audiencePriceEditedAt DateTime?
   audiencePriceTextHash String? @db.VarChar(64)
   createdAt        DateTime @default(now())
 

@@ -119,7 +119,7 @@ export class TelegramCrmContactMergeService {
           assignedByUserId: true,
           audienceSource: true,
           audiencePriceAt: true,
-          audiencePriceMessageId: true,
+          audiencePriceMessageId: true, audiencePriceEditedAt: true,
           audiencePriceTextHash: true,
           tag: { select: { name: true, audienceKey: true, systemKey: true } },
         },
@@ -132,7 +132,7 @@ export class TelegramCrmContactMergeService {
           assignedByUserId: true,
           audienceSource: true,
           audiencePriceAt: true,
-          audiencePriceMessageId: true,
+          audiencePriceMessageId: true, audiencePriceEditedAt: true,
           audiencePriceTextHash: true,
           tag: { select: { name: true, audienceKey: true, systemKey: true } },
         },
@@ -151,7 +151,7 @@ export class TelegramCrmContactMergeService {
       );
       if (duplicateSource) await tx.telegramAdvertiserTagAssignment.updateMany({
         where: { workspaceId, advertiserId: targetContactId, tagId: duplicateSource.tagId },
-        data: { audienceSource: duplicateSource.audienceSource, audiencePriceAt: duplicateSource.audiencePriceAt, audiencePriceMessageId: duplicateSource.audiencePriceMessageId, audiencePriceTextHash: duplicateSource.audiencePriceTextHash, assignedByUserId: duplicateSource.assignedByUserId },
+        data: { audienceSource: duplicateSource.audienceSource, audiencePriceAt: duplicateSource.audiencePriceAt, audiencePriceMessageId: duplicateSource.audiencePriceMessageId, audiencePriceEditedAt: duplicateSource.audiencePriceEditedAt, audiencePriceTextHash: duplicateSource.audiencePriceTextHash, assignedByUserId: duplicateSource.assignedByUserId },
       });
       const targetOpposite = targetTags
         .filter(

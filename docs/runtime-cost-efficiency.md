@@ -6,7 +6,10 @@ Outgoing messages that pass a cheap text check carry a pending flag in the
 message row; edits can also set it. Linking a dialog can mark that dialog for
 post-commit audience reconciliation. No separate write or classifier call is on
 the send path. A partial index finds pending rows, and a worker wakes at startup
-and after a local commit. It processes at most 50 messages per pass, continues
+and after a local message batch commit, including batches without an offer, to
+recover work whose wake was lost. Each otherwise idle batch can cause up to three
+empty pending/retry reads; concurrent wakes are coalesced by the running worker.
+It processes at most 50 messages per pass, continues
 after 250 ms when full, and uses a due timer for individual failures (five
 minutes). Empty queues have no periodic polling. A crash between commit and
 the local wake can leave work until the next local wake or restart, as with the

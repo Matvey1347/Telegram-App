@@ -179,7 +179,7 @@ async function moveChatOrganization(
       assignedByUserId: true,
       audienceSource: true,
       audiencePriceAt: true,
-      audiencePriceMessageId: true,
+      audiencePriceMessageId: true, audiencePriceEditedAt: true,
       audiencePriceTextHash: true,
       tag: { select: { name: true, audienceKey: true, systemKey: true } },
     },
@@ -191,7 +191,7 @@ async function moveChatOrganization(
   const existing = assignments.length || suppressedDialog ? await tx.telegramAdvertiserTagAssignment.findMany({
     where: { workspaceId, advertiserId: contactId },
     select: {
-      tagId: true, assignedByUserId: true, audienceSource: true, audiencePriceAt: true, audiencePriceMessageId: true, audiencePriceTextHash: true,
+      tagId: true, assignedByUserId: true, audienceSource: true, audiencePriceAt: true, audiencePriceMessageId: true, audiencePriceEditedAt: true, audiencePriceTextHash: true,
       tag: { select: { name: true, audienceKey: true, systemKey: true } },
     },
   }) : [];
@@ -252,7 +252,7 @@ async function moveChatOrganization(
       return true;
     });
     await tx.telegramAdvertiserTagAssignment.createMany({
-      data: transferable.map(({ tagId, assignedByUserId, audienceSource, audiencePriceAt, audiencePriceMessageId, audiencePriceTextHash }) => ({
+      data: transferable.map(({ tagId, assignedByUserId, audienceSource, audiencePriceAt, audiencePriceMessageId, audiencePriceEditedAt, audiencePriceTextHash }) => ({
         workspaceId,
         advertiserId: contactId,
         tagId,
@@ -260,6 +260,7 @@ async function moveChatOrganization(
         audienceSource,
         audiencePriceAt,
         audiencePriceMessageId,
+        audiencePriceEditedAt,
         audiencePriceTextHash,
       })),
       skipDuplicates: true,
@@ -269,7 +270,7 @@ async function moveChatOrganization(
       if (audienceSide(assignment.tag) && current && compareAudienceAssignments(assignment, current) > 0) {
         await tx.telegramAdvertiserTagAssignment.updateMany({
           where: { workspaceId, advertiserId: contactId, tagId: assignment.tagId },
-          data: { assignedByUserId: assignment.assignedByUserId, audienceSource: assignment.audienceSource, audiencePriceAt: assignment.audiencePriceAt, audiencePriceMessageId: assignment.audiencePriceMessageId, audiencePriceTextHash: assignment.audiencePriceTextHash },
+          data: { assignedByUserId: assignment.assignedByUserId, audienceSource: assignment.audienceSource, audiencePriceAt: assignment.audiencePriceAt, audiencePriceMessageId: assignment.audiencePriceMessageId, audiencePriceEditedAt: assignment.audiencePriceEditedAt, audiencePriceTextHash: assignment.audiencePriceTextHash },
         });
       }
       if (!audienceSide(assignment.tag) && assignment.assignedByUserId) {

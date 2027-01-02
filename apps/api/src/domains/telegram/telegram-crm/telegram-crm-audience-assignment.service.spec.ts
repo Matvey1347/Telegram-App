@@ -98,6 +98,7 @@ describe('TelegramCrmAudienceAssignmentService', () => {
           audienceSource: 'PRICE_OFFER',
           audiencePriceAt: new Date('2025-01-01'),
           audiencePriceMessageId: 'message',
+          audiencePriceEditedAt: undefined,
           audiencePriceTextHash: expect.any(String) as unknown,
         },
       ],

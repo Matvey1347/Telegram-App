@@ -8,7 +8,10 @@ type TagIdentity = {
 };
 
 /** Known preliminary assignments yield to price, legacy, and manual choices. */
-export function audiencePriority(row: { assignedByUserId: string | null; audienceSource?: string | null }) {
+export function audiencePriority(row: {
+  assignedByUserId: string | null;
+  audienceSource?: string | null;
+}) {
   if (row.assignedByUserId || row.audienceSource === 'MANUAL') return 3;
   if (row.audienceSource === 'LEAD_SEARCH') return 0;
   if (row.audienceSource === 'PRICE_OFFER') return 1;
@@ -16,13 +19,37 @@ export function audiencePriority(row: { assignedByUserId: string | null; audienc
 }
 
 export function compareAudienceAssignments(
-  a: { assignedByUserId: string | null; audienceSource?: string | null; audiencePriceAt?: Date | null; audiencePriceMessageId?: string | null },
-  b: { assignedByUserId: string | null; audienceSource?: string | null; audiencePriceAt?: Date | null; audiencePriceMessageId?: string | null },
+  a: {
+    assignedByUserId: string | null;
+    audienceSource?: string | null;
+    audiencePriceAt?: Date | null;
+    audiencePriceMessageId?: string | null;
+    audiencePriceEditedAt?: Date | null;
+  },
+  b: {
+    assignedByUserId: string | null;
+    audienceSource?: string | null;
+    audiencePriceAt?: Date | null;
+    audiencePriceMessageId?: string | null;
+    audiencePriceEditedAt?: Date | null;
+  },
 ) {
   const priority = audiencePriority(a) - audiencePriority(b);
-  if (priority || a.audienceSource !== 'PRICE_OFFER' || !a.audiencePriceAt || !b.audiencePriceAt) return priority;
-  return a.audiencePriceAt.getTime() - b.audiencePriceAt.getTime() ||
-    (a.audiencePriceMessageId ?? '').localeCompare(b.audiencePriceMessageId ?? '');
+  if (
+    priority ||
+    a.audienceSource !== 'PRICE_OFFER' ||
+    !a.audiencePriceAt ||
+    !b.audiencePriceAt
+  )
+    return priority;
+  return (
+    a.audiencePriceAt.getTime() - b.audiencePriceAt.getTime() ||
+    (a.audiencePriceMessageId ?? '').localeCompare(
+      b.audiencePriceMessageId ?? '',
+    ) ||
+    (a.audiencePriceEditedAt?.getTime() ?? 0) -
+      (b.audiencePriceEditedAt?.getTime() ?? 0)
+  );
 }
 
 export function audienceSide(

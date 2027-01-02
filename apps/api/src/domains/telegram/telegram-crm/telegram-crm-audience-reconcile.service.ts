@@ -16,6 +16,7 @@ const select = {
   audienceSource: true,
   audiencePriceAt: true,
   audiencePriceMessageId: true,
+  audiencePriceEditedAt: true,
   audiencePriceTextHash: true,
   tag: { select: { name: true, audienceKey: true, systemKey: true } },
 } as const;
@@ -114,6 +115,7 @@ export class TelegramCrmAudienceReconcileService {
                 audienceSource,
                 audiencePriceAt,
                 audiencePriceMessageId,
+                audiencePriceEditedAt,
                 audiencePriceTextHash,
               } = incoming;
               await tx.telegramAdvertiserTagAssignment.upsert({
@@ -128,6 +130,7 @@ export class TelegramCrmAudienceReconcileService {
                   audienceSource,
                   audiencePriceAt,
                   audiencePriceMessageId,
+                  audiencePriceEditedAt,
                   audiencePriceTextHash,
                 },
                 update: {
@@ -135,6 +138,7 @@ export class TelegramCrmAudienceReconcileService {
                   audienceSource,
                   audiencePriceAt,
                   audiencePriceMessageId,
+                  audiencePriceEditedAt,
                   audiencePriceTextHash,
                 },
               });

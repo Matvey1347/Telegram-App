@@ -81,6 +81,54 @@ if (database) {
       }
     });
 
+    it('reconciles the later revision of the same price message', async () => {
+      const db = testPrismaClient({
+        adapter: new PrismaPg({ connectionString: database! }),
+      });
+      const workspaceId = `zz-304-${randomUUID()}`;
+      try {
+        const { contact, conversation, internal, external } =
+          await setupAudienceFixture(db, workspaceId, 'unused', 'automatic');
+        const price = {
+          audienceSource: 'PRICE_OFFER',
+          audiencePriceAt: new Date('2025-01-01'),
+          audiencePriceMessageId: 'message',
+        };
+        await db.telegramAdvertiserTagAssignment.updateMany({
+          where: { workspaceId, advertiserId: contact.id, tagId: external.id },
+          data: { ...price, audiencePriceEditedAt: new Date('2025-01-02') },
+        });
+        await db.telegramCrmConversationTagAssignment.create({
+          data: {
+            workspaceId,
+            conversationId: conversation.id,
+            tagId: internal.id,
+            ...price,
+            audiencePriceEditedAt: new Date('2025-01-03'),
+          },
+        });
+        await db.telegramCrmConversation.update({
+          where: { id: conversation.id },
+          data: { audienceReconcilePending: true },
+        });
+        await new TelegramCrmAudienceReconcileService(db as never).process(
+          workspaceId,
+          conversation.id,
+        );
+        expect(
+          await db.telegramAdvertiserTagAssignment.findMany({
+            where: { workspaceId, advertiserId: contact.id },
+            select: { tagId: true, audiencePriceEditedAt: true },
+          }),
+        ).toEqual([
+          { tagId: internal.id, audiencePriceEditedAt: new Date('2025-01-03') },
+        ]);
+      } finally {
+        await db.workspace.deleteMany({ where: { id: workspaceId } });
+        await db.$disconnect();
+      }
+    });
+
     it('retains the last known price classification if an edit removes the offer', async () => {
       const db = testPrismaClient({
         adapter: new PrismaPg({ connectionString: database! }),
