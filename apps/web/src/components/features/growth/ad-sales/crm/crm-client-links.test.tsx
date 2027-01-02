@@ -75,12 +75,17 @@ describe("CrmClientLinks", () => {
     ]);
   });
 
-  it("offers bulk regional channels from the client's channel list", async () => {
+  it("adds one or several channels from one window", async () => {
     mocks.channels.mockResolvedValue([]);
     mocks.list.mockResolvedValue([]);
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Add multiple channels" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add channel" }));
+    expect(screen.getByLabelText("Link to the channel")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Several channels" }));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.queryByLabelText("Link to the channel")).toBeNull();
     expect(screen.getByLabelText("Regional channels")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check channels" })).toBeDisabled();
   });
 
   it("keeps existing channel controls usable while the API has not deployed regional grids", async () => {
@@ -88,9 +93,10 @@ describe("CrmClientLinks", () => {
     mocks.list.mockResolvedValue([]);
     mocks.grids.mockRejectedValue({ response: { status: 404 } });
     show();
-    expect(await screen.findByRole("button", { name: "Add channel" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Add channel" }));
     await waitFor(() => expect(mocks.grids).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: "Add multiple channels" })).toBeNull();
+    expect(screen.getByLabelText("Link to the channel")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Several channels" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
