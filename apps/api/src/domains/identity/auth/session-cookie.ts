@@ -18,8 +18,10 @@ function cookieOptions(request: Request) {
 }
 
 /**
- * For Nexeloq framed by Telegram Web: a Lax cookie never works there. The
- * browser ties a partitioned one to the framing site, so no other site sends it.
+ * For Nexeloq framed by Telegram Web: a Lax cookie never works there. A
+ * partitioned one stays inside that top-level site, but any other frame there
+ * (a foreign Mini App) still sends it. So CSRF protection is checkSessionOrigin
+ * plus GET handlers that change nothing, not the Partitioned flag.
  */
 function embeddedCookieOptions(request: Request) {
   return {
