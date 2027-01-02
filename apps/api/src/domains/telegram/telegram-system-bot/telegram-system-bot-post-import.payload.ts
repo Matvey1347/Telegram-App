@@ -1,10 +1,10 @@
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
-  PromoBatchSettings,
   TelegramSystemBotPostDraft,
   TelegramSystemBotPostImportMode,
 } from '@telegram-system/shared';
+import type { PreparedPromoBatch } from '../../growth/promos/promo-batch.service';
 import { telegramSystemBotPostTitle } from './telegram-system-bot-post-flow.helpers';
 import type { TelegramSystemBotCapturedPostContent } from './telegram-system-bot-post-flow.types';
 
@@ -15,7 +15,7 @@ export type WebsitePostImportPayload = {
   /** Every Telegram message already taken: a redelivered update adds nothing. */
   messageIds?: number[];
   /** Finish saves one promo per post with these settings. */
-  promoBatch?: PromoBatchSettings;
+  promoBatch?: PreparedPromoBatch;
 };
 
 export function parseWebsitePostImportPayload(

@@ -3,10 +3,13 @@ import {
   nexeloqIconFallback as nxIcon,
   TELEGRAM_SYSTEM_BOT_POST_IMPORT_MAX_POSTS as MAX_POSTS,
 } from '@telegram-system/shared';
-import { promoBatchTitle } from '../../growth/promos/promo-batch.service';
+import { promoBatchTitles } from '../../growth/promos/promo-batch.service';
 import { translatePromoBatch as t } from './i18n/promo-batch';
 import type { TelegramSystemBotPostWorkflow } from './telegram-system-bot-post-flow.types';
 import type { WebsitePostImportPayload } from './telegram-system-bot-post-import.payload';
+
+/** The titles of a large batch do not fit in one message. */
+const SHOWN_TITLES = 10;
 
 export type PromoBatchNotice = 'limit' | 'failed';
 
@@ -31,7 +34,6 @@ export function promoBatchBotMessage({
   notice?: PromoBatchNotice;
 }) {
   const count = payload.contents.length;
-  const title = payload.promoBatch!.title;
   const message = (
     lines: Array<string | false | undefined>,
     buttons: Array<[text: string, action: string]> = [],
@@ -47,12 +49,16 @@ export function promoBatchBotMessage({
     },
   });
   if (workflow.status === TelegramSystemBotWorkflowStatus.COMPLETED) {
-    const first = promoBatchTitle(title, 0, count);
+    const titles = promoBatchTitles(
+      payload.promoBatch!.title,
+      payload.contents,
+    );
     return message([
       `${nxIcon('successful')} ${t(locale, 'created', { count })}`,
-      count === 1
-        ? first
-        : `${first} … ${promoBatchTitle(title, count - 1, count)}`,
+      [
+        ...titles.slice(0, SHOWN_TITLES),
+        ...(count > SHOWN_TITLES ? ['…'] : []),
+      ].join('\n'),
     ]);
   }
   if (workflow.status === TelegramSystemBotWorkflowStatus.CANCELLED)
@@ -66,7 +72,7 @@ export function promoBatchBotMessage({
       notice && `${nxIcon('error')} ${t(locale, notice, { max: MAX_POSTS })}`,
       count
         ? `${nxIcon('successful')} ${t(locale, waiting ? 'more' : 'received', { count })}`
-        : `${nxIcon('forward')} ${t(locale, 'forward', { title })}`,
+        : `${nxIcon('forward')} ${t(locale, 'forward')}`,
       Boolean(payload.contents.at(-1)?.mediaGroupId) && t(locale, 'album'),
     ],
     [

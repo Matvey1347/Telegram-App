@@ -13,9 +13,9 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
   let db: PrismaClient;
   let scope: Parameters<TelegramSystemBotPostImportService['input']>[0];
   let client: string;
-  const message = (id: number, album?: string) => ({
+  const message = (id: number, album?: string, text = `Post ${id}`) => ({
     message_id: id,
-    text: `Post ${id}`,
+    text,
     ...(album ? { media_group_id: album } : {}),
   });
 
@@ -75,7 +75,6 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     (
       await bot().service.prepare(scope, 'multiple', {
         promoBatch: {
-          title: 'Dima',
           isLeads: true,
           leadTypes: ['Crypto'],
           advertiserId: client,
@@ -140,6 +139,7 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
   afterEach(async () => {
     const { workspaceId } = scope;
     await db.promo.deleteMany({ where: { workspaceId } });
+    await db.icon.deleteMany({ where: { workspaceId } });
     await db.telegramSystemBotWorkflow.deleteMany({ where: { workspaceId } });
   });
   afterAll(async () => {
@@ -180,9 +180,9 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
 
     const saved = await promos();
     expect(saved.map(({ title, text }) => [title, text])).toEqual([
-      ['Dima 1', 'Post 1'],
-      ['Dima 2', 'Post 2'],
-      ['Dima 3', 'Post 4'],
+      ['Post 1', 'Post 1'],
+      ['Post 2', 'Post 2'],
+      ['Post 4', 'Post 4'],
     ]);
     expect(saved[1].mediaItems).toHaveLength(2);
     for (const promo of saved)
@@ -202,7 +202,63 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     );
     await expect(service.result(scope, id)).resolves.toMatchObject({
       ready: true,
-      drafts: [{ title: 'Dima 1' }, { title: 'Dima 2' }, { title: 'Dima 3' }],
+      drafts: [{ title: 'Post 1' }, { title: 'Post 2' }, { title: 'Post 4' }],
+    });
+  });
+
+  it('names each promo after the first line of its post and gives it the first emoji', async () => {
+    const saved = await db.icon.create({
+      data: {
+        workspaceId: scope.workspaceId,
+        type: 'emoji',
+        name: 'My fire',
+        emoji: '🔥',
+      },
+    });
+    const id = await start();
+    const texts = [
+      '🔥 Скидки недели\nТолько сегодня 💰',
+      'Новый курс\nСтарт в мае 🚀',
+      '🚀🚀🚀\n\nЗапуск канала',
+      '',
+      'Без эмодзи',
+    ];
+    for (const [index, text] of texts.entries())
+      await bot().service.input(scope, message(index + 1, undefined, text));
+    await bot().service.callback(scope, await button(id, 'finish'));
+
+    const created = await db.promo.findMany({
+      where: { workspaceId: scope.workspaceId },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        title: true,
+        iconId: true,
+        icon: { select: { emoji: true } },
+      },
+    });
+    expect(created.map(({ title, icon }) => [title, icon?.emoji])).toEqual([
+      ['Скидки недели', '🔥'],
+      ['Новый курс', '🚀'],
+      ['Запуск канала', '🚀'],
+      ['Промо 4', undefined],
+      ['Без эмодзи', undefined],
+    ]);
+    // An emoji the workspace has keeps its own name, a new one is added once.
+    expect(created[0].iconId).toBe(saved.id);
+    expect(
+      await db.icon.findUniqueOrThrow({ where: { id: saved.id } }),
+    ).toMatchObject({ name: 'My fire' });
+    expect(
+      await db.icon.count({ where: { workspaceId: scope.workspaceId } }),
+    ).toBe(2);
+    await expect(bot().service.result(scope, id)).resolves.toMatchObject({
+      drafts: [
+        { title: 'Скидки недели' },
+        { title: 'Новый курс' },
+        { title: 'Запуск канала' },
+        { title: 'Промо 4' },
+        { title: 'Без эмодзи' },
+      ],
     });
   });
 
@@ -241,7 +297,7 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     );
     await db.promo.delete({ where: { id: `${id}-1` } });
     await service.callback(scope, await button(id, 'finish'));
-    expect((await promos()).map(({ title }) => title)).toEqual(['Dima']);
+    expect((await promos()).map(({ title }) => title)).toEqual(['Post 1']);
   });
 
   it('lives on from its last post and says when it has expired', async () => {

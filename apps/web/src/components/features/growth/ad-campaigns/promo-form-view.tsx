@@ -126,7 +126,7 @@ export function PromoFormView(props: {
     >
       {p.batch.stage !== "form" ? <PromoBatchProgress batch={p.batch} onClose={p.onClose} /> : <Panel className="space-y-3">
         {p.batch.available ? <PromoBatchSwitch batch={p.batch} /> : null}
-        {v2 ? <IconNameField label={tr("ads.promo_field_title", "Internal title")}
+        {p.batch.on ? null : v2 ? <IconNameField label={tr("ads.promo_field_title", "Internal title")}
           picker={{ iconId: p.iconId, icon: p.icon, onChange: p.onIconChange, onPendingChange: setIconPending, buttonLabel: tr("ads.promo_emoji_add", "Add emoji") }}
           input={{ required: true, value: p.titleValue, onChange: (event) => p.onTitleChange(event.target.value) }}
         /> : <div className="grid min-w-0 gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
@@ -292,7 +292,7 @@ export function PromoFormView(props: {
             </div>
           </>
         ) : null}
-        {p.batch.on ? <PromoBatchHint title={p.titleValue} connected={p.botConnected} loading={p.botConnectionLoading} /> : p.postChoice ?? <PromoPostEditorSection
+        {p.batch.on ? <PromoBatchHint connected={p.botConnected} loading={p.botConnectionLoading} /> : p.postChoice ?? <PromoPostEditorSection
           expanded={p.postEditorExpanded}
           hasContent={hasPromoPostContent(p.post)}
           connected={p.botConnected}
@@ -355,7 +355,7 @@ export function PromoFormView(props: {
             <Button
               type="button"
               loading={Boolean(p.saving) || p.batch.starting}
-              disabled={!p.titleValue.trim() || unaddressed || iconPending || (p.batch.on && !p.botConnected)}
+              disabled={unaddressed || (p.batch.on ? !p.botConnected : !p.titleValue.trim() || iconPending)}
               onClick={p.onSubmit}
             >
               {p.batch.on ? tr("ads.promo_batch_start", "Forward posts to the bot") : p.initial ? tr("ads.promo_save", "Save promo") : tr("ads.promo_create", "Create promo")}

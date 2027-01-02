@@ -3,7 +3,7 @@ import { translateBackend } from '../../../../common/i18n/backend-translator';
 
 const en = {
   forward:
-    'Forward the posts for promos “{title}”. Several at once is fine; an album counts as one post.',
+    'Forward the posts: each becomes its own promo. Several at once is fine; an album counts as one post.',
   more: 'Posts received: {count}. Forward the next ones.',
   received: 'Posts received: {count}. Add more, or is that all?',
   album: 'The last post is an album: wait until all its photos are taken.',
@@ -20,11 +20,12 @@ const en = {
   add: 'Add more',
   finish: 'That’s all, create ({count})',
   cancel: 'Cancel',
+  untitled: 'Promo',
 };
 
 const ru: Record<keyof typeof en, string> = {
   forward:
-    'Перешлите посты для промо «{title}». Можно сразу несколько, альбом считается одним постом.',
+    'Перешлите посты: на каждый будет своё промо. Можно сразу несколько, альбом считается одним постом.',
   more: 'Принято постов: {count}. Пересылайте следующие.',
   received: 'Принято постов: {count}. Добавить ещё или это всё?',
   album: 'Последний пост — альбом: дождитесь, пока примутся все его фото.',
@@ -39,6 +40,7 @@ const ru: Record<keyof typeof en, string> = {
   add: 'Добавить ещё',
   finish: 'Всё, загрузить ({count})',
   cancel: 'Отмена',
+  untitled: 'Промо',
 };
 
 export const translatePromoBatch = (

@@ -41,8 +41,6 @@ const modal = (queryClient: QueryClient, props: Partial<Parameters<typeof PromoF
 );
 const begin = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole("switch", { name: KEY }));
-  const title = mocks.design === "v2" ? screen.getByRole("textbox", { name: /Internal title/ }) : screen.getByPlaceholderText("Promo title");
-  await user.type(title, "Dima");
   const start = screen.getByRole("button", { name: "Forward posts to the bot" });
   await waitFor(() => expect(start).toBeEnabled());
   await user.click(start);
@@ -59,6 +57,34 @@ beforeEach(() => {
 });
 
 describe("a batch of promos", () => {
+  it.each(["v2", "classic"])("asks for no title and no emoji: they come from each post (%s)", async (design) => {
+    mocks.design = design;
+    const user = userEvent.setup();
+    const title = () => design === "v2" ? screen.queryByRole("textbox", { name: /Internal title/ }) : screen.queryByPlaceholderText("Promo title");
+    render(modal(client()));
+    expect(title()).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add emoji" })).toBeVisible();
+    await user.type(title()!, "Typed before");
+    await user.click(screen.getByRole("switch", { name: KEY }));
+    expect(title()).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add emoji" })).not.toBeInTheDocument();
+    expect(screen.getByText(/first line of its post/)).toBeVisible();
+    const start = screen.getByRole("button", { name: "Forward posts to the bot" });
+    await waitFor(() => expect(start).toBeEnabled());
+    await user.click(start);
+    const { promoBatch } = mocks.start.mock.calls[0][0];
+    expect(promoBatch).not.toHaveProperty("title");
+    expect(promoBatch).not.toHaveProperty("iconId");
+  });
+
+  it("still needs a title for one promo", async () => {
+    const user = userEvent.setup();
+    render(modal(client()));
+    expect(screen.getByRole("button", { name: "Create promo" })).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: /Internal title/ }), "Dima");
+    expect(screen.getByRole("button", { name: "Create promo" })).toBeEnabled();
+  });
+
   it.each(["v2", "classic"])("hands the settings to the bot and shows what it created (%s)", async (design) => {
     mocks.design = design;
     const user = userEvent.setup(), onSubmit = vi.fn(), queryClient = client();
@@ -68,7 +94,7 @@ describe("a batch of promos", () => {
     expect(await screen.findByText("Waiting for the posts in the bot")).toBeVisible();
     expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({
       mode: "multiple",
-      promoBatch: expect.objectContaining({ title: "Dima", isClient: true }),
+      promoBatch: expect.objectContaining({ isClient: true }),
     }));
     expect(screen.getByRole("link", { name: /Open bot/ })).toHaveAttribute("href", "https://t.me/nexeloq_bot");
     mocks.read.mockResolvedValue(completed);
@@ -107,6 +133,7 @@ describe("a batch of promos", () => {
     await begin(user);
     await user.click(await screen.findByRole("button", { name: "One promo" }));
     expect(screen.queryByRole("switch", { name: KEY })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /Internal title/ }), "Dima");
     await user.click(screen.getByRole("button", { name: "Create promo" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ title: "Dima" }));
     await user.click(screen.getByRole("button", { name: "Show" }));
@@ -119,7 +146,8 @@ describe("a batch of promos", () => {
     const { rerender } = render(modal(queryClient));
     await begin(user);
     await user.click(await screen.findByRole("button", { name: "Cancel the batch" }));
-    await user.type(await screen.findByRole("textbox", { name: /Internal title/ }), " two");
+    await user.click(await screen.findByRole("switch", { name: KEY }));
+    await user.type(await screen.findByRole("textbox", { name: /Internal title/ }), "Dima two");
     rerender(modal(queryClient, { open: false }));
     await waitFor(() => expect(window.localStorage.getItem("ads:promo:draft:default")).toContain("Dima two"));
   });
@@ -139,7 +167,7 @@ describe("a batch of promos", () => {
     render(modal(client(), { onClose }));
     await begin(user);
     await user.click(await screen.findByRole("button", { name: "One promo" }));
-    await user.type(screen.getByRole("textbox", { name: /Internal title/ }), " two");
+    await user.type(screen.getByRole("textbox", { name: /Internal title/ }), "Dima two");
     if (how === "finished") {
       mocks.read.mockResolvedValue(completed);
       await act(async () => { window.dispatchEvent(new Event("focus")); });
@@ -162,8 +190,7 @@ describe("a batch of promos", () => {
     await waitFor(() => expect(window.localStorage.getItem(postImportStorageKey("workspace-1", "multiple", "promo-batch"))).toBeNull());
     const reopen = async () => {
       rerender(modal(queryClient));
-      await user.click(await screen.findByRole("button", { name: "Create new" }));
-      expect(screen.getByRole("switch", { name: KEY })).not.toBeChecked();
+      expect(await screen.findByRole("switch", { name: KEY })).not.toBeChecked();
     };
     await reopen();
     expect(screen.getByText(/Time is up/)).toBeVisible();
