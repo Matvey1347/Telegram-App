@@ -156,8 +156,8 @@ export function createTelegramAdCrmApi(
       (await api.get<TelegramClientLeadPrice>(`/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/lead-price`)).data,
     setClientLeadPrice: async (id: string, price: string | null, currency: string | null) =>
       (await api.patch<TelegramClientLeadPrice>(`/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/lead-price`, { price, currency })).data,
-    listAdvertiserChannelPages: async (id: string) =>
-      (await api.get<TelegramAdvertiserChannelPage[]>(`${advertiserChannels(id)}/pages`)).data,
+    listAdvertiserChannelPages: async (id: string, channelId?: string) =>
+      (await api.get<TelegramAdvertiserChannelPage[]>(`${advertiserChannels(id)}/pages`, { params: channelId ? { channelId } : undefined })).data,
     listRegionalGrids: async (id: string) =>
       (await api.get<TelegramAdvertiserRegionalGrid[]>(regionalGrids(id))).data,
     createRegionalGridDraft: async (id: string) =>

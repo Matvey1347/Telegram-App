@@ -7,9 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { deriveCrmBoardStatus, type CrmBoardStatus, type CrmContactDetail, type CrmConversationListItem, type CrmInboxConversationItem } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Modal } from "@/components/ui/primitives";
-import { StepAvatar } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
-import { channelName } from "@/lib/channel-name";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmBulkStatuses } from "../crm-bulk-apply";
@@ -25,6 +23,7 @@ import { CrmTagIcon, crmTagDisplayName, isCrmLocalTag } from "../crm-tag-present
 import { CrmConversationCardState } from "../crm-conversation-card-state";
 import { useCrmConversationStatus } from "../use-crm-conversation-status";
 import { statusColumn, useCrmStatusColumns } from "../use-crm-status-columns";
+import { ClientChannelLines } from "./crm-client-channel-lines";
 
 type Props = {
   conversation: CrmConversationListItem;
@@ -127,8 +126,7 @@ function ChannelsRow({ shown, contactId, name, canEdit }: { shown: boolean; cont
   const label = t("crmDetails.channels");
   return <>
     <Row label={label} open={open} onToggle={canEdit ? () => setOpen(true) : undefined}
-      value={channels.data?.length ? <ul className="space-y-1">{channels.data.map((channel) => <li key={channel.id} className="flex min-w-0 items-center gap-2">
-        <StepAvatar channel size="sm" name={channelName(channel.title)} url={channel.photoUrl} /><span className="min-w-0 wrap-anywhere">{channelName(channel.title)}</span></li>)}</ul>
+      value={channels.data?.length ? <ClientChannelLines advertiserId={contactId} channels={channels.data} />
         : channels.isError ? <Failure text={t("crmDetails.channelsFailed")} onRetry={() => void channels.refetch()} />
         : <span className="text-neutral-500">{t(channels.isPending ? "crmDetails.loading" : "crmDetails.noChannels")}</span>} />
     {open && <Modal open size="sm" title={`${label} · ${name}`} closeDisabled={regionalBusy} onClose={() => setOpen(false)}>

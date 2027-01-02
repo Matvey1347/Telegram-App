@@ -46,5 +46,12 @@ module.exports = {
     await dialog.getByRole('button', { name: /^Main channel/ }).click();
     await page.getByRole('option', { name: 'Sumy' }).click();
     await eventually(() => db.telegramAdvertiserRegionalGridEntry.findMany({ where: { gridId: grid.id }, orderBy: { position: 'asc' } }), rows => rows[1]?.isPrimary, 'changed primary channel');
+    await dialog.getByRole('button', { name: 'Close dialog' }).click();
+    const row = page.getByRole('region', { name: 'Channels', exact: true });
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await row.getByText('Reporter grid', { exact: true }).waitFor({ timeout: 30000 });
+      assert.equal(await row.getByRole('listitem').count(), 1, `the grid is one line at ${width}px`);
+    }
   },
 };

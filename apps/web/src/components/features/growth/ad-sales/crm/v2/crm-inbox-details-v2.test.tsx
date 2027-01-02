@@ -40,6 +40,8 @@ beforeEach(() => {
   vi.spyOn(inboxApi, "getCrmInboxFacets").mockResolvedValue({ statuses: { LEADS: 1 } } as never);
   vi.spyOn(telegramAdSalesApi, "getClientLeadPrice").mockResolvedValue({ leadUnitPrice: "12", leadCurrency: "UAH" });
   vi.spyOn(telegramAdSalesApi, "listAdvertiserChannels").mockResolvedValue([{ id: "c1", advertiserId: "client-a", title: "Канал клиента", photoUrl: null }] as never);
+  vi.spyOn(telegramAdSalesApi, "listRegionalGrids").mockResolvedValue([]);
+  vi.spyOn(telegramAdSalesApi, "listAdvertiserChannelPages").mockResolvedValue([]);
 });
 
 describe("chat side panel in the new design", () => {
@@ -59,6 +61,55 @@ describe("chat side panel in the new design", () => {
     expect(await within(await row("Каналы")).findByText("Канал клиента")).toBeInTheDocument();
     expect(telegramAdSalesApi.listAdvertiserChannels).toHaveBeenCalledWith("client-a", false);
     expect(screen.getByText("Purchases")).toBeInTheDocument();
+  });
+
+  describe("with a regional grid", () => {
+    const channel = (id: string, title: string, photoUrl: string | null = null) => ({ id, advertiserId: "client-a", title, photoUrl });
+    const entry = (channelId: string, isPrimary = false) => ({ id: `e-${channelId}`, channelId, region: channelId, isPrimary, verificationStatus: "match",
+      channel: { title: channelId, archivedAt: null }, link: { url: `t.me/${channelId}`, archivedAt: null } });
+    const cities = [channel("sumy", "Суми | Репортер"), channel("kyiv", "Київ | Репортер"), channel("lviv", "Львів | Репортер")];
+    const lines = async () => within(await row("Каналы")).findAllByRole("listitem");
+    beforeEach(() => {
+      vi.mocked(telegramCrmApi.getContact).mockResolvedValue(leadsContact);
+      vi.mocked(telegramAdSalesApi.listAdvertiserChannels).mockResolvedValue(cities as never);
+      vi.mocked(telegramAdSalesApi.listRegionalGrids).mockResolvedValue([{ id: "grid", entries: [entry("sumy"), entry("kyiv", true), entry("lviv")] }]);
+    });
+
+    it("is one line with the main channel's picture, read from Telegram when it was not saved", async () => {
+      vi.mocked(telegramAdSalesApi.listAdvertiserChannelPages).mockResolvedValue([{ channelId: "kyiv", photoUrl: "data:image/webp;base64,S1lJVg==", subscribers: 5 }]);
+      mount();
+      expect((await lines()).map((line) => line.textContent)).toEqual([expect.stringContaining("Сетка Репортер")]);
+      const line = (await lines())[0];
+      await waitFor(() => expect(line.querySelector("img")).toHaveAttribute("src", "data:image/webp;base64,S1lJVg=="));
+      expect(vi.mocked(telegramAdSalesApi.listAdvertiserChannelPages).mock.calls).toEqual([["client-a", "kyiv"]]);
+      expect(screen.queryByText(/Суми|Львів/)).toBeNull();
+    });
+
+    it("uses the saved picture without asking Telegram and keeps channels outside the grid as they were", async () => {
+      vi.mocked(telegramAdSalesApi.listAdvertiserChannels).mockResolvedValue([channel("own", "Отдельный"), cities[0], { ...cities[1], photoUrl: "https://cdn.test/kyiv.jpg" }, cities[2]] as never);
+      mount();
+      await within(await row("Каналы")).findByText("Сетка Репортер");
+      const [grid, own, ...rest] = await lines();
+      expect(grid.querySelector("img")).toHaveAttribute("src", "https://cdn.test/kyiv.jpg");
+      expect(own).toHaveTextContent("Отдельный");
+      expect(rest).toEqual([]);
+      expect(telegramAdSalesApi.listAdvertiserChannelPages).not.toHaveBeenCalled();
+    });
+
+    it("has a line for every grid and none for a grid without live channels", async () => {
+      vi.mocked(telegramAdSalesApi.listRegionalGrids).mockResolvedValue([
+        { id: "a", entries: [entry("sumy", true), entry("archived")] }, { id: "b", entries: [entry("kyiv", true), entry("lviv")] },
+        { id: "gone", entries: [entry("archived")] }, { id: "empty", entries: [] }]);
+      mount();
+      expect((await lines()).map((line) => line.textContent)).toEqual([expect.stringContaining("Сетка Суми | Репортер"), expect.stringContaining("Сетка Репортер")]);
+    });
+
+    it("lists the channels when the grids did not load", async () => {
+      vi.mocked(telegramAdSalesApi.listRegionalGrids).mockRejectedValue({ response: { status: 404 } });
+      mount();
+      await within(await row("Каналы")).findByText("Суми | Репортер");
+      expect(await lines()).toHaveLength(3);
+    });
   });
 
   it("moves the client to a chosen status and shows it even when the chat is not in the open list", async () => {

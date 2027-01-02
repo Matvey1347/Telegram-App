@@ -280,6 +280,7 @@ const common = {
   "crmDetails.channels": "Channels",
   "crmDetails.channelsAndPrice": "Channels and price per lead",
   "crmDetails.noTags": "None",
+  "crmDetails.grid": "{name} grid",
   "crmDetails.noChannels": "Not added",
   "crmDetails.loading": "Loading…",
   "crmDetails.loadFailed": "Client details could not be loaded.",

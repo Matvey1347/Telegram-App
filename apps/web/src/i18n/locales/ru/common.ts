@@ -271,6 +271,7 @@ const common = {
   "crmDetails.channels": "Каналы",
   "crmDetails.channelsAndPrice": "Каналы и цена за заявку",
   "crmDetails.noTags": "Не назначены",
+  "crmDetails.grid": "Сетка {name}",
   "crmDetails.noChannels": "Не добавлены",
   "crmDetails.loading": "Загружаем…",
   "crmDetails.loadFailed": "Не удалось загрузить данные клиента.",
