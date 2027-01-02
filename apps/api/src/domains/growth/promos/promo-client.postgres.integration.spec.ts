@@ -86,6 +86,24 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     );
   });
 
+  it("returns the client's own photo when no CRM peer is linked", async () => {
+    const client = await advertiser(workspaceId, 'Photo without peer');
+    const own = 'data:image/webp;base64,AAAA';
+    await db.telegramAdvertiser.update({
+      where: { id: client.id },
+      data: { telegramPhotoUrl: own },
+    });
+    const created = await service.create(user, {
+      title: 'Own photo',
+      isClient: true,
+      advertiserId: client.id,
+      assignedMemberId: null,
+    });
+    expect(created.advertiser?.photoUrl).toBe(own);
+    const page = await service.findAll(user, { search: 'photo without' });
+    expect(page.items[0].advertiser?.photoUrl).toBe(own);
+  });
+
   it('leaves the client empty when none is chosen and clears it on request', async () => {
     const client = await advertiser(workspaceId, 'Optional client');
     const created = await service.create(user, {

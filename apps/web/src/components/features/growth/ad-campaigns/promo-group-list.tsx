@@ -28,7 +28,6 @@ export function PromoGroupList({ groups, catalog, closed, onClosedChange, childr
     onClosedChange(next);
   };
   const noClient = i18n?.t("ads.promo_no_client") ?? tx("No client");
-  const noType = i18n?.t("ads.promo_no_type") ?? "No type";
   const allClosed = groups.every((group) => closed.has(group.id));
   const foldAll = allClosed
     ? i18n?.t("ads.promo_groups_open") ?? "Expand all"
@@ -36,7 +35,6 @@ export function PromoGroupList({ groups, catalog, closed, onClosedChange, childr
 
   const title = (group: PromoGroup) => {
     if (group.type) return <PromoTypeBadge name={group.type} type={findPromoType(catalog, group.type)} className="text-sm" />;
-    if (group.type === null) return <span className="truncate">{noType}</span>;
     return <>
       {group.owner && <span aria-hidden className="inline-flex shrink-0"><TelegramEntityAvatar imageUrl={group.owner.photoUrl} kind={group.owner.kind} alt="" size="sm" /></span>}
       <span className="truncate">{group.owner?.name ?? noClient}</span>

@@ -56,6 +56,15 @@ it("shows promo filters without advertising tabs", () => {
   expect(screen.queryByRole("link", { name: "Гипотезы" })).toBeNull();
 });
 
+it.each(["v2", "classic"])("keeps one filters button in the row of the promo tabs in the %s design", (design) => {
+  state.design = design;
+  renderInRussian(<QueryClientProvider client={new QueryClient()}><PromosPage /></QueryClientProvider>);
+  const filters = screen.getByRole("button", { name: "Фильтры" });
+  const tabs = screen.getByRole("tablist", { name: "Библиотека промо" });
+  expect(filters.closest("[data-promo-tabs-row]")).toContainElement(tabs);
+  expect(tabs).not.toContainElement(filters);
+});
+
 it("keeps advertising tabs on the promo page in the classic design", () => {
   state.design = "classic";
   renderInRussian(<QueryClientProvider client={new QueryClient()}><PromosPage /></QueryClientProvider>);
