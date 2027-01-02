@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { act, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Modal } from "./modal";
 
 describe("Modal height contract", () => {
@@ -29,6 +29,59 @@ describe("Modal height contract", () => {
     expect(overlay.style.getPropertyValue("--modal-top")).toBe("120px");
     expect(overlay).toHaveClass("top-[var(--modal-top,0px)]");
     Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true });
+  });
+
+  describe("when iOS scrolls the locked page to a focused field", () => {
+    const listeners: Record<string, () => void> = {};
+    const viewport = {
+      height: 714, offsetTop: 0, scale: 1,
+      addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; },
+      removeEventListener: () => undefined,
+    };
+    const pageAt = (y: number) => Object.defineProperty(window, "scrollY", { value: y, configurable: true });
+    const reveal = vi.fn();
+    beforeEach(() => {
+      Object.assign(viewport, { height: 714, offsetTop: 0, scale: 1 });
+      Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true });
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: reveal, configurable: true });
+      reveal.mockClear();
+      vi.spyOn(window, "scrollTo").mockImplementation((_x, y) => { pageAt(Number(y)); });
+      pageAt(40);
+      render(<Modal open onClose={vi.fn()} title="Form"><input aria-label="Last field" /><button type="button">Pick</button></Modal>);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      pageAt(0);
+      Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true });
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    });
+
+    it("puts the page back, or the sheet ends above the keyboard, and reveals the field once", () => {
+      act(() => screen.getByLabelText("Last field").focus());
+      viewport.height = 384;
+      pageAt(302);
+      act(() => listeners.resize());
+      expect(window.scrollY).toBe(40);
+      expect(reveal.mock.contexts).toEqual([screen.getByLabelText("Last field")]);
+      pageAt(302);
+      act(() => { window.dispatchEvent(new Event("scroll")); });
+      expect(window.scrollY).toBe(40);
+      expect(reveal).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a page that moves without a focused field, or under a zoom, alone", () => {
+      act(() => screen.getByRole("button", { name: "Pick" }).focus());
+      pageAt(200);
+      act(() => { window.dispatchEvent(new Event("scroll")); });
+      act(() => screen.getByLabelText("Last field").focus());
+      viewport.scale = 2;
+      pageAt(260);
+      act(() => { window.dispatchEvent(new Event("scroll")); });
+      expect(window.scrollTo).not.toHaveBeenCalled();
+      viewport.scale = 1;
+      act(() => { window.dispatchEvent(new Event("scroll")); });
+      expect(window.scrollY).toBe(200);
+    });
   });
 
   it("leaves the 100dvh fallback in charge when visualViewport is missing", () => {
