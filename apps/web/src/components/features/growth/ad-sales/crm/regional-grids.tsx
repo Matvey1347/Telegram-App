@@ -18,10 +18,12 @@ export function RegionalGrids({ advertiserId, canEdit }: { advertiserId: string;
   });
   if (grids.isPending) return null;
   if (grids.isError) return <p role="alert" className="text-xs text-amber-200">{t("crmClients.links.loadFailed")}</p>;
-  if (!grids.data.length) return null;
+  // Deleting every channel of a grid leaves its empty record behind.
+  const filled = grids.data.filter(grid => grid.entries.length);
+  if (!filled.length) return null;
   return <section className="space-y-2">
     <h4 className="text-xs font-semibold text-neutral-400">{t("crmClients.regional.title")}</h4>
-    {grids.data.map(grid => {
+    {filled.map(grid => {
       const main = grid.entries.find(entry => entry.isPrimary);
       const unverified = grid.entries.filter(entry => entry.verificationStatus === "unknown").length;
       return <div key={grid.id} className="space-y-2 rounded-lg border border-neutral-800 p-3">
