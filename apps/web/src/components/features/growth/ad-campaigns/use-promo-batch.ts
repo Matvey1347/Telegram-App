@@ -33,13 +33,9 @@ export function usePromoBatch({ open, available, workspaceId, botUsername }: {
   /** The form of one promo is open while a batch is still waited for. */
   const [aside, setAside] = useState(false);
   const [created, setCreated] = useState<string[] | null>(null);
+  /** The form was opened beside the batch, so its draft may hold another promo by now. */
+  const [formReused, setFormReused] = useState(false);
   const openRef = useRef(open);
-  useEffect(() => {
-    openRef.current = open;
-    // A window opened again starts as a usual one; a batch still waited for is shown by its stage.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (!open) { setSwitchedOn(false); setAside(false); setCreated(null); }
-  }, [open]);
   const t = i18n?.t;
   const flow = useTelegramSystemBotPostFlow({
     mode: "multiple",
@@ -52,8 +48,10 @@ export function usePromoBatch({ open, available, workspaceId, botUsername }: {
     onImported: (drafts) => {
       void queryClient.invalidateQueries({ queryKey: ["promos"] });
       void queryClient.invalidateQueries({ queryKey: ["channel-promos"] });
-      if (openRef.current) setCreated(drafts.map((draft) => draft.title));
+      // A form being filled in is not replaced by the result.
+      if (openRef.current && !aside) setCreated(drafts.map((draft) => draft.title));
       else toast.pushToast(t?.("ads.promo_batch_created", { count: drafts.length }) ?? `Promos created: ${drafts.length}`, "success");
+      setAside(false);
     },
     errorCopy: {
       start: t?.("ads.promo_batch_error_start"),
@@ -63,12 +61,25 @@ export function usePromoBatch({ open, available, workspaceId, botUsername }: {
     },
   });
   const waiting = available && Boolean(flow.workflowId);
+  // An error was read once the window that showed it is closed.
+  const forgetError = flow.error && !flow.workflowId && flow.importStatus === "idle" ? flow.dropImport : undefined;
+  const onClosedRef = useRef(forgetError);
+  useEffect(() => { onClosedRef.current = forgetError; });
+  useEffect(() => {
+    openRef.current = open;
+    if (open) return;
+    onClosedRef.current?.();
+    // A window opened again starts as a usual one; a batch still waited for is shown by its stage.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSwitchedOn(false); setAside(false); setCreated(null);
+  }, [open]);
   return {
     available,
     on: available && switchedOn && !waiting,
     /** Waited for behind the form of one promo. */
     aside: waiting && aside,
-    setAside,
+    formReused,
+    setAside: (value: boolean) => { setAside(value); if (value) setFormReused(true); },
     setOn: setSwitchedOn,
     stage: available && created ? "done" as const : waiting && !aside ? "waiting" as const : "form" as const,
     starting: flow.importStatus === "working",
@@ -78,7 +89,7 @@ export function usePromoBatch({ open, available, workspaceId, botUsername }: {
       : flow.terminalStatus === "EXPIRED" ? t?.("ads.promo_batch_expired") ?? flow.error
       : flow.error,
     botUrl: botUsername ? `https://t.me/${encodeURIComponent(botUsername.trim().replace(/^@+/, ""))}` : null,
-    start: (settings: PromoBatchSettings) => { setAside(false); return flow.startImport(settings); },
+    start: (settings: PromoBatchSettings) => { setAside(false); setFormReused(false); return flow.startImport(settings); },
     check: () => void flow.checkImport(),
     cancel: () => void flow.cancelImport(),
     again: () => setCreated(null),

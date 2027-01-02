@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, screen, waitFor } from "@testing-library/react";
+import { TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE } from "@telegram-system/shared";
+import { AxiosError, type AxiosResponse } from "axios";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
@@ -132,19 +134,51 @@ describe("a batch of promos", () => {
     await waitFor(() => expect(mocks.pushToast).toHaveBeenCalledWith("Promos created: 2", "success"), { timeout: 4000 });
   });
 
-  it("says that the batch has expired also without the switch", async () => {
+  it.each(["finished", "shown again"])("keeps what was typed for one promo when the batch is %s", async (how) => {
+    const user = userEvent.setup(), onClose = vi.fn();
+    render(modal(client(), { onClose }));
+    await begin(user);
+    await user.click(await screen.findByRole("button", { name: "One promo" }));
+    await user.type(screen.getByRole("textbox", { name: /Internal title/ }), " two");
+    if (how === "finished") {
+      mocks.read.mockResolvedValue(completed);
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      await waitFor(() => expect(mocks.pushToast).toHaveBeenCalledWith("Promos created: 2", "success"));
+      expect(screen.getByRole("textbox", { name: /Internal title/ })).toHaveValue("Dima two");
+    } else await user.click(screen.getByRole("button", { name: "Show" }));
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
+    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(window.localStorage.getItem("ads:promo:draft:default")).toContain("Dima two"));
+  });
+
+  it("says once that the batch has expired, also without the switch", async () => {
     const user = userEvent.setup(), queryClient = client();
     const { rerender } = render(modal(queryClient));
     await begin(user);
     await screen.findByText("Waiting for the posts in the bot");
-    mocks.read.mockResolvedValue({ ready: false, mode: "multiple", status: "EXPIRED" });
-    await user.click(screen.getByRole("button", { name: "Check" }));
-    expect(await screen.findByText(/Time is up/)).toBeVisible();
     rerender(modal(queryClient, { open: false }));
-    rerender(modal(queryClient));
-    await user.click(await screen.findByRole("button", { name: "Create new" }));
-    expect(screen.getByRole("switch", { name: KEY })).not.toBeChecked();
+    mocks.read.mockResolvedValue({ ready: false, mode: "multiple", status: "EXPIRED" });
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => expect(window.localStorage.getItem(postImportStorageKey("workspace-1", "multiple", "promo-batch"))).toBeNull());
+    const reopen = async () => {
+      rerender(modal(queryClient));
+      await user.click(await screen.findByRole("button", { name: "Create new" }));
+      expect(screen.getByRole("switch", { name: KEY })).not.toBeChecked();
+    };
+    await reopen();
     expect(screen.getByText(/Time is up/)).toBeVisible();
+    rerender(modal(queryClient, { open: false }));
+    await reopen();
+    expect(screen.queryByText(/Time is up/)).not.toBeInTheDocument();
+  });
+
+  it("says when the server does not hear the bot", async () => {
+    mocks.start.mockRejectedValue(new AxiosError("refused", undefined, undefined, undefined, {
+      status: 503, data: { code: TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE },
+    } as AxiosResponse));
+    render(modal(client()));
+    await begin(userEvent.setup());
+    expect(await screen.findByText(/does not get messages sent to the bot/)).toBeVisible();
   });
 
   it("is not offered for a saved promo or a promo of a bot", () => {

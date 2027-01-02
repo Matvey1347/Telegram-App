@@ -2,7 +2,10 @@ import { ConflictException } from '@nestjs/common';
 import { TELEGRAM_SYSTEM_BOT_POST_IMPORT_MAX_POSTS } from '@telegram-system/shared';
 import { promoBatchTitle } from '../../growth/promos/promo-batch.service';
 import { TelegramSystemBotPostImportService } from './telegram-system-bot-post-import.service';
-import { promoBatchBotMessage } from './telegram-system-bot-promo-batch.presentation';
+import {
+  promoBatchBotMessage,
+  promoBatchPostNotTaken,
+} from './telegram-system-bot-promo-batch.presentation';
 
 const scope = { chatId: '42', locale: 'ru' } as never;
 const post = {
@@ -16,6 +19,7 @@ const post = {
 const workflow = (count: number, step = 'COLLECT_CONTENT') => ({
   id: 'w',
   version: 4,
+  kind: 'WEBSITE_POST_IMPORT' as const,
   status: 'ACTIVE' as const,
   step,
   controlMessageId: 77,
@@ -95,6 +99,22 @@ describe('promo batch in the bot', () => {
       't',
       expect.objectContaining({
         text: expect.stringContaining('не вошёл') as string,
+        reply_parameters: { message_id: 5 },
+      }),
+    );
+  });
+
+  it('asks for the post again when the open batch could not store it', async () => {
+    const { service, api, content, store } = setup(1);
+    store.transition.mockRejectedValue(new ConflictException('changed'));
+    store.get.mockResolvedValue(workflow(1));
+    store.websitePostImportMetadata.mockResolvedValue({ status: 'ACTIVE' });
+    await service.input(scope, { message_id: 5 });
+    expect(content.removeInput).not.toHaveBeenCalled();
+    expect(api.sendMessage).toHaveBeenCalledWith(
+      't',
+      expect.objectContaining({
+        text: promoBatchPostNotTaken('ru', 'postFailed'),
         reply_parameters: { message_id: 5 },
       }),
     );

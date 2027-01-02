@@ -408,8 +408,8 @@ export function PromoFormModal({
   };
 
   const close = () => {
-    // The settings went to the bot, so the draft has done its work, unless it also keeps a post of its own.
-    if (batch.stage !== "form" && !hasPromoPostContent(post)) drafts.clearCurrentDraft();
+    // The settings went to the bot, so the draft has done its work, unless it holds a post or another promo.
+    if (batch.stage !== "form" && !batch.formReused && !hasPromoPostContent(post)) drafts.clearCurrentDraft();
     // Closing the form ends the wait, so a draft kept only for that post is empty again.
     if (
       answer.asked &&
