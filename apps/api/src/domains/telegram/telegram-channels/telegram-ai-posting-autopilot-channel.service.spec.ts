@@ -64,6 +64,7 @@ describe('AI Posting Autopilot channel execution', () => {
       },
       telegramManagedPost: {
         count: jest.fn().mockResolvedValue(0),
+        findFirst: jest.fn().mockResolvedValue({ status: 'DRAFT' }),
         findMany: jest.fn().mockResolvedValue([]),
       },
       telegramAiPostingAutopilotRun: { update: jest.fn() },
@@ -681,6 +682,44 @@ describe('AI Posting Autopilot channel execution', () => {
       .toEqual([['broken', occurrence.scheduledAt], ['ready', occurrence.scheduledAt]]);
     expect(generator.generate).toHaveBeenCalled();
     expect(result).toMatchObject({ skippedBrokenLinks: 1, schedulingErrorCount: 0 });
+  });
+
+  it('fills a slot with a generated draft when the only stock draft has broken links', async () => {
+    const { service, prisma, publication, calendar } = make();
+    const occurrence = slot(2);
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [occurrence] });
+    prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'broken' }]);
+    publication.scheduleManagedPost.mockRejectedValueOnce(new UnresolvedManagedPostLinksError('unresolved', 1));
+
+    await service.run('workspace', 'channel', 'run', 'worker');
+
+    expect(publication.scheduleManagedPost.mock.calls.slice(0, 2).map(([, , id]) => id)).toEqual(['broken', 'new']);
+  });
+
+  it('reports a scheduling failure when link resolution has already changed the draft', async () => {
+    const { service, prisma, publication, calendar } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [slot(2)] });
+    prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'broken' }, { id: 'ready' }]);
+    prisma.telegramManagedPost.findFirst.mockResolvedValue(null);
+    publication.scheduleManagedPost.mockRejectedValueOnce(new UnresolvedManagedPostLinksError('unresolved', 1));
+
+    const result = await service.run('workspace', 'channel', 'run', 'worker');
+
+    expect(result).toMatchObject({ skippedBrokenLinks: 0, schedulingErrorCount: 1 });
+    expect(publication.scheduleManagedPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('generates for an empty slot even when broken stock exceeds the refill threshold', async () => {
+    const { service, prisma, publication, generator, calendar } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [slot(2)] });
+    prisma.telegramManagedPost.count.mockResolvedValue(1000);
+    prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'broken' }]);
+    publication.scheduleManagedPost.mockRejectedValueOnce(new UnresolvedManagedPostLinksError('unresolved', 1));
+
+    await service.run('workspace', 'channel', 'run', 'worker');
+
+    expect(generator.generate).toHaveBeenCalled();
+    expect(publication.scheduleManagedPost.mock.calls.slice(0, 2).map(([, , id]) => id)).toEqual(['broken', 'new']);
   });
 
   it('reuses verified drafts before generating and schedules only empty content slots from the assigned plan', async () => {
