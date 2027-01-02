@@ -10,6 +10,8 @@ const MAX_POSTS = 5000;
 
 const words = (text: string) =>
   telegramAiPostingVisibleText(text)
+    // Hashtags are shared by many posts and may follow the signature.
+    .replace(/#[\p{L}\p{N}_]+/gu, ' ')
     .normalize('NFKD')
     .toLocaleLowerCase()
     .replace(/[\u0300-\u036f]/g, '')
@@ -27,6 +29,8 @@ export function createTelegramAiPostingRepeatGuard(
   const ending = words(signature);
   const documents: Map<string, number>[] = [];
   const frequency = new Map<string, number>();
+  /** Kept until the next post changes the word weights: a year of posts is compared many times per batch. */
+  let lengths: number[] | null = null;
   const counts = (text: string) => {
     const own = words(text);
     // Every post carries the signature: in a one-line post it would outweigh the text itself.
@@ -44,6 +48,7 @@ export function createTelegramAiPostingRepeatGuard(
   const add = (document: Map<string, number>) => {
     if (!document.size) return;
     documents.push(document);
+    lengths = null;
     for (const word of document.keys())
       frequency.set(word, (frequency.get(word) ?? 0) + 1);
   };
@@ -60,9 +65,10 @@ export function createTelegramAiPostingRepeatGuard(
         ),
       );
     const draftLength = length(draft);
+    const known = (lengths ??= documents.map(length));
     return (
       draftLength > 0 &&
-      documents.some((document) => {
+      documents.some((document, index) => {
         let product = 0;
         for (const [word, count] of draft) {
           const other = document.get(word);
@@ -70,8 +76,7 @@ export function createTelegramAiPostingRepeatGuard(
         }
         return (
           product > 0 &&
-          product / (draftLength * length(document)) >=
-            AI_POSTING_REPEAT_SIMILARITY
+          product / (draftLength * known[index]) >= AI_POSTING_REPEAT_SIMILARITY
         );
       })
     );

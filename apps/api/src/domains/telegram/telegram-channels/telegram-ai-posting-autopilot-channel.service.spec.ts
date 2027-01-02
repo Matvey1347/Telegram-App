@@ -1316,6 +1316,39 @@ describe('AI Posting Autopilot channel execution', () => {
     expect(generator.generate.mock.calls.reduce((sum, args) => sum + (args[2] as number), 0)).toBeLessThanOrEqual(10);
   });
 
+  it.each([
+    ['takes another topic for the last draft of an owner batch when it repeats a post', 1, { generated: 1, rejectedRepeats: 1, errors: [], errorCount: 0 }, [1, 1]],
+    ['ends an owner batch of repeats at twice the requested attempts without an error', 9, { generated: 0, rejectedRepeats: 2, errors: [], errorCount: 0 }, [1, 1]],
+  ])('%s', async (_, repeats, expected, portions) => {
+    const { service, prisma, calendar, generator, testRuns } = make();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      id: 'settings', mode: 'AUTOPILOT', aiMonthlyBudget: new Prisma.Decimal(20), draftExpirationDays: 60,
+      autopilotLastSummary: { batchRequest: { count: 1 } },
+    });
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    prisma.telegramManagedPost.count.mockResolvedValue(145);
+    generator.generate.mockReset().mockResolvedValue({ generated: [{ imageUrl: 's', mediaReadiness: 'READY' }], failures: [], runId: 't', version: 1 });
+    for (let index = 0; index < repeats; index++)
+      generator.generate.mockRejectedValueOnce(new BadGatewayException({
+        code: 'AI_POSTING_NO_DRAFTS_CREATED', failures: [{ code: 'AI_POSTING_DUPLICATE_CONTENT' }],
+      }));
+    testRuns.reviewPublication.mockReset().mockResolvedValue({ version: 2, publications: [{ savedPostId: 'saved' }] });
+
+    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject(expected);
+    expect(generator.generate.mock.calls.map((args) => args[2] as number)).toEqual(portions);
+  });
+
+  it('waits like after an error when a run produced nothing but repeats', async () => {
+    const { service, prisma, calendar, generator } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    prisma.telegramManagedPost.count.mockResolvedValue(98);
+    generator.generate.mockReset().mockRejectedValue(new BadGatewayException({
+      code: 'AI_POSTING_NO_DRAFTS_CREATED', failures: [{ code: 'AI_POSTING_DUPLICATE_CONTENT' }],
+    }));
+    await expect(service.run('workspace', 'channel', 'run', 'worker'))
+      .resolves.toMatchObject({ generated: 0, rejectedRepeats: 3, errors: [], topUpPending: true, nextCheckHours: 6 });
+  });
+
   it('ignores a malformed batch request and a batch request in review-only mode', async () => {
     for (const [mode, summary] of [['AUTOPILOT', { batchRequest: { count: 11 } }], ['REVIEW', { batchRequest: { count: 10 } }]] as const) {
       const { service, prisma, calendar, generator } = make();

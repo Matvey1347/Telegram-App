@@ -565,7 +565,7 @@ export class TelegramAiPostingAutopilotChannelService {
           const attempts = () => batchRequest > 0 ? amount
             : Math.min(amount * BATCH_ATTEMPT_FACTOR, amount + summary.rejectedRepeats - repeatsBefore);
           let emptyBatches = 0;
-          // An owner batch keeps its own rule: the first wholly empty batch ends it.
+          // An owner batch keeps its own rule: the first wholly empty batch ends it, unless it only repeated posts.
           const emptyLimit = batchRequest > 0 ? 1 : MAX_EMPTY_BATCHES;
           // Any other failed draft still consumes a slot in this refill's generation budget.
           for (let attempted = 0; attempted < attempts(); ) {
@@ -607,10 +607,13 @@ export class TelegramAiPostingAutopilotChannelService {
                   ...(windows.length ? [windows] : [])));
             } catch (error) {
               const code = telegramAiPostingGenerationErrorCode(error);
-              if ((!target && batchRequest > 0) || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
+              // Repeats alone never end an owner batch: it goes on with other topics within its attempts.
+              const onlyRepeats = telegramAiPostingGenerationFailures(error).every(({ code }) => code === AI_POSTING_REPEAT_CODE);
+              if ((batchRequest > 0 && !onlyRepeats) || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
                   code !== 'AI_POSTING_TOPIC_REPETITION')) throw error;
               const failures = errorFailures(error);
               if (failures.length) summary.errors.push(classifyAutopilotError(error), ...failures);
+              if (batchRequest > 0) continue;
               if (failures.includes('AI_BUDGET_OR_QUOTA') ||
                   (target && failures.includes('AI_API_UNAVAILABLE')) ||
                   (!target && ++emptyBatches >= emptyLimit))
@@ -723,7 +726,7 @@ export class TelegramAiPostingAutopilotChannelService {
       : summary.topUpPending && summary.generated > 0 && !postcardGaps.length &&
           !summary.errors.includes('AI_BUDGET_OR_QUOTA')
       ? TOP_UP_RETRY_HOURS
-      : summary.errors.length
+      : summary.errors.length || (summary.rejectedRepeats > 0 && !summary.generated)
       ? 6
       : !reviewOnly &&
           ((!stockOnly && summary.readyDrafts < autopilotRestartThreshold(targetReadyDrafts)) ||

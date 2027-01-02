@@ -60,6 +60,19 @@ describe('AI Posting repeat guard', () => {
     expect(short.repeats(signed('🌿 Тиша лікує!'))).toBe(true);
   });
 
+  it('ignores hashtags, also after the signature', () => {
+    const tagged = createTelegramAiPostingRepeatGuard(
+      [`${signed('Тиша лікує.')}\n\n#психологія #спокій`],
+      signature,
+    );
+    expect(tagged.repeats(`${signed('Тиша лікує!')}\n\n#відпочинок`)).toBe(
+      true,
+    );
+    expect(
+      tagged.repeats(`${signed('Музика надихає.')}\n\n#психологія #спокій`),
+    ).toBe(false);
+  });
+
   it('lets one of two equal drafts of a batch through', () => {
     const batch = createTelegramAiPostingRepeatGuard([], signature);
     expect(batch.claim(signed('Яка пісня додає вам сил?'))).toBe(true);
