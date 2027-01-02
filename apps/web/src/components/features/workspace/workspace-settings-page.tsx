@@ -7,7 +7,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import {
   Button,
   Card,
-  ConfirmDeleteModal,
+  ConfirmActionModal,
   Input,
   LoadingState,
   PageHeader,
@@ -24,7 +24,7 @@ import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useWorkspaceText } from "./use-workspace-text";
 
 import { OperationLinks } from "./operation-links";
-import { useUiText } from "@/i18n/ui-text";
+import { useAppToast } from "@/providers/toast-provider";
 import { IconNameField } from "@/components/ui/v2/icon-name-field";
 
 const IconPicker = dynamic(() =>
@@ -36,7 +36,7 @@ export function WorkspaceSettingsPage() {
 }
 
 function WorkspaceSettings() {
-  const tx = useUiText();
+  const { pushToast } = useAppToast();
   const { t } = useI18n();
   const isV2 = useIsV2();
   const { text } = useWorkspaceText();
@@ -211,18 +211,18 @@ function WorkspaceSettings() {
           </section>
         ) : null}
       </div>
-      <ConfirmDeleteModal
+      <ConfirmActionModal
         open={workspaceDeleteOpen}
         onClose={() => setWorkspaceDeleteOpen(false)}
-        autoCloseOnConfirm={false}
         pending={deleteWorkspaceMutation.isPending}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!me.data?.workspace.id) return;
-          return deleteWorkspaceMutation.mutateAsync(me.data.workspace.id);
+          await deleteWorkspaceMutation.mutateAsync(me.data.workspace.id);
+          pushToast(t("common.deleted"), "success");
         }}
-        entityName={me.data?.workspace.name ?? "workspace"}
-        label={tx("Delete workspace")}
-        description={tx("This will delete your channels, transactions, accounts, categories, members, and other data in this workspace. Advertising channels, promos, and ad campaigns are kept as part of the workspace cleanup scope and will not be removed outside this workspace.")}
+        entityName={text("common.workspace.deleteQuestion", { name: me.data?.workspace.name ?? "" })}
+        label={text("common.workspace.deleteConfirm")}
+        description={text("common.workspace.deleteWarning")}
       />
     </>
   );

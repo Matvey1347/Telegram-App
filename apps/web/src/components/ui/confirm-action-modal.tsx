@@ -1,7 +1,7 @@
 "use client";
 
 // Non-delete confirmation (e.g. returning scheduled posts to drafts). Deletes are
-// one-click and use ConfirmDeleteModal (R268).
+// one-click and use ConfirmDeleteModal (R268), except deleting a workspace (R20293).
 
 import { TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";

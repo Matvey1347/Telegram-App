@@ -1,17 +1,20 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { WorkspaceSettingsPage } from "./workspace-settings-page";
-import { accountApi, iconsApi } from "@/lib/api";
+import { accountApi, iconsApi, workspacesApi } from "@/lib/api";
+import en from "@/i18n/locales/en/workspace-settings";
+import ru from "@/i18n/locales/ru/workspace-settings";
 
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+const appearance = vi.hoisted(() => ({ design: "v2" }));
 vi.mock("@/providers/appearance-provider", () => ({
-  useAppearance: () => ({ appearance: { design: "v2" } }),
+  useAppearance: () => ({ appearance }),
 }));
 vi.mock("@/providers/toast-provider", () => ({
-  useAppToast: () => ({ startOperation: vi.fn() }),
+  useAppToast: () => ({ startOperation: vi.fn(), pushToast: vi.fn() }),
 }));
 vi.mock("@/providers/i18n-provider", () => ({
   useI18n: () => ({ t: (key: string) => key }),
@@ -31,7 +34,7 @@ vi.mock("@/lib/api", () => ({
     }),
   },
   accountApi: { updateWorkspace: vi.fn() },
-  workspacesApi: { list: vi.fn().mockResolvedValue([]), remove: vi.fn() },
+  workspacesApi: { list: vi.fn().mockResolvedValue([{ id: "w-1" }, { id: "w-2" }]), remove: vi.fn() },
   iconsApi: {
     list: vi.fn().mockResolvedValue([]),
     createEmoji: vi.fn().mockResolvedValue({ id: "new", type: "emoji", name: "grinning face", emoji: "😀" }),
@@ -87,4 +90,46 @@ describe("WorkspaceSettingsPage in the new design", () => {
     expect(screen.queryByText("Notifications")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Team and roles" })).not.toBeInTheDocument();
   });
+});
+
+describe.each(["v2", "classic"])("deleting the workspace in the %s design", (design) => {
+  const openDialog = async () => {
+    appearance.design = design;
+    vi.mocked(workspacesApi.remove).mockReset();
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <WorkspaceSettingsPage />
+    </QueryClientProvider>);
+    await screen.findByDisplayValue("Business");
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    return screen.findByRole("dialog");
+  };
+
+  it("asks first, and cancelling deletes nothing", async () => {
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent("Business");
+    expect(dialog).toHaveTextContent(en["common.workspace.deleteWarning"]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(workspacesApi.remove).not.toHaveBeenCalled();
+  });
+
+  it("deletes only after confirming; a failure keeps the dialog open for a retry", async () => {
+    const dialog = await openDialog();
+    vi.mocked(workspacesApi.remove).mockRejectedValueOnce(new Error("no"));
+    const confirm = () => within(dialog).getByRole("button", { name: "Delete workspace" });
+    fireEvent.click(confirm());
+    await waitFor(() => expect(workspacesApi.remove).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(workspacesApi.remove).mock.calls[0][0]).toBe("w-1");
+    await waitFor(() => expect(confirm()).toBeEnabled());
+    expect(dialog).toBeInTheDocument();
+    vi.mocked(workspacesApi.remove).mockResolvedValueOnce({ success: true } as never);
+    fireEvent.click(confirm());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(workspacesApi.remove).toHaveBeenCalledTimes(2);
+  });
+});
+
+it("warns in both languages that ads data is deleted too and Telegram is not touched", () => {
+  expect(en["common.workspace.deleteWarning"]).toMatch(/promos, ad campaigns.*cannot be undone.*in Telegram itself stay/);
+  expect(ru["common.workspace.deleteWarning"]).toMatch(/промо, рекламные кампании.*нельзя отменить.*в самом Telegram останутся/);
 });
