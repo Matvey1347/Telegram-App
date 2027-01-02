@@ -10,7 +10,7 @@ import type { PromoBatch } from "./use-promo-batch";
 export function PromoBatchSwitch({ batch }: { batch: PromoBatch }) {
   const { t } = useI18n();
   const v2 = useAppearance().appearance.design === "v2";
-  const label = t("ads.promo_batch_switch"), hint = t("ads.promo_batch_switch_hint");
+  const label = t("ads.promo_batch_switch");
   // One batch at a time: while it is waited for, the switch gives its place to the way back to it.
   if (batch.aside)
     return <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-neutral-400">
@@ -18,8 +18,8 @@ export function PromoBatchSwitch({ batch }: { batch: PromoBatch }) {
       <Button variant="secondary" type="button" onClick={() => batch.setAside(false)}>{t("ads.promo_batch_show")}</Button>
     </div>;
   const control = v2
-    ? <StepSwitch Icon={Layers} label={label} caption={hint} checked={batch.on} onChange={batch.setOn} />
-    : <ToggleRow switchRole label={label} description={hint} checked={batch.on} onChange={batch.setOn} />;
+    ? <StepSwitch Icon={Layers} label={label} checked={batch.on} onChange={batch.setOn} />
+    : <ToggleRow switchRole label={label} checked={batch.on} onChange={batch.setOn} />;
   return <div className="space-y-2">{control}{batch.error ? <FormError message={batch.error} /> : null}</div>;
 }
 
