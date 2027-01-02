@@ -144,7 +144,7 @@ function ClassicAppShell({ children }: AppShellProps) {
         />
 
         <div className="mt-3 space-y-2 border-t border-neutral-800 pt-3">
-          <DesignViewLink design="v2" pathname={pathname}
+          <DesignViewLink pathname={pathname}
             className="flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm text-neutral-400 transition hover:bg-neutral-900 hover:text-neutral-200 lg:min-h-9" />
           <div
             data-sidebar-profile-frame

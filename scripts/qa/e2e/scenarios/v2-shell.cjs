@@ -66,8 +66,9 @@ module.exports = {
     const sheet = await page.locator('dialog .nx-sheet').boundingBox();
     assert.ok(sheet.width === 390 && sheet.height > 700, 'phone notifications are a big sheet');
     await panel.getByRole('button', { name: 'Close' }).click();
+    await chooseTheme(header, 'Dark', 'dark');
     await page.getByRole('button', { name: 'Open navigation' }).click();
-    await chooseTheme(menu, 'Dark', 'dark');
+    assert.equal(await menu.getByRole('button', { name: /^Currency, language and theme|^Refresh data/ }).count(), 0);
     await menu.locator('a[href="/new/account"]').waitFor();
     await page.keyboard.press('Escape');
     await header.locator('a[href="/new/account"]').click();
