@@ -62,6 +62,8 @@ it.each([
     [["Київ", "t.me/+Abcdefgh"], ["Одеса", "t.me/+Ijklmnop"]]],
   ["usernames and no spaces around the bar", "Київ - @kyiv_news|Одеса - @odesa_news",
     [["Київ", "@kyiv_news"], ["Одеса", "@odesa_news"]]],
+  ["names after the links", "https://t.me/+Abcdefgh - Київ | https://t.me/+Ijklmnop - Івано-Франківськ",
+    [["Київ", "https://t.me/+Abcdefgh"], ["Івано-Франківськ", "https://t.me/+Ijklmnop"]]],
   ["links without names", "https://t.me/+Abcdefgh | https://t.me/+Ijklmnop",
     [["", "https://t.me/+Abcdefgh"], ["", "https://t.me/+Ijklmnop"]]],
 ])("splits a row with %s", (_, text, expected) => {

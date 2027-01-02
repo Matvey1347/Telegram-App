@@ -1,4 +1,5 @@
 import type { TelegramInvitePreviewService } from '@api/telegram/shared/invites/telegram-invite-preview.service';
+import { readTelegramInviteTitle } from '@api/telegram/shared/invites/telegram-invite-page.service';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { pageLeadOf } from './telegram-advertiser-own-channel';
 
@@ -17,6 +18,21 @@ function titleHasName(title: string, name: string) {
   );
 }
 
+/**
+ * Telegram lets an account look at about twenty invites and then holds it for minutes.
+ * The public page of the invite names the channel meanwhile, without proving its identity.
+ */
+async function inspectInvite(
+  preview: TelegramInvitePreviewService,
+  lead: string,
+  workspaceId: string,
+) {
+  const result = await preview.inspect(lead, workspaceId);
+  if (result.state !== 'flood' || !lead.startsWith('+')) return result;
+  const title = await readTelegramInviteTitle(lead.slice(1));
+  return title ? { state: 'unknown' as const, title } : result;
+}
+
 /** Resolve the real Telegram title before adding a channel to a regional grid. */
 export async function inspectRegionalChannel(
   preview: TelegramInvitePreviewService | undefined,
@@ -26,7 +42,7 @@ export async function inspectRegionalChannel(
 ) {
   const lead = pageLeadOf(url);
   if (!preview || !lead) return { state: 'unknown' as const };
-  const result = await preview.inspect(lead, workspaceId);
+  const result = await inspectInvite(preview, lead, workspaceId);
   if (result.state !== 'known' && result.state !== 'unknown') return result;
   const canonical = (value: string) =>
     value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
