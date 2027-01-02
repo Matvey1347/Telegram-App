@@ -109,7 +109,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
         {canEdit && <ActionMenuItem icon={archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
           disabled={archive.isPending} onClick={() => archive.mutate({ id, archived: Boolean(archived) }, { onSuccess: onDismiss })}>{archived ? tx("Unarchive") : tx("Archive chat")}</ActionMenuItem>}
         {canEdit && <>
-          {onChannels && showsLeadTerms(displayedStatus) && <ActionMenuItem icon={<Radio size={16} />} onClick={() => { onDismiss(); onChannels(); }}>{t("crmDetails.channelsAndPrice")}</ActionMenuItem>}
+          {onChannels && showsLeadTerms(displayedStatus ?? status) && <ActionMenuItem icon={<Radio size={16} />} onClick={() => { onDismiss(); onChannels(); }}>{t("crmDetails.channelsAndPrice")}</ActionMenuItem>}
           <ActionSubmenu label={tx("Assign tags")} icon={<Tag size={16} />} open={submenu === "tags"} onOpenChange={(open) => setSubmenu(open ? "tags" : null)}>
             <div className="px-2 py-1">{!contactId ? <CrmContactTagsEditor contact={{ id, tags: dialogTags }} conversationId={id} canEdit inline />
               : contact.isError ? <p role="alert" className="py-2 text-xs text-neutral-400">{tx("Tags are unavailable")}</p>

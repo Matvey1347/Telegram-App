@@ -1,4 +1,4 @@
-import type { CrmBoardStatus } from "@telegram-system/shared";
+import type { CrmBoardStatus, CrmManualSalesStatus } from "@telegram-system/shared";
 import { BriefcaseBusiness, CalendarClock, CircleDashed, CirclePause, MessageCircleOff, XCircle, Handshake, Waves } from "lucide-react";
 
 /** Labels are English sources: render them through `useUiText()`. */
@@ -14,6 +14,6 @@ export const crmStatusColumns = [
 ] as const satisfies Array<{ key: CrmBoardStatus; label: string; compactLabel?: string; Icon: typeof BriefcaseBusiness; iconClass: string }>;
 
 /** Price per lead and channels are shown only for «Заливы» clients; for the rest they stay saved, just not shown. */
-export const showsLeadTerms = (status: CrmBoardStatus | null | undefined) => status === "LEADS";
+export const showsLeadTerms = (status: CrmBoardStatus | CrmManualSalesStatus | null | undefined) => status === "LEADS";
 
 export const crmStatusTone = "border-neutral-700 text-white hover:bg-neutral-800";
