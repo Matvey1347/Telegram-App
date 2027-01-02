@@ -19,7 +19,7 @@ const line = ({ record, sourceTitle }: ClientSearchOutcome['clients'][number]) =
     `где нашли: ${sourceTitle}`,
   ].join(' · ');
 
-/** Scheduled runs that found nobody stay on the page and are not sent. */
+/** Scheduled runs that went well and found nobody stay on the page and are not sent. */
 export function clientSearchReport(
   { clients, newSources, checkedSources, discovered, preview }: ClientSearchOutcome,
   scheduled: boolean,
@@ -53,6 +53,6 @@ export function clientSearchReport(
         { title: 'Новые места поиска', items: newSources.map(({ title }) => title) },
       ].filter(({ items }) => items.length),
     },
-    quiet: scheduled && !clients.length,
+    quiet: scheduled && !clients.length && discovered,
   };
 }

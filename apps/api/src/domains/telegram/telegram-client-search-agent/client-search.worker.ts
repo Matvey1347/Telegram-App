@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { agentErrorCode } from '../../operations/agents/agent-run-executor.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   AgentStoppedError,
@@ -28,6 +29,8 @@ const SAVE_TIMEOUT_MS = 30_000;
  */
 @Injectable()
 export class ClientSearchWorker implements AgentWorker {
+  private readonly logger = new Logger(ClientSearchWorker.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly store: LeadClientSearchStore,
@@ -66,6 +69,7 @@ export class ClientSearchWorker implements AgentWorker {
       // What the known places gave is paid for already, so it is kept.
       if (!replies.length || error instanceof AgentStoppedError) throw error;
       discovered = false;
+      this.logger.warn(`Search for new places failed: ${agentErrorCode(error)}`);
     }
     const clients = await Promise.all(
       replies

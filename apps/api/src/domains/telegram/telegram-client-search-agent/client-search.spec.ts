@@ -72,6 +72,7 @@ describe('the contact on a page', () => {
     ['тел. +38 (050) 123-45-67', '+380501234567', true],
     ['https://shop.example/english_sales', '@english_sales', false],
     ['ads@english_sales.example', '@english_sales', false],
+    ['instagram.com/shop.ua/', 'https://www.instagram.com/shop', false],
     ['instagram.com/shop.ua/', 'https://www.instagram.com/shop.ua', true],
   ])('%s has %s: %s', (html, contact, expected) => {
     expect(pageHasContact(html, contact)).toBe(expected);
@@ -235,6 +236,16 @@ describe('client search agent', () => {
     expect(h.prisma.$transaction).not.toHaveBeenCalled();
     expect(result.report.summary).toContain('ничего не сохранено');
     expect(result.report.sections).toHaveLength(2);
+  });
+
+  it('tells about a failed search even when nobody new was found', async () => {
+    const h = setup();
+    h.store.save.mockResolvedValue({ added: [], newSources: [] });
+    const ask = h.context.ask as jest.Mock;
+    ask
+      .mockImplementationOnce(ask.getMockImplementation()!)
+      .mockRejectedValueOnce(new Error('AI_PROVIDER_LIMIT'));
+    expect((await h.worker.run(h.context)).quiet).toBe(false);
   });
 
   it('is quiet on schedule when nobody new was found', async () => {

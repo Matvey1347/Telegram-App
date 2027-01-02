@@ -34,7 +34,7 @@ export function pageHasContact(html: string, contact: string) {
   const before = name
     ? '(?:(?<![\\w.])@|(?:t\\.me|telegram\\.me|instagram\\.com)/(?:s/)?|resolve\\?domain=)'
     : '(?<![\\w.])';
-  return new RegExp(`${before}${escaped}(?!\\w)`).test(page);
+  return new RegExp(`${before}${escaped}(?!\\.?\\w)`).test(page);
 }
 
 @Injectable()
