@@ -20,7 +20,8 @@ module.exports = {
     await page.getByRole('button', { name: 'Open profile' }).click();
     await page.getByRole('button', { name: 'Change: Channels' }).click();
     const dialog = page.getByRole('dialog').last();
-    await dialog.getByRole('button', { name: 'Add multiple channels' }).click();
+    await dialog.getByRole('button', { name: 'Add channel', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Several channels', exact: true }).click();
     await dialog.getByLabel('Regional channels').fill('Reporter Kyiv - https://t.me/kyiv_e2e\nReporter Sumy - https://t.me/sumy_e2e');
     await dialog.getByRole('button', { name: 'Check channels' }).click();
     await dialog.getByLabel('Region 2').waitFor({ timeout: 30000 });
@@ -42,7 +43,8 @@ module.exports = {
     assert.deepEqual(grid.entries.map(entry => entry.region), ['Kyiv', 'Sumy']);
     assert.deepEqual(grid.entries.map(entry => entry.isPrimary), [true, false]);
     assert.notEqual(grid.entries[0].channelId, grid.entries[1].channelId);
-    await dialog.getByRole('button', { name: 'Make primary: Sumy' }).click();
+    await dialog.getByRole('button', { name: /^Main channel/ }).click();
+    await page.getByRole('option', { name: 'Sumy' }).click();
     await eventually(() => db.telegramAdvertiserRegionalGridEntry.findMany({ where: { gridId: grid.id }, orderBy: { position: 'asc' } }), rows => rows[1]?.isPrimary, 'changed primary channel');
   },
 };
