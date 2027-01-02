@@ -36,6 +36,8 @@ const searchClients = (query: string) =>
 const loadLeadClients = () =>
   telegramAdSalesApi.searchAdvertisers({ q: "", limit: 20, manualSalesStatus: "LEADS" });
 import { PromoLinkReplace } from "./promo-link-replace";
+import { PromoBatchHint, PromoBatchProgress, PromoBatchSwitch } from "./promo-batch";
+import type { PromoBatch } from "./use-promo-batch";
 import { PromoPostEditorSection } from "./promo-post-editor-section";
 import { PromoLeadTypesField } from "./promo-lead-types-field";
 
@@ -48,6 +50,7 @@ export function PromoFormView(props: {
   botAds?: boolean;
   saving?: boolean;
   initial?: Promo;
+  batch: PromoBatch;
   channels: TelegramChannel[];
   pendingDrafts: WorkspaceFormDraft<PromoModalDraft>[];
   iconId: string | null;
@@ -114,14 +117,15 @@ export function PromoFormView(props: {
       titleIcon={featureModalIcon("promo")}
       size="xl"
       loading={Boolean(p.saving) || p.sendStatus === "working"}
-      drafts={p.initial ? [] : p.pendingDrafts.map((draft) => draft.preview?.title === "Untitled promo" ? { ...draft, preview: { ...draft.preview, title: tr("ads.promo_draft_unfinished", "Unfinished promo") } } : draft)}
+      drafts={p.initial || p.batch.stage !== "form" ? [] : p.pendingDrafts.map((draft) => draft.preview?.title === "Untitled promo" ? { ...draft, preview: { ...draft.preview, title: tr("ads.promo_draft_unfinished", "Unfinished promo") } } : draft)}
       draftPickerRu={i18n?.locale === "ru"}
       draftTitleFor={(draft) => draft.title.trim() || tr("ads.promo_draft_unfinished", "Unfinished promo")}
       onContinueDraft={p.onContinueDraft}
       onDeleteDraft={p.onDeleteDraft}
       onCreateDraft={p.onCreateDraft}
     >
-      <Panel className="space-y-3">
+      {p.batch.stage !== "form" ? <PromoBatchProgress batch={p.batch} onClose={p.onClose} /> : <Panel className="space-y-3">
+        {p.batch.available ? <PromoBatchSwitch batch={p.batch} /> : null}
         {v2 ? <IconNameField label={tr("ads.promo_field_title", "Internal title")}
           picker={{ iconId: p.iconId, icon: p.icon, onChange: p.onIconChange, onPendingChange: setIconPending, buttonLabel: tr("ads.promo_emoji_add", "Add emoji") }}
           input={{ required: true, value: p.titleValue, onChange: (event) => p.onTitleChange(event.target.value) }}
@@ -288,7 +292,7 @@ export function PromoFormView(props: {
             </div>
           </>
         ) : null}
-        {p.postChoice ?? <PromoPostEditorSection
+        {p.batch.on ? <PromoBatchHint batch={p.batch} title={p.titleValue} connected={p.botConnected} loading={p.botConnectionLoading} /> : p.postChoice ?? <PromoPostEditorSection
           expanded={p.postEditorExpanded}
           hasContent={hasPromoPostContent(p.post)}
           connected={p.botConnected}
@@ -350,15 +354,15 @@ export function PromoFormView(props: {
             </Button>
             <Button
               type="button"
-              loading={Boolean(p.saving)}
-              disabled={!p.titleValue.trim() || unaddressed || iconPending}
+              loading={Boolean(p.saving) || p.batch.starting}
+              disabled={!p.titleValue.trim() || unaddressed || iconPending || (p.batch.on && !p.botConnected)}
               onClick={p.onSubmit}
             >
-              {p.initial ? tr("ads.promo_save", "Save promo") : tr("ads.promo_create", "Create promo")}
+              {p.batch.on ? tr("ads.promo_batch_start", "Forward posts to the bot") : p.initial ? tr("ads.promo_save", "Save promo") : tr("ads.promo_create", "Create promo")}
             </Button>
           </div>
         </fieldset>
-      </Panel>
+      </Panel>}
     </DraftModalScaffold>
   );
 }

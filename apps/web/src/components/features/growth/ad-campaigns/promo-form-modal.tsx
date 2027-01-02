@@ -34,6 +34,7 @@ import { PromoFormView } from "./promo-form-view";
 import { PromoLinkReplace } from "./promo-link-replace";
 import { hasPost } from "@/components/features/telegram/post-choice/post-value";
 import { PromoPostChoice } from "./promo-post-choice";
+import { usePromoBatch } from "./use-promo-batch";
 
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useAppearance } from "@/providers/appearance-provider";
@@ -299,6 +300,12 @@ export function PromoFormModal({
       preview: t?.("ads.promo_error_send") ?? "Could not send the promo to the system bot.",
     },
   });
+  const batch = usePromoBatch({
+    open,
+    available: !initial && !botAdsScope,
+    workspaceId: connectionQuery.data?.currentWorkspaceId,
+    botUsername: connectionQuery.data?.botUsername,
+  });
   const resetBotFlow = botFlow.reset;
 
   useEffect(() => {
@@ -349,8 +356,29 @@ export function PromoFormModal({
       initial &&
       hasPost(promoPostValue(postFromPromo(initial), promoPostAnswer(initial)).draft),
     );
+  const settings = () => ({
+    ...(botAdsScope || !v2
+      ? { telegramChannelId: channelId || null }
+      : promoPayloadOwner({
+          isClient,
+          isLeads,
+          leadTypes,
+          channelId,
+          client,
+          initial,
+        })),
+    assignedMemberId,
+    iconId,
+    title: titleValue.trim(),
+    ...(botAdsScope ? {} : { isClient }),
+  });
   const submit = async () => {
     if (saving || !titleValue.trim()) return;
+    if (batch.on) {
+      // The bot has the settings from here on, so the draft has done its work.
+      if (await batch.start(settings())) drafts.clearCurrentDraft();
+      return;
+    }
     if (v2 && postNeeded && !hasPost(promoPostValue(post, answer).draft)) {
       setError(t?.("postChoice.empty") ?? "Add text, a photo or a video.");
       return;
@@ -361,19 +389,7 @@ export function PromoFormModal({
     );
     try {
       await onSubmit({
-        ...(botAdsScope || !v2
-          ? { telegramChannelId: channelId || null }
-          : promoPayloadOwner({
-              isClient,
-              isLeads,
-              leadTypes,
-              channelId,
-              client,
-              initial,
-            })),
-        assignedMemberId,
-        iconId,
-        title: titleValue.trim(),
+        ...settings(),
         text: post.text,
         plainText: post.plainText,
         formattedHtml: post.formattedHtml,
@@ -381,7 +397,6 @@ export function PromoFormModal({
         imageUrls: telegramPostPhotoUrls(mediaItems),
         mediaItems,
         buttonRows: post.buttonRows,
-        ...(botAdsScope ? {} : { isClient }),
         ...(v2 && !postNeeded ? promoPostPlan(post, answer, initial) : {}),
       });
       drafts.clearCurrentDraft();
@@ -414,6 +429,7 @@ export function PromoFormModal({
         botAds={Boolean(botAdsScope)}
         saving={saving}
         initial={initial}
+        batch={batch}
         channels={channels}
         pendingDrafts={drafts.pendingDrafts}
         iconId={iconId}
