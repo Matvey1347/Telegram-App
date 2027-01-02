@@ -17,13 +17,41 @@ function cookieOptions(request: Request) {
   };
 }
 
+/**
+ * For Nexeloq framed by Telegram Web: a Lax cookie never works there. The
+ * browser ties a partitioned one to the framing site, so no other site sends it.
+ */
+function embeddedCookieOptions(request: Request) {
+  return {
+    ...cookieOptions(request),
+    secure: true,
+    sameSite: 'none' as const,
+    partitioned: true,
+  };
+}
+
+function hasTrustedSource(request: Request) {
+  const { origin, referer } = request.headers;
+  const source = origin ?? corsOrigins(referer)[0];
+  return Boolean(source) && apiCorsOrigins().includes(source);
+}
+
+/** The page knows it is framed; a foreign page cannot send this header past CORS. */
+function isEmbeddedSession(request: Request) {
+  return (
+    request.headers['x-embedded-session'] === '1' && hasTrustedSource(request)
+  );
+}
+
 export function setSessionCookie(
   request: Request,
   response: Response,
   token: string,
 ) {
   response.cookie(cookieName, token, {
-    ...cookieOptions(request),
+    ...(isEmbeddedSession(request)
+      ? embeddedCookieOptions(request)
+      : cookieOptions(request)),
     maxAge: sessionSeconds * 1000,
   });
 }
@@ -42,14 +70,14 @@ export function sessionFromCookie(request: Request) {
 
 export function checkSessionOrigin(request: Request) {
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
-    const { origin, referer } = request.headers;
-    const source = origin ?? corsOrigins(referer)[0];
-    if (!source || !apiCorsOrigins().includes(source)) {
+    if (!hasTrustedSource(request)) {
       throw new ForbiddenException('Untrusted request origin');
     }
   }
 }
 
 export function clearSessionCookie(response: Response) {
+  // Sign-out revokes every session, so drop whichever cookie this browser holds.
   response.clearCookie(cookieName, cookieOptions(response.req));
+  response.clearCookie(cookieName, embeddedCookieOptions(response.req));
 }

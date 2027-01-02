@@ -12,6 +12,11 @@ export function isAuthPath(pathname: string): boolean {
   return AUTH_PATHS.has(withoutNewDesign(pathname));
 }
 
+/** Inside Telegram Web the app is a third-party frame, where the usual session cookie is not kept. */
+export function embeddedSessionHeaders(): Record<string, string> {
+  return typeof window !== 'undefined' && window.parent !== window ? { 'X-Embedded-Session': '1' } : {};
+}
+
 // A hint for cache writes and cross-tab logout. Only /auth/me grants access.
 export function sessionHint() {
   return typeof window === 'undefined' ? null : localStorage.getItem(SESSION_HINT);
