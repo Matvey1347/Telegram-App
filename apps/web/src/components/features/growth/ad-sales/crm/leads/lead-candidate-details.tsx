@@ -15,6 +15,7 @@ import {
   leadSafeUrl,
 } from "./lead-utils";
 import { candidateContactCategory, contactCategoryLabel, contactDescription, publicLeadUrl } from "./lead-candidate-presentation";
+import { LeadAudience } from "./lead-audience";
 import { LeadObservationCard } from "./lead-observation-card";
 import { LeadCandidateActions } from "./lead-candidate-actions";
 import { LeadQueryState } from "./lead-query-state";
@@ -97,6 +98,7 @@ export function LeadCandidateContent({
     <div className={simplified ? "min-w-0" : "grid min-w-0 gap-4 xl:grid-cols-2"}>
       <div className="min-w-0 space-y-4">
         {" "}
+        <LeadAudience candidate={c} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           {!simplified ? <p className="text-sm">
             {c.niche || tx("Unknown niche")} · {c.offerType || tx("Unknown offer")} ·{" "}
@@ -116,7 +118,7 @@ export function LeadCandidateContent({
         {!simplified && c.risks.length ? (
           <ul className="list-inside list-disc text-sm text-amber-200">
             {c.risks.map((v, i) => (
-              <li key={i}>{v}</li>
+              <li key={i}>{v === "CONTACT_NOT_SEEN_ON_PAGE" ? tx("The contact was not seen on the page, check it before writing.") : v}</li>
             ))}
           </ul>
         ) : null}
