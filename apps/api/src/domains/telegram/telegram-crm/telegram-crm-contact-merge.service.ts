@@ -10,6 +10,8 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { TelegramCrmLegacyAuthorizationService } from './telegram-crm-legacy-authorization.service';
 import { moveClientLinks } from '../telegram-ad-sales/telegram-advertiser-link-rules';
+import { audienceSide } from './telegram-crm-audience-tag';
+import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
 
 const latest = (left: Date | null, right: Date | null) => {
   if (!left) return right;
@@ -48,6 +50,7 @@ export class TelegramCrmContactMergeService {
     }
     const workspaceId = targetWorkspaceId;
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockCrmTagSettings(tx, workspaceId);
       await tx.$queryRaw(Prisma.sql`
         SELECT "id"
         FROM "TelegramAdvertiser"
@@ -109,9 +112,55 @@ export class TelegramCrmContactMergeService {
 
       const targetTags = await tx.telegramAdvertiserTagAssignment.findMany({
         where: { workspaceId, advertiserId: targetContactId },
-        select: { tagId: true },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          tagId: true,
+          assignedByUserId: true,
+          tag: { select: { name: true, audienceKey: true, systemKey: true } },
+        },
       });
-      const duplicateTags = targetTags.map((assignment) => assignment.tagId);
+      const sourceTags = await tx.telegramAdvertiserTagAssignment.findMany({
+        where: { workspaceId, advertiserId: sourceContactId },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          tagId: true,
+          assignedByUserId: true,
+          tag: { select: { name: true, audienceKey: true, systemKey: true } },
+        },
+      });
+      const selected =
+        targetTags.find(
+          (row) => row.assignedByUserId && audienceSide(row.tag),
+        ) ??
+        sourceTags.find(
+          (row) => row.assignedByUserId && audienceSide(row.tag),
+        ) ??
+        targetTags.find((row) => audienceSide(row.tag)) ??
+        sourceTags.find((row) => audienceSide(row.tag));
+      const selectedSide = audienceSide(selected?.tag);
+      const targetOpposite = targetTags
+        .filter(
+          (row) =>
+            audienceSide(row.tag) && audienceSide(row.tag) !== selectedSide,
+        )
+        .map((row) => row.tagId);
+      if (targetOpposite.length)
+        await tx.telegramAdvertiserTagAssignment.deleteMany({
+          where: {
+            workspaceId,
+            advertiserId: targetContactId,
+            tagId: { in: targetOpposite },
+          },
+        });
+      const duplicateTags = [
+        ...targetTags.map((assignment) => assignment.tagId),
+        ...sourceTags
+          .filter(
+            (row) =>
+              audienceSide(row.tag) && audienceSide(row.tag) !== selectedSide,
+          )
+          .map((row) => row.tagId),
+      ];
       const deletedTags = duplicateTags.length
         ? await tx.telegramAdvertiserTagAssignment.deleteMany({
             where: {

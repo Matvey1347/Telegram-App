@@ -417,6 +417,78 @@ function connect() {
     }
   });
 
+  /** Both channels failed once and the horizon ended; `Two` is not due until the test says so. */
+  async function endedHorizon() {
+    const box = await stubbed(['One', 'Two'], async () => { throw new Error('boom'); });
+    await box.db.telegramAiPostingSettings.updateMany({
+      where: { workspaceId: box.workspaceId },
+      data: { configuration: { autopilotSharedBatch: { firstRunOn: '2027-01-08', firstThrough: '2027-01-08' } } },
+    });
+    await box.tick();
+    jest.setSystemTime(new Date('2027-01-08T22:00:00Z'));
+    const due = (at: Date) => box.db.telegramAiPostingSettings.update({
+      where: { telegramChannelId: box.ids[1] }, data: { autopilotNextRunAt: at },
+    });
+    await due(new Date('2027-01-08T23:00:00Z'));
+    return { ...box, makeTwoDue: () => due(new Date()) };
+  }
+
+  it('does not repeat the report for a channel that leaves the batch while it is being sent', async () => {
+    const box = await endedHorizon();
+    try {
+      box.notify.mockImplementationOnce(async () => {
+        await box.makeTwoDue();
+        await box.tick();
+      });
+      await box.tick();
+      jest.setSystemTime(Date.now() + 6 * MINUTE);
+      await box.tick();
+      expect(box.notify).toHaveBeenCalledTimes(1);
+      expect(box.notify.mock.calls[0][0].body).toMatch(/One[^]*Two|Two[^]*One/);
+    } finally {
+      await box.close();
+    }
+  });
+
+  it('leaves a row alone when another sender took the rest of the report first', async () => {
+    const box = await endedHorizon();
+    try {
+      const rows = (status: string) => box.db.telegramAiPostingAutopilotStage.count({
+        where: { stage: 'SHARED_BATCH_REPORT', status, run: { workspaceId: box.workspaceId } },
+      });
+      await box.db.telegramAiPostingAutopilotStage.updateMany({
+        where: { stage: 'SHARED_BATCH_REPORT', run: { workspaceId: box.workspaceId } },
+        data: { status: 'PENDING', startedAt: new Date() },
+      });
+      // The other sender wins between this sender's read and its claim.
+      const late = box.db.$extends({
+        query: {
+          telegramAiPostingAutopilotStage: {
+            async updateMany({ args, query }) {
+              if ((args.data as { status?: string }).status === 'SENDING')
+                await box.db.telegramAiPostingAutopilotStage.updateMany({
+                  where: {
+                    stage: 'SHARED_BATCH_REPORT',
+                    run: { workspaceId: box.workspaceId, telegramChannelId: box.ids[0] },
+                  },
+                  data: { status: 'SENDING', startedAt: new Date(Date.now() + 5 * MINUTE) },
+                });
+              return query(args);
+            },
+          },
+        },
+      });
+      await box.db.telegramAiPostingSettings.updateMany({
+        where: { workspaceId: box.workspaceId }, data: { autopilotNextRunAt: new Date('2028-01-01T00:00:00Z') },
+      });
+      await box.tick(late);
+      expect(box.notify).not.toHaveBeenCalled();
+      expect([await rows('SENDING'), await rows('PENDING')]).toEqual([1, 1]);
+    } finally {
+      await box.close();
+    }
+  });
+
   it('sends the held ordinary report of a channel that enters a batch', async () => {
     const box = await stubbed(['Paid'], async () => done);
     try {

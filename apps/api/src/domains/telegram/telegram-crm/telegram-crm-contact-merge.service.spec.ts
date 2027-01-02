@@ -64,6 +64,7 @@ describe('TelegramCrmContactMergeService', () => {
       });
       const moved = () => jest.fn().mockResolvedValue({ count: 1 });
       const tx = {
+        $executeRaw: jest.fn(),
         $queryRaw: jest.fn(),
         telegramAdvertiser: {
           findMany: jest.fn().mockResolvedValue([target, source]),
@@ -212,6 +213,7 @@ describe('TelegramCrmContactMergeService', () => {
     'rejects changed %s ownership after row-lock wait without moving any graph',
     async (changedId) => {
       const tx = {
+        $executeRaw: jest.fn(),
         $queryRaw: jest.fn(),
         telegramAdvertiser: {
           findMany: jest.fn().mockResolvedValue([
@@ -256,6 +258,7 @@ describe('TelegramCrmContactMergeService', () => {
   );
   it('does not mutate after edit permission is revoked while waiting for locks', async () => {
     const tx = {
+      $executeRaw: jest.fn(),
       $queryRaw: jest.fn(),
       telegramAdvertiser: {
         findMany: jest

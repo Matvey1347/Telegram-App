@@ -229,6 +229,21 @@ describe("the client's channels", () => {
     await waitFor(() => expect(client.getQueryState(key)?.isInvalidated).toBe(true));
   });
 
+  it("removes the regional grid once its last channel is deleted", async () => {
+    const entry = { id: "entry", channelId: "channel-1", region: "Суми", isPrimary: true, verificationStatus: "match", channel: { title: "Cooking", archivedAt: null }, link: { url: "t.me/+one", archivedAt: null } };
+    api.listRegionalGrids.mockResolvedValue([{ id: "grid", entries: [entry] }]);
+    api.deleteAdvertiserChannel.mockImplementation(async () => {
+      api.listRegionalGrids.mockResolvedValue([{ id: "grid", entries: [] }]);
+      return { id: "channel-1" };
+    });
+    show();
+    expect(await screen.findByText("Regional grids")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Cooking" }));
+    await screen.findByText(/all its links are deleted for good/);
+    press("Delete");
+    await waitFor(() => expect(screen.queryByText("Regional grids")).not.toBeInTheDocument());
+  });
+
   it("explains why a channel from a deal is not deleted", async () => {
     api.deleteAdvertiserChannel.mockRejectedValue({ response: { status: 409, data: { message: "The link is used in deals" } } });
     show();

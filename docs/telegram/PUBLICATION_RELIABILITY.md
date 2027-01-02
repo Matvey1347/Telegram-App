@@ -766,6 +766,9 @@ a build without the columns.
   can wait up to 20 s before Prisma closes. Finished runs clear their claims;
   runs still active at the deadline retain their leases for recovery. About
   5 s remain for CRM lease release, Prisma and HTTP close.
+  Prisma first lets open transactions finish, 3 s at most: a disconnect during
+  an opening transaction hangs until that transaction times out, and then the
+  CRM lease is never released (`prisma-shutdown.postgres.spec.ts`).
 - Keep the supervisor timeout below the draining window; the regression test
   `shutdown-timing.test.mjs` enforces it against `railway.json`.
 
