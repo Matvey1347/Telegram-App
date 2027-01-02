@@ -4,6 +4,8 @@ import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { assignLeadsInternalTag } from './telegram-crm-leads-internal-tag';
 import { TelegramCrmSalesWorkflowService } from './telegram-crm-sales-workflow.service';
 import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
+import { ensureCrmPeerCard } from './telegram-crm-peer-card';
+import { syncPurchasedCrmTags } from './telegram-crm-system-tags.service';
 import type { PrismaService } from '../../../prisma/prisma.service';
 
 const database =
@@ -135,12 +137,17 @@ if (database) {
         await tags.setTags(userId, contact.id, {
           tagIds: [ordinary.id, external.id],
         });
-        // Only the internal tag stays; tags without an audience key are removed.
+        // A manual audience choice replaces the automatic LEADS tag.
         expect(
-          (await tags.setTags(userId, contact.id, { tagIds: [] })).map(
+          (
+            await tags.setTags(userId, contact.id, { tagIds: [external.id] })
+          ).map(
             ({ id }) => id,
           ),
-        ).toEqual([internal.id]);
+        ).toEqual([external.id]);
+        await workflow.setStatus(userId, conversation.id, {
+          manualStatus: 'LEADS',
+        });
         expect(
           await db.telegramAdvertiserTagAssignment.count({
             where: {
@@ -149,11 +156,9 @@ if (database) {
               tagId: internal.id,
             },
           }),
-        ).toBe(1);
+        ).toBe(0);
         await expect(tags.deleteTag(userId, internal.id)).rejects.toThrow();
-        await db.telegramAdvertiserTagAssignment.deleteMany({
-          where: { workspaceId, advertiserId: contact.id, tagId: internal.id },
-        });
+        await tags.setTags(userId, contact.id, { tagIds: [] });
         await workflow.setStatus(userId, conversation.id, {
           manualStatus: 'LEADS',
         });
@@ -208,6 +213,147 @@ if (database) {
             },
           }),
         ).toBe(1);
+        await tags.addConversationTags(userId, unlinked.id, {
+          tagIds: [external.id],
+        });
+        await workflow.setStatus(userId, unlinked.id, {
+          manualStatus: 'LEADS',
+        });
+        expect(
+          (
+            await db.telegramCrmConversationTagAssignment.findMany({
+              where: { workspaceId, conversationId: unlinked.id },
+              select: { tagId: true },
+            })
+          ).map(({ tagId }) => tagId),
+        ).toEqual([external.id]);
+        const freeContact = await db.telegramAdvertiser.create({
+          data: {
+            workspaceId,
+            displayName: 'ZZ reusable',
+            telegramUsername: `zz_${suffix.replaceAll('-', '').slice(0, 20)}`,
+          },
+        });
+        const transferPeer = await db.telegramCrmPeer.create({
+          data: {
+            workspaceId,
+            telegramUserId: `transfer-${suffix}`,
+            username: freeContact.telegramUsername,
+          },
+        });
+        const transferDialog = await db.telegramCrmConversation.create({
+          data: {
+            workspaceId,
+            telegramCrmPeerId: transferPeer.id,
+            mtprotoAccountId: account.id,
+            telegramDialogId: `transfer-${suffix}`,
+          },
+        });
+        await tags.setTags(userId, freeContact.id, { tagIds: [external.id] });
+        await tags.setConversationTags(userId, transferDialog.id, {
+          tagIds: [internal.id],
+        });
+        await db.$transaction((tx) =>
+          ensureCrmPeerCard(tx, {
+            workspaceId,
+            peerId: transferPeer.id,
+            stage: 'LEAD',
+            fallback: { ownerMemberId: null, userId },
+          }),
+        );
+        expect(
+          (
+            await db.telegramAdvertiserTagAssignment.findMany({
+              where: { workspaceId, advertiserId: freeContact.id },
+              select: { tagId: true },
+            })
+          ).map(({ tagId }) => tagId),
+        ).toEqual([external.id]);
+        await db.telegramAdCrmWorkspaceSettings.create({
+          data: { workspaceId, purchaseTagId: internal.id },
+        });
+        await db.$transaction((tx) =>
+          syncPurchasedCrmTags(tx, workspaceId, freeContact.id),
+        );
+        expect(
+          (
+            await db.telegramAdvertiserTagAssignment.findMany({
+              where: { workspaceId, advertiserId: freeContact.id },
+              select: { tagId: true },
+            })
+          ).map(({ tagId }) => tagId),
+        ).toEqual([external.id]);
+        const autoContact = await db.telegramAdvertiser.create({
+          data: {
+            workspaceId,
+            displayName: 'ZZ automatic',
+            telegramUsername: `za_${suffix.replaceAll('-', '').slice(0, 20)}`,
+          },
+        });
+        await db.telegramAdvertiserTagAssignment.create({
+          data: {
+            workspaceId,
+            advertiserId: autoContact.id,
+            tagId: internal.id,
+          },
+        });
+        const manualPeer = await db.telegramCrmPeer.create({
+          data: {
+            workspaceId,
+            telegramUserId: `manual-${suffix}`,
+            username: autoContact.telegramUsername,
+          },
+        });
+        const manualDialog = await db.telegramCrmConversation.create({
+          data: {
+            workspaceId,
+            telegramCrmPeerId: manualPeer.id,
+            mtprotoAccountId: account.id,
+            telegramDialogId: `manual-${suffix}`,
+          },
+        });
+        await tags.setConversationTags(userId, manualDialog.id, {
+          tagIds: [external.id],
+        });
+        await db.$transaction((tx) =>
+          ensureCrmPeerCard(tx, {
+            workspaceId,
+            peerId: manualPeer.id,
+            stage: 'LEAD',
+            fallback: { ownerMemberId: null, userId },
+          }),
+        );
+        expect(
+          (
+            await db.telegramAdvertiserTagAssignment.findMany({
+              where: { workspaceId, advertiserId: autoContact.id },
+              select: { tagId: true },
+            })
+          ).map(({ tagId }) => tagId),
+        ).toEqual([external.id]);
+        const autoExternal = await db.telegramAdvertiser.create({
+          data: {
+            workspaceId,
+            displayName: 'ZZ automatic external',
+            telegramUsername: `zb_${suffix.replaceAll('-', '').slice(0, 20)}`,
+          },
+        });
+        await db.telegramAdvertiserTagAssignment.create({
+          data: { workspaceId, advertiserId: autoExternal.id, tagId: external.id },
+        });
+        const manualInternalPeer = await db.telegramCrmPeer.create({
+          data: { workspaceId, telegramUserId: `manual-internal-${suffix}`, username: autoExternal.telegramUsername },
+        });
+        const manualInternalDialog = await db.telegramCrmConversation.create({
+          data: { workspaceId, telegramCrmPeerId: manualInternalPeer.id, mtprotoAccountId: account.id, telegramDialogId: `manual-internal-${suffix}` },
+        });
+        await tags.setConversationTags(userId, manualInternalDialog.id, { tagIds: [internal.id] });
+        await db.$transaction((tx) => ensureCrmPeerCard(tx, {
+          workspaceId, peerId: manualInternalPeer.id, stage: 'LEAD', fallback: { ownerMemberId: null, userId: null },
+        }));
+        expect(await db.telegramAdvertiserTagAssignment.findMany({
+          where: { workspaceId, advertiserId: autoExternal.id }, select: { tagId: true, assignedByUserId: true },
+        })).toEqual([{ tagId: internal.id, assignedByUserId: userId }]);
         expect(events.emit).toHaveBeenCalledWith(
           expect.objectContaining({
             type: 'conversation.metadataChanged',
