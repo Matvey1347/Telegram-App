@@ -39,7 +39,7 @@ import { TelegramSystemBotPostContentService } from './telegram-system-bot-post-
 import { sendTelegramSystemBotPostPreview } from './telegram-system-bot-post-preview.sender';
 import {
   promoBatchBotMessage,
-  promoBatchPostFailed,
+  promoBatchPostNotTaken,
   type PromoBatchNotice,
 } from './telegram-system-bot-promo-batch.presentation';
 import {
@@ -53,6 +53,7 @@ import {
   websitePostImportDraft,
   websitePostImportJson,
   websitePostImportModeFromColumn,
+  type WebsitePostImportPayload,
 } from './telegram-system-bot-post-import.payload';
 
 function isNetworkBreak(error: unknown) {
@@ -254,30 +255,14 @@ export class TelegramSystemBotPostImportService {
     )
       return null;
     const before = parseWebsitePostImportPayload(workflow.payload);
+    if (before.promoBatch)
+      return this.takePromoBatchPost(scope, workflow, before, message);
     if (
       message.message_id !== undefined &&
       before.messageIds?.includes(message.message_id)
     )
-      return this.render(workflow, scope);
-    const batch = Boolean(before.promoBatch);
-    if (
-      batch &&
-      before.contents.length >= TELEGRAM_SYSTEM_BOT_POST_IMPORT_MAX_POSTS &&
-      (!message.media_group_id ||
-        before.contents.at(-1)?.mediaGroupId !== message.media_group_id)
-    )
-      return this.render(workflow, scope, 'limit');
+      return this.render(workflow, scope, undefined, true);
     const captured = await this.content.capture(message);
-    if (!captured.ok && batch) {
-      // The post stays in the chat with the answer under it, so it is clear which one is missing.
-      return this.api.sendMessage(this.config.token!, {
-        chat_id: scope.chatId,
-        text: promoBatchPostFailed(scope.locale),
-        ...(message.message_id === undefined
-          ? {}
-          : { reply_parameters: { message_id: message.message_id } }),
-      });
-    }
     await this.content.removeInput(scope.chatId, message.message_id);
     if (!captured.ok) {
       return this.render(
@@ -294,7 +279,6 @@ export class TelegramSystemBotPostImportService {
       captured.content,
       message.message_id,
     );
-    if (batch) return this.render(appended, scope);
     const appendedPayload = parseWebsitePostImportPayload(appended.payload);
     const preview = appendedPayload.contents.at(-1);
     let previewNotice: string | undefined;
@@ -323,7 +307,16 @@ export class TelegramSystemBotPostImportService {
   ): Promise<unknown> {
     const match = /^sbi:([^:]+):(\d+):(add|finish|cancel)$/.exec(callback);
     if (!match) return null;
-    const workflow = await this.requireWorkflow(scope, match[1]);
+    const workflow = await this.requireWorkflow(scope, match[1]).catch(
+      async (error: unknown) => {
+        if (!(error instanceof ConflictException)) throw error;
+        // The first read has closed an expired import; a batch says so in its message.
+        const expired = await this.requireWorkflow(scope, match[1]);
+        if (!parseWebsitePostImportPayload(expired.payload).promoBatch)
+          throw error;
+        return expired;
+      },
+    );
     if (
       workflow.status !== TelegramSystemBotWorkflowStatus.ACTIVE ||
       workflow.version !== Number(match[2])
@@ -376,6 +369,48 @@ export class TelegramSystemBotPostImportService {
       });
     }
     return this.render(completed, scope, previewNotice);
+  }
+
+  /** A post leaves the chat only once the batch has it; otherwise it stays there with the reason under it. */
+  private async takePromoBatchPost(
+    scope: TelegramSystemBotPostFlowScope,
+    workflow: TelegramSystemBotPostWorkflow,
+    before: WebsitePostImportPayload,
+    message: TelegramSystemBotIncomingMessage,
+  ): Promise<unknown> {
+    const { message_id: messageId, media_group_id: album } = message;
+    const notTaken = (reason: 'postFailed' | 'postLate') =>
+      this.api.sendMessage(this.config.token!, {
+        chat_id: scope.chatId,
+        text: promoBatchPostNotTaken(scope.locale, reason),
+        ...(messageId === undefined
+          ? {}
+          : { reply_parameters: { message_id: messageId } }),
+      });
+    let current = workflow;
+    if (messageId === undefined || !before.messageIds?.includes(messageId)) {
+      if (
+        before.contents.length >= TELEGRAM_SYSTEM_BOT_POST_IMPORT_MAX_POSTS &&
+        (!album || before.contents.at(-1)?.mediaGroupId !== album)
+      )
+        return this.render(workflow, scope, 'limit');
+      const captured = await this.content.capture(message);
+      if (!captured.ok) return notTaken('postFailed');
+      try {
+        current = await this.append(
+          scope,
+          workflow,
+          captured.content,
+          messageId,
+        );
+      } catch (error) {
+        // Finish or Cancel was pressed while the media was downloading.
+        if (error instanceof ConflictException) return notTaken('postLate');
+        throw error;
+      }
+    }
+    await this.content.removeInput(scope.chatId, messageId);
+    return this.render(current, scope);
   }
 
   private async finishPromoBatch(
@@ -457,6 +492,10 @@ export class TelegramSystemBotPostImportService {
               ? {}
               : { messageIds: [...(payload.messageIds ?? []), messageId] }),
           }),
+          // Taken posts are gone from the chat, so a batch lives on from its last post.
+          ...(payload.promoBatch
+            ? { expiresAt: telegramSystemBotPostWorkflowExpiry() }
+            : {}),
         });
       } catch (error) {
         if (!(error instanceof ConflictException) || attempt === 2) throw error;

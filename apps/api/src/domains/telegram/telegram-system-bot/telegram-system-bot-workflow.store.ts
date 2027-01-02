@@ -195,6 +195,7 @@ export class TelegramSystemBotWorkflowStore {
         ...(input.controlMessageId === undefined
           ? {}
           : { controlMessageId: input.controlMessageId }),
+        ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
         version: { increment: 1 },
         lastError: null,
       },

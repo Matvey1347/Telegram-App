@@ -244,6 +244,44 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     expect((await promos()).map(({ title }) => title)).toEqual(['Dima']);
   });
 
+  it('lives on from its last post and says when it has expired', async () => {
+    const id = await start();
+    const soon = new Date(Date.now() + 60_000);
+    await db.telegramSystemBotWorkflow.update({
+      where: { id },
+      data: { expiresAt: soon },
+    });
+    await bot().service.input(scope, message(1));
+    const row = await db.telegramSystemBotWorkflow.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(row.expiresAt.getTime()).toBeGreaterThan(soon.getTime());
+    await db.telegramSystemBotWorkflow.update({
+      where: { id },
+      data: { expiresAt: new Date(0) },
+    });
+    const { service, api } = bot();
+    await service.callback(scope, await button(id, 'finish'));
+    expect(api.editMessageText).toHaveBeenLastCalledWith(
+      'token',
+      expect.objectContaining({
+        text: expect.stringContaining('Время импорта вышло') as string,
+      }),
+    );
+    expect(await promos()).toHaveLength(0);
+  });
+
+  it('saves the posts also when the client was deleted meanwhile', async () => {
+    const { id: gone } = await db.telegramAdvertiser.create({
+      data: { workspaceId: scope.workspaceId, displayName: 'Gone' },
+    });
+    const id = await start({ advertiserId: gone, leadTypes: [] });
+    await bot().service.input(scope, message(1));
+    await db.telegramAdvertiser.delete({ where: { id: gone } });
+    await bot().service.callback(scope, await button(id, 'finish'));
+    expect(await promos()).toMatchObject([{ advertiserId: null }]);
+  });
+
   it('refuses wrong settings before the bot is asked', async () => {
     await expect(start({ advertiserId: 'foreign' })).rejects.toThrow(
       'Client not found',

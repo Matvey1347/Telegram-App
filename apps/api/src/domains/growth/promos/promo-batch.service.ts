@@ -71,11 +71,13 @@ export class PromoBatchService {
       advertiserId: settings.advertiserId,
       leadTypes: settings.leadTypes ?? [],
     });
+    const references = await this.remaining(tx, workspaceId, settings);
     const now = Date.now();
     await tx.promo.createMany({
       data: posts.map((post, index) => ({
         ...settings,
         ...leads,
+        ...references,
         id: `${input.batchId}-${index + 1}`,
         workspaceId,
         createdByUserId: input.userId,
@@ -92,5 +94,32 @@ export class PromoBatchService {
         createdAt: new Date(now - index),
       })),
     });
+  }
+
+  /** What was deleted since the start is left out, as it would be from a promo saved before that. */
+  private async remaining(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    settings: PromoBatchSettings,
+  ) {
+    const keep = async (
+      id: string | null | undefined,
+      find: (id: string) => Promise<{ id: string } | null>,
+    ) => (id ? ((await find(id))?.id ?? null) : null);
+    const select = { id: true } as const;
+    return {
+      telegramChannelId: await keep(settings.telegramChannelId, (id) =>
+        tx.telegramChannel.findFirst({ where: { id, workspaceId }, select }),
+      ),
+      advertiserId: await keep(settings.advertiserId, (id) =>
+        tx.telegramAdvertiser.findFirst({ where: { id, workspaceId }, select }),
+      ),
+      assignedMemberId: await keep(settings.assignedMemberId, (id) =>
+        tx.workspaceMember.findFirst({ where: { id, workspaceId }, select }),
+      ),
+      iconId: await keep(settings.iconId, (id) =>
+        tx.icon.findFirst({ where: { id }, select }),
+      ),
+    };
   }
 }

@@ -12,6 +12,8 @@ const en = {
     'Could not create the promos. The posts are kept: press the button again.',
   postFailed:
     'This post was not taken. Forward it again: text, photo, video or GIF.',
+  postLate:
+    'This post is not in the batch: it was already finished or cancelled.',
   cancelled: 'Cancelled. No promos were created.',
   expired: 'This import has expired. Start it again in the app.',
   created: 'Promos created: {count}',
@@ -30,6 +32,7 @@ const ru: Record<keyof typeof en, string> = {
   failed: 'Не получилось создать промо. Посты сохранены: нажмите ещё раз.',
   postFailed:
     'Этот пост не принят. Перешлите его ещё раз: текст, фото, видео или GIF.',
+  postLate: 'Этот пост не вошёл: пачка уже загружена или отменена.',
   cancelled: 'Отменено. Промо не созданы.',
   expired: 'Время импорта вышло. Начните его заново в приложении.',
   created: 'Создано промо: {count}',

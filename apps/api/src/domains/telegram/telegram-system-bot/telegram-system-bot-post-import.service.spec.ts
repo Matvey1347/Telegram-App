@@ -644,6 +644,22 @@ describe('TelegramSystemBotPostImportService', () => {
     );
   });
 
+  it('adds a redelivered post only once and sends the controls again', async () => {
+    const test = setup();
+    const taken = workflow({
+      postImportMode: 'MULTIPLE',
+      step: 'COLLECT_CONTENT',
+      payload: { mode: 'multiple', contents: [captured], messageIds: [10] },
+    });
+    test.workflows.active.mockResolvedValue(taken);
+    test.workflows.transition.mockResolvedValue({ ...taken, version: 4 });
+
+    await test.service.input(scope, { message_id: 10, text: 'forwarded' });
+
+    expect(test.content.capture).not.toHaveBeenCalled();
+    expect(test.api.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('enforces the multiple-import post limit', async () => {
     const test = setup();
     test.workflows.active.mockResolvedValue(

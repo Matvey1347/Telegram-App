@@ -10,8 +10,10 @@ import type { WebsitePostImportPayload } from './telegram-system-bot-post-import
 
 export type PromoBatchNotice = 'limit' | 'failed';
 
-export const promoBatchPostFailed = (locale: string | undefined) =>
-  `${nxIcon('error')} ${t(locale, 'postFailed')}`;
+export const promoBatchPostNotTaken = (
+  locale: string | undefined,
+  reason: 'postFailed' | 'postLate',
+) => `${nxIcon('error')} ${t(locale, reason)}`;
 
 /** The one message of a promo batch in the bot: how many posts are taken and what to do next. */
 export function promoBatchBotMessage({

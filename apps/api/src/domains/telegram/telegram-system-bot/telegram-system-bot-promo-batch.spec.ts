@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { TELEGRAM_SYSTEM_BOT_POST_IMPORT_MAX_POSTS } from '@telegram-system/shared';
 import { promoBatchTitle } from '../../growth/promos/promo-batch.service';
 import { TelegramSystemBotPostImportService } from './telegram-system-bot-post-import.service';
@@ -33,6 +34,7 @@ function setup(count: number) {
   const store = {
     active: jest.fn().mockResolvedValue(workflow(count)),
     transition: jest.fn().mockResolvedValue(workflow(count + 1)),
+    get: jest.fn(),
   };
   const content = {
     capture: jest.fn().mockResolvedValue({ ok: true, content: post }),
@@ -77,6 +79,21 @@ describe('promo batch in the bot', () => {
     expect(api.sendMessage).toHaveBeenCalledWith(
       't',
       expect.objectContaining({ reply_parameters: { message_id: 5 } }),
+    );
+  });
+
+  it('keeps a post in the chat when the batch was finished while it was downloading', async () => {
+    const { service, api, content, store } = setup(1);
+    store.transition.mockRejectedValue(new ConflictException('changed'));
+    store.get.mockRejectedValue(new ConflictException('no longer active'));
+    await service.input(scope, { message_id: 5 });
+    expect(content.removeInput).not.toHaveBeenCalled();
+    expect(api.sendMessage).toHaveBeenCalledWith(
+      't',
+      expect.objectContaining({
+        text: expect.stringContaining('не вошёл') as string,
+        reply_parameters: { message_id: 5 },
+      }),
     );
   });
 
