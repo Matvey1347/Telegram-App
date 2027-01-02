@@ -12,6 +12,7 @@ function setup(
     pendingPlacements?: number;
     message?: Record<string, unknown> | null;
     updateError?: unknown;
+    holder?: { id: string };
   } = {},
 ) {
   const post = {
@@ -46,7 +47,11 @@ function setup(
       count: jest.fn().mockResolvedValue(options.pendingPlacements ?? 0),
     },
     telegramManagedPost: {
-      findFirst: jest.fn().mockResolvedValue(post),
+      findFirst: jest
+        .fn()
+        .mockImplementation(async ({ where }) =>
+          where.telegramMessageIds ? (options.holder ?? null) : post,
+        ),
       findUnique: jest.fn().mockResolvedValue(post),
       count,
       update,
@@ -87,6 +92,15 @@ function setup(
 }
 
 describe('linking a missed native schedule to its published message', () => {
+  it('refuses a message that another card already holds', async () => {
+    const { link, update } = setup({ holder: { id: 'owner' } });
+
+    await expect(link()).rejects.toMatchObject({
+      response: { code: 'TELEGRAM_POST_LINK_TAKEN' },
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('marks the post published at the time the message went out', async () => {
     const { link, update, count, countPlans, findMessage } = setup();
 

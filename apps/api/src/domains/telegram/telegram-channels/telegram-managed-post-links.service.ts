@@ -38,6 +38,7 @@ import {
   managedPostNotFound,
   telegramPostsBadRequest,
 } from './telegram-posts.errors';
+import { messageHolder } from './managed-post-identity-match';
 
 @Injectable()
 export class TelegramManagedPostLinksService {
@@ -264,6 +265,15 @@ export class TelegramManagedPostLinksService {
         'Channel has no stable Telegram channel ID. Sync or re-import the channel first.',
       );
     }
+    if (
+      await messageHolder(this.prisma.telegramManagedPost, channelId, postId, [
+        parsed.messageId,
+      ])
+    )
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_LINK_TAKEN',
+        'Another post is already linked to this Telegram message. Remove that link first.',
+      );
     const linkedPost = await this.prisma.$transaction(async (tx) => {
       await this.telegramManagedPostRevisionStore.createManagedPostRevision(
         tx,

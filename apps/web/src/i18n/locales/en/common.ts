@@ -647,6 +647,8 @@ const common = {
   "telegramPosts.errors.linkInvalid": "Enter a valid Telegram post link.",
   "telegramPosts.errors.linkChannelMismatch":
     "This Telegram link belongs to another channel.",
+  "telegramPosts.errors.linkTaken":
+    "Another post is already linked to this Telegram message. Remove that link first.",
   "telegramPosts.errors.mediaUrlInvalid": "An image URL is invalid.",
   "telegramPosts.errors.mediaEmpty": "An image is empty.",
   "telegramPosts.errors.mediaTooLarge": "An image is too large.",

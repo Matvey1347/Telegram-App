@@ -853,6 +853,17 @@ checks. The sender queues and the read since creation are extra Telegram reads o
 while an overdue native post is unresolved. Idle scheduling, retention and process count are
 unchanged.
 
+**One message, one owner card (#250).** Every path that finds a message by
+content or by a pasted link checks that no other post of the channel holds it:
+remote sync, identity reconciliation, channel rescheduling, deletion of a native
+schedule and the manual link. Remote sync and reconciliation also read the
+holder again right before the write (`messageHolder`). A taken message is never
+assigned: the post keeps its state, and rescheduling or deletion reports it as
+failed instead of sending again or deleting the neighbour's message. Receipts of
+our own sends are not checked, and there is no unique index or lock, so nothing
+here can delay a publication; two writes within the same milliseconds can
+therefore still collide.
+
 ## Failover between a bot and an MTProto account (task 9579)
 
 The two transports render different requests, so their payload hashes never
