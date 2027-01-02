@@ -44,9 +44,17 @@ export class TelegramAdvertiserChannelsController {
 
   /** Pictures and subscribers from Telegram's public pages, read apart from the list. */
   @Get('pages')
-  async pages(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+  async pages(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Query('channelId') channelId?: string,
+  ) {
     await this.authorization.requireReadContact(user.sub, id);
-    return this.channels.pages(user.sub, id);
+    return this.channels.pages(
+      user.sub,
+      id,
+      typeof channelId === 'string' ? channelId : undefined,
+    );
   }
 
   /** The channels of ours to choose from; also needs the right to accounts. */

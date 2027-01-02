@@ -591,6 +591,11 @@ function browserAnswer(error: unknown): unknown {
       ['+Dead', workspaceId],
       ['+Works', workspaceId],
     ]);
+    const other = await add(dima, 'Other', 't.me/+OtherPage');
+    pages.read.mockClear();
+    expect(await channels.pages('user', dima, shown.id)).toHaveLength(1);
+    expect(await channels.pages('user', await client(), other.id)).toEqual([]);
+    expect(pages.read).not.toHaveBeenCalledWith('+OtherPage', workspaceId);
     pages.read.mockReset().mockResolvedValue(null);
   });
 

@@ -150,14 +150,15 @@ export class TelegramAdvertiserChannelsService {
       .map(({ channel }) => channel);
   }
 
-  /** What Telegram shows about the live channels to anyone; a channel it shows nothing about is left out. */
+  /** What Telegram shows about the live channels to anyone; a channel it shows nothing about is left out. `channelId` asks about one channel only. */
   async pages(
     userId: string,
     advertiserId: string,
+    channelId?: string,
   ): Promise<TelegramAdvertiserChannelPage[]> {
     const client = await this.client(userId, advertiserId);
     const rows = await this.prisma.telegramAdvertiserChannel.findMany({
-      where: { ...client, archivedAt: null },
+      where: { ...client, archivedAt: null, id: channelId },
       select: {
         id: true,
         links: {
