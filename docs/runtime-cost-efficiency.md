@@ -45,6 +45,8 @@ The category `AGENT_CLIENT_SEARCH` runs only on the workspace's ChatGPT subscrip
 
 Places found by the client search are kept as at most 300 lead sources per workspace. Each has its own next check: a day after new clients were found there, then twice as long after every empty check, up to 30 days. When the room is over, places that stayed empty for three checks or more give it to new ones; a client is kept even without room for its place. There is no timer of their own: the daily run reads the due ones among the sources of the workspace, at most 1000 rows.
 
+The agent «Поиск клиентов» (off until the owner turns it on) runs once a day through the common agents schedule: at most two searches one after another (up to 6 due places, then new ones), each repeated once if the answer cannot be read. It then opens the pages of the found contacts itself, at most 24 pages of 2 MB with an 8 second limit, and saves everything in one transaction. A run with nobody new sends no message.
+
 ### Lead agent plan (task 63)
 
 `AgentPlanItem` rows are written only together with a weekly report or an alarm (at most 7 lines from the model plus one per fallen channel) and by the owner's own clicks; there is no timer, task or extra AI call. The page reads the open lines and the decisions of the last 90 days by index: only the owner's clicks add rows there, and a weekly plan replaces unanswered ones. The agents overview adds one indexed read of channels with the autopilot on.
