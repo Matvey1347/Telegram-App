@@ -33,6 +33,7 @@ const agents = {
   "agents.noReports": "Отчётов пока нет.",
   "agents.previewBadge": "Без изменений",
   "agents.queued": "Ждёт запуска",
+  "agents.subscriptionRequired": "Нужна подписка ChatGPT: подключите её в настройках AI. Платный API этот агент не использует.",
   "agents.failed": "Не получилось. Следующий запуск по расписанию.",
   "agents.runStopped": "Остановлен до завершения.",
   "agents.loading": "Загружаем агентов…",

@@ -63,5 +63,6 @@ function summary(run: AgentRunView, t: AgentsText) {
   if (run.status === "QUEUED") return t("queued");
   if (run.status === "RUNNING") return t("running");
   if (run.status === "STOPPED") return t("runStopped");
+  if (run.errorCode === "AI_SUBSCRIPTION_REQUIRED") return t("subscriptionRequired");
   return run.report?.summary ?? t("failed");
 }

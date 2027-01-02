@@ -31,6 +31,7 @@ const agents = {
   "agents.noReports": "No reports yet.",
   "agents.previewBadge": "Preview",
   "agents.queued": "Waiting to start",
+  "agents.subscriptionRequired": "A ChatGPT subscription is needed: connect it in the AI settings. This agent does not use the paid API.",
   "agents.failed": "Did not work out. The next run is on schedule.",
   "agents.runStopped": "Stopped before it finished.",
   "agents.loading": "Loading agents…",

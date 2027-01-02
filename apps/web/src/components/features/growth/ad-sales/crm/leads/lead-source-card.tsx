@@ -12,6 +12,9 @@ import { LeadSourceStatus } from "./lead-source-status";
 import { useUiText } from "@/i18n/ui-text";
 
 export function sourceState(source: LeadSourceView) {
+  if (source.addedVia === "AGENT" && !source.channelId) return source.monitoringState === "DISABLED"
+    ? { label: "Turned off", detail: "Search in this source is turned off." }
+    : { label: "Checked by the agent", detail: "The client search agent found this place and comes back to it by itself." };
   if (source.lastErrorCode === "LEAD_CHANNEL_MEMBERSHIP_REQUIRED") return { label: "Not subscribed", detail: "For this private channel the connected Telegram account must be a member." };
   if (source.lastErrorCode === "LEAD_BROADCAST_CHANNEL_REQUIRED") return { label: "Not a channel", detail: "This link leads to a chat or group. Search works with channel publications." };
   if (source.lastErrorCode === "LEAD_INVITE_INVALID") return { label: "Invalid link", detail: "The invite expired or was revoked. A valid channel link is required." };
@@ -56,8 +59,8 @@ export function LeadSourceCard({ source, canManage, enabled }: { source: LeadSou
     <td className="px-4 py-3"><span className="inline-flex items-center gap-2 text-sm text-neutral-200" title={ru ? "Рекламные публикации" : tx("Advertisements")}><Megaphone size={16} className="text-amber-400" />{source.metrics.advertisements}</span></td>
     <td className="px-4 py-3"><span className="inline-flex items-center gap-2 text-sm text-neutral-200" title={ru ? "Взаимопиар" : tx("Mutual promotion")}><Repeat2 size={16} className="text-violet-400" />{source.metrics.mutualPromotions ?? "—"}</span></td>
     <td className="px-4 py-3"><span className="inline-flex items-center gap-2 text-sm text-neutral-200" title={ru ? "Кандидаты" : tx("Candidates")}><Users size={16} className="text-blue-400" />{source.metrics.uniqueCandidates}</span></td>
-    <td className="px-4 py-3"><span title={tx(state.detail)}><LeadSourceStatus active={state.label === "Active"}>{tx(state.label)}</LeadSourceStatus></span></td>
-    <td className="whitespace-nowrap px-4 py-3 text-xs text-neutral-400">{source.lastObservedAt ? new Date(source.lastObservedAt).toLocaleString(ru ? "ru-RU" : "en-US") : "—"}<span className="mt-1 block">{ru ? "Покрытие" : tx("Coverage")}: {source.coverageFrom ? new Date(source.coverageFrom).toLocaleDateString(ru ? "ru-RU" : "en-US") : "—"} – {source.coverageTo ? new Date(source.coverageTo).toLocaleDateString(ru ? "ru-RU" : "en-US") : "—"}</span></td>
+    <td className="px-4 py-3"><span title={tx(state.detail)}><LeadSourceStatus active={["Active", "Checked by the agent"].includes(state.label)}>{tx(state.label)}</LeadSourceStatus></span></td>
+    <td className="whitespace-nowrap px-4 py-3 text-xs text-neutral-400">{source.searchCheckedAt ? <span className="mb-1 block text-neutral-300">{tx("Agent checked: {checked}, next time: {next}", { checked: new Date(source.searchCheckedAt).toLocaleDateString(ru ? "ru-RU" : "en-US"), next: source.searchNextAt ? new Date(source.searchNextAt).toLocaleDateString(ru ? "ru-RU" : "en-US") : "—" })}</span> : null}{source.lastObservedAt ? new Date(source.lastObservedAt).toLocaleString(ru ? "ru-RU" : "en-US") : "—"}<span className="mt-1 block">{ru ? "Покрытие" : tx("Coverage")}: {source.coverageFrom ? new Date(source.coverageFrom).toLocaleDateString(ru ? "ru-RU" : "en-US") : "—"} – {source.coverageTo ? new Date(source.coverageTo).toLocaleDateString(ru ? "ru-RU" : "en-US") : "—"}</span></td>
     <td className="px-4 py-3"><div className="flex items-center justify-end gap-1">{canManage ? <>
         <Button disabled={!enabled || !connected || refresh.pending} onClick={() => void startRefresh()} className="!min-h-8 !px-2 !py-1 !text-xs">{refresh.pending ? (ru ? "Проверяем…" : tx("Checking…")) : (ru ? "Обновить" : tx("Refresh"))}</Button>
       </> : null}</div></td></tr>;
