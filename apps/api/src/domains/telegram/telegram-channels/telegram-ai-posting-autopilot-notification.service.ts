@@ -30,6 +30,8 @@ export type RunNotificationSummary = {
   schedulingErrorCount?: number;
   skippedBrokenLinks?: number;
   skippedBrokenLinkIds?: string[];
+  /** Automatic drafts not saved because they repeat a post of the channel. */
+  rejectedRepeats?: number;
   scheduledInWindow: number;
   errors: string[];
   scheduleMode: string;
@@ -90,6 +92,7 @@ export class TelegramAiPostingAutopilotNotificationService {
           errorCount: result.errorCount ?? result.errors.length,
           schedulingErrorCount: result.schedulingErrorCount,
           skippedBrokenLinks: result.skippedBrokenLinks,
+          rejectedRepeats: result.rejectedRepeats,
           errorCodes: result.errors,
           totalCost:
             costs.length || (result.costBreakdown && !result.unknownCosts)
@@ -170,6 +173,7 @@ export class TelegramAiPostingAutopilotNotificationService {
               errorCount: result.errorCount ?? result.errors.length,
               schedulingErrorCount: result.schedulingErrorCount,
               skippedBrokenLinks: result.skippedBrokenLinks,
+              rejectedRepeats: result.rejectedRepeats,
               errorCodes: result.errors,
               totalCost: costs.length || (result.costBreakdown && !result.unknownCosts) ? total.toString() : null,
               unknownCosts: result.unknownCosts,

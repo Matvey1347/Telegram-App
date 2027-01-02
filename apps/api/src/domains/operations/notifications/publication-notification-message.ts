@@ -62,6 +62,7 @@ export type AutopilotReportMetrics = AutopilotReportErrors & {
   generated: number;
   scheduled: number;
   skippedBrokenLinks?: number;
+  rejectedRepeats?: number;
   scheduleMode?: string;
   coverageDays: number | null;
   /** Set only by a shared batch: YYYY-MM-DD in Kyiv and the slots left without a post. */
@@ -174,6 +175,7 @@ export function autopilotReportLines(
         ]),
     ...(sharedCoverageText(metrics) ? [quoted('days', sharedCoverageText(metrics)!)] : []),
     ...(metrics.skippedBrokenLinks ? [quoted('error', `Пропущено черновиков с неразрешёнными ссылками · ${metrics.skippedBrokenLinks}`)] : []),
+    ...(metrics.rejectedRepeats ? [quoted('draft', `Отклонено почти повторов · ${metrics.rejectedRepeats}`)] : []),
     quoted('error', autopilotErrorText(metrics)),
     quoted(
       'costs',
@@ -267,6 +269,9 @@ export function autopilotCombinedReportLines(
     ),
     ...(sum((m) => m.skippedBrokenLinks ?? 0)
       ? [line(`Пропущено черновиков с неразрешёнными ссылками · ${sum((m) => m.skippedBrokenLinks ?? 0)}`, 'error')]
+      : []),
+    ...(sum((m) => m.rejectedRepeats ?? 0)
+      ? [line(`Отклонено почти повторов · ${sum((m) => m.rejectedRepeats ?? 0)}`, 'draft', false)]
       : []),
     ...(items.some(({ metrics }) => metrics.openSlots !== undefined)
       ? [line(`Открытых слотов · ${sum((m) => m.openSlots ?? 0)}`, 'days', false)]

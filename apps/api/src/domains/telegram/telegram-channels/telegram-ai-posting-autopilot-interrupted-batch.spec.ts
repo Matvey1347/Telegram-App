@@ -70,6 +70,8 @@ function pipeline(image: (topic: string) => Promise<unknown>) {
     },
   };
   const topics = ['First useful topic', 'Second useful topic', 'Third topic'];
+  // Posts of one batch must differ: a near-duplicate is not saved.
+  const texts = ['Morning light wakes a garden', 'Ships leave their harbour late', 'Bread needs patience and heat'];
   const gateway = {
     execute: ({ category, input }: { category: string; input: string }) => {
       const topic =
@@ -90,7 +92,7 @@ function pipeline(image: (topic: string) => Promise<unknown>) {
                 ? '{"approved":true,"reasons":[]}'
                 : JSON.stringify({
                     title: topic,
-                    text: `A post about the ${topic} 🌿`,
+                    text: `${texts[topics.indexOf(topic)]} 🌿`,
                     imagePrompt: topic,
                   }),
         },

@@ -53,6 +53,7 @@ function merge(a: RunNotificationSummary, b: RunNotificationSummary): RunNotific
     schedulingErrorCount: (a.schedulingErrorCount ?? 0) + (b.schedulingErrorCount ?? 0),
     skippedBrokenLinkIds: skippedIds,
     skippedBrokenLinks: skippedIds.length,
+    rejectedRepeats: (a.rejectedRepeats ?? 0) + (b.rejectedRepeats ?? 0),
     costs: addCosts(a.costs, b.costs),
     unknownCosts: (a.unknownCosts ?? 0) + (b.unknownCosts ?? 0),
     costBreakdown: x && y ? {

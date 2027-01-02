@@ -1,3 +1,4 @@
+import { AI_POSTING_REPEAT_CODE, type TelegramAiPostingRepeatGuard } from './telegram-ai-posting-repeat-guard';
 import { fitAiPostingLength } from './telegram-ai-posting-caption-limit';
 import { telegramAiPostingDateRule, type TelegramAiPostingDateWindow } from './telegram-ai-posting-date-window';
 import { telegramAiPostingEvergreenImageRule, telegramAiPostingEvergreenRule, usesAutopilotEvergreen } from './telegram-ai-posting-evergreen';
@@ -205,6 +206,8 @@ export async function generateTelegramAiPostingDraft(
     publicationIndex: number;
     aiDailyBudget: string | null;
     aiMonthlyBudget: string | null;
+    /** Automatic drafts only: posts this channel already has. */
+    repeatGuard?: TelegramAiPostingRepeatGuard;
   },
   dependencies: {
     images: TelegramAiPostingImageService;
@@ -583,6 +586,8 @@ export async function generateTelegramAiPostingDraft(
       draft = null;
       continue;
     }
+    // Another wording of the same topic would only be a looser repeat: the run takes another topic.
+    if (input.repeatGuard?.repeats(draft.text)) throw new BadGatewayException(AI_POSTING_REPEAT_CODE);
     const normalizedDraft = normalize(draft.text);
     const normalizedTitledDraft = normalize(`${draft.title} ${draft.text}`);
     if (input.context.history.some((post) => normalize(post.text) === normalizedDraft) ||
@@ -623,6 +628,7 @@ export async function generateTelegramAiPostingDraft(
     const reviewOperation = input.operations.at(-1);
     if (verdict.approved) {
       if (reviewOperation) reviewOperation.editorialOutcome = 'APPROVED';
+      if (input.repeatGuard && !input.repeatGuard.claim(draft.text)) throw new BadGatewayException(AI_POSTING_REPEAT_CODE);
       break;
     }
     lastFailureCode = 'AI_POSTING_REVIEW_REJECTED';
