@@ -19,6 +19,7 @@ import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { crmMessageSelect, mapCrmMessage } from './telegram-crm-message.mapper';
 import { advanceCrmManualSendCompact } from './telegram-crm-manual-send-compact';
 import type { ChatConversation } from './telegram-crm-chat-access.service';
+import { wakeAudienceMessages } from './telegram-crm-audience-message-wake';
 
 @Injectable()
 export class TelegramCrmChatStore {
@@ -74,6 +75,7 @@ export class TelegramCrmChatStore {
       };
       const data = {
         text: remote.text,
+        ...(remote.text && (outgoing || remote.direction === 'OUTBOUND') ? { audiencePending: true, audienceRetryAt: null } : {}),
         editedAt: remote.editedAt,
         contentMetadata: metadata as Prisma.InputJsonValue,
         ...(outgoing
@@ -121,6 +123,7 @@ export class TelegramCrmChatStore {
     });
     const message = { ...mapCrmMessage(row), sentByMember: null };
     if (!changed) return message;
+    if (row.direction === 'OUTBOUND' && row.text) wakeAudienceMessages();
     this.cache?.clearWorkspacePath(
       conversation.workspaceId,
       `/telegram-crm/conversations/${conversation.id}/messages`,

@@ -39,7 +39,9 @@ describe('syncLegacyCrmPeer', () => {
     });
     expect(tx.telegramCrmConversation.updateMany).toHaveBeenCalledTimes(1);
     expect(tx.telegramCrmConversation.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { contactId: 'contact-1' } }),
+      expect.objectContaining({
+        data: expect.objectContaining({ contactId: 'contact-1' }) as unknown,
+      }),
     );
   });
 

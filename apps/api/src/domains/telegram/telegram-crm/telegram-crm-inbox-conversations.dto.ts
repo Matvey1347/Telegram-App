@@ -75,4 +75,7 @@ export class SetCrmConversationTagsDto {
   @IsString({ each: true })
   @MaxLength(128, { each: true })
   tagIds!: string[];
+  @IsOptional()
+  @IsBoolean()
+  audienceSelectionChanged?: boolean;
 }

@@ -1039,6 +1039,7 @@ enum PublicationConfirmationDestination {
 
 model Workspace {
   crmAudienceRepairJob            TelegramCrmAudienceRepairJob?
+  crmAudienceBackfillJob          TelegramCrmAudienceBackfillJob?
   creatives                       WorkspaceCreative[]
   telegramSupportTickets TelegramSupportTicket[]
   id                              String              @id @default(cuid())
@@ -3032,6 +3033,7 @@ model TelegramAdvertiser {
   source                             String?
   isAutoCreated                      Boolean                        @default(false)
   isManuallyModified                 Boolean                        @default(false)
+  audienceSuppressed                 Boolean                        @default(false)
   stage                              TelegramCrmContactStage        @default(NEW)
   manualSalesStatus                  TelegramCrmManualSalesStatus?
   salesStatusChangedAt               DateTime?
@@ -3301,6 +3303,10 @@ model TelegramCrmConversationTagAssignment {
   tagId          String
   workspaceId    String
   assignedByUserId String?
+  audienceSource   String? @db.VarChar(32)
+  audiencePriceAt   DateTime?
+  audiencePriceMessageId String?
+  audiencePriceTextHash String? @db.VarChar(64)
   createdAt      DateTime @default(now())
 
   conversation TelegramCrmConversation @relation(fields: [conversationId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "CrmConversationTag_conversation_workspace_fkey")
@@ -3316,6 +3322,10 @@ model TelegramAdvertiserTagAssignment {
   tagId            String
   workspaceId      String
   assignedByUserId String?
+  audienceSource   String? @db.VarChar(32)
+  audiencePriceAt   DateTime?
+  audiencePriceMessageId String?
+  audiencePriceTextHash String? @db.VarChar(64)
   createdAt        DateTime @default(now())
 
   advertiser     TelegramAdvertiser    @relation(fields: [advertiserId], references: [id], onDelete: Cascade)
@@ -3442,6 +3452,26 @@ model TelegramCrmAudienceRepairJob {
   @@index([leaseUntil])
 }
 
+model TelegramCrmAudienceBackfillJob {
+  workspaceId      String   @id
+  startedAt        DateTime?
+  cursorSentAt     DateTime?
+  cursorId         String?
+  reconcileCursor  String?
+  reconcileDone    Boolean @default(false)
+  reconciled       Int @default(0)
+  scanned          Int @default(0)
+  currentCpm       Int @default(0)
+  approximateViews Int @default(0)
+  deferred         Int @default(0)
+  claimToken       String?
+  leaseUntil       DateTime?
+  finishedAt       DateTime?
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([finishedAt, leaseUntil])
+}
+
 model TelegramCrmAudiencePurchaseRetry {
   workspaceId  String
   advertiserId String
@@ -3514,6 +3544,9 @@ model TelegramCrmConversation {
   workspaceId                     String
   telegramCrmPeerId               String
   contactId                       String?
+  audienceReconcilePending        Boolean                      @default(false)
+  audienceReconcileRetryAt        DateTime?
+  audienceSuppressed              Boolean                      @default(false)
   mtprotoAccountId                String
   telegramDialogId                String
   telegramAccessHash              String?
@@ -3622,6 +3655,8 @@ model TelegramCrmMessage {
   readState                TelegramCrmReadState        @default(UNKNOWN)
   deliveryState            TelegramCrmDeliveryState    @default(UNKNOWN)
   createdAt                DateTime                    @default(now())
+  audiencePending          Boolean                     @default(false)
+  audienceRetryAt          DateTime?
 
   workspace    Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   conversation TelegramCrmConversation @relation(fields: [conversationId, workspaceId, mtprotoAccountId], references: [id, workspaceId, mtprotoAccountId], onDelete: Cascade, map: "TelegramCrmMessage_conversation_workspace_account_fkey")
@@ -3631,6 +3666,7 @@ model TelegramCrmMessage {
   @@unique([conversationId, clientIdempotencyKey], map: "TelegramCrmMessage_conversation_clientIdempotency_key")
   @@index([workspaceId, mtprotoAccountId, telegramMessageIdNumeric], map: "TelegramCrmMessage_workspace_account_numeric_idx")
   @@index([conversationId, sentAt, id], map: "TelegramCrmMessage_conversation_sentAt_id_idx")
+  // Pending audience messages use a partial index defined in SQL.
   // The sparse custom-emoji backfill index is defined in SQL because it uses JSONPath.
   @@index([conversationId, direction, telegramMessageIdNumeric], map: "TelegramCrmMessage_conversation_direction_numeric_idx")
 }

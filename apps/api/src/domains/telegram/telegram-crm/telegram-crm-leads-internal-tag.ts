@@ -1,6 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
 import { audienceSide } from './telegram-crm-audience-tag';
+import { enqueueAudienceBackfill } from './telegram-crm-audience-backfill-enqueue';
+import { wakeAudienceBackfillAfterCommit } from './telegram-crm-audience-backfill-wake';
 
 export const INTERNAL_AUDIENCE_TAG = {
   OR: [
@@ -32,6 +34,7 @@ async function requireInternalTagId(
     where: { workspaceId, audienceKey: 'внут' },
     select: { id: true },
   });
+  let changed = false;
   if (!tag) {
     const legacy = await tx.telegramAdvertiserTag.findFirst({
       where: {
@@ -46,6 +49,7 @@ async function requireInternalTagId(
       tag = await tx.telegramAdvertiserTag.update({
         where: { id: legacy.id }, data: { audienceKey: 'внут' }, select: { id: true },
       });
+      changed = true;
     }
   }
   if (!tag) {
@@ -64,7 +68,9 @@ async function requireInternalTagId(
     tag = await tx.telegramAdvertiserTag.findFirstOrThrow({
       where: { workspaceId, audienceKey: 'внут' }, select: { id: true },
     });
+    changed = true;
   }
+  if (changed && await enqueueAudienceBackfill(tx, workspaceId)) wakeAudienceBackfillAfterCommit();
   return tag.id;
 }
 

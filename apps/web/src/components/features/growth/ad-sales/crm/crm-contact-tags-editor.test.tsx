@@ -17,6 +17,18 @@ vi.mock("@/components/icons/icon-picker", () => ({
 const audience: CrmTagSummary = { id: "external", name: "внеш", color: null, systemKey: null, isSystem: false, assignmentMode: "MANUAL" };
 const legacy: CrmTagSummary = { ...audience, id: "old", name: "Legacy" };
 
+it("keeps the existing audience choice when editing another tag", async () => {
+  const list = vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([audience, legacy]);
+  const save = vi.spyOn(telegramCrmApi, "setContactTags").mockResolvedValue([audience, legacy]);
+  render(<QueryClientProvider client={new QueryClient()}>
+    <CrmContactTagsEditor inline canEdit contact={{ id: "client", tags: [audience] }} />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Legacy" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("client", ["external", "old"], false));
+  list.mockRestore();
+  save.mockRestore();
+});
+
 it("saves a local audience tag immediately and preserves other stored manual tags", async () => {
   const listTags = vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([audience, legacy]);
   const save = vi.spyOn(telegramCrmApi, "setContactTags").mockResolvedValue([legacy, audience]);
@@ -25,7 +37,7 @@ it("saves a local audience tag immediately and preserves other stored manual tag
     <CrmContactTagsEditor inline canEdit contact={{ id: "client", tags: [legacy] }} />
   </QueryClientProvider>);
   fireEvent.click(await screen.findByRole("checkbox", { name: "External" }));
-  await waitFor(() => expect(save).toHaveBeenCalledWith("client", ["old", "external"]));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("client", ["old", "external"], true));
   await waitFor(() => expect(screen.getByRole("checkbox", { name: "External" })).toBeChecked());
   expect(screen.getByRole("checkbox", { name: "Legacy" })).toBeChecked();
   expect(screen.queryByRole("button", { name: /Save tags/i })).not.toBeInTheDocument();
@@ -52,8 +64,8 @@ it("creates and assigns a custom tag with its color and icon, then removes it in
   fireEvent.click(checkbox);
   await waitFor(() => expect(checkbox).not.toBeChecked());
   expect(screen.getByRole("checkbox", { name: "Legacy" })).toBeChecked();
-  expect(save).toHaveBeenNthCalledWith(1, "client", ["old", "follow-up"]);
-  expect(save).toHaveBeenNthCalledWith(2, "client", ["old"]);
+  expect(save).toHaveBeenNthCalledWith(1, "client", ["old", "follow-up"], false);
+  expect(save).toHaveBeenNthCalledWith(2, "client", ["old"], false);
   list.mockRestore();
   create.mockRestore();
   save.mockRestore();

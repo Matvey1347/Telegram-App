@@ -8,6 +8,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { StoreCrmMessageInput } from './telegram-crm.dto';
 import { crmMessageSelect, mapCrmMessage } from './telegram-crm-message.mapper';
 import { isPrismaUniqueConflict } from './telegram-crm-prisma-errors';
+import { mayContainAudienceOffer, wakeAudienceMessages } from './telegram-crm-audience-message-wake';
 
 @Injectable()
 export class TelegramCrmMessageStoreService {
@@ -61,6 +62,7 @@ export class TelegramCrmMessageStoreService {
             telegramMessageId: input.telegramMessageId,
             mtprotoAccountId: input.mtprotoAccountId,
             direction: input.direction,
+            audiencePending: input.direction === 'OUTBOUND' && mayContainAudienceOffer(input.text),
             origin: input.origin,
             sentByMemberId: input.sentByMemberId ?? null,
             text: input.text ?? null,
@@ -81,6 +83,7 @@ export class TelegramCrmMessageStoreService {
         }
         return created;
       });
+      if (input.direction === 'OUTBOUND' && mayContainAudienceOffer(input.text)) wakeAudienceMessages();
       return mapCrmMessage(row);
     } catch (error) {
       if (!isPrismaUniqueConflict(error)) throw error;

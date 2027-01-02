@@ -9,6 +9,8 @@ import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisor
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AUDIENCE_TAG_WHERE, audienceSide } from './telegram-crm-audience-tag';
 import { wakeAudienceRepairAfterCommit } from './telegram-crm-audience-repair-wake';
+import { enqueueAudienceBackfill } from './telegram-crm-audience-backfill-enqueue';
+import { wakeAudienceBackfill } from './telegram-crm-audience-backfill-wake';
 import type {
   TelegramCrmMtprotoDialogFolder,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
@@ -97,6 +99,7 @@ export type CrmTagRow = Prisma.TelegramAdvertiserTagGetPayload<{
 export function mapCrmTag({ emoji, audienceKey, ...tag }: CrmTagRow): CrmTagSummary {
   return {
     ...tag,
+    ...(audienceKey === 'внут' || audienceKey === 'внеш' ? { audienceKey } : {}),
     ...(emoji ? { emojiPresentation: { type: 'unicode', value: emoji, name: tag.name } } : {}),
     isSystem: Boolean(tag.systemKey || audienceKey) || CRM_AUDIENCE_TAG_NAMES.some((name) => name === tag.name),
     assignmentMode:
@@ -165,7 +168,8 @@ export class TelegramCrmSystemTagsService {
       )
     )
       return false;
-    return this.prisma.$transaction(async (tx) => {
+    let queued = false;
+    const changed = await this.prisma.$transaction(async (tx) => {
       await lockCrmTagSettings(tx, workspaceId);
       const current = await tx.telegramAdCrmWorkspaceSettings.findUnique({
         where: { workspaceId },
@@ -180,8 +184,11 @@ export class TelegramCrmSystemTagsService {
         data: enabled.map((tag) => ({ ...tag, workspaceId })),
         skipDuplicates: true,
       });
+      if (result.count) queued = await enqueueAudienceBackfill(tx, workspaceId);
       return result.count > 0;
     });
+    if (queued) wakeAudienceBackfill();
+    return changed;
   }
 }
 
@@ -354,7 +361,10 @@ export async function syncPurchasedCrmTags(
           select: { tagId: true },
         })
       : true;
-    if (existing) configuredTag = null;
+    const contact = lock?.locked && !existing
+      ? await db.telegramAdvertiser.findFirst({ where: { id: advertiserId, workspaceId }, select: { audienceSuppressed: true } })
+      : null;
+    if (existing || contact?.audienceSuppressed) configuredTag = null;
   }
   const assignments = [
     ...missingAssignments.map((tag) => ({

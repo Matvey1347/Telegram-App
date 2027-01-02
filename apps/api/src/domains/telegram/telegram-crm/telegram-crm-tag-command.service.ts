@@ -1,5 +1,7 @@
 import { INTERNAL_AUDIENCE_TAG, isInternalAudienceTag } from './telegram-crm-leads-internal-tag';
-import { audienceSide } from './telegram-crm-audience-tag';
+import { AUDIENCE_TAG_WHERE, audienceSide } from './telegram-crm-audience-tag';
+import { enqueueAudienceBackfill } from './telegram-crm-audience-backfill-enqueue';
+import { wakeAudienceBackfill } from './telegram-crm-audience-backfill-wake';
 import {
   BadRequestException,
   ConflictException,
@@ -58,10 +60,11 @@ export class TelegramCrmTagCommandService {
     const access = await requireCrmWriteContext(this.authorization, userId);
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Tag name is required');
+    let queued = false;
     const tag = await this.prisma.$transaction(async (tx) => {
       const { workspaceId } = access;
       await lockCrmTagSettings(tx, workspaceId);
-      await tx.telegramAdvertiserTag.createMany({
+      const created = await tx.telegramAdvertiserTag.createMany({
         data: {
           workspaceId,
           name,
@@ -71,11 +74,13 @@ export class TelegramCrmTagCommandService {
         },
         skipDuplicates: true,
       });
+      if (created.count && ['внут', 'внеш'].includes(name.toLowerCase())) queued = await enqueueAudienceBackfill(tx, workspaceId);
       return tx.telegramAdvertiserTag.findFirstOrThrow({
         where: { workspaceId, name, systemKey: null },
         select: crmTagSelect,
       });
     });
+    if (queued) wakeAudienceBackfill();
     this.responseCache?.clearWorkspacePath(
       access.workspaceId,
       '/telegram-crm/contacts',
@@ -91,6 +96,7 @@ export class TelegramCrmTagCommandService {
     );
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Tag name is required');
+    let queued = false;
     try {
       const requestedSide = name.toLowerCase();
       const update = (db: Prisma.TransactionClient | PrismaService) =>
@@ -123,9 +129,12 @@ export class TelegramCrmTagCommandService {
                     'An assigned tag cannot be renamed to an audience tag',
                   );
               }
-              return update(tx);
+              const updated = await update(tx);
+              if (current && audienceSide(current) !== requestedSide) queued = await enqueueAudienceBackfill(tx, workspaceId);
+              return updated;
             })
           : await update(this.prisma);
+      if (queued) wakeAudienceBackfill();
       this.responseCache?.clearWorkspacePath(
         workspaceId,
         '/telegram-crm/contacts',
@@ -224,8 +233,18 @@ export class TelegramCrmTagCommandService {
       }
       const previous = await tx.telegramCrmConversationTagAssignment.findMany({
         where: { workspaceId, conversationId },
-        select: { tagId: true, assignedByUserId: true, tag: { select: { name: true, audienceKey: true, systemKey: true } } },
+        select: { tagId: true, assignedByUserId: true, tag: { select: crmTagSelect } },
       });
+      if (dto.audienceSelectionChanged === false) {
+        tags = [...tags.filter((tag) => !audienceSide(tag)), ...previous.filter(({ tag }) => audienceSide(tag)).map(({ tag }) => tag)];
+        tagIds = tags.map((tag) => tag.id);
+      }
+      if ((!keep && dto.audienceSelectionChanged === true) || (keep && tags.some((tag) => audienceSide(tag)))) {
+        await tx.telegramCrmConversation.updateMany({
+          where: { id: conversationId, workspaceId, contactId: null },
+          data: { audienceSuppressed: !tags.some((tag) => audienceSide(tag)) },
+        });
+      }
       const currentIds = new Set(previous.map(({ tagId }) => tagId));
       tags = exclusiveAudience(tags, currentIds);
       const selectedIds = new Set(tags.map((tag) => tag.id));
@@ -255,16 +274,16 @@ export class TelegramCrmTagCommandService {
       }
       if (append.length) {
         await tx.telegramCrmConversationTagAssignment.createMany({
-          data: append.map((tagId) => ({ workspaceId, conversationId, tagId, assignedByUserId: userId })),
+          data: append.map((tagId) => ({ workspaceId, conversationId, tagId, assignedByUserId: userId, ...(audienceSide(tags.find((tag) => tag.id === tagId)) ? { audienceSource: 'MANUAL' } : {}) })),
           skipDuplicates: true,
         });
       }
-      const manuallySelectedExisting = previous
+      const manuallySelectedExisting = dto.audienceSelectionChanged === false ? [] : previous
         .filter(({ tagId, assignedByUserId }) => tagIds.includes(tagId) && assignedByUserId === null)
         .map(({ tagId }) => tagId);
       if (manuallySelectedExisting.length) await tx.telegramCrmConversationTagAssignment.updateMany({
         where: { workspaceId, conversationId, tagId: { in: manuallySelectedExisting }, assignedByUserId: null },
-        data: { assignedByUserId: userId },
+        data: { assignedByUserId: userId, audienceSource: 'MANUAL' },
       });
       const assigned = keep || previous.some(({ tagId }) => !desired.has(tagId) && !remove.includes(tagId))
         ? await tx.telegramAdvertiserTag.findMany({
@@ -301,7 +320,7 @@ export class TelegramCrmTagCommandService {
     let tagIds = [...new Set(dto.tagIds)];
     await this.prisma.$transaction(async (tx) => {
       await lockCrmTagSettings(tx, contact.workspaceId);
-      const tags = tagIds.length
+      let tags = tagIds.length
         ? await tx.telegramAdvertiserTag.findMany({
             where: {
               id: { in: tagIds },
@@ -321,6 +340,20 @@ export class TelegramCrmTagCommandService {
           'One or more tags are invalid or managed automatically',
         );
       }
+      if (dto.audienceSelectionChanged === false) {
+        const existingAudience = await tx.telegramAdvertiserTagAssignment.findMany({
+          where: { workspaceId: contact.workspaceId, advertiserId: contact.id, tag: AUDIENCE_TAG_WHERE },
+          select: { tagId: true, tag: { select: { name: true, audienceKey: true, systemKey: true } } },
+        });
+        tags = [...tags.filter((tag) => !audienceSide(tag)), ...existingAudience.map(({ tagId, tag }) => ({ id: tagId, ...tag }))];
+        tagIds = tags.map((tag) => tag.id);
+      }
+      if ((!keep && dto.audienceSelectionChanged === true) || (keep && tags.some((tag) => audienceSide(tag)))) {
+        await tx.telegramAdvertiser.updateMany({
+          where: { id: contact.id, workspaceId: contact.workspaceId },
+          data: { audienceSuppressed: !tags.some((tag) => audienceSide(tag)) },
+        });
+      }
       let internal = tags.find(isInternalAudienceTag);
       let external = tags.find((tag) => audienceSide(tag) === 'внеш');
       if (internal || external) {
@@ -338,12 +371,12 @@ export class TelegramCrmTagCommandService {
         );
         const selectedIds = new Set(selected.map((tag) => tag.id));
         tagIds = tagIds.filter((id) => selectedIds.has(id));
-        const manuallySelectedExisting = previous
+        const manuallySelectedExisting = dto.audienceSelectionChanged === false ? [] : previous
           .filter(({ tagId, assignedByUserId }) => tagIds.includes(tagId) && assignedByUserId === null)
           .map(({ tagId }) => tagId);
         if (manuallySelectedExisting.length) await tx.telegramAdvertiserTagAssignment.updateMany({
           where: { workspaceId: contact.workspaceId, advertiserId: contact.id, tagId: { in: manuallySelectedExisting }, assignedByUserId: null },
-          data: { assignedByUserId: userId },
+          data: { assignedByUserId: userId, audienceSource: 'MANUAL' },
         });
         internal = selected.find(isInternalAudienceTag);
         external = selected.find((tag) => audienceSide(tag) === 'внеш');
@@ -386,6 +419,7 @@ export class TelegramCrmTagCommandService {
             advertiserId: contact.id,
             tagId,
             assignedByUserId: userId,
+            audienceSource: audienceSide(tags.find((tag) => tag.id === tagId)) ? 'MANUAL' : null,
           })),
           skipDuplicates: true,
         });

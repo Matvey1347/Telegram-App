@@ -67,7 +67,7 @@ function setup(manualStatus: CrmManualSalesStatus | null = null, own = false) {
         ),
     },
     telegramAdvertiserActivity: { create: jest.fn().mockResolvedValue({}) },
-    telegramAdvertiserTag: { findFirst: jest.fn().mockResolvedValue({ id: 'internal-tag' }), findFirstOrThrow: jest.fn().mockResolvedValue({ id: 'internal-tag' }), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    telegramAdvertiserTag: { findFirst: jest.fn().mockResolvedValue({ id: 'internal-tag' }), findFirstOrThrow: jest.fn().mockResolvedValue({ id: 'internal-tag' }), createMany: jest.fn().mockResolvedValue({ count: 1 }), findMany: jest.fn().mockResolvedValue([{ name: 'внут', audienceKey: 'внут', systemKey: null }]) },
     telegramAdvertiserTagAssignment: { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
     telegramCrmConversationTagAssignment: {
       findUnique: jest.fn().mockResolvedValue(null),

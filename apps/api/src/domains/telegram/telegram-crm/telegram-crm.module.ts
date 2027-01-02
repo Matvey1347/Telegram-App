@@ -123,11 +123,18 @@ import { TelegramChannelAdPricingReadService } from '../telegram-channels/telegr
 import { TelegramCrmAudienceOfferService } from './telegram-crm-audience-offer.service';
 import { TelegramCrmAudienceRepairService } from './telegram-crm-audience-repair.service';
 import { TelegramCrmAudienceRepairJobService } from './telegram-crm-audience-repair-job.service';
+import { TelegramCrmAudienceAssignmentService } from './telegram-crm-audience-assignment.service';
+import { TelegramCrmAudienceMessageWorker } from './telegram-crm-audience-message-worker.service';
+import { TelegramCrmAudienceBackfillService } from './telegram-crm-audience-backfill.service';
+import { TelegramCrmAudienceBackfillJob } from './telegram-crm-audience-backfill-job.service';
+import { TelegramCrmAudienceReconcileService } from './telegram-crm-audience-reconcile.service';
+import { TelegramCrmAudienceBackfillController } from './telegram-crm-audience-backfill.controller';
 import { TelegramCrmAudiencePurchaseEventService } from './telegram-crm-audience-purchase-event.service';
 
 @Module({
   imports: [OperationsNotificationsModule, AiModule, WorkspaceJobsModule],
   controllers: [
+    TelegramCrmAudienceBackfillController,
     TelegramCrmChatController,
     TelegramCrmBlockedChatsController,
     TelegramCrmVideoController,
@@ -148,6 +155,11 @@ import { TelegramCrmAudiencePurchaseEventService } from './telegram-crm-audience
     TelegramCrmAudienceOfferService,
     TelegramCrmAudienceRepairService,
     TelegramCrmAudienceRepairJobService,
+    TelegramCrmAudienceAssignmentService,
+    TelegramCrmAudienceMessageWorker,
+    TelegramCrmAudienceBackfillService,
+    TelegramCrmAudienceBackfillJob,
+    TelegramCrmAudienceReconcileService,
     TelegramCrmAudiencePurchaseEventService,
     TelegramCrmStreamAccessService,
     TelegramCrmManualSendIntentService,

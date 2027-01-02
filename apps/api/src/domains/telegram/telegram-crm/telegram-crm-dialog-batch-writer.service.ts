@@ -12,6 +12,7 @@ import type {
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import { guardCrmBlockedChats } from './telegram-crm-blocked-chats';
 import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
+import { wakeAudienceMessages } from './telegram-crm-audience-message-wake';
 
 @Injectable()
 export class TelegramCrmDialogBatchWriter {
@@ -524,6 +525,8 @@ export class TelegramCrmDialogBatchWriter {
             UPDATE "TelegramCrmConversation" AS conversation
             SET
               "contactId" = CASE WHEN incoming."updateContact" THEN incoming."contactId" ELSE conversation."contactId" END,
+              "audienceReconcilePending" = CASE WHEN incoming."updateContact" THEN incoming."contactId" IS NOT NULL ELSE conversation."audienceReconcilePending" END,
+              "audienceReconcileRetryAt" = CASE WHEN incoming."updateContact" THEN NULL ELSE conversation."audienceReconcileRetryAt" END,
               "telegramAccessHash" = CASE WHEN incoming."updateAccessHash" THEN incoming."accessHash" ELSE conversation."telegramAccessHash" END,
               "unreadCount" = CASE WHEN incoming."updateUnread" THEN incoming."unreadCount" ELSE conversation."unreadCount" END,
               "readState" = CASE
@@ -601,6 +604,7 @@ export class TelegramCrmDialogBatchWriter {
       result.stored,
       'snapshot',
     );
+    if (result.linksChanged) wakeAudienceMessages();
     this.messages.invalidateContactReadCache(context.workspaceId);
     this.messages.emitNotificationInvalidationsAfterCommit(
       context.workspaceId,

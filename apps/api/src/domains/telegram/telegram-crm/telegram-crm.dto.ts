@@ -81,6 +81,9 @@ export class SetCrmContactTagsDto {
   @IsArray()
   @IsString({ each: true })
   tagIds!: string[];
+  @IsOptional()
+  @IsBoolean()
+  audienceSelectionChanged?: boolean;
 }
 
 export class CreateCrmTagDto {

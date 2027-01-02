@@ -1,5 +1,49 @@
 # Runtime cost efficiency
 
+### CRM audience classification from messages
+
+Outgoing messages that pass a cheap text check carry a pending flag in the
+message row; edits can also set it. Linking a dialog can mark that dialog for
+post-commit audience reconciliation. No separate write or classifier call is on
+the send path. A partial index finds pending rows, and a worker wakes at startup
+and after a local commit. It processes at most 50 messages per pass, continues
+after 250 ms when full, and uses a due timer for individual failures (five
+minutes). Empty queues have no periodic polling. A crash between commit and
+the local wake can leave work until the next local wake or restart, as with the
+purchase audience queue. Each candidate costs a message read and a flag update;
+price-looking messages additionally use the existing bounded pricing reads.
+Rows and their pending state are deleted with the message.
+Legacy peer attachment reuses the existing coalesced six- and 45-second sales
+wakes because its caller owns the transaction; each wake can add one empty
+reconciliation and one empty message read.
+System-created audience tags enqueue history in their transaction and use the
+same coalesced wake when their caller owns that transaction.
+
+The one-time history job has one persistent summary row per eligible workspace.
+At startup it scans audience-tag definitions once to discover workspaces whose
+definitions appeared during rollout; later tag creation wakes it explicitly.
+Before the message scan, it pages through audience assignments on already
+linked dialogs (50 per page) and reconciles each one, including its workspace
+tag lock and assignment reads. Price candidates also check for unresolved
+legacy dialog assignments before classification.
+It starts after a 15-minute rollout window, uses a renewable five-minute lease,
+and scans at most 50 outgoing messages per page using a partial workspace/time
+index, with at least five seconds between completed pages. A cursor and
+aggregate counts are saved after each page; retries may
+revisit a page, while assignments remain idempotent. Completed rows retain the
+scan and approximation totals. Current CPM is always an approximation for old
+offers; nearest available historical view samples can also be approximate.
+There is no idle timer after all work completes and no Telegram call or wait in
+the publication lane. Five new indexes (four partial) are created concurrently. For
+N historical messages, the scan uses at most `ceil(N/50) + 1` page reads;
+only price-looking candidates trigger the existing per-message classification
+and channel-pricing reads. Thus 100, 10,000, and 100,000 messages require at
+most 3, 201, and 2,001 page reads respectively, excluding price candidates,
+claims, retries and the cost of those pricing reads.
+If an edit removes the offer entirely, the last known price classification is
+retained; subsequent valid offers can still replace it, subject to manual and
+legacy assignment priority.
+
 ### CRM purchase audience delivery
 
 Each audience-configured purchase statistics update appends one independent event

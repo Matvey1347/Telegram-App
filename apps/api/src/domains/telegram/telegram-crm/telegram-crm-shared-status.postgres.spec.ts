@@ -67,6 +67,8 @@ const database = process.env.PUBLICATION_TEST_DATABASE_URL;
         manualSalesStatus: 'INTERESTED',
       },
     });
+    const tag = await prisma.telegramAdvertiserTag.create({ data: { workspaceId, name: 'внеш', audienceKey: 'внеш' } });
+    await prisma.telegramAdvertiserTagAssignment.create({ data: { workspaceId, advertiserId: contact.id, tagId: tag.id, audienceSource: 'LEAD_SEARCH' } });
     const first = await prisma.telegramCrmPeer.create({
       data: {
         workspaceId,
@@ -188,6 +190,8 @@ const database = process.env.PUBLICATION_TEST_DATABASE_URL;
     expect((await service.read(userId, conversation.id)).manualStatus).toBe(
       'LEADS',
     );
+    const moved = await prisma.telegramCrmConversation.findUniqueOrThrow({ where: { id: conversation.id }, select: { contactId: true } });
+    expect(await prisma.telegramAdvertiserTagAssignment.findFirst({ where: { workspaceId, advertiserId: moved.contactId!, tagId: tag.id }, select: { assignedByUserId: true, audienceSource: true } })).toEqual({ assignedByUserId: null, audienceSource: 'LEAD_SEARCH' });
     expect((await service.read(userId, other.id)).manualStatus).toBe(
       'INTERESTED',
     );

@@ -176,6 +176,7 @@ export class TelegramCrmSalesWorkflowService {
         select: {
           id: true,
           ownerMemberId: true,
+          audienceSuppressed: true,
           manualSalesStatus: true,
           archivedAt: true,
           nextContactAt: true,
@@ -185,7 +186,7 @@ export class TelegramCrmSalesWorkflowService {
       const peers = await requireSharedStatusChoice(tx, workspaceId, conversation.contactId, input.sharedChoice, input.peerVersion);
       contact = await tx.telegramAdvertiser.findFirst({
         where: { id: conversation.contactId, workspaceId, ...(ownerMemberId ? { ownerMemberId } : {}) },
-        select: { id: true, ownerMemberId: true, manualSalesStatus: true, archivedAt: true, nextContactAt: true },
+        select: { id: true, ownerMemberId: true, audienceSuppressed: true, manualSalesStatus: true, archivedAt: true, nextContactAt: true },
       });
       if (!contact) throw new NotFoundException('CRM client not found');
       const latest = await tx.telegramCrmConversation.findFirst({
@@ -205,6 +206,7 @@ export class TelegramCrmSalesWorkflowService {
             telegramUsername: peer.username,
             telegramPhotoUrl: peer.photoUrl,
             ownerMemberId: contact.ownerMemberId,
+            audienceSuppressed: contact.audienceSuppressed,
             createdByUserId: userId,
             source: 'TELEGRAM_INBOX',
             manualSalesStatus: input.manualStatus,
@@ -212,8 +214,8 @@ export class TelegramCrmSalesWorkflowService {
           },
           select: { id: true, ownerMemberId: true, manualSalesStatus: true, salesStatusChangedAt: true, archivedAt: true, nextContactAt: true },
         });
-        const tags = await tx.telegramAdvertiserTagAssignment.findMany({ where: { workspaceId, advertiserId: contact.id }, select: { tagId: true } });
-        if (tags.length) await tx.telegramAdvertiserTagAssignment.createMany({ data: tags.map(({ tagId }) => ({ workspaceId, advertiserId: newContact.id, tagId, assignedByUserId: userId })), skipDuplicates: true });
+        const tags = await tx.telegramAdvertiserTagAssignment.findMany({ where: { workspaceId, advertiserId: contact.id }, select: { tagId: true, assignedByUserId: true, audienceSource: true, audiencePriceAt: true, audiencePriceMessageId: true, audiencePriceTextHash: true } });
+        if (tags.length) await tx.telegramAdvertiserTagAssignment.createMany({ data: tags.map((tag) => ({ workspaceId, advertiserId: newContact.id, ...tag })), skipDuplicates: true });
         if (input.manualStatus === 'LEADS' && await assignLeadsInternalTag(tx, workspaceId, { contactId: newContact.id })) tagRefresh = { contactId: newContact.id, ownerMemberId: newContact.ownerMemberId };
         const movedConversations = await tx.telegramCrmConversation.findMany({ where: { workspaceId, telegramCrmPeerId: peer.id, contactId: contact.id }, select: { id: true } });
         await tx.telegramCrmPeer.updateMany({ where: { workspaceId, id: peer.id, contactId: contact.id }, data: { contactId: newContact.id } });

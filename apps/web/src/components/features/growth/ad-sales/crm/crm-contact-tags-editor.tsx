@@ -51,10 +51,16 @@ export function CrmContactTagsEditor({
   const selected = assignedTags.filter(isCrmLocalTag).map((tag) => tag.id);
   const optimisticId = conversationId ?? inboxConversationId;
   const save = useMutation({
-    mutationFn: (ids: string[]) => conversationId ? setCrmConversationTags(conversationId, ids) : telegramCrmApi.setContactTags(contact.id, [
-      ...ids,
-      ...assignedTags.filter((tag) => tag.assignmentMode === "MANUAL" && !isCrmLocalTag(tag)).map((tag) => tag.id),
-    ]),
+    mutationFn: (ids: string[]) => {
+      const audienceIds = [...(tags.data ?? []), ...assignedTags].filter((tag) =>
+        Boolean(tag.audienceKey) || (!tag.systemKey && ["внут", "внеш"].includes(tag.name.toLowerCase())),
+      ).map((tag) => tag.id);
+      const audienceSelectionChanged = audienceIds.some((id) => ids.includes(id) !== selected.includes(id));
+      return conversationId ? setCrmConversationTags(conversationId, ids, audienceSelectionChanged) : telegramCrmApi.setContactTags(contact.id, [
+        ...ids,
+        ...assignedTags.filter((tag) => tag.assignmentMode === "MANUAL" && !isCrmLocalTag(tag)).map((tag) => tag.id),
+      ], audienceSelectionChanged);
+    },
     onMutate: async (ids) => {
       if (!optimisticId) return undefined;
       const snapshot = await beginInboxOptimistic(queryClient, optimisticId);

@@ -119,7 +119,7 @@ describe('TelegramCrmInboxCommandService', () => {
         aggregate: jest.fn().mockResolvedValue({
           _max: { lastMessageAt, lastInboundAt, lastOutboundAt },
         }),
-        findFirst: jest.fn().mockResolvedValue({ manualSalesStatus: 'VIP', salesStatusChangedAt: lastOutboundAt }),
+        findFirst: jest.fn().mockResolvedValueOnce({ manualSalesStatus: 'VIP', salesStatusChangedAt: lastOutboundAt }).mockResolvedValue(null),
         updateMany: jest.fn().mockResolvedValue({ count: 2 }),
       },
       telegramCrmConversationTagAssignment: {

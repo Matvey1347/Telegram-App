@@ -159,11 +159,11 @@ export const telegramCrmApi = {
         payload,
       )
     ).data,
-  setContactTags: async (contactId: string, tagIds: string[]) =>
+  setContactTags: async (contactId: string, tagIds: string[], audienceSelectionChanged?: boolean) =>
     (
       await api.patch<CrmTagSummary[]>(
         `/telegram-crm/contacts/${contactId}/tags`,
-        { tagIds },
+        { tagIds, audienceSelectionChanged },
       )
     ).data,
   setReplyAlertMuted: async (

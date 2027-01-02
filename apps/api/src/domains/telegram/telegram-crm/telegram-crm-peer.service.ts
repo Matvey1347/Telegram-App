@@ -5,6 +5,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { UpsertCrmPeerDto } from './telegram-crm.dto';
 import { isPrismaUniqueConflict } from './telegram-crm-prisma-errors';
+import { wakeAudienceMessages } from './telegram-crm-audience-message-wake';
 
 export const crmPeerSelect = {
   id: true,
@@ -53,6 +54,7 @@ export class TelegramCrmPeerService {
         const row = await this.prisma.$transaction((tx) =>
           this.upsertInTransaction(tx, access.workspaceId, telegramUserId, dto, options?.manualAttach ? userId : undefined, options?.expectedContactId),
         );
+        if (dto.contactId) wakeAudienceMessages();
         return mapCrmPeer(row);
       } catch (error) {
         const conflict = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
@@ -126,9 +128,9 @@ export class TelegramCrmPeerService {
         where: {
           workspaceId,
           telegramCrmPeerId: existing.id,
-          NOT: { contactId: data.contactId },
+          ...(data.contactId === null ? { contactId: { not: null } } : { OR: [{ contactId: null }, { contactId: { not: data.contactId } }] }),
         },
-        data: { contactId: data.contactId },
+        data: { contactId: data.contactId, audienceReconcilePending: data.contactId !== null, audienceReconcileRetryAt: null },
       });
     }
     await recordManualAttach();

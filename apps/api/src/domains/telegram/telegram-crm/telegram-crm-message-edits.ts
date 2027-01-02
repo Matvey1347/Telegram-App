@@ -99,7 +99,11 @@ export async function applyCrmMessageEdits(
     const page = changes.slice(offset, offset + 100);
     const updated = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       UPDATE "TelegramCrmMessage" AS message
-      SET "text" = incoming."text", "editedAt" = incoming."editedAt", "contentMetadata" = incoming."metadata"
+      SET "text" = incoming."text", "editedAt" = incoming."editedAt", "contentMetadata" = incoming."metadata",
+          "audiencePending" = CASE WHEN message."direction" = 'OUTBOUND' AND message."text" IS DISTINCT FROM incoming."text"
+            THEN TRUE ELSE message."audiencePending" END,
+          "audienceRetryAt" = CASE WHEN message."direction" = 'OUTBOUND' AND message."text" IS DISTINCT FROM incoming."text"
+            THEN NULL ELSE message."audienceRetryAt" END
       FROM (VALUES ${Prisma.join(
         page.map(
           (change) => Prisma.sql`(

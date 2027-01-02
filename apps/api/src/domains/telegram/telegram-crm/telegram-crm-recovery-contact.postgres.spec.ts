@@ -4,6 +4,10 @@ import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { ensureExistingCrmCards } from './telegram-crm-existing-cards';
 import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
 import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
+import { TelegramCrmAudienceMessageWorker } from './telegram-crm-audience-message-worker.service';
+import { TelegramCrmAudienceAssignmentService } from './telegram-crm-audience-assignment.service';
+import { TelegramCrmAudienceOfferService } from './telegram-crm-audience-offer.service';
+import { TelegramChannelAdPricingReadService } from '../telegram-channels/telegram-channel-ad-pricing-read.service';
 
 const database = process.env.PUBLICATION_TEST_DATABASE_URL;
 if (
@@ -99,6 +103,25 @@ if (
         },
         advanceCheckpoint: async () => {},
       });
+
+    it('reconciles an unlinked dialog audience after the import links it to a card', async () => {
+      const contact = await db.telegramAdvertiser.create({ data: { workspaceId, displayName: 'ZZ reconcile' } });
+      const [internal, external] = await Promise.all(['внут', 'внеш'].map((audienceKey) => db.telegramAdvertiserTag.create({ data: { workspaceId, name: audienceKey, audienceKey } })));
+      await db.telegramAdvertiserTagAssignment.create({ data: { workspaceId, advertiserId: contact.id, tagId: external.id, audienceSource: 'LEAD_SEARCH' } });
+      const peer = await db.telegramCrmPeer.create({ data: { workspaceId, contactId: contact.id, telegramUserId: 'reconcile' } });
+      const conversation = await db.telegramCrmConversation.create({ data: { workspaceId, telegramCrmPeerId: peer.id, mtprotoAccountId: accountId, telegramDialogId: 'reconcile' } });
+      await db.telegramCrmConversationTagAssignment.create({ data: { workspaceId, conversationId: conversation.id, tagId: internal.id, audienceSource: 'PRICE_OFFER' } });
+      await store([dialog('reconcile')]);
+      const assignment = new TelegramCrmAudienceAssignmentService(db as never, new TelegramCrmAudienceOfferService(db as never, new TelegramChannelAdPricingReadService(db as never)));
+      const worker = new TelegramCrmAudienceMessageWorker(db as never, assignment);
+      await worker.drain();
+      worker.onModuleDestroy();
+      expect(await db.telegramAdvertiserTagAssignment.findMany({ where: { workspaceId, advertiserId: contact.id }, select: { tagId: true } })).toEqual([{ tagId: internal.id }]);
+      await db.telegramCrmConversation.delete({ where: { id: conversation.id } });
+      await db.telegramCrmPeer.delete({ where: { id: peer.id } });
+      await db.telegramAdvertiser.delete({ where: { id: contact.id } });
+      await db.telegramAdvertiserTag.deleteMany({ where: { workspaceId, id: { in: [internal.id, external.id] } } });
+    });
 
     it('creates one card for a new person, skips bots, and preserves existing chats', async () => {
       const peer = await db.telegramCrmPeer.create({

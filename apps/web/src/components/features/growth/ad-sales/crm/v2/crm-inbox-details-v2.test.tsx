@@ -208,7 +208,7 @@ describe("chat side panel in the new design", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Изменить: Теги" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: "Новый" }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith("client-a", ["t1", "t2"]));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("client-a", ["t1", "t2"], false));
     fireEvent.click(screen.getByRole("button", { name: "Готово: Теги" }));
     await waitFor(async () => expect(await row("Теги")).toHaveTextContent("Новый"));
     expect(screen.queryByRole("checkbox")).toBeNull();

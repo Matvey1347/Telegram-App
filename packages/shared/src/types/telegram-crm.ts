@@ -175,6 +175,7 @@ export type CrmTagSummary = {
   name: string;
   color: string | null;
   systemKey: string | null;
+  audienceKey?: "внут" | "внеш" | null;
   isSystem: boolean;
   assignmentMode: "AUTOMATIC" | "MANUAL";
   /** Telegram Premium asset resolved for a synced dialog-folder tag. */

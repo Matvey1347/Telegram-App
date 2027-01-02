@@ -13,6 +13,7 @@ import { TelegramCrmIncomingNotificationProjector } from './telegram-crm-incomin
 import { TelegramCrmMessageAfterCommitPublisher } from './telegram-crm-message-after-commit-publisher.service';
 import { excludePurgedCrmHistory } from './telegram-crm-history-deletion-filter';
 import { crmMessageSelect } from './telegram-crm-message.mapper';
+import { mayContainAudienceOffer, wakeAudienceMessages } from './telegram-crm-audience-message-wake';
 
 export type CrmMessageBatchMode = 'snapshot' | 'live' | 'history';
 export type CrmMessageBatchInput = {
@@ -133,6 +134,7 @@ export class TelegramCrmMessageBatchWriter {
             telegramMessageIdNumeric: message.telegramMessageId,
             mtprotoAccountId: context.accountId,
             direction: message.direction,
+            audiencePending: message.direction === 'OUTBOUND' && mayContainAudienceOffer(message.text),
             origin: TelegramCrmMessageOrigin.TELEGRAM_SYNC,
             text: message.text,
             contentMetadata:
@@ -226,6 +228,7 @@ export class TelegramCrmMessageBatchWriter {
     },
     mode: CrmMessageBatchMode,
   ) {
+    if ([...stored.created, ...(stored.editedMessages ?? [])].some((row) => row.direction === 'OUTBOUND' && row.text)) wakeAudienceMessages();
     this.afterCommit.messages(workspaceId, stored, mode);
   }
 

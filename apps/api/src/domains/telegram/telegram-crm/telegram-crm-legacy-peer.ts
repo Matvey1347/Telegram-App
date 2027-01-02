@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { wakeAudienceRepairAfterCommit } from './telegram-crm-audience-repair-wake';
 
 /** Bridges the legacy singular telegramUserId field onto stable CRM peers. */
 export async function syncLegacyCrmPeer(
@@ -87,8 +88,9 @@ export async function syncLegacyCrmPeer(
     where: {
       workspaceId: input.workspaceId,
       telegramCrmPeerId: peer.id,
-      NOT: { contactId: input.contactId },
+      OR: [{ contactId: null }, { contactId: { not: input.contactId } }],
     },
-    data: { contactId: input.contactId },
+    data: { contactId: input.contactId, audienceReconcilePending: true, audienceReconcileRetryAt: null },
   });
+  wakeAudienceRepairAfterCommit();
 }
