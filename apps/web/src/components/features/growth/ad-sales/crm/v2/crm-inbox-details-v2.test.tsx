@@ -20,6 +20,8 @@ const contact = { id: "client-a", workspaceId: "w", displayName: "Анна", own
   lastInboundAt: null, lastOutboundAt: null, tags: [tag("t1", "Постоянный")], counts: { deals: 2 } } as unknown as CrmContactDetail;
 const conversation = { id: "chat", workspaceId: "w", contactId: "client-a", telegramCrmPeerId: "p", state: "ACTIVE", peer: { id: "p", username: "anna_test", firstName: "Анна" } } as CrmConversationListItem;
 
+const leadsContact = { ...contact, manualSalesStatus: "LEADS" } as CrmContactDetail;
+
 function mount({ chat = conversation, item, locale = "ru" as "ru" | "en", canManage = true, canEditOwn = false, currentMemberId = "me" }: {
   chat?: CrmConversationListItem; item?: CrmInboxConversationItem; locale?: "ru" | "en"; canManage?: boolean; canEditOwn?: boolean; currentMemberId?: string } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -36,19 +38,22 @@ beforeEach(() => {
   vi.spyOn(telegramCrmApi, "getContact").mockResolvedValue(contact);
   vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([tag("t1", "Постоянный"), tag("t2", "Новый")] as never);
   vi.spyOn(inboxApi, "getCrmInboxFacets").mockResolvedValue({ statuses: { LEADS: 1 } } as never);
+  vi.spyOn(telegramAdSalesApi, "getClientLeadPrice").mockResolvedValue({ leadUnitPrice: "12", leadCurrency: "UAH" });
   vi.spyOn(telegramAdSalesApi, "listAdvertiserChannels").mockResolvedValue([{ id: "c1", advertiserId: "client-a", title: "Канал клиента", photoUrl: null }] as never);
 });
 
 describe("chat side panel in the new design", () => {
   it("keeps the channel window open while regional links are being added", async () => {
+    vi.mocked(telegramCrmApi.getContact).mockResolvedValue(leadsContact);
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Изменить: Каналы" }));
     fireEvent.click(await screen.findByRole("button", { name: "Start regional add" }));
     expect(screen.getByRole("button", { name: "Закрыть диалог" })).toBeDisabled();
   });
   it("shows the status, only the assigned tags and the client's channels", async () => {
+    vi.mocked(telegramCrmApi.getContact).mockResolvedValue(leadsContact);
     mount();
-    expect(await row("Статус")).toHaveTextContent("ВП");
+    expect(await within(await row("Статус")).findByText("Заливы")).toBeInTheDocument();
     expect(await row("Теги")).toHaveTextContent("Постоянный");
     expect(screen.queryByText("Новый")).toBeNull();
     expect(await within(await row("Каналы")).findByText("Канал клиента")).toBeInTheDocument();
@@ -65,6 +70,45 @@ describe("chat side panel in the new design", () => {
     expect(screen.queryByRole("button", { name: "Заливы" })).toBeNull();
     await waitFor(async () => expect(await row("Статус")).toHaveTextContent("Заливы"));
     expect(telegramCrmApi.getContact).toHaveBeenCalledTimes(1);
+  });
+
+  const leadRows = () => ["Цена за заявку", "Каналы"].map((name) => screen.queryByRole("region", { name }) !== null);
+
+  it("has no price per lead and no channels for a client outside «Заливы»", async () => {
+    mount();
+    expect(await row("Теги")).toBeInTheDocument();
+    expect(leadRows()).toEqual([false, false]);
+    expect(telegramAdSalesApi.getClientLeadPrice).not.toHaveBeenCalled();
+    expect(telegramAdSalesApi.listAdvertiserChannels).not.toHaveBeenCalled();
+  });
+
+  it("shows the saved price and channels as soon as «Заливы» is chosen and hides them on the way back", async () => {
+    let answer = () => {};
+    vi.spyOn(crmSalesWorkflowApi, "setStatus").mockImplementation((_id, { manualStatus }) => new Promise((resolve) => {
+      answer = () => resolve({ conversationId: "chat", contactId: "client-a", manualStatus, nextContactAt: null } as never);
+    }));
+    const savePrice = vi.spyOn(telegramAdSalesApi, "setClientLeadPrice");
+    mount();
+    const choose = async (name: string) => {
+      fireEvent.click(await screen.findByRole("button", { name: "Изменить: Статус" }));
+      fireEvent.click(await screen.findByRole("button", { name }));
+    };
+    await choose("Заливы");
+    // Both directions are checked before the server answers.
+    expect(await row("Цена за заявку")).toHaveTextContent("12");
+    expect(await within(await row("Каналы")).findByText("Канал клиента")).toBeInTheDocument();
+    answer();
+    await choose("ВП");
+    await waitFor(() => expect(leadRows()).toEqual([false, false]));
+    answer();
+    await choose("Заливы");
+    expect(await row("Цена за заявку")).toHaveTextContent("12");
+    expect(savePrice).not.toHaveBeenCalled();
+  });
+
+  it("follows the live status of the open list", async () => {
+    mount({ item: { id: "chat", state: "ACTIVE", clientStatus: "LEADS" } as CrmInboxConversationItem });
+    expect(await row("Каналы")).toBeInTheDocument();
   });
 
   it("goes back to the old status and says so when the server refuses", async () => {
@@ -102,13 +146,14 @@ describe("chat side panel in the new design", () => {
   });
 
   it("opens the ready list of channels and links in a window", async () => {
+    vi.mocked(telegramCrmApi.getContact).mockResolvedValue(leadsContact);
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Изменить: Каналы" }));
     expect(await screen.findByText("Links of client-a true")).toBeInTheDocument();
   });
 
   it("says when nothing is set, and offers a retry when channels did not load", async () => {
-    vi.mocked(telegramCrmApi.getContact).mockResolvedValue({ ...contact, tags: [] });
+    vi.mocked(telegramCrmApi.getContact).mockResolvedValue({ ...leadsContact, tags: [] });
     vi.mocked(telegramAdSalesApi.listAdvertiserChannels).mockRejectedValueOnce(new Error("down")).mockResolvedValue([]);
     mount();
     expect(await row("Теги")).toHaveTextContent("Не назначены");
@@ -119,10 +164,11 @@ describe("chat side panel in the new design", () => {
   it.each([
     ["no right to edit", { canManage: false }, 0],
     ["own clients only, someone else's client", { canManage: false, canEditOwn: true, currentMemberId: "other" }, 0],
-    ["own clients only, own client", { canManage: false, canEditOwn: true }, 3],
+    ["own clients only, own client", { canManage: false, canEditOwn: true }, 4],
   ])("%s", async (_name, rights, buttons) => {
+    vi.mocked(telegramCrmApi.getContact).mockResolvedValue(leadsContact);
     mount(rights);
-    expect(await row("Статус")).toHaveTextContent("ВП");
+    expect(await within(await row("Статус")).findByText("Заливы")).toBeInTheDocument();
     expect(await screen.findByText("Канал клиента")).toBeInTheDocument();
     expect(screen.queryAllByRole("button", { name: /^Изменить/ })).toHaveLength(buttons);
   });
