@@ -4,6 +4,7 @@ import { TelegramManagedPostIdentityService } from './telegram-managed-post-iden
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
+import { UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 
 const mtprotoSource = {
   sourceId: 'account',
@@ -118,6 +119,16 @@ function setup(overrides: Record<string, unknown> = {}) {
 }
 
 describe('Autopilot Bot API scheduling', () => {
+  it('refuses a native schedule linking to an earlier LOCAL post before changing the draft', async () => {
+    const h = setup({ text: '[target](tg-post:target)' });
+    h.postTable.findMany.mockResolvedValue([{
+      id: 'target', title: 'Target', status: 'SCHEDULED', telegramRemoteStatus: 'NONE',
+      scheduledAt: new Date(+h.scheduledAt - 30_000), scheduleTargetAt: null, scheduleIntentTimes: [],
+    } as never]);
+    await expect(h.publication.scheduleManagedPostForUser('editor', 'channel', h.post.id,
+      { scheduledAt: h.scheduledAt.toISOString() }, undefined, false)).rejects.toThrow(UnresolvedManagedPostLinksError);
+    expect(h.postTable.update).not.toHaveBeenCalled();
+  });
   it('preserves a LOCAL non-bot-only schedule when a group move requests it', async () => {
     const h = setup({ scheduleMode: 'LOCAL', botOnlySchedule: false });
     await expect(

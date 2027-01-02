@@ -77,6 +77,7 @@ export function validateScheduleLinks(
   post: { id: string; text: string | null },
   scheduledAt: Date,
   targets: ScheduleLinkTargets,
+  native = false,
 ) {
   for (const id of extractSynchronizedTelegramPostLinkIds(post.text ?? '')) {
     const target = targets.synchronized.find((item) => item.id === id);
@@ -115,6 +116,7 @@ export function validateScheduleLinks(
       })();
     const earlier =
       target?.status === 'SCHEDULED' &&
+      (!native || (target.telegramRemoteStatus === 'SCHEDULED' && target.telegramIdVerificationStatus !== 'MISSING')) &&
       !['MISSING', 'BROKEN', 'AUTO_DELETED', 'UNKNOWN'].includes(
         target.telegramRemoteStatus,
       ) &&
@@ -136,11 +138,12 @@ export async function assertScheduleLinks(
   workspaceId: string,
   post: { id: string; text: string | null },
   scheduledAt: Date,
+  native = false,
 ) {
   const targets = await loadScheduleLinkTargets(prisma, workspaceId, [
     post.text,
   ]);
-  validateScheduleLinks(post, scheduledAt, targets);
+  validateScheduleLinks(post, scheduledAt, targets, native);
 }
 
 /** Re-read user-action inputs just before the publisher can change a schedule. */

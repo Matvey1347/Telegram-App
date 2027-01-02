@@ -129,6 +129,7 @@ export class TelegramAiPostingAutopilotChannelService {
       errorCount: 0,
       schedulingErrorCount: 0,
       skippedBrokenLinks: 0,
+      skippedBrokenLinkIds: [] as string[],
       reportPostIds: [] as string[],
       costs: {} as Record<string, string>,
       unknownCosts: 0,
@@ -251,6 +252,16 @@ export class TelegramAiPostingAutopilotChannelService {
     const scheduledIds: string[] = [];
     const holidayErrors: string[] = [];
     let holidayPlaced = false;
+    const skipBrokenDraft = async (draft: string) => {
+      const unchanged = await this.prisma.telegramManagedPost.findFirst({
+        where: { id: draft, workspaceId, telegramChannelId, status: 'DRAFT' },
+        select: { id: true },
+      });
+      if (!unchanged) return false;
+      if (!summary.skippedBrokenLinkIds.includes(draft)) summary.skippedBrokenLinkIds.push(draft);
+      summary.skippedBrokenLinks = summary.skippedBrokenLinkIds.length;
+      return true;
+    };
     const placeHolidays = async () => {
       if (reviewOnly || stopped) return;
       const errors = await placeHolidayDrafts({
@@ -266,6 +277,7 @@ export class TelegramAiPostingAutopilotChannelService {
           holidayPlaced = true;
           noteScheduled(draftId, scheduledAt, scheduleMode);
         },
+        skipped: skipBrokenDraft,
       });
       holidayErrors.push(...errors.map((error) => classifyAutopilotError(error)));
       summary.schedulingErrorCount += errors.length;
@@ -385,16 +397,11 @@ export class TelegramAiPostingAutopilotChannelService {
             noteScheduled(draft, slot.scheduledAt, scheduled.scheduleMode);
             break;
           } catch (error) {
-            const unchangedDraft = error instanceof UnresolvedManagedPostLinksError &&
-              await this.prisma.telegramManagedPost.findFirst({
-                where: { id: draft, workspaceId, telegramChannelId, status: 'DRAFT' },
-                select: { id: true },
-              });
+            const unchangedDraft = error instanceof UnresolvedManagedPostLinksError && await skipBrokenDraft(draft);
             if (unchangedDraft) {
               // Only skip when the scheduling refusal left the draft in stock.
               if (!dayHadVote) voteDays.delete(slotDay(slot));
               rejected++;
-              summary.skippedBrokenLinks++;
               if (rejected >= MAX_SCHEDULE_PER_RUN) return;
               continue;
             }

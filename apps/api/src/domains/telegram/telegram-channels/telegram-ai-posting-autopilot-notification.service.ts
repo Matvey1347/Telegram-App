@@ -29,6 +29,7 @@ export type RunNotificationSummary = {
   errorCount?: number;
   schedulingErrorCount?: number;
   skippedBrokenLinks?: number;
+  skippedBrokenLinkIds?: string[];
   scheduledInWindow: number;
   errors: string[];
   scheduleMode: string;
