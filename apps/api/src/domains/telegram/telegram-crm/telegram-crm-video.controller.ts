@@ -20,6 +20,7 @@ import {
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
 import { crmChatRollout } from '../../../config/deployment-config';
+import { isEmbeddedSession } from '../../identity/auth/session-cookie';
 import { TelegramCrmChatAccess } from './telegram-crm-chat-access.service';
 import { TelegramCrmChatOperations } from './telegram-crm-chat-operations.service';
 import { crmVideoRange } from './telegram-crm-video-range';
@@ -54,6 +55,9 @@ export class TelegramCrmVideoController {
     @Req() request: Request,
     @Res() response: Response,
   ) {
+    const embedded = isEmbeddedSession(request);
+    if (request.headers['x-embedded-session'] === '1' && !embedded)
+      throw new ForbiddenException('Untrusted request origin');
     if (!crmChatRollout().media)
       throw new ForbiddenException('CHAT_MEDIA_DISABLED');
     const { row } = await this.access.conversation(
@@ -80,8 +84,9 @@ export class TelegramCrmVideoController {
     const value = Buffer.from(JSON.stringify(encrypted)).toString('base64url');
     response.cookie(cookie, value, {
       httpOnly: true,
-      secure: request.secure,
-      sameSite: 'lax',
+      secure: embedded || request.secure,
+      sameSite: embedded ? 'none' : 'lax',
+      ...(embedded ? { partitioned: true } : {}),
       path: request.path.replace(/\/ticket\/?$/, '/stream'),
       maxAge: lifetimeMs,
     });

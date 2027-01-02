@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { PassThrough } from 'node:stream';
-import { UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { TelegramCrmVideoController } from './telegram-crm-video.controller';
 import { crmVideoRange } from './telegram-crm-video-range';
 
@@ -71,6 +71,49 @@ function harness() {
 }
 
 describe('CRM video stream', () => {
+  it('rejects a video ticket requested from an untrusted embedded origin', async () => {
+    const h = harness();
+    await expect(
+      h.control.ticket(
+        { sub: 'user' } as never,
+        'chat',
+        'message',
+        {
+          path: '/video/ticket',
+          headers: {
+            origin: 'https://foreign.test',
+            'x-embedded-session': '1',
+          },
+        } as unknown as Request,
+        h.response,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.response.cookie as jest.Mock).not.toHaveBeenCalled();
+  });
+  it('issues a partitioned video cookie for a trusted embedded session', async () => {
+    const h = harness();
+    await h.control.ticket(
+      { sub: 'user' } as never,
+      'chat',
+      'message',
+      {
+        path: '/video/ticket',
+        secure: false,
+        headers: { origin: 'http://localhost:3000', 'x-embedded-session': '1' },
+      } as unknown as Request,
+      h.response,
+    );
+    expect(h.response.cookie as jest.Mock).toHaveBeenCalledWith(
+      'crm_video',
+      expect.any(String),
+      expect.objectContaining({
+        sameSite: 'none',
+        secure: true,
+        partitioned: true,
+        path: '/video/stream',
+      }),
+    );
+  });
   it('authorizes the scoped ticket and streams a requested slice from a large video', async () => {
     const h = harness();
     await h.control.ticket(
@@ -80,6 +123,7 @@ describe('CRM video stream', () => {
       {
         path: '/api/telegram-crm/conversations/chat/messages/message/video/ticket',
         secure: true,
+        headers: {},
       } as Request,
       h.response,
     );
@@ -88,6 +132,7 @@ describe('CRM video stream', () => {
     expect(options).toMatchObject({
       httpOnly: true,
       secure: true,
+      sameSite: 'lax',
       path: '/api/telegram-crm/conversations/chat/messages/message/video/stream',
     });
     const request = {
