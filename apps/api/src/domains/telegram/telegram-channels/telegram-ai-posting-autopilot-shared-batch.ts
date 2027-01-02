@@ -99,6 +99,13 @@ export const sharedBatchStage = ({ key, batch, end, nextStart }: SharedBatchWind
   },
 });
 
+/** Closes the channel's last run without a new result: a report that already holds it covers this row. */
+export const closedSharedBatchRow = (window: SharedBatchWindow) => ({
+  status: 'PENDING',
+  startedAt: new Date(),
+  metadata: { ...sharedBatchStage(window).stages.create.metadata, closed: true },
+});
+
 const ofBatch = (key: string) => ({
   stage: SHARED_BATCH_STAGE,
   metadata: { path: ['sendId'], equals: key },
@@ -134,6 +141,8 @@ export async function readSharedBatchProgress(
 
 /** After `waitUntil` no channel can join the batch any more, so its report waits for nobody. */
 type BatchMeta = { sendId: string; batch: AutopilotSharedBatch; waitUntil: string };
+
+class ClaimLost extends Error {}
 
 /** One report per batch key, sent once every channel of the batch has finished. */
 export class AutopilotSharedBatchReports {
@@ -202,15 +211,22 @@ export class AutopilotSharedBatchReports {
       });
       return;
     }
-    // One conditional write: of two senders the second finds every row already taken.
-    const claimed = await this.prisma.telegramAiPostingAutopilotStage.updateMany({
-      where: {
-        id: { in: ids },
-        OR: [{ status: 'PENDING' }, { status: 'SENDING', startedAt: { lte: new Date() } }],
-      },
-      data: { status: 'SENDING', startedAt: new Date(Date.now() + CLAIM_MS) },
+    // All rows or none: a sender that lost one row leaves the others to the report that took it.
+    const claimed = await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.telegramAiPostingAutopilotStage.updateMany({
+        where: {
+          id: { in: ids },
+          OR: [{ status: 'PENDING' }, { status: 'SENDING', startedAt: { lte: new Date() } }],
+        },
+        data: { status: 'SENDING', startedAt: new Date(Date.now() + CLAIM_MS) },
+      });
+      if (claim.count !== ids.length) throw new ClaimLost();
+      return true;
+    }).catch((error: unknown) => {
+      if (error instanceof ClaimLost) return false;
+      throw error;
     });
-    if (claimed.count !== ids.length) return;
+    if (!claimed) return;
     // Row order is fixed, so a resend keeps the same first run: the delivery ledger drops a duplicate.
     const channels = new Map<string, typeof open>();
     for (const row of open)
@@ -224,25 +240,31 @@ export class AutopilotSharedBatchReports {
       });
     const sent = (await this.notifications.emitCombinedRunSummary(workspaceId, items)) !== false;
     const attempt = Math.max(...open.map((row) => row.attempt));
-    await this.prisma.telegramAiPostingAutopilotStage.updateMany({
-      where: { id: { in: ids } },
-      data: sent
-        ? { status: 'COMPLETED', completedAt: new Date() }
-        : {
-            status: 'PENDING',
-            attempt: attempt + 1,
-            startedAt: new Date(Date.now() + Math.min(MAX_BACKOFF_MS, 60_000 * 2 ** (attempt - 1))),
-          },
-    });
-    if (sent)
-      await this.prisma.telegramAiPostingAutopilotStage.updateMany({
+    // One transaction: no other sender sees the report sent and a row it covered still waiting.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.telegramAiPostingAutopilotStage.updateMany({
+        where: { id: { in: ids } },
+        data: sent
+          ? { status: 'COMPLETED', completedAt: new Date() }
+          : {
+              status: 'PENDING',
+              attempt: attempt + 1,
+              startedAt: new Date(Date.now() + Math.min(MAX_BACKOFF_MS, 60_000 * 2 ** (attempt - 1))),
+            },
+      });
+      if (!sent) return;
+      await tx.telegramAiPostingAutopilotStage.updateMany({
         where: {
           id: { in: open.map(({ id }) => id).filter((id) => !ids.includes(id)) },
           // A run that ended while the report was being sent keeps its own result.
-          status: { in: ['WAITING', 'RETRY'] },
+          OR: [
+            { status: { in: ['WAITING', 'RETRY'] } },
+            { status: 'PENDING', metadata: { path: ['closed'], equals: true } },
+          ],
         },
         data: { status: REPORTED, completedAt: new Date() },
       });
+    });
   }
 
   private async channelResult(

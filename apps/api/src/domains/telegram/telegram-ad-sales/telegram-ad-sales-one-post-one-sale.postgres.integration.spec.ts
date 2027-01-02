@@ -781,6 +781,28 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
     expect(await w.placements({ managedPostId: { not: null } })).toBe(5);
   });
 
+  it('gives every one of ten simultaneous changes its turn', async () => {
+    const w = await world();
+    const ads: Array<{ id: string }> = [];
+    for (let index = 0; index < 10; index += 1) ads.push(await w.sold());
+    // Each reads all ads and writes one, so only one of them can win at a time.
+    await Promise.all(
+      ads.map(({ id }) =>
+        serializableWithRetry(prisma, async (tx) => {
+          await tx.telegramAdSalePlacement.findMany({
+            where: { workspaceId: w.workspaceId },
+          });
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          await tx.telegramAdSalePlacement.update({
+            where: { id },
+            data: { expectedViews: 300 },
+          });
+        }),
+      ),
+    );
+    expect(await w.placements({ expectedViews: 300 })).toBe(10);
+  }, 20_000);
+
   it('repeats a transaction that lost to a concurrent one in a raw query', async () => {
     const w = await world();
     const { id } = await w.sold();
