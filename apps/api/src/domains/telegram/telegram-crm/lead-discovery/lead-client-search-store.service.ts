@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { acquirePostgresTransactionLock } from '../../../../prisma/postgres-advisory-lock';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import {
+  COMMON_SEARCH_SOURCE_KEY,
   foundClientRecord,
   nextSearchAt,
   searchSource,
@@ -21,8 +22,6 @@ const BARREN_RUNS = 3;
 /** A found client waits for the owner's decision this long. */
 const KEEP_MS = 365 * 86_400_000;
 const ADDED_VIA = 'AGENT';
-/** Holds clients whose place is not kept as the agent's own source. */
-const COMMON_KEY = 'agent:client-search';
 
 export type ClientSearchResult = {
   workspaceId: string;
@@ -218,7 +217,7 @@ export class LeadClientSearchStore {
     const [total, mine, common] = await Promise.all([
       tx.telegramLeadSource.count({ where: { workspaceId } }),
       tx.telegramLeadSource.count({ where: { workspaceId, addedVia: ADDED_VIA } }),
-      tx.telegramLeadSource.count({ where: { workspaceId, normalizedKey: COMMON_KEY } }),
+      tx.telegramLeadSource.count({ where: { workspaceId, normalizedKey: COMMON_SEARCH_SOURCE_KEY } }),
     ]);
     // One row stays free for the common source, so a client never lacks a place.
     const room = Math.min(
@@ -226,21 +225,25 @@ export class LeadClientSearchStore {
       MAX_WORKSPACE_SOURCES - total - (1 - common),
     );
     if (room >= wanted) return wanted;
-    const barren = await tx.telegramLeadSource.findMany({
-      where: {
-        workspaceId,
-        id: { notIn: keepIds },
-        addedVia: ADDED_VIA,
-        monitoringState: 'PAUSED',
-        searchEmptyRuns: { gte: BARREN_RUNS },
-        observations: { none: {} },
-      },
+    // Never a place with finds or one somebody has connected to Telegram.
+    const barren = {
+      workspaceId,
+      addedVia: ADDED_VIA,
+      monitoringState: 'PAUSED',
+      searchEmptyRuns: { gte: BARREN_RUNS },
+      accountId: null,
+      historyJob: null,
+      autoConfig: null,
+      observations: { none: {} },
+    } satisfies Prisma.TelegramLeadSourceWhereInput;
+    const rows = await tx.telegramLeadSource.findMany({
+      where: { ...barren, id: { notIn: keepIds } },
       orderBy: [{ searchEmptyRuns: 'desc' }, { id: 'asc' }],
       take: wanted - room,
       select: { id: true },
     });
     const { count } = await tx.telegramLeadSource.deleteMany({
-      where: { workspaceId, id: { in: barren.map(({ id }) => id) } },
+      where: { ...barren, id: { in: rows.map(({ id }) => id) } },
     });
     return Math.max(0, room + count);
   }
@@ -261,12 +264,12 @@ export class LeadClientSearchStore {
     { workspaceId, userId }: ClientSearchResult,
   ) {
     const { id } = await tx.telegramLeadSource.upsert({
-      where: { workspaceId_normalizedKey: { workspaceId, normalizedKey: COMMON_KEY } },
+      where: { workspaceId_normalizedKey: { workspaceId, normalizedKey: COMMON_SEARCH_SOURCE_KEY } },
       update: {},
       create: {
         ...this.sourceData(workspaceId, userId),
         type: 'APPROVED_EXTERNAL_SOURCE',
-        normalizedKey: COMMON_KEY,
+        normalizedKey: COMMON_SEARCH_SOURCE_KEY,
         title: 'Поиск агента',
       },
       select: { id: true },

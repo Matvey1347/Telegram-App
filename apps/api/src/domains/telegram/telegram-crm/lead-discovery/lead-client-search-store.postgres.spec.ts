@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { LeadContact } from '@telegram-system/shared';
 import { assignLeadAudienceTag } from './lead-audience-tag';
+import { leadEligiblePreparationSources } from './lead-preparation-source-gates';
 import { TelegramLeadCrmLinker } from './lead-crm-linker.service';
 import {
   LeadClientSearchStore,
@@ -256,6 +257,34 @@ const found = (extra: Partial<FoundClient> = {}): FoundClient => ({
     });
     expect(added).toHaveLength(2);
     expect(await places()).toBe(1000);
+  });
+
+  it('keeps a client in a full workspace without stopping the qualification of leads', async () => {
+    await fill(1000, {});
+    expect((await save({ clients: [found()] })).added).toHaveLength(1);
+    const eligible = () =>
+      leadEligiblePreparationSources(
+        db as never,
+        { assertProcessing: () => undefined } as never,
+        workspaceId,
+      );
+    expect((await eligible()).length).toBeGreaterThanOrEqual(1000);
+    await fill(1, {});
+    expect(await eligible()).toHaveLength(0);
+  });
+
+  it('does not clear away an empty place somebody has set up', async () => {
+    await fill(299, { addedVia: 'AGENT' });
+    await fill(1, { addedVia: 'AGENT', searchEmptyRuns: 9, title: 'Настроено' });
+    const own = await db.telegramLeadSource.findFirstOrThrow({
+      where: { workspaceId, title: 'Настроено' },
+    });
+    await db.telegramLeadAutoConfig.create({ data: { workspaceId, sourceId: own.id } });
+    const { newSources } = await save({
+      sources: [{ url: 'https://one.example.com/', title: 'Новое' }],
+    });
+    expect(newSources).toHaveLength(0);
+    expect(await db.telegramLeadSource.count({ where: { id: own.id } })).toBe(1);
   });
 
   it('leaves the numbers of a monitored source alone when a client is found there', async () => {

@@ -7,6 +7,9 @@ import {
   strongLeadIdentity,
 } from './lead-normalization';
 
+/** The source that holds clients whose place is not kept as the agent's own one. */
+export const COMMON_SEARCH_SOURCE_KEY = 'agent:client-search';
+
 /** One client as the search agent reports it. Everything here is untrusted text. */
 export type FoundClient = {
   title: string;
