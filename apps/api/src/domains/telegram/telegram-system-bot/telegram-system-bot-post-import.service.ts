@@ -405,8 +405,16 @@ export class TelegramSystemBotPostImportService {
         );
       } catch (error) {
         // Finish or Cancel was pressed while the media was downloading.
-        if (error instanceof ConflictException) return notTaken('postLate');
-        throw error;
+        if (!(error instanceof ConflictException)) throw error;
+        const { status } = await this.workflows.websitePostImportMetadata(
+          scope,
+          workflow.id,
+        );
+        return notTaken(
+          status === TelegramSystemBotWorkflowStatus.ACTIVE
+            ? 'postFailed'
+            : 'postLate',
+        );
       }
     }
     await this.content.removeInput(scope.chatId, messageId);

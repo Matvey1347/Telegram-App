@@ -2,6 +2,21 @@ import type { TelegramInvitePreviewService } from '@api/telegram/shared/invites/
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { pageLeadOf } from './telegram-advertiser-own-channel';
 
+const words = (value: string) =>
+  value
+    .normalize('NFKC')
+    .toLocaleLowerCase()
+    .match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+
+/** Clients name a channel by its city, so the name may be whole words of the title: "Полтава" for "Полтава | Репортер". */
+function titleHasName(title: string, name: string) {
+  const expected = words(name);
+  return (
+    expected.length > 0 &&
+    ` ${words(title).join(' ')} `.includes(` ${expected.join(' ')} `)
+  );
+}
+
 /** Resolve the real Telegram title before adding a channel to a regional grid. */
 export async function inspectRegionalChannel(
   preview: TelegramInvitePreviewService | undefined,
@@ -18,7 +33,8 @@ export async function inspectRegionalChannel(
   if (
     expectedTitle.trim() &&
     result.title &&
-    canonical(expectedTitle) !== canonical(result.title)
+    canonical(expectedTitle) !== canonical(result.title) &&
+    !titleHasName(result.title, expectedTitle)
   )
     return { state: 'mismatch' as const, title: result.title };
   return result;

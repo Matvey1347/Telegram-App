@@ -21,7 +21,7 @@ into this public repository. This file is the spec; executors should not need th
 | Theme | `apps/web/src/app/(internal)/nexeloq-v2.css` |
 | Switch | Profile (`/account`) → "Appearance" |
 | By address | `/new/<page>` is that page in the new design whatever is saved, and the prefix stays on every link. `proxy.ts` serves the same route behind it (`lib/new-design-url.ts`); use `Link` from `components/navigation/link`, `useAppPathname`, `redirectKeepingDesign` and, outside React, `keepDesign`. On `/new` only the theme is saved, plain addresses keep their design |
-| Look at the old one | `/old/<page>` opens the old design until the browser closes, the installed app starts again (`/?source=pwa`), the profile picks a design or a `/new` address is opened: session cookie `nexeloq-design-view` (`lib/appearance-override.ts`). The saved choice stays. The v2 menu has "Open in the old design", the classic menu "Back to the new design" (`components/layout/design-view-link.tsx`); the way back drops `/new` for members whose own design is v2 |
+| Look at the old one | `/old/<page>` opens the old design until the browser closes, the installed app starts again (`/?source=pwa`), the profile picks a design or a `/new` address is opened: session cookie `nexeloq-design-view` (`lib/appearance-override.ts`). The saved choice stays. The v2 menu has no link to it (owner, 2027-01-02); the classic menu has "Back to the new design" (`components/layout/design-view-link.tsx`); the way back drops `/new` for members whose own design is v2 |
 | Installed app | `/manifest.webmanifest` starts at `/` in the member's own design; an app installed from a `/new` address uses `/new.webmanifest` and always starts in v2 |
 | Bar colours | `lib/appearance-chrome.ts`: browser bar and Telegram header (Bot API 6.9+) follow the v2 theme |
 
@@ -91,14 +91,14 @@ Owner decision, 2026-12-23: take the look of the design, **keep our sections**. 
 the same groups, items and addresses as the classic one; the prototype's split (Today, Ads,
 Posts, Money as whole screens) is not used.
 
-**Phone:** header 62 px (menu, logo, calendar, search, notifications). The menu is a panel that
-slides in from the left; the same currency, language and theme popover as on desktop, refresh and
-the signed-in account sit at its bottom. The account is also the last button of the bar.
+**Phone:** header 62 px (menu, logo, currency, search, notifications, account). The currency button
+opens the same currency, language and theme popover as on desktop. The menu is a panel that slides in
+from the left; only the signed-in account sits at its bottom. Data is refreshed by pulling the page down.
 
 **Desktop (≥ 1024 px):** pale sidebar 246 px that collapses to a 68 px icon rail; hovering the
-rail slides the full menu out. The bar above the page has currency, language and theme (one popover,
-`LanguageSwitcher` with `ThemeChoice` inside), refresh, calendar, search, notifications and the
-account.
+rail slides the full menu out. The bar above the page has refresh, currency, language and theme (one
+popover, `LanguageSwitcher` with `ThemeChoice` inside), search, notifications and the account. The
+calendar opens from the menu.
 
 **Order of the menu** (`sections-v2.ts`): Analytics was removed from v2 in #20143. AI is
 one item under Operations with no sub-pages: `/ai` has the tabs Spending (with the monthly limit), Agents and Settings.

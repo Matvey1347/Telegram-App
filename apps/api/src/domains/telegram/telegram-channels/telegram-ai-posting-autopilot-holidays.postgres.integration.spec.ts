@@ -275,8 +275,6 @@ jest.setTimeout(30_000);
     // Hundreds of posts are created one by one: over 5 s on a slow CI runner.
     jest.setTimeout(30_000);
     afterEach(() => jest.useRealTimers());
-    // Every post is written through the real scheduling, which takes CI 5 seconds and more per test.
-    jest.setTimeout(30_000);
 
     it('keeps winter out of summer and gives a full holiday to its post within the daily plan', async () => {
       const db = connect();
