@@ -128,7 +128,7 @@ it("groups every page of «Заливы» by type, with counts of the whole list
   }));
   renderWithProviders(<PromosPage />);
   fireEvent.click(screen.getByRole("tab", { name: "ads.promo_tab_leads" }));
-  expect(await screen.findByRole("button", { name: "News 2" })).toHaveAttribute("aria-expanded", "true");
+  expect(await screen.findByRole("button", { name: "News 2" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByRole("button", { name: "Sales 1" })).toBeVisible();
 });
 

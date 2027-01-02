@@ -63,6 +63,12 @@ it.each(["v2", "classic"])("keeps one filters button in the row of the promo tab
   const tabs = screen.getByRole("tablist", { name: "Библиотека промо" });
   expect(filters.closest("[data-promo-tabs-row]")).toContainElement(tabs);
   expect(tabs).not.toContainElement(filters);
+  const types = screen.queryByRole("button", { name: "Типы" });
+  if (design === "classic") return expect(types).toBeNull();
+  // One line at every width: the tabs scroll, the buttons after them keep their place.
+  expect(types?.parentElement).toBe(tabs.parentElement);
+  expect(types).not.toHaveClass("row-start-2");
+  expect(tabs).toHaveClass("min-w-0", "overflow-x-auto");
 });
 
 it("keeps advertising tabs on the promo page in the classic design", () => {

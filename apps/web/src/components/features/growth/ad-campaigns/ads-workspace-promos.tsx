@@ -58,7 +58,7 @@ export function PromosSection({
   onToggleClient: (promo: Promo) => void;
 }) {
   const tx = useUiText();
-  const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(new Set());
+  const [openGroups, setOpenGroups] = useState<readonly string[]>([]);
   const i18n = useOptionalI18n();
   const v2 = useAppearance().appearance.design === "v2";
   const grid = (shown: Promo[], catalog: PromoLeadType[]) => <MasonryGrid
@@ -78,7 +78,7 @@ export function PromosSection({
     />)}
   </MasonryGrid>;
   const cards = (catalog: PromoLeadType[]) => grouping
-    ? <PromoGroupList groups={groupPromos(promos, grouping, onlyType)} catalog={catalog} closed={closedGroups} onClosedChange={setClosedGroups}>
+    ? <PromoGroupList groups={groupPromos(promos, grouping, onlyType)} catalog={catalog} open={openGroups} onOpenChange={setOpenGroups}>
       {(shown) => grid(shown, catalog)}
     </PromoGroupList>
     : grid(promos, catalog);
