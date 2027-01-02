@@ -80,7 +80,7 @@ export function PromoLibraryTabs({
             role="tab"
             aria-selected={value === id}
             onClick={() => onChange(id)}
-            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm sm:px-4 ${value === id ? "bg-blue-600 text-white" : "border border-neutral-700 text-neutral-300"}`}
+            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2 py-2 text-sm sm:px-4 ${value === id ? "bg-blue-600 text-white" : "border border-neutral-700 text-neutral-300"}`}
           >
             <Icon size={16} className="hidden sm:block" aria-hidden="true" />
             {i18n?.t(key) ?? tx(label)}
