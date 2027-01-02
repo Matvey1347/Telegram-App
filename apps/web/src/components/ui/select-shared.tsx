@@ -1,9 +1,8 @@
 "use client";
 import { Pencil, Trash2 } from "lucide-react";
 import { Button } from "./buttons";
-import type { ResolvedEmoji } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { splitGraphemes } from "@/lib/graphemes";
+import { splitGraphemes, type ResolvedEmoji } from "@telegram-system/shared";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 export function OptionIcon({
   iconNode,

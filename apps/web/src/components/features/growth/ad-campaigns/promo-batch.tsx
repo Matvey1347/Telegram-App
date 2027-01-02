@@ -24,12 +24,11 @@ export function PromoBatchSwitch({ batch }: { batch: PromoBatch }) {
 }
 
 /** Stands where the post is: the posts of a batch come only from the bot. */
-export function PromoBatchHint({ title, connected, loading }: { title: string; connected: boolean; loading: boolean }) {
+export function PromoBatchHint({ connected, loading }: { connected: boolean; loading: boolean }) {
   const { t } = useI18n();
-  const name = title.trim();
   return <div className="space-y-2 rounded-xl border border-neutral-800 p-3 text-sm text-neutral-400 wrap-anywhere">
     <p>{t("ads.promo_batch_hint")}</p>
-    {name ? <p>{t("ads.promo_batch_names", { first: `${name} 1`, second: `${name} 2` })}</p> : null}
+    <p>{t("ads.promo_batch_names")}</p>
     {!connected && !loading ? <p className="text-amber-300">{t("ads.promo_bot_connect")}</p> : null}
   </div>;
 }

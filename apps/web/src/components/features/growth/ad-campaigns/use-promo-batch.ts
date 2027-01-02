@@ -79,7 +79,11 @@ export function usePromoBatch({ open, available, workspaceId, botUsername }: {
     /** Waited for behind the form of one promo. */
     aside: waiting && aside,
     formReused,
-    setAside: (value: boolean) => { setAside(value); if (value) setFormReused(true); },
+    setAside: (value: boolean) => {
+      setAside(value);
+      // The form is of one promo from now on, also after the batch is finished.
+      if (value) { setFormReused(true); setSwitchedOn(false); }
+    },
     setOn: setSwitchedOn,
     stage: available && created ? "done" as const : waiting && !aside ? "waiting" as const : "form" as const,
     starting: flow.importStatus === "working",

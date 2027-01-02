@@ -67,8 +67,9 @@ all promos share. They are checked at the start and kept in the workflow, so
 the app may be closed and the API redeployed while posts are forwarded. Finish
 closes the workflow and creates one promo per post in one transaction
 (`PromoBatchService` in `growth/promos`): a second press creates nothing and a
-failure keeps the posts. Promos are named with the shared title and a number;
-the returned drafts carry these names. The Bot edits one message for the whole
+failure keeps the posts. Each promo is named after the first line of its post
+and gets the first emoji of the post as its icon; a post without words is named
+“Promo” with its number. The returned drafts carry these names. The Bot edits one message for the whole
 batch and sends no previews. A post it could not take stays in the chat with
 the answer under it.
 

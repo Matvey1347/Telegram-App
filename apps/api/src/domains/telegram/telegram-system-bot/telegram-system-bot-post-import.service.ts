@@ -42,8 +42,9 @@ import {
   promoBatchPostNotTaken,
   type PromoBatchNotice,
 } from './telegram-system-bot-promo-batch.presentation';
+import { translatePromoBatch } from './i18n/promo-batch';
 import {
-  promoBatchTitle,
+  promoBatchTitles,
   PromoBatchService,
 } from '../../growth/promos/promo-batch.service';
 import { TelegramManagedPostPresentationService } from '../telegram-channels/telegram-managed-post-presentation.service';
@@ -94,7 +95,12 @@ export class TelegramSystemBotPostImportService {
       throw new BadRequestException('A promo batch needs a multiple import');
     // Checked before the running import is replaced.
     const promoBatch = options.promoBatch
-      ? await this.promoBatches.prepare(scope.userId, options.promoBatch)
+      ? await this.promoBatches.prepare(scope.userId, {
+          ...options.promoBatch,
+          title:
+            options.promoBatch.title?.trim() ||
+            translatePromoBatch(scope.locale, 'untitled'),
+        })
       : undefined;
     const existing = await this.workflows.activePostImport(scope);
     if (existing && !options.replaceActive)
@@ -173,21 +179,16 @@ export class TelegramSystemBotPostImportService {
       mode === 'single' ? 1 : TELEGRAM_SYSTEM_BOT_POST_IMPORT_MAX_POSTS;
     if (!payload.contents.length || payload.contents.length > limit)
       throw new ConflictException('Captured posts are unavailable');
+    const titles =
+      payload.promoBatch &&
+      promoBatchTitles(payload.promoBatch.title, payload.contents);
     return {
       ready: true,
       mode,
       status: 'COMPLETED',
       drafts: payload.contents.map((content, index) => ({
         ...websitePostImportDraft(content),
-        ...(payload.promoBatch
-          ? {
-              title: promoBatchTitle(
-                payload.promoBatch.title,
-                index,
-                payload.contents.length,
-              ),
-            }
-          : {}),
+        ...(titles ? { title: titles[index] } : {}),
       })),
     };
   }

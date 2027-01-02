@@ -1,6 +1,9 @@
 import { ConflictException } from '@nestjs/common';
 import { TELEGRAM_SYSTEM_BOT_POST_IMPORT_MAX_POSTS } from '@telegram-system/shared';
-import { promoBatchTitle } from '../../growth/promos/promo-batch.service';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { CreatePromoDto, PromoBatchSettingsDto } from '../../growth/promos/dto';
+import { promoBatchTitles } from '../../growth/promos/promo-batch.service';
 import { TelegramSystemBotPostImportService } from './telegram-system-bot-post-import.service';
 import {
   promoBatchBotMessage,
@@ -71,10 +74,60 @@ describe('promo batch in the bot', () => {
     ).toContain('Posts received: 3');
   });
 
-  it('numbers the shared title within its limit', () => {
-    expect(promoBatchTitle('Dima', 1, 6)).toBe('Dima 2');
-    expect(promoBatchTitle('Dima', 0, 1)).toBe('Dima');
-    expect(promoBatchTitle('x'.repeat(160), 9, 10)).toHaveLength(160);
+  it('names a post after its first line with words, without markup and the emoji at its edge', () => {
+    const titles = (...texts: string[]) =>
+      promoBatchTitles(
+        'Промо',
+        texts.map((text) => ({ text })),
+      );
+    expect(
+      titles(
+        '🔥 Скидки недели\nТолько сегодня',
+        '**Новый курс**\r\nСтарт в мае',
+        '➖➖➖➖\n🚀\nЗапуск',
+        '![💬](tg://emoji?id=1) Чат',
+      ),
+    ).toEqual(['Скидки недели', 'Новый курс', 'Запуск', 'Чат']);
+    expect(
+      promoBatchTitles('Промо', [{ text: '**Raw**', plainText: 'Words' }]),
+    ).toEqual(['Words']);
+  });
+
+  it('keeps a title within its limit and never cuts an emoji in half', () => {
+    const [long, emoji] = promoBatchTitles('Промо', [
+      { text: 'x'.repeat(500) },
+      { text: `${'x'.repeat(159)}🔥 tail` },
+    ]);
+    expect(long).toBe('x'.repeat(160));
+    expect(emoji).toBe('x'.repeat(159));
+  });
+
+  it('numbers only posts without words', () => {
+    expect(
+      promoBatchTitles('Промо', [{ text: 'A' }, { text: '' }, { text: '🔥' }]),
+    ).toEqual(['A', 'Промо 2', 'Промо 3']);
+    expect(promoBatchTitles('Промо', [{ text: '' }])).toEqual(['Промо']);
+  });
+
+  it('lists the created promos, a large batch in part', () => {
+    const { payload, ...row } = workflow(12);
+    const text = promoBatchBotMessage({
+      workflow: { ...row, status: 'COMPLETED' },
+      payload,
+      locale: 'ru',
+    }).text;
+    expect(text).toContain('Создано промо: 12');
+    expect(text.match(/^Post$/gm)).toHaveLength(10);
+    expect(text).toMatch(/…$/);
+  });
+
+  it('takes a batch without a title, but not one promo', async () => {
+    const wrong = async (type: new () => object, value: object) =>
+      (await validate(plainToInstance(type, value))).map(
+        ({ property }) => property,
+      );
+    expect(await wrong(PromoBatchSettingsDto, { isClient: true })).toEqual([]);
+    expect(await wrong(CreatePromoDto, { text: 'Post' })).toEqual(['title']);
   });
 
   it('leaves a post it could not take in the chat and answers under it', async () => {

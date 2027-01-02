@@ -32,9 +32,10 @@ export type TelegramSystemBotPostDraft = {
   buttonRows: TelegramPostButtonRows;
 };
 
-/** What every promo of one batch shares; each forwarded post becomes its own promo. */
+/** What every promo of one batch shares; each forwarded post becomes its own promo, named after its first line. */
 export type PromoBatchSettings = {
-  title: string;
+  /** Only for posts without words; they are numbered. */
+  title?: string;
   telegramChannelId?: string | null;
   advertiserId?: string | null;
   assignedMemberId?: string | null;

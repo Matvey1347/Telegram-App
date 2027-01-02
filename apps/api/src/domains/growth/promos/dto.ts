@@ -28,14 +28,13 @@ export class CreatePromoLeadTypeDto {
   @IsOptional() @Matches(/^#[0-9a-fA-F]{6}$/) color?: string | null;
 }
 
-/** What a promo is apart from its post; all promos of one batch share it. */
-export class PromoBatchSettingsDto {
+/** What a promo is apart from its title and post. */
+class PromoSettingsDto {
   @IsOptional() @IsString() assignedMemberId?: string | null;
   @IsOptional() @IsString() telegramChannelId?: string | null;
   /** CRM client a client promo is made for; null clears it. */
   @IsOptional() @IsString() advertiserId?: string | null;
   @IsOptional() @IsString() iconId?: string | null;
-  @IsString() @MaxLength(160) title!: string;
   @IsOptional() @IsBoolean() isClient?: boolean;
   /** A «Заливы» creative: it needs a type or a pinned client. */
   @IsOptional() @IsBoolean() isLeads?: boolean;
@@ -47,7 +46,14 @@ export class PromoBatchSettingsDto {
   leadTypes?: string[];
 }
 
-export class CreatePromoDto extends PromoBatchSettingsDto {
+/** All promos of one batch share it; each is named after its own post. */
+export class PromoBatchSettingsDto extends PromoSettingsDto {
+  /** Only for posts without words. */
+  @IsOptional() @IsString() @MaxLength(160) title?: string;
+}
+
+export class CreatePromoDto extends PromoSettingsDto {
+  @IsString() @MaxLength(160) title!: string;
   @IsOptional() @IsString() @MaxLength(20_000) text?: string;
   @IsOptional() @IsString() plainText?: string | null;
   @IsOptional() @IsTelegramFormattedHtml() formattedHtml?: string | null;

@@ -368,16 +368,16 @@ export function PromoFormModal({
           initial,
         })),
     assignedMemberId,
-    iconId,
-    title: titleValue.trim(),
     ...(botAdsScope ? {} : { isClient }),
   });
   const submit = async () => {
-    if (saving || !titleValue.trim()) return;
+    if (saving) return;
+    // The bot names each promo of a batch after its own post.
     if (batch.on) {
       await batch.start(settings());
       return;
     }
+    if (!titleValue.trim()) return;
     if (v2 && postNeeded && !hasPost(promoPostValue(post, answer).draft)) {
       setError(t?.("postChoice.empty") ?? "Add text, a photo or a video.");
       return;
@@ -389,6 +389,8 @@ export function PromoFormModal({
     try {
       await onSubmit({
         ...settings(),
+        iconId,
+        title: titleValue.trim(),
         text: post.text,
         plainText: post.plainText,
         formattedHtml: post.formattedHtml,
