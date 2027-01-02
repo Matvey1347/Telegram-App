@@ -86,7 +86,7 @@ function ClientLinks({ advertiserId, canEdit, compact = false, onBusyChange }: P
         <p className="text-xs text-neutral-500">{t(archived ? "crmClients.links.emptyArchive" : texts.empty)}</p>
       ) : null}
       {canEdit && !archived && !loading && !plain && channels.data ? <AddClientChannels key={advertiserId} advertiserId={advertiserId}
-        several={grids.isSuccess} existingUrls={links.data?.map(link => link.url)}
+        several={Boolean(grids.data)} existingUrls={links.data?.map(link => link.url)}
         onBusyChange={busy => { setRegionalBusy(busy); onBusyChange?.(busy); }} /> : null}
       {!archived && grids.isError && failureOf(grids.error)?.status !== 404 && <p role="alert" className="text-xs text-amber-200">{t("crmClients.links.loadFailed")}</p>}
       {!archived && grids.isSuccess && Boolean(grids.data.length) && <RegionalGrids advertiserId={advertiserId} canEdit={canEdit && !regionalBusy} />}

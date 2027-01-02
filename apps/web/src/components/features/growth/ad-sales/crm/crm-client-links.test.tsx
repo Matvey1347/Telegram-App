@@ -3,12 +3,15 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { TelegramAdvertiserLink } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/providers/i18n-provider";
+import { clientRegionalGridsKey } from "./crm-client-link-text";
 import { CrmClientLinks } from "./crm-client-links";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   channels: vi.fn(),
   grids: vi.fn(),
+  gridDraft: vi.fn(),
+  inspect: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
   archive: vi.fn(),
@@ -23,6 +26,8 @@ vi.mock("@/lib/api", () => ({
   telegramAdSalesApi: {
     listAdvertiserChannels: mocks.channels,
     listRegionalGrids: mocks.grids,
+    createRegionalGridDraft: mocks.gridDraft,
+    inspectRegionalChannel: mocks.inspect,
     listAdvertiserLinks: mocks.list,
     createAdvertiserLink: mocks.create,
     updateAdvertiserLink: mocks.update,
@@ -48,11 +53,11 @@ function show(canEdit = true, locale: "en" | "ru" = "en") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  return { client, ...render(
     <I18nProvider initialLocale={locale} preloadedCatalogs={{}}><QueryClientProvider client={client}>
       <CrmClientLinks advertiserId="client-1" canEdit={canEdit} />
     </QueryClientProvider></I18nProvider>,
-  );
+  ) };
 }
 
 describe("CrmClientLinks", () => {
@@ -86,6 +91,26 @@ describe("CrmClientLinks", () => {
     expect(screen.queryByLabelText("Link to the channel")).toBeNull();
     expect(screen.getByLabelText("Regional channels")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Check channels" })).toBeDisabled();
+  });
+
+  it("keeps a list that waits for Telegram when the grids fail to load again", async () => {
+    window.localStorage.clear();
+    mocks.channels.mockResolvedValue([]);
+    mocks.list.mockResolvedValue([]);
+    mocks.gridDraft.mockResolvedValue({ id: "draft" });
+    mocks.inspect.mockResolvedValue({ state: "flood", retryAfterSeconds: 60 });
+    const { client } = show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add channel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Several channels" }));
+    fireEvent.change(screen.getByLabelText("Regional channels"), { target: { value: "Київ - https://t.me/+Abcdefgh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check channels" }));
+    await screen.findByRole("button", { name: "Continue" });
+    mocks.grids.mockRejectedValue({ response: { status: 502 } });
+    await client.refetchQueries({ queryKey: clientRegionalGridsKey("client-1") });
+    expect(await screen.findByText("Links could not be loaded.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Change the list" }));
+    expect(screen.getByRole("button", { name: "Close dialog" })).toBeEnabled();
   });
 
   it("keeps existing channel controls usable while the API has not deployed regional grids", async () => {
