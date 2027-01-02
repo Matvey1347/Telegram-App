@@ -27,6 +27,7 @@ import {
 import { settleNativeCancellation } from './telegram-managed-post-cancellation-outcome';
 import type { TelegramManagedPost } from '@prisma/client';
 import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
+import { UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 import type { ManualScheduleCommit } from './telegram-managed-post-schedule-admission';
 import { ManagedPostCancellationService } from './telegram-managed-post-cancellation.service';
 import type { NativeCancellationReplacement } from './telegram-managed-post-replacement-recovery';
@@ -171,10 +172,15 @@ export class TelegramManagedPostPublicationService {
             workspaceId,
             telegramChannelId: channelId,
             OR: [
-              {
-                status: TelegramManagedPostStatus.DRAFT,
-                deliveryClaimOwner: null,
-              },
+              // Links are resolved before a schedule writes anything: the draft stays a draft.
+              ...(scheduleAt && error instanceof UnresolvedManagedPostLinksError
+                ? []
+                : [
+                    {
+                      status: TelegramManagedPostStatus.DRAFT,
+                      deliveryClaimOwner: null,
+                    },
+                  ]),
               {
                 status: TelegramManagedPostStatus.FAILED,
                 deliveryClaimOwner:

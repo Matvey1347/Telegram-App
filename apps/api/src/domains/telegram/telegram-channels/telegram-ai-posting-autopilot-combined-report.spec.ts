@@ -9,6 +9,7 @@ import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopil
 import { Prisma } from '@prisma/client';
 import { hasKilledRunWork, readRunSummary } from './telegram-ai-posting-autopilot-run-progress';
 import { autopilotLeases, releaseAutopilotLeases } from './telegram-ai-posting-autopilot-leases';
+import { mergeRunSummaries } from './telegram-ai-posting-autopilot-report-rollup';
 
 /** In-memory runs and their report stages, the durable side of the report. */
 function memoryReportStore() {
@@ -309,6 +310,13 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     }), ['first']);
     await runTask();
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts one broken draft once across an interrupted run without IDs', () => {
+    const broken = { ...result('FULL'), skippedBrokenLinks: 1, skippedBrokenLinkIds: ['broken'] };
+    expect(mergeRunSummaries([broken, result('FULL'), broken]))
+      .toMatchObject({ skippedBrokenLinks: 1, skippedBrokenLinkIds: ['broken'] });
+    expect(mergeRunSummaries([result('FULL'), result('FULL')]).skippedBrokenLinks).toBe(0);
   });
 
   it('retries a report that could not be queued on the next run', async () => {

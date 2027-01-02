@@ -40,8 +40,8 @@ function merge(a: RunNotificationSummary, b: RunNotificationSummary): RunNotific
   const x = a.costBreakdown;
   const y = b.costBreakdown;
   const modes = [a.scheduleMode, b.scheduleMode].filter((mode) => mode && mode !== 'NO_SCHEDULE');
-  const skippedIds = a.skippedBrokenLinkIds && b.skippedBrokenLinkIds
-    ? [...new Set([...a.skippedBrokenLinkIds, ...b.skippedBrokenLinkIds])] : undefined;
+  // Every run that skips a draft stores its ID; a run without the list skipped nothing.
+  const skippedIds = [...new Set([...(a.skippedBrokenLinkIds ?? []), ...(b.skippedBrokenLinkIds ?? [])])];
   return {
     // Stock, coverage and titles are those of the latest run that measured them; amounts add up.
     ...(b.coverageDays === null ? { ...b, ...a } : b),
@@ -52,7 +52,7 @@ function merge(a: RunNotificationSummary, b: RunNotificationSummary): RunNotific
     errorCount: (a.errorCount ?? a.errors.length) + (b.errorCount ?? b.errors.length),
     schedulingErrorCount: (a.schedulingErrorCount ?? 0) + (b.schedulingErrorCount ?? 0),
     skippedBrokenLinkIds: skippedIds,
-    skippedBrokenLinks: skippedIds?.length ?? (a.skippedBrokenLinks ?? 0) + (b.skippedBrokenLinks ?? 0),
+    skippedBrokenLinks: skippedIds.length,
     costs: addCosts(a.costs, b.costs),
     unknownCosts: (a.unknownCosts ?? 0) + (b.unknownCosts ?? 0),
     costBreakdown: x && y ? {

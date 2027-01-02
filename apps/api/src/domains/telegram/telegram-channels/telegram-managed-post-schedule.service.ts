@@ -160,7 +160,6 @@ export class ManagedPostScheduleService {
           workspaceId,
           { id: postId, text: post.text },
           scheduledAt,
-          !autopilotScheduleViaBot && dto.botOnly !== true,
         );
       if (post?.status === 'SCHEDULED')
         await assertNoScheduledLinkDependants(
