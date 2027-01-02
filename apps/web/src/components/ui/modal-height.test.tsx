@@ -75,12 +75,27 @@ describe("Modal height contract", () => {
       act(() => { window.dispatchEvent(new Event("scroll")); });
       act(() => screen.getByLabelText("Last field").focus());
       viewport.scale = 2;
+      viewport.height = 357;
+      act(() => listeners.resize());
+      expect(reveal).not.toHaveBeenCalled();
       pageAt(260);
       act(() => { window.dispatchEvent(new Event("scroll")); });
       expect(window.scrollTo).not.toHaveBeenCalled();
       viewport.scale = 1;
       act(() => { window.dispatchEvent(new Event("scroll")); });
       expect(window.scrollY).toBe(200);
+    });
+
+    it("holds the page at one place when a second window opens after it moved", () => {
+      viewport.scale = 2;
+      pageAt(260);
+      render(<Modal open onClose={vi.fn()} title="Second"><input aria-label="Second field" /></Modal>);
+      act(() => screen.getByLabelText("Second field").focus());
+      viewport.scale = 1;
+      act(() => { window.dispatchEvent(new Event("scroll")); });
+      act(() => { window.dispatchEvent(new Event("scroll")); });
+      expect(window.scrollTo).toHaveBeenCalledTimes(1);
+      expect(window.scrollY).toBe(40);
     });
   });
 
