@@ -194,6 +194,7 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
             : [clients ? CLIENT_SEARCH_INSTRUCTIONS : BASE_INSTRUCTIONS, request.instructions].filter(Boolean).join('\n\n'),
         ...(image ? {} : { jsonSchema: search ? SEARCH_SCHEMA : this.registry.schema(config.category, ...flags).jsonSchema }),
         webSearch: Boolean(search) || clients,
+        ...(clients ? { effort: 'medium' as const } : {}),
         image: request.image?.data,
         timeoutMs: subscriptionAdmission(request).timeoutMs,
         signal,

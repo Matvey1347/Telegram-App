@@ -13,7 +13,7 @@ import type {
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
-import type { SubscriptionAdmission } from './chatgpt-subscription.models';
+import { subscriptionOnly, type SubscriptionAdmission } from './chatgpt-subscription.models';
 import {
   AI_SIMPLE_MODEL,
   AiModelRegistry,
@@ -465,7 +465,7 @@ export class AiAdmissionService {
           aiPostingMode: request.aiPosting?.postingMode,
           reviewTextHash,
           configurationSnapshot: config,
-          pricingSnapshot: request.postingImageSearch ? { ...price, webSearchCallUsd: AI_POSTING_SEARCH_CALL_USD } : price,
+          pricingSnapshot: request.postingImageSearch || subscriptionOnly(request) ? { ...price, webSearchCallUsd: AI_POSTING_SEARCH_CALL_USD } : price,
           pricingVersion: price.version,
           pricingEffectiveAt: new Date(price.effectiveAt),
           deadlineAt: new Date(now.getTime() + (subscription?.timeoutMs ?? config.timeoutMs)),

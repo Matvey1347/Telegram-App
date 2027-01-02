@@ -42,6 +42,8 @@ export type CodexRequest = {
   image?: Buffer;
   /** The model may search the web; it still gets no other tool. */
   webSearch?: boolean;
+  /** Low unless given: posts need no long thinking, a search for clients gives up too early with it. */
+  effort?: 'medium';
   timeoutMs: number;
   signal?: AbortSignal;
 };
@@ -189,7 +191,7 @@ export async function runCodex(
       ...CODEX_LOGIN_STORE,
       '-c', `web_search="${request.webSearch ? 'live' : 'disabled'}"`,
       '-c', 'approval_policy="never"',
-      '-c', 'model_reasoning_effort="low"',
+      '-c', `model_reasoning_effort="${request.effort ?? 'low'}"`,
       '-c', 'project_doc_max_bytes=0',
       '-c', `model_instructions_file=${JSON.stringify(instructions)}`,
       ...(schema ? ['--output-schema', schema] : []),

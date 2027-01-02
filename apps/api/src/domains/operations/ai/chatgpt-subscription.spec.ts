@@ -151,6 +151,7 @@ ${scenario}`);
     expect(JSON.stringify(env)).not.toContain('server-secret');
     for (const feature of ['shell_tool', 'unified_exec', 'apps', 'browser_use', 'view_image', 'image_generation'])
       expect(args).toContain(feature);
+    expect(args).toContain('model_reasoning_effort="low"');
     expect(files).toEqual(expect.arrayContaining(['auth.json', 'instructions.md', 'schema.json']));
     expect(existsSync(home)).toBe(false);
   });
@@ -446,6 +447,7 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     const { outcome } = await run(connection(), request({ category: 'AGENT_CLIENT_SEARCH' }));
     expect(outcome).toMatchObject({ errorCategory: null, webSearchCalls: 1, result: { reply: '{}' } });
     expect(seen().args).toContain('web_search="live"');
+    expect(seen().args).toContain('model_reasoning_effort="medium"');
   });
 
   it('refuses clients named without a search', async () => {
