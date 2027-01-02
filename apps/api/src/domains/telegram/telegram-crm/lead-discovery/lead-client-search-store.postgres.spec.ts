@@ -249,6 +249,32 @@ const found = (extra: Partial<FoundClient> = {}): FoundClient => ({
     expect(newSources).toHaveLength(0);
   });
 
+  it('puts places with clients first and leaves some room for the others', async () => {
+    const long = (days: number) => new Date(now.getTime() - days * DAY);
+    await fill(9, { addedVia: 'AGENT', searchNextAt: long(9), title: 'Пустое' });
+    await save({
+      clients: Array.from({ length: 6 }, (_, n) =>
+        found({ contact: `@seller_${n}`, sourceUrl: `https://good${n}.example.com/` }),
+      ),
+    });
+    const titles = (await store.dueSources(workspaceId, new Date(now.getTime() + DAY), 6)).map(
+      ({ title }) => title,
+    );
+    expect(titles.filter((title) => title.startsWith('good'))).toHaveLength(4);
+    expect(titles.filter((title) => title === 'Пустое')).toHaveLength(2);
+    await db.telegramLeadSource.deleteMany({ where: { workspaceId, title: 'Пустое' } });
+    expect(
+      await store.dueSources(workspaceId, new Date(now.getTime() + DAY), 6),
+    ).toHaveLength(6);
+  });
+
+  it('keeps the answer with a seen contact when both searches name one client', async () => {
+    const { added } = await save({
+      clients: [found(), found({ title: 'Без проверки', verified: false })],
+    });
+    expect(added[0].record).toMatchObject({ title: 'Школа английского', verified: true });
+  });
+
   it('never takes a workspace over the limit of 1000 sources', async () => {
     await fill(998, {});
     const { added } = await save({

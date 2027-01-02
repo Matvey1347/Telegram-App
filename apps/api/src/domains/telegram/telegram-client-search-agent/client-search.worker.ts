@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
-import type {
-  AgentRunContext,
-  AgentWorker,
+import {
+  AgentStoppedError,
+  type AgentRunContext,
+  type AgentWorker,
 } from '../../operations/agents/agent-registry';
 import { LeadClientSearchStore } from '../telegram-crm/lead-discovery/lead-client-search-store.service';
 import { ContactPage } from './contact-page';
@@ -58,7 +59,14 @@ export class ClientSearchWorker implements AgentWorker {
       replies.push(
         await ask(checkSourcesInput(scope, due.map(({ url }) => url))),
       );
-    replies.push(await ask(discoverInput(scope, known)));
+    let discovered = true;
+    try {
+      replies.push(await ask(discoverInput(scope, known)));
+    } catch (error) {
+      // What the known places gave is paid for already, so it is kept.
+      if (!replies.length || error instanceof AgentStoppedError) throw error;
+      discovered = false;
+    }
     const clients = await Promise.all(
       replies
         .flatMap((reply) => reply.clients)
@@ -77,6 +85,7 @@ export class ClientSearchWorker implements AgentWorker {
           clients: found,
           newSources,
           checkedSources: due.length,
+          discovered,
           preview: dryRun,
         },
         trigger !== 'MANUAL',

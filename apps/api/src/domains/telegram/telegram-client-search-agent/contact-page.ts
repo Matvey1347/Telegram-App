@@ -16,6 +16,9 @@ export function readablePage(value: string) {
 
 /** The contact as a whole word: @ann is not seen in @anna. */
 export function pageHasContact(html: string, contact: string) {
+  // For a name nobody has, Telegram shows a page that only repeats the name.
+  if (html.includes('tgme_page_icon') && !html.includes('tgme_page_title'))
+    return false;
   const page = html.replace(/&#(?:64|x40);|%40/gi, '@').toLowerCase();
   const value = contact.trim().toLowerCase();
   if (/^\+[\d\s().-]{7,}$/.test(value)) {
@@ -27,10 +30,11 @@ export function pageHasContact(html: string, contact: string) {
       value,
     )?.[1];
   const escaped = (name ?? value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // A username counts only as @name or at the end of a link, not as a plain word.
-  return new RegExp(
-    `${name ? '[@/]' : '(?<![\\w.])'}${escaped}(?!\\w)`,
-  ).test(page);
+  // A username counts as @name or in a link to it, not as a plain word or a mail domain.
+  const before = name
+    ? '(?:(?<![\\w.])@|(?:t\\.me|telegram\\.me|instagram\\.com)/(?:s/)?|resolve\\?domain=)'
+    : '(?<![\\w.])';
+  return new RegExp(`${before}${escaped}(?!\\w)`).test(page);
 }
 
 @Injectable()

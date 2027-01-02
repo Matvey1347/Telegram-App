@@ -1,4 +1,7 @@
-import type { AgentRunContext } from '../../operations/agents/agent-registry';
+import {
+  AgentStoppedError,
+  type AgentRunContext,
+} from '../../operations/agents/agent-registry';
 import { foundClientRecord } from '../telegram-crm/lead-discovery/lead-client-search-input';
 import type { FoundClient } from '../telegram-crm/lead-discovery/lead-client-search-store.service';
 import { ClientSearchWorker } from './client-search.worker';
@@ -67,9 +70,20 @@ describe('the contact on a page', () => {
     ['mailto:ads@shop.example', 'ads@shop.example', true],
     ['bads@shop.example', 'ads@shop.example', false],
     ['тел. +38 (050) 123-45-67', '+380501234567', true],
+    ['https://shop.example/english_sales', '@english_sales', false],
+    ['ads@english_sales.example', '@english_sales', false],
     ['instagram.com/shop.ua/', 'https://www.instagram.com/shop.ua', true],
   ])('%s has %s: %s', (html, contact, expected) => {
     expect(pageHasContact(html, contact)).toBe(expected);
+  });
+
+  it('does not take the page Telegram shows for a missing name as a proof', () => {
+    const missing =
+      '<title>Telegram: Contact @no_such_name</title><div class="tgme_page_icon"></div><a href="tg://resolve?domain=no_such_name">';
+    const real =
+      '<title>Telegram: View @real_name</title><div class="tgme_page_title">Shop</div><a href="tg://resolve?domain=real_name">';
+    expect(pageHasContact(missing, '@no_such_name')).toBe(false);
+    expect(pageHasContact(real, '@real_name')).toBe(true);
   });
 
   it('reads a Telegram post on the web page of its channel', () => {
@@ -177,6 +191,35 @@ describe('client search agent', () => {
       },
       { title: 'Новые места поиска', items: ['Место'] },
     ]);
+  });
+
+  it('keeps what the known places gave when the second search fails', async () => {
+    const h = setup();
+    const ask = h.context.ask as jest.Mock;
+    const first = ask.getMockImplementation()!;
+    ask
+      .mockImplementationOnce(first)
+      .mockRejectedValueOnce(new Error('AI_PROVIDER_LIMIT'));
+    const result = await h.worker.run(h.context);
+    expect(h.store.save).toHaveBeenCalledWith(
+      h.prisma,
+      expect.objectContaining({
+        checkedIds: ['s1'],
+        clients: [expect.objectContaining({ contact: '@english_sales' })],
+      }),
+    );
+    expect(result.report.summary).toContain('Поиск новых мест не удался');
+  });
+
+  it('does not go on after it was stopped', async () => {
+    const h = setup();
+    const ask = h.context.ask as jest.Mock;
+    const first = ask.getMockImplementation()!;
+    ask
+      .mockImplementationOnce(first)
+      .mockRejectedValueOnce(new AgentStoppedError('ONE'));
+    await expect(h.worker.run(h.context)).rejects.toThrow('AGENT_STOPPED');
+    expect(h.store.save).not.toHaveBeenCalled();
   });
 
   it('asks once when no place is due', async () => {

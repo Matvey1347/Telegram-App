@@ -5,6 +5,8 @@ export type ClientSearchOutcome = {
   clients: Array<{ record: FoundClientRecord; sourceTitle: string }>;
   newSources: Array<{ title: string }>;
   checkedSources: number;
+  /** False when only the known places were looked through. */
+  discovered: boolean;
   /** Nothing was saved: the report only shows what a real run would keep. */
   preview: boolean;
 };
@@ -19,7 +21,7 @@ const line = ({ record, sourceTitle }: ClientSearchOutcome['clients'][number]) =
 
 /** Scheduled runs that found nobody stay on the page and are not sent. */
 export function clientSearchReport(
-  { clients, newSources, checkedSources, preview }: ClientSearchOutcome,
+  { clients, newSources, checkedSources, discovered, preview }: ClientSearchOutcome,
   scheduled: boolean,
 ): AgentRunResult {
   const side = (audience: string) =>
@@ -36,6 +38,7 @@ export function clientSearchReport(
           ? `Новых клиентов: ${clients.length} (${counts}).`
           : 'Новых клиентов в этот раз нет.',
         where,
+        discovered ? '' : 'Поиск новых мест не удался, повторю в следующий запуск.',
         preview
           ? 'Это пробный запуск, ничего не сохранено.'
           : clients.length
