@@ -61,6 +61,7 @@ export type AiSubscriptionShare = { cost: string; requests: number; failed: numb
 export type AutopilotReportMetrics = AutopilotReportErrors & {
   generated: number;
   scheduled: number;
+  skippedBrokenLinks?: number;
   scheduleMode?: string;
   coverageDays: number | null;
   /** Set only by a shared batch: YYYY-MM-DD in Kyiv and the slots left without a post. */
@@ -172,6 +173,7 @@ export function autopilotReportLines(
           }]),
         ]),
     ...(sharedCoverageText(metrics) ? [quoted('days', sharedCoverageText(metrics)!)] : []),
+    ...(metrics.skippedBrokenLinks ? [quoted('error', `Пропущено черновиков с неразрешёнными ссылками · ${metrics.skippedBrokenLinks}`)] : []),
     quoted('error', autopilotErrorText(metrics)),
     quoted(
       'costs',
@@ -263,6 +265,9 @@ export function autopilotCombinedReportLines(
       'schedule',
       false,
     ),
+    ...(sum((m) => m.skippedBrokenLinks ?? 0)
+      ? [line(`Пропущено черновиков с неразрешёнными ссылками · ${sum((m) => m.skippedBrokenLinks ?? 0)}`, 'error')]
+      : []),
     ...(items.some(({ metrics }) => metrics.openSlots !== undefined)
       ? [line(`Открытых слотов · ${sum((m) => m.openSlots ?? 0)}`, 'days', false)]
       : []),

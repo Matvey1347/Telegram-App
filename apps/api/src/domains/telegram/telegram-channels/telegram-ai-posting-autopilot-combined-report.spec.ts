@@ -420,8 +420,8 @@ describe('AI Posting Autopilot combined report through the system task', () => {
 
   it('sends one summed report once a top-up is full, not one per run', async () => {
     const runs = [
-      { ...result('FULL'), generated: 2, scheduled: 1, topUpPending: true, costs: { text: '0.05' } },
-      { ...result('FULL'), generated: 3, scheduled: 2, topUpPending: false, costs: { text: '0.07' } },
+      { ...result('FULL'), generated: 2, scheduled: 1, skippedBrokenLinks: 1, topUpPending: true, costs: { text: '0.05' } },
+      { ...result('FULL'), generated: 3, scheduled: 2, skippedBrokenLinks: 2, topUpPending: false, costs: { text: '0.07' } },
     ];
     const { prisma, store } = setup(async () => runs[0], ['first']);
     const emit = jest.fn().mockResolvedValue(true);
@@ -442,7 +442,7 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     expect(emit).not.toHaveBeenCalled();
     await finishRun('second', runs[1]);
     expect(emit).toHaveBeenCalledTimes(1);
-    expect(emit.mock.calls[0][1][0].result).toMatchObject({ generated: 5, scheduled: 3, costs: { text: '0.12' } });
+    expect(emit.mock.calls[0][1][0].result).toMatchObject({ generated: 5, scheduled: 3, skippedBrokenLinks: 3, costs: { text: '0.12' } });
     expect(store.stages.every((row) => row.status === 'COMPLETED')).toBe(true);
   });
 

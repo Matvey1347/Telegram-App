@@ -28,6 +28,7 @@ export type RunNotificationSummary = {
   generated: number;
   errorCount?: number;
   schedulingErrorCount?: number;
+  skippedBrokenLinks?: number;
   scheduledInWindow: number;
   errors: string[];
   scheduleMode: string;
@@ -87,6 +88,7 @@ export class TelegramAiPostingAutopilotNotificationService {
           readyDrafts: result.readyDrafts,
           errorCount: result.errorCount ?? result.errors.length,
           schedulingErrorCount: result.schedulingErrorCount,
+          skippedBrokenLinks: result.skippedBrokenLinks,
           errorCodes: result.errors,
           totalCost:
             costs.length || (result.costBreakdown && !result.unknownCosts)
@@ -166,6 +168,7 @@ export class TelegramAiPostingAutopilotNotificationService {
               readyDrafts: result.readyDrafts,
               errorCount: result.errorCount ?? result.errors.length,
               schedulingErrorCount: result.schedulingErrorCount,
+              skippedBrokenLinks: result.skippedBrokenLinks,
               errorCodes: result.errors,
               totalCost: costs.length || (result.costBreakdown && !result.unknownCosts) ? total.toString() : null,
               unknownCosts: result.unknownCosts,

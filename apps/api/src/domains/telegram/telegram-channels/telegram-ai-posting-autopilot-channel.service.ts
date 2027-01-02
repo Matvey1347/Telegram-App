@@ -128,6 +128,7 @@ export class TelegramAiPostingAutopilotChannelService {
       errors: [] as string[],
       errorCount: 0,
       schedulingErrorCount: 0,
+      skippedBrokenLinks: 0,
       reportPostIds: [] as string[],
       costs: {} as Record<string, string>,
       unknownCosts: 0,
@@ -323,7 +324,6 @@ export class TelegramAiPostingAutopilotChannelService {
       const limit = availableSlots.length;
       if (limit <= 0) return;
       await this.stage(runId, 'SCHEDULE_DRAFTS', { vacantSlots: limit });
-      const retryBrokenLinks = stockOnly && autopilotScheduleViaBot;
       const slotDay = (slot: (typeof slots)[number]) => localDay(slot.scheduledAt, slot.timezone);
       const loadStock = async () => {
         const fresh = freshIds.slice(0, limit);
@@ -385,10 +385,11 @@ export class TelegramAiPostingAutopilotChannelService {
             noteScheduled(draft, slot.scheduledAt, scheduled.scheduleMode);
             break;
           } catch (error) {
-            if (retryBrokenLinks && error instanceof UnresolvedManagedPostLinksError) {
+            if (error instanceof UnresolvedManagedPostLinksError) {
               // Nothing was written: the draft stays in stock and its vote does not count for the day.
               if (!dayHadVote) voteDays.delete(slotDay(slot));
               rejected++;
+              summary.skippedBrokenLinks++;
               if (rejected >= MAX_SCHEDULE_PER_RUN) return;
               continue;
             }

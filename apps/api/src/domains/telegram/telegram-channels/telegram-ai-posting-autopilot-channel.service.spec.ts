@@ -3,6 +3,7 @@ import { BadGatewayException, ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
+import { UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 
 describe('AI Posting Autopilot channel execution', () => {
   const scope = { workspaceId: 'workspace', telegramChannelId: 'channel' };
@@ -665,6 +666,21 @@ describe('AI Posting Autopilot channel execution', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('skips an unresolved draft, fills its slot with the next draft and generates more', async () => {
+    const { service, prisma, publication, generator, calendar } = make();
+    const occurrence = slot(2);
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [occurrence] });
+    prisma.telegramManagedPost.findMany.mockResolvedValue([{ id: 'broken' }, { id: 'ready' }]);
+    publication.scheduleManagedPost.mockRejectedValueOnce(new UnresolvedManagedPostLinksError('unresolved', 1));
+
+    const result = await service.run('workspace', 'channel', 'run', 'worker');
+
+    expect(publication.scheduleManagedPost.mock.calls.slice(0, 2).map(([, , id, dto]) => [id, dto.scheduledAt]))
+      .toEqual([['broken', occurrence.scheduledAt], ['ready', occurrence.scheduledAt]]);
+    expect(generator.generate).toHaveBeenCalled();
+    expect(result).toMatchObject({ skippedBrokenLinks: 1, schedulingErrorCount: 0 });
   });
 
   it('reuses verified drafts before generating and schedules only empty content slots from the assigned plan', async () => {
