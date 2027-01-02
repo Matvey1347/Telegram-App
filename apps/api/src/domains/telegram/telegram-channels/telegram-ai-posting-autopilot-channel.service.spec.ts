@@ -1349,6 +1349,20 @@ describe('AI Posting Autopilot channel execution', () => {
       .resolves.toMatchObject({ generated: 0, rejectedRepeats: 3, errors: [], topUpPending: true, nextCheckHours: 6 });
   });
 
+  it('keeps the daily pause of review mode when one of its drafts repeats a post', async () => {
+    const { service, prisma, calendar, generator } = make();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ id: 'settings', mode: 'REVIEW', draftExpirationDays: 60 });
+    Object.assign(prisma, { telegramAiPostingTestRun: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn(), updateMany: jest.fn() } });
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    prisma.telegramManagedPost.count.mockResolvedValue(98);
+    generator.generate.mockReset().mockResolvedValue({
+      generated: [{ publicationIndex: 0, imageUrl: 's', mediaReadiness: 'READY' }],
+      failures: [{ code: 'AI_POSTING_DUPLICATE_CONTENT' }], runId: 't', version: 1,
+    });
+    await expect(service.run('workspace', 'channel', 'run', 'worker'))
+      .resolves.toMatchObject({ rejectedRepeats: 1, errors: [], nextCheckHours: 24 });
+  });
+
   it('ignores a malformed batch request and a batch request in review-only mode', async () => {
     for (const [mode, summary] of [['AUTOPILOT', { batchRequest: { count: 11 } }], ['REVIEW', { batchRequest: { count: 10 } }]] as const) {
       const { service, prisma, calendar, generator } = make();

@@ -726,7 +726,7 @@ export class TelegramAiPostingAutopilotChannelService {
       : summary.topUpPending && summary.generated > 0 && !postcardGaps.length &&
           !summary.errors.includes('AI_BUDGET_OR_QUOTA')
       ? TOP_UP_RETRY_HOURS
-      : summary.errors.length || (summary.rejectedRepeats > 0 && !summary.generated)
+      : summary.errors.length || (summary.rejectedRepeats > 0 && !summary.generated && !reviewOnly)
       ? 6
       : !reviewOnly &&
           ((!stockOnly && summary.readyDrafts < autopilotRestartThreshold(targetReadyDrafts)) ||
