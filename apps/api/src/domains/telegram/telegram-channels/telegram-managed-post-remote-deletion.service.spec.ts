@@ -438,6 +438,31 @@ describe('TelegramManagedPostRemoteDeletionService', () => {
     expect(result).toMatchObject({ deleted: 1, failed: 0 });
   });
 
+  it('does not delete a message that another post holds', async () => {
+    prisma.telegramManagedPost.findMany.mockResolvedValue([
+      nativeScheduledPost('native-1'),
+    ]);
+    sourceAccess.sourcesForChannel.mockResolvedValue([
+      source('account-1', TelegramSourceType.MTPROTO),
+    ]);
+    mtproto.getManagedPostMessages.mockResolvedValue({
+      published: [],
+      recentPublished: [],
+      scheduled: [],
+    });
+    identity.findPublishedIdentity.mockReturnValue({ messageIds: ['401'] });
+    prisma.telegramManagedPost.findFirst.mockResolvedValueOnce({ id: 'owner' });
+
+    const result = await service.deletePublishedManagedPosts({
+      workspaceId: 'workspace-1',
+      managedPostIds: ['native-1'],
+    });
+
+    expect(prisma.telegramManagedPost.update).not.toHaveBeenCalled();
+    expect(mtproto.deletePublishedMessages).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ deleted: 0, failed: 1 });
+  });
+
   it('deletes nothing when the found identity could not be saved', async () => {
     prisma.telegramManagedPost.findMany.mockResolvedValue([
       nativeScheduledPost('native-1'),

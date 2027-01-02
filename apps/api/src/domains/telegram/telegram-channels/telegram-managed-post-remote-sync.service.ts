@@ -21,6 +21,11 @@ import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revisi
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { TelegramManagedPostRemoteLoaderService } from './telegram-managed-post-remote-loader.service';
 import { missingPublishedPostUpdate } from './completed-advertising-managed-post';
+import {
+  claimedMessageIds,
+  loadChannelPeers,
+  unclaimedMatch,
+} from './managed-post-identity-match';
 
 @Injectable()
 export class TelegramManagedPostRemoteSyncService {
@@ -71,6 +76,11 @@ export class TelegramManagedPostRemoteSyncService {
       importedScheduled: scheduledSync.importedScheduled,
       remoteScheduledTotal: scheduledSync.remoteScheduledTotal,
     };
+    const peers = await loadChannelPeers(
+      this.prisma,
+      channelId,
+      remote.recentPublished,
+    );
     let current = 0;
     for (const post of posts) {
       current += 1;
@@ -103,11 +113,16 @@ export class TelegramManagedPostRemoteSyncService {
         .filter((message): message is NonNullable<typeof message> =>
           Boolean(message),
         );
+      // A message of another card is never taken; the card keeps its own ids.
+      const claimed = claimedMessageIds(peers, post.id);
+      post.telegramMessageIds?.forEach((id) => claimed.delete(id));
+      const unclaimed = ({ id }: { id: string }) => !claimed.has(id);
+      const availablePublished = remote.recentPublished.filter(unclaimed);
       publishedMessages =
         this.telegramChannelAccessService.appendFollowupTextMessageForImagesThenText(
           post.publishMode,
-          publishedMessages,
-          remote.recentPublished,
+          publishedMessages.filter(unclaimed),
+          availablePublished,
         );
       const currentRemoteVisibleText = publishedMessages
         .map((message) => message.text || '')
@@ -135,6 +150,16 @@ export class TelegramManagedPostRemoteSyncService {
           },
           remote.recentPublished,
         );
+      const matchedIds = confidentPublishedMatch?.messageIds ?? [];
+      const reconciled = matchedIds.every((id) =>
+        post.telegramMessageIds?.includes(id),
+      )
+        ? confidentPublishedMatch
+        : matchedIds.some((id) => claimed.has(id))
+          ? null
+          : unclaimedMatch(peers, post, confidentPublishedMatch, (text) =>
+              this.identityService.normalizedPlainText(text),
+            );
       if (
         post.status === TelegramManagedPostStatus.PUBLISHED &&
         post.telegramLinkSource === TelegramManagedPostLinkSource.MANUAL
@@ -167,7 +192,6 @@ export class TelegramManagedPostRemoteSyncService {
         post.status === TelegramManagedPostStatus.PUBLISHED &&
         (!publishedMessages.length || !exactCurrentTextMatch);
       if (shouldReconcilePublishedMessage) {
-        const reconciled = confidentPublishedMatch;
         if (reconciled) {
           publishedMessages = reconciled.messageIds
             .map(
@@ -182,7 +206,7 @@ export class TelegramManagedPostRemoteSyncService {
             this.telegramChannelAccessService.appendFollowupTextMessageForImagesThenText(
               post.publishMode,
               publishedMessages,
-              remote.recentPublished,
+              availablePublished,
             );
         } else if (post.status === TelegramManagedPostStatus.PUBLISHED) {
           publishedMessages = [];
@@ -195,7 +219,6 @@ export class TelegramManagedPostRemoteSyncService {
         !scheduledMessages.length &&
         !publishedMessages.length
       ) {
-        const reconciled = confidentPublishedMatch;
         if (reconciled) {
           publishedMessages = reconciled.messageIds
             .map(
@@ -210,7 +233,7 @@ export class TelegramManagedPostRemoteSyncService {
             this.telegramChannelAccessService.appendFollowupTextMessageForImagesThenText(
               post.publishMode,
               publishedMessages,
-              remote.recentPublished,
+              availablePublished,
             );
         }
       }
@@ -221,7 +244,7 @@ export class TelegramManagedPostRemoteSyncService {
         !publishedMessages[0].hasMedia &&
         publishedMessages[0].date
       ) {
-        const previousMedia = remote.recentPublished.find(
+        const previousMedia = availablePublished.find(
           (message) =>
             message.hasMedia &&
             message.date === publishedMessages[0].date &&
@@ -446,6 +469,10 @@ export class TelegramManagedPostRemoteSyncService {
           );
         }
       });
+      if (!isScheduledRemote) {
+        // Later posts of this pass must see the message as taken.
+        peers.set(post.id, { ...post, telegramMessageIds: actualMessageIds });
+      }
       result.updated += 1;
       if (becamePublished) result.publishedEarly += 1;
       await onProgress?.(

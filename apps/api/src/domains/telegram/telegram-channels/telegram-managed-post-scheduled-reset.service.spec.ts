@@ -99,6 +99,7 @@ function harness(options?: {
     telegramManagedPost: {
       count: jest.fn().mockResolvedValue(1),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findFirst: jest.fn().mockResolvedValue(null),
       findMany: jest.fn().mockImplementation((input: unknown) => {
         findManyInputs.push(input);
         return Promise.resolve(postsAfterSync);
@@ -348,6 +349,38 @@ describe('TelegramManagedPostScheduledResetService', () => {
       telegramMessageIds: ['501'],
       telegramScheduledMessageIds: [],
     });
+  });
+
+  it('leaves an overdue post unchanged when its match belongs to another post', async () => {
+    const overdue = {
+      ...scheduledPost('overdue'),
+      scheduledAt: new Date(Date.now() - 60_000),
+      origin: 'MANUAL',
+    };
+    const {
+      rescheduler,
+      identity,
+      prisma,
+      mtproto,
+      publication,
+      updateInputs,
+    } = harness({ posts: [overdue] });
+    mtproto.getScheduledHistory.mockResolvedValue([]);
+    identity.findPublishedIdentity.mockReturnValue({
+      messageIds: ['501'],
+      matchedMessage: { date: new Date().toISOString() },
+    } as never);
+    prisma.telegramManagedPost.findFirst.mockResolvedValue({ id: 'owner' });
+
+    const result = await rescheduler.rescheduleChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+    );
+
+    expect(result).toMatchObject({ alreadyPublishedCount: 0, failedCount: 1 });
+    expect(publication.publishManagedPost).not.toHaveBeenCalled();
+    expect(publication.returnManagedPostToDraft).not.toHaveBeenCalled();
+    expect(updateInputs).toEqual([]);
   });
 
   it('preserves future local-scheduler posts without sending them through Telegram native scheduling', async () => {
