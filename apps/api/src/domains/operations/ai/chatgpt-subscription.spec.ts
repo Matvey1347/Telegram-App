@@ -441,6 +441,20 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     expect(outcome.result).toBeUndefined();
   });
 
+  it('searches for clients on the web through the subscription', async () => {
+    cli(`say({ type: 'item.completed', item: { type: 'web_search', action: { type: 'search' } } }); done('{"reply":"{}"}');`);
+    const { outcome } = await run(connection(), request({ category: 'AGENT_CLIENT_SEARCH' }));
+    expect(outcome).toMatchObject({ errorCategory: null, webSearchCalls: 1, result: { reply: '{}' } });
+    expect(seen().args).toContain('web_search="live"');
+  });
+
+  it('refuses clients named without a search', async () => {
+    cli(`done('{"reply":"{}"}');`);
+    const { outcome } = await run(connection(), request({ category: 'AGENT_CLIENT_SEARCH' }));
+    expect(outcome).toMatchObject({ errorCategory: 'SUBSCRIPTION_OUTPUT_INVALID', webSearchCalls: 0 });
+    expect(outcome.result).toBeUndefined();
+  });
+
   it('renews a login only when no other run of the account is working', async () => {
     const jwt = `a.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 60 })).toString('base64url')}.c`;
     const secret = encryption.encrypt(JSON.stringify({ tokens: { account_id: 'account-1', access_token: jwt } }));
@@ -523,6 +537,15 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     it('stops without touching the API when the owner chose so', async () => {
       const h = gateway(false);
       await expect(h.gateway.execute(request())).resolves.toMatchObject({ operation: { provider: 'chatgpt', operationId: ID } });
+      expect(h.provider.execute).not.toHaveBeenCalled();
+    });
+    it('never pays for a client search: no fallback and no API without a subscription', async () => {
+      const h = gateway(true);
+      const search = request({ category: 'AGENT_CLIENT_SEARCH' });
+      await expect(h.gateway.execute(search)).resolves.toMatchObject({ operation: { provider: 'chatgpt', operationId: ID } });
+      h.service.route.mockResolvedValue(null);
+      await expect(h.gateway.execute(search)).rejects.toThrow('AI_SUBSCRIPTION_REQUIRED');
+      expect(h.admit).toHaveBeenCalledTimes(1);
       expect(h.provider.execute).not.toHaveBeenCalled();
     });
     it('finds the operations of a request repeated after midnight instead of running it again', async () => {
