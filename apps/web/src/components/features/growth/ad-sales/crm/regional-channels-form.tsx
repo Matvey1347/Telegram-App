@@ -92,7 +92,9 @@ export function RegionalChannelsForm({ advertiserId, onDone, onBusyChange, exist
       }
       if (!paused && alive.current) {
         const good = rows.filter(row => row.entryId);
-        const regions = regionsFromChannelTitles(good.map(row => row.title));
+        const suggestions = regionsFromChannelTitles(good.map(row => row.title));
+        // A name the client wrote, such as a city, says the region better than a guess from the titles.
+        const regions = good.map((row, i) => row.name && row.name !== row.title ? row.name : suggestions[i]);
         let next = 0;
         setResults(rows.map(row => {
           if (!row.entryId) return row;

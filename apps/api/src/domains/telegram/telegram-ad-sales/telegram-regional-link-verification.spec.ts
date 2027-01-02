@@ -22,6 +22,46 @@ describe('regional channel inspection', () => {
     ).resolves.toEqual({ state: 'mismatch', title: 'Репортёр Суми' });
   });
 
+  it.each([
+    ['Полтава', 'Полтава | Репортер'],
+    ['Івано-Франківськ', 'Івано - Франківськ | Репортер'],
+    ['кривий ріг', 'Репортер: Кривий Ріг'],
+  ])(
+    'accepts the city %s as a name for the channel "%s"',
+    async (name, title) => {
+      const preview = {
+        inspect: jest.fn().mockResolvedValue({ state: 'unknown', title }),
+      };
+      await expect(
+        inspectRegionalChannel(
+          preview as never,
+          name,
+          't.me/+SyntheticHash1',
+          'workspace',
+        ),
+      ).resolves.toEqual({ state: 'unknown', title });
+    },
+  );
+
+  it.each([
+    ['Полтава', 'Суми | Репортер'],
+    ['Львів', 'Львівщина | Репортер'],
+    ['Кривий Ріг', 'Кривий | Репортер Ріг'],
+    ['🔗', 'Суми | Репортер'],
+  ])('still refuses %s for the channel "%s"', async (name, title) => {
+    const preview = {
+      inspect: jest.fn().mockResolvedValue({ state: 'unknown', title }),
+    };
+    await expect(
+      inspectRegionalChannel(
+        preview as never,
+        name,
+        't.me/+SyntheticHash1',
+        'workspace',
+      ),
+    ).resolves.toEqual({ state: 'mismatch', title });
+  });
+
   it('offers the Telegram title without claiming an unknown identity was verified', async () => {
     const preview = {
       inspect: jest
