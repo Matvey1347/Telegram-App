@@ -7,7 +7,8 @@ describe("web security headers", () => {
     expect(rules[0].source).toBe("/:path*");
     const map = Object.fromEntries(rules[0].headers.map((h) => [h.key, h.value]));
     expect(map["Content-Security-Policy-Report-Only"]).toContain("default-src 'self'");
-    expect(map["Content-Security-Policy"]).toBeUndefined();
+    // Only framing is enforced: an embedded session must not be usable from a foreign frame.
+    expect(map["Content-Security-Policy"]).toBe(`frame-ancestors 'self' ${TELEGRAM_FRAME_ANCESTORS.join(" ")}`);
     expect(map["X-Content-Type-Options"]).toBe("nosniff");
     expect(map["Referrer-Policy"]).toBeTruthy();
     expect(map["X-Frame-Options"]).toBeUndefined();

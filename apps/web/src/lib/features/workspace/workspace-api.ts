@@ -1,4 +1,5 @@
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
+import { embeddedSessionHeaders } from "../identity/auth";
 import type { AccountShell, AppAppearanceKey, EditorShortcutPreferences } from "@telegram-system/shared";
 import type {
   AccountMe,
@@ -40,14 +41,14 @@ export function createWorkspaceApi({
 }) {
   const authApi = {
     login: async (email: string, password: string) =>
-      (await api.post<AuthResponse>("/auth/login", { email, password })).data,
+      (await api.post<AuthResponse>("/auth/login", { email, password }, { headers: embeddedSessionHeaders() })).data,
     register: async (payload: {
       email: string;
       password: string;
       name: string;
       workspaceName?: string;
       locale?: "en" | "ru";
-    }) => (await api.post<AuthResponse>("/auth/register", payload)).data,
+    }) => (await api.post<AuthResponse>("/auth/register", payload, { headers: embeddedSessionHeaders() })).data,
     forgotPassword: async (email: string) =>
       (await api.post<{ message: string }>("/auth/forgot-password", { email }))
         .data,

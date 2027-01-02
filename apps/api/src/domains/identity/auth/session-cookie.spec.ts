@@ -106,6 +106,58 @@ describe('HTTP session', () => {
     },
   );
 
+  describe('embedded Telegram Web window', () => {
+    const sessionCookie = async (headers: Record<string, string>) => {
+      const result = await supertest(app.getHttpServer())
+        .post('/auth/login')
+        .set(headers)
+        .send({})
+        .expect(201);
+      const cookies = result.get('Set-Cookie') ?? [];
+      expect(cookies).toHaveLength(1);
+      return cookies[0].split('; ').slice(1);
+    };
+
+    it('issues a partitioned cross-site cookie to our own page', async () => {
+      const flags = await sessionCookie({
+        Origin: 'http://localhost:3000',
+        'X-Embedded-Session': '1',
+      });
+      expect(flags).toEqual(
+        expect.arrayContaining([
+          'HttpOnly',
+          'Secure',
+          'Partitioned',
+          'SameSite=None',
+          'Path=/',
+          'Max-Age=604800',
+        ]),
+      );
+    });
+
+    it.each([
+      { Origin: 'http://localhost:3000' },
+      { 'X-Embedded-Session': '1' },
+      { Origin: 'https://foreign.test', 'X-Embedded-Session': '1' },
+      { Origin: 'https://web.telegram.org', 'X-Embedded-Session': '1' },
+    ] as Record<string, string>[])(
+      'keeps the strict cookie for %j',
+      async (headers) => {
+        const flags = await sessionCookie(headers);
+        expect(flags).toContain('SameSite=Lax');
+        expect(flags).not.toContain('Partitioned');
+      },
+    );
+
+    it('rejects a cookie mutation sent by the framing site itself', async () => {
+      await supertest(app.getHttpServer())
+        .post('/auth/logout')
+        .set('Cookie', 'session=' + accessToken)
+        .set('Origin', 'https://web.telegram.org')
+        .expect(403);
+    });
+  });
+
   const cookie = 'other=value; session=' + accessToken;
 
   it('authenticates reads by cookie and never falls back from an invalid Bearer', async () => {
@@ -157,14 +209,22 @@ describe('HTTP session', () => {
       .set('Cookie', cookie)
       .set('Origin', 'http://localhost:3000')
       .expect(201);
-    const header = result.get('Set-Cookie')?.[0] ?? '';
-    expect(header.startsWith('session=;')).toBe(true);
-    expect(header.split('; ').slice(1)).toEqual(
-      expect.arrayContaining([
-        'Path=/',
-        'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
-      ]),
-    );
+    const cleared = result.get('Set-Cookie') ?? [];
+    expect(cleared).toHaveLength(2);
+    for (const header of cleared) {
+      expect(header.startsWith('session=;')).toBe(true);
+      expect(header.split('; ').slice(1)).toEqual(
+        expect.arrayContaining([
+          'Path=/',
+          'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+        ]),
+      );
+    }
+    // The browser removes a partitioned cookie only by a matching partitioned one.
+    expect(cleared.map((header) => header.includes('Partitioned'))).toEqual([
+      false,
+      true,
+    ]);
   });
 
   it('lets Passport reject expired cookies before enforcing CSRF', async () => {

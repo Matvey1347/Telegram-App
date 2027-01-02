@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { normalizeClientLink } from "@telegram-system/shared";
-import { Button, Input } from "@/components/ui/primitives";
+import { Button, Input, Select, Textarea } from "@/components/ui/primitives";
+import { channelOptionIcon } from "@/components/ui/option-icon";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { StepField } from "@/components/ui/v2/step-parts";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
@@ -14,8 +16,11 @@ import { defaultRegionalChannel, regionsFromChannelTitles } from "./regional-cha
 import { parseRegionalLinks } from "./parse-regional-links";
 
 type Entry = { name: string; url: string };
-type Result = Entry & { entryId?: string; title: string; region: string; status: "known" | "unknown" | "mismatch" | "invalid" | "failed" };
+type Result = Entry & { entryId?: string; title: string; named?: boolean; region: string; status: "known" | "unknown" | "mismatch" | "invalid" | "failed" };
 type LocalDraft = { text: string; edits: Record<string, { title: string; region: string }>; primaryUrl: string };
+const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
+const chip = "max-w-full rounded-full bg-neutral-800 px-2.5 py-1 text-[13px] wrap-anywhere";
+const note = "text-[13px] text-neutral-500 wrap-anywhere";
 const emptyDraft = (): LocalDraft => ({ text: "", edits: {}, primaryUrl: "" });
 function normalizeDraft(value: unknown): LocalDraft | null {
   if (!value || typeof value !== "object") return null;
@@ -26,8 +31,9 @@ function normalizeDraft(value: unknown): LocalDraft | null {
   return { text: draft.text, edits, primaryUrl: typeof draft.primaryUrl === "string" ? draft.primaryUrl : "" };
 }
 
-export function RegionalChannelsForm({ advertiserId, onDone, onBusyChange, existingUrls = [] }: {
-  advertiserId: string; onDone: () => void; onBusyChange?: (busy: boolean) => void; existingUrls?: string[];
+/** `footer` is where the window keeps its buttons, so they stay in sight under a long list. */
+export function RegionalChannelsForm({ advertiserId, footer, onDone, onBusyChange, existingUrls = [] }: {
+  advertiserId: string; footer: HTMLElement | null; onDone: () => void; onBusyChange?: (busy: boolean) => void; existingUrls?: string[];
 }) {
   const { t } = useLinkText();
   const queryClient = useQueryClient();
@@ -83,8 +89,8 @@ export function RegionalChannelsForm({ advertiserId, onDone, onBusyChange, exist
             paused = true; setWaitKind(result.state); setWait(result.retryAfterSeconds); setReady(false); break;
           }
           if (result.state === "known" || result.state === "unknown")
-            rows.push({ ...item, title: result.title || item.name, entryId: result.entryId, region: "", status: result.state });
-          else rows.push({ ...item, title: item.name, region: "", status: result.state });
+            rows.push({ ...item, title: result.title || item.name, named: Boolean(result.title), entryId: result.entryId, region: "", status: result.state });
+          else rows.push({ ...item, title: result.state === "mismatch" ? result.title : item.name, region: "", status: result.state });
         } catch {
           rows.push({ ...item, title: item.name, region: "", status: "failed" });
         }
@@ -94,7 +100,7 @@ export function RegionalChannelsForm({ advertiserId, onDone, onBusyChange, exist
         const good = rows.filter(row => row.entryId);
         const suggestions = regionsFromChannelTitles(good.map(row => row.title));
         // A name the client wrote, such as a city, says the region better than a guess from the titles.
-        const regions = good.map((row, i) => row.name && row.name !== row.title ? row.name : suggestions[i]);
+        const regions = good.map((row, i) => row.name && !sameName(row.name, row.title) ? row.name : suggestions[i]);
         let next = 0;
         setResults(rows.map(row => {
           if (!row.entryId) return row;
@@ -135,35 +141,57 @@ export function RegionalChannelsForm({ advertiserId, onDone, onBusyChange, exist
 
   const statusText = { known: t("crmClients.links.verified"), unknown: t("crmClients.links.unverified"), mismatch: t("crmClients.links.otherChannel"), invalid: t("crmClients.links.invalidRegional"), failed: t("crmClients.links.failed") };
   if (drafts.pendingDrafts.length) return <ModalDraftPicker drafts={drafts.pendingDrafts} onContinue={drafts.continueDraft} onDelete={drafts.deleteDraft} onCreateNew={drafts.createNewDraft} />;
-  return <div className="space-y-3">
-    <p className="text-xs text-neutral-400">{t("crmClients.regional.format")}</p>
+  const edit = (row: Result, change: { title?: string; region?: string }) => {
+    const { title, region } = { ...row, ...change };
+    setResults(old => old.map(item => item.url === row.url ? { ...item, title, region } : item));
+    setLocalDraft(old => ({ ...old, edits: { ...old.edits, [row.url]: { title, region } } }));
+  };
+  const changeList = () => { setQueue(null); setReview(false); setWait(0); setReady(false); setResults([]); onBusyChange?.(false); };
+  const incomplete = !selected.length || selected.some(row => !row.title.trim() || !row.region.trim());
+  return <div className="space-y-4">
     {!queue && <>
-      <StepField label={t("crmClients.regional.input")}><textarea aria-label={t("crmClients.regional.input")} value={text} disabled={busy}
-        className="min-h-28 w-full rounded border border-neutral-700 bg-neutral-950 p-2 text-sm text-neutral-100" onChange={event => setLocalDraft({ ...emptyDraft(), text: event.target.value })} /></StepField>
-      {parsed.links.map((item, index) => <p key={index} className="break-all text-sm">{item.name} · {item.url}{existing.has(normalizeClientLink(item.url)) ? ` · ${t("crmClients.regional.alreadySaved")}` : ""}</p>)}
-      {parsed.duplicates.map((item, index) => <p key={`d${index}`} className="break-all text-sm">{t("crmClients.links.duplicates")}: {item.url}</p>)}
-      {parsed.unrecognized.map((line, index) => <p key={`u${index}`} className="break-all text-sm">{t("crmClients.links.unrecognized")}: {line}</p>)}
-      <Button type="button" disabled={!parsed.links.length || busy} onClick={() => void start()}>{t("crmClients.regional.check")}</Button>
+      <StepField label={t("crmClients.regional.input")} hint={t("crmClients.regional.format")}>
+        <Textarea aria-label={t("crmClients.regional.input")} value={text} disabled={busy} rows={6}
+          onChange={event => setLocalDraft({ ...emptyDraft(), text: event.target.value })} />
+      </StepField>
+      {parsed.links.length > 0 && <section className="space-y-2">
+        <p role="status" className="text-sm font-medium">{t("crmClients.regional.found", { count: String(parsed.links.length) })}</p>
+        <ul className="flex flex-wrap gap-1.5">{parsed.links.map(item => <li key={item.url} className={chip}>
+          {item.name || item.url}{existing.has(normalizeClientLink(item.url)) ? ` · ${t("crmClients.regional.alreadySaved")}` : ""}
+        </li>)}</ul>
+      </section>}
+      {parsed.duplicates.length > 0 && <p className={note}>{t("crmClients.links.duplicates")}: {parsed.duplicates.map(item => item.name || item.url).join(", ")}</p>}
+      {parsed.unrecognized.length > 0 && <p className={note}>{t("crmClients.regional.skipped")}: {parsed.unrecognized.join(" · ")}</p>}
     </>}
     {queue && <>
-      <p role="status" className="text-xs text-neutral-400">{t("crmClients.links.progress", { done: String(results.length), total: String(queue.length) })}</p>
-      {results.map((row, index) => <div key={index} className="space-y-1 break-words text-sm">
-        <p className="break-all">{row.url} — {statusText[row.status]}</p>
+      <p role="status" className="text-sm font-medium">{t("crmClients.links.progress", { done: String(results.length), total: String(queue.length) })}</p>
+      {review && selected.length > 1 && <StepField label={t("crmClients.regional.main")} plain>
+        <Select aria-label={t("crmClients.regional.main")} value={selected[primary]?.entryId} disabled={busy} onChange={event => {
+          const index = selected.findIndex(row => row.entryId === event.target.value);
+          setPrimary(index); setLocalDraft(old => ({ ...old, primaryUrl: selected[index].url }));
+        }}>{selected.map(row => <option key={row.entryId} value={row.entryId} {...channelOptionIcon(row)}>{row.region || row.title}</option>)}</Select>
+      </StepField>}
+      <ul className="divide-y divide-neutral-800">{results.map((row, index) => <li key={row.url} className="space-y-2 py-3 first:pt-0">
+        <div className="min-w-0 wrap-anywhere">
+          <p className="text-sm font-medium">{(row.entryId ? row.title || row.name : row.name) || row.url}</p>
+          <p className={`text-xs ${row.entryId ? "text-neutral-500" : "text-amber-200"}`}>{statusText[row.status]}{row.status === "mismatch" ? `: ${row.title}` : ""}</p>
+        </div>
         {review && row.entryId && <>
-          <Input aria-label={t("crmClients.regional.channelName", { number: String(index + 1) })} maxLength={160} value={row.title} onChange={event => { const title = event.target.value; setResults(old => old.map((item, i) => i === index ? { ...item, title } : item)); setLocalDraft(old => ({ ...old, edits: { ...old.edits, [row.url]: { title, region: row.region } } })); }} />
-          <Input aria-label={t("crmClients.regional.region", { number: String(index + 1) })} maxLength={160} value={row.region} onChange={event => { const region = event.target.value; setResults(old => old.map((item, i) => i === index ? { ...item, region } : item)); setLocalDraft(old => ({ ...old, edits: { ...old.edits, [row.url]: { title: row.title, region } } })); }} />
-          <Button type="button" variant="secondary" className="max-w-full !whitespace-normal break-all text-left" aria-pressed={selected[primary]?.entryId === row.entryId} onClick={() => { setPrimary(selected.findIndex(item => item.entryId === row.entryId)); setLocalDraft(old => ({ ...old, primaryUrl: row.url })); }}>
-            {t(selected[primary]?.entryId === row.entryId ? "crmClients.regional.primary" : "crmClients.regional.choosePrimary", { name: row.region || row.title })}
-          </Button>
+          {!row.named && <StepField label={t("crmClients.channels.name")}><Input aria-label={t("crmClients.regional.channelName", { number: String(index + 1) })}
+            maxLength={160} value={row.title} disabled={busy} onChange={event => edit(row, { title: event.target.value })} /></StepField>}
+          <StepField label={t("crmClients.regional.regionLabel")}><Input aria-label={t("crmClients.regional.region", { number: String(index + 1) })}
+            maxLength={160} value={row.region} disabled={busy} onChange={event => edit(row, { region: event.target.value })} /></StepField>
         </>}
-      </div>)}
-      {!review && !busy && <div className="space-y-2">
-        {wait > 0 && <p role="status">{t(waitKind === "flood" ? "crmClients.links.wait" : "crmClients.links.waitLocal", { seconds: String(wait) })}</p>}
-        <Button type="button" disabled={!ready} onClick={() => void check(draftId, queue, results.length, results)}>{t("crmClients.links.retry")}</Button>
-        <Button type="button" variant="secondary" onClick={() => { setQueue(null); setWait(0); setResults([]); onBusyChange?.(false); }}>{t("crmClients.regional.cancel")}</Button>
-      </div>}
-      {review && <Button type="button" disabled={busy || !selected.length || selected.some(row => !row.title.trim() || !row.region.trim())} onClick={() => void save()}>{t("crmClients.regional.save")}</Button>}
+      </li>)}</ul>
+      {!review && !busy && wait > 0 && <p role="status" className="text-sm">{t(waitKind === "flood" ? "crmClients.links.wait" : "crmClients.links.waitLocal", { seconds: String(wait) })}</p>}
     </>}
-    {error && <p role="alert" className="text-amber-200">{t("crmClients.links.failed")}</p>}
+    {error && <p role="alert" className="text-sm text-amber-200">{t("crmClients.links.failed")}</p>}
+    {footer && createPortal(!queue
+      ? <Button type="button" loading={busy} disabled={!parsed.links.length} onClick={() => void start()}>{t("crmClients.regional.check")}</Button>
+      : <>
+        {(review || !busy) && <Button type="button" variant="secondary" disabled={busy} onClick={changeList}>{t("crmClients.regional.changeList")}</Button>}
+        {review ? <Button type="button" loading={busy} disabled={incomplete} onClick={() => void save()}>{t("crmClients.regional.save")}</Button>
+          : !busy && <Button type="button" disabled={!ready} onClick={() => void check(draftId, queue, results.length, results)}>{t("crmClients.links.retry")}</Button>}
+      </>, footer)}
   </div>;
 }

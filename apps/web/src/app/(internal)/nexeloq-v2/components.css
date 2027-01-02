@@ -85,6 +85,8 @@ html[data-design="v2"] .nx-box:has(:disabled) :is(.nx-box-line, .nx-box-label) {
 html[data-design="v2"] .nx-box[data-invalid] .nx-box-line { border-color: var(--color-rose-400); }
 html[data-design="v2"] .nx-box[data-invalid] .nx-box-label { color: var(--color-rose-300); }
 html[data-design="v2"] .nx-box-control :is(input, button) { width: 100%; min-height: 46px; padding: 0; border: 0; background: none; box-shadow: none; outline: 0; font-size: 16px; }
+/* The text scrolls inside the margins, so it never runs under the label in the border. */
+html[data-design="v2"] .nx-box-control textarea { display: block; width: 100%; margin: 12px 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: 0; font-size: 16px; resize: vertical; }
 /* A long sum stops before its currency. */
 html[data-design="v2"] .nx-box-control .relative > input:has(+ span) { padding-right: 48px; }
 /* The shared form field: the same look, with the label over the border of its only control. The label hides the line with the
