@@ -4,7 +4,10 @@ import {
   AutopilotReportOutbox,
   REPORT_WAIT_MS,
 } from './telegram-ai-posting-autopilot-report-outbox';
-import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
+import {
+  TelegramAiPostingAutopilotNotificationService,
+  type RunNotificationSummary,
+} from './telegram-ai-posting-autopilot-notification.service';
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
 import { Prisma } from '@prisma/client';
 import { hasKilledRunWork, readRunSummary } from './telegram-ai-posting-autopilot-run-progress';
@@ -313,10 +316,16 @@ describe('AI Posting Autopilot combined report through the system task', () => {
   });
 
   it('counts one broken draft once across an interrupted run without IDs', () => {
-    const broken = { ...result('FULL'), skippedBrokenLinks: 1, skippedBrokenLinkIds: ['broken'] };
-    expect(mergeRunSummaries([broken, result('FULL'), broken]))
+    const run = (ids?: string[]): RunNotificationSummary => ({
+      ...result('FULL'),
+      targetCoverageDays: 1,
+      criticalDraftThreshold: 1,
+      scheduledInWindow: 0,
+      ...(ids && { skippedBrokenLinks: ids.length, skippedBrokenLinkIds: ids }),
+    });
+    expect(mergeRunSummaries([run(['broken']), run(), run(['broken'])]))
       .toMatchObject({ skippedBrokenLinks: 1, skippedBrokenLinkIds: ['broken'] });
-    expect(mergeRunSummaries([result('FULL'), result('FULL')]).skippedBrokenLinks).toBe(0);
+    expect(mergeRunSummaries([run(), run()]).skippedBrokenLinks).toBe(0);
   });
 
   it('retries a report that could not be queued on the next run', async () => {
