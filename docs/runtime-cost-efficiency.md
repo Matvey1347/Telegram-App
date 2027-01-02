@@ -43,7 +43,7 @@ Finished autopilot runs older than 90 days are deleted by the existing daily `op
 
 The category `AGENT_CLIENT_SEARCH` runs only on the workspace's ChatGPT subscription, with live web search and at most 200 seconds per request. Without a subscription the request is refused before admission (`AI_SUBSCRIPTION_REQUIRED`); a failed or limited run never continues on the paid API, whatever the fallback setting is. It takes one of the account's six slots, so posting keeps the others.
 
-Places found by the client search are kept as at most 300 lead sources per workspace. Each has its own next check: a day after new clients were found there, then twice as long after every empty check, up to 30 days. There is no timer of their own: the daily run reads the due ones by index.
+Places found by the client search are kept as at most 300 lead sources per workspace. Each has its own next check: a day after new clients were found there, then twice as long after every empty check, up to 30 days. When the room is over, places that stayed empty for three checks or more give it to new ones; a client is kept even without room for its place. There is no timer of their own: the daily run reads the due ones among the sources of the workspace, at most 1000 rows.
 
 ### Lead agent plan (task 63)
 

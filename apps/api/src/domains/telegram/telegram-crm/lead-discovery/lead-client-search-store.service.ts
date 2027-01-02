@@ -13,11 +13,16 @@ import { confirmedLeadClientWhere } from './lead-confirmed-identities';
 import { leadHash, literalLeadLinks } from './lead-normalization';
 
 export type { FoundClient, FoundClientRecord } from './lead-client-search-input';
-/** The CRM stops qualifying leads in a workspace with more than 1000 sources. */
 export const MAX_SEARCH_SOURCES = 300;
+/** The CRM stops qualifying leads in a workspace with more sources than this. */
+const MAX_WORKSPACE_SOURCES = 1000;
+/** A place without a single client after so many checks gives its room to a new one. */
+const BARREN_RUNS = 3;
 /** A found client waits for the owner's decision this long. */
 const KEEP_MS = 365 * 86_400_000;
 const ADDED_VIA = 'AGENT';
+/** Holds clients whose place is not kept as the agent's own source. */
+const COMMON_KEY = 'agent:client-search';
 
 export type ClientSearchResult = {
   workspaceId: string;
@@ -29,6 +34,8 @@ export type ClientSearchResult = {
   checkedIds: string[];
   now: Date;
 };
+
+const placeName = (url: string) => url.replace(/^https:\/\//, '');
 
 /** Keeps what the client search agent finds next to the other leads. Never writes to anyone. */
 @Injectable()
@@ -57,12 +64,16 @@ export class LeadClientSearchStore {
     const sources = await this.addSources(tx, input, fresh);
     const fruitful = new Set<string>();
     const added: Array<{ id: string; record: FoundClientRecord; sourceTitle: string }> = [];
+    let commonId: string | undefined;
     for (const record of fresh) {
       const source = sources.get(record.source.normalizedKey);
-      if (!source) continue;
-      fruitful.add(source.id);
-      const id = await this.addClient(tx, input, record, source.id);
-      added.push({ id, record, sourceTitle: source.title });
+      if (source) fruitful.add(source.id);
+      // A source somebody monitors counts its posts, so a find must not land there.
+      const sourceId = source?.holdsFinds
+        ? source.id
+        : (commonId ??= await this.commonSource(tx, input));
+      const id = await this.addClient(tx, input, record, sourceId);
+      added.push({ id, record, sourceTitle: source?.title ?? placeName(record.source.url) });
     }
     for (const id of input.checkedIds) {
       const row = await tx.telegramLeadSource.findFirst({
@@ -100,15 +111,24 @@ export class LeadClientSearchStore {
     return fresh;
   }
 
-  /** Already a lead, a client of ours, or one of our own channels. */
+  /** Already a lead, a client of ours, or an advertisement of our own channel. */
   private async known(
     tx: Prisma.TransactionClient,
     workspaceId: string,
-    { identityKey, person }: FoundClientRecord,
+    { identityKey, person, contacts }: FoundClientRecord,
   ) {
+    const channels = contacts.flatMap(({ type, value }) =>
+      type === 'TELEGRAM' ? [value.slice(1)] : [],
+    );
     const [lead, client, own] = await Promise.all([
-      tx.telegramLeadCandidate.findUnique({
-        where: { workspaceId_identityKey: { workspaceId, identityKey } },
+      tx.telegramLeadCandidate.findFirst({
+        where: {
+          workspaceId,
+          OR: [
+            { identityKey },
+            { contacts: { array_contains: [{ type: person.type, value: person.value }] } },
+          ],
+        },
         select: { id: true },
       }),
       tx.telegramAdvertiser.findFirst({
@@ -118,12 +138,9 @@ export class LeadClientSearchStore {
         },
         select: { id: true },
       }),
-      person.type === 'TELEGRAM'
+      channels.length
         ? tx.telegramChannel.findFirst({
-            where: {
-              workspaceId,
-              username: { equals: person.value.slice(1), mode: 'insensitive' },
-            },
+            where: { workspaceId, username: { in: channels, mode: 'insensitive' } },
             select: { id: true },
           })
         : null,
@@ -131,59 +148,130 @@ export class LeadClientSearchStore {
     return Boolean(lead || client || own);
   }
 
-  /** Sources of new clients first, then the other places, up to the workspace limit. */
+  /** Places of new clients first, then the other ones, while there is room. */
   private async addSources(
     tx: Prisma.TransactionClient,
     { workspaceId, userId, sources, now }: ClientSearchResult,
     clients: FoundClientRecord[],
   ) {
-    const wanted = new Map(
-      [
-        ...clients.map(({ source }) => ({ source, title: source.url.replace(/^https:\/\//, '') })),
-        ...sources.flatMap(({ url, title }) => {
-          const source = searchSource(url);
-          return source ? [{ source, title: title.trim() || source.url }] : [];
-        }),
-      ]
-        .reverse()
-        .map((row) => [row.source.normalizedKey, row]),
-    );
+    const wanted = new Map<string, { source: FoundClientRecord['source']; title: string }>();
+    for (const { source } of clients)
+      wanted.set(source.normalizedKey, { source, title: placeName(source.url) });
+    for (const { url, title } of sources) {
+      const source = searchSource(url);
+      if (source && !wanted.has(source.normalizedKey))
+        wanted.set(source.normalizedKey, { source, title: title.trim() || source.url });
+    }
     const existing = await tx.telegramLeadSource.findMany({
       where: { workspaceId, normalizedKey: { in: [...wanted.keys()] } },
-      select: { id: true, normalizedKey: true, title: true },
+      select: {
+        id: true,
+        normalizedKey: true,
+        title: true,
+        addedVia: true,
+        monitoringState: true,
+      },
     });
     const result = new Map(
-      existing.map((row) => [row.normalizedKey, { ...row, isNew: false }]),
+      existing.map(({ id, normalizedKey, title, addedVia, monitoringState }) => [
+        normalizedKey,
+        {
+          id,
+          title,
+          isNew: false,
+          holdsFinds: addedVia === ADDED_VIA && monitoringState !== 'ACTIVE',
+        },
+      ]),
     );
-    let room =
-      MAX_SEARCH_SOURCES -
-      (await tx.telegramLeadSource.count({ where: { workspaceId, addedVia: ADDED_VIA } }));
-    const ordered = [...wanted.values()].sort(
-      (a, b) =>
-        Number(clients.some(({ source }) => source.normalizedKey === b.source.normalizedKey)) -
-        Number(clients.some(({ source }) => source.normalizedKey === a.source.normalizedKey)),
+    const fresh = [...wanted.values()].filter(
+      ({ source }) => !result.has(source.normalizedKey),
     );
-    for (const { source, title } of ordered) {
-      if (result.has(source.normalizedKey) || room <= 0) continue;
-      room--;
+    const room = await this.makeRoom(
+      tx,
+      workspaceId,
+      fresh.length,
+      existing.map(({ id }) => id),
+    );
+    for (const { source, title } of fresh.slice(0, room)) {
       const row = await tx.telegramLeadSource.create({
         data: {
-          workspaceId,
+          ...this.sourceData(workspaceId, userId),
           ...source,
           title: title.slice(0, 300),
-          addedVia: ADDED_VIA,
-          processingReference: 'policy:client-search',
-          // Telegram monitoring of a source stays the owner's decision.
-          monitoringState: 'PAUSED',
-          monitoringActorUserId: userId,
           searchCheckedAt: now,
           searchNextAt: nextSearchAt(now, 0),
         },
-        select: { id: true, normalizedKey: true, title: true },
+        select: { id: true, title: true },
       });
-      result.set(source.normalizedKey, { ...row, isNew: true });
+      result.set(source.normalizedKey, { ...row, isNew: true, holdsFinds: true });
     }
     return result;
+  }
+
+  /** How many places may be added; the emptiest old ones make way when it is too few. */
+  private async makeRoom(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    wanted: number,
+    keepIds: string[],
+  ) {
+    const [total, mine, common] = await Promise.all([
+      tx.telegramLeadSource.count({ where: { workspaceId } }),
+      tx.telegramLeadSource.count({ where: { workspaceId, addedVia: ADDED_VIA } }),
+      tx.telegramLeadSource.count({ where: { workspaceId, normalizedKey: COMMON_KEY } }),
+    ]);
+    // One row stays free for the common source, so a client never lacks a place.
+    const room = Math.min(
+      MAX_SEARCH_SOURCES - (mine - common),
+      MAX_WORKSPACE_SOURCES - total - (1 - common),
+    );
+    if (room >= wanted) return wanted;
+    const barren = await tx.telegramLeadSource.findMany({
+      where: {
+        workspaceId,
+        id: { notIn: keepIds },
+        addedVia: ADDED_VIA,
+        monitoringState: 'PAUSED',
+        searchEmptyRuns: { gte: BARREN_RUNS },
+        observations: { none: {} },
+      },
+      orderBy: [{ searchEmptyRuns: 'desc' }, { id: 'asc' }],
+      take: wanted - room,
+      select: { id: true },
+    });
+    const { count } = await tx.telegramLeadSource.deleteMany({
+      where: { workspaceId, id: { in: barren.map(({ id }) => id) } },
+    });
+    return Math.max(0, room + count);
+  }
+
+  private sourceData(workspaceId: string, userId: string) {
+    return {
+      workspaceId,
+      addedVia: ADDED_VIA,
+      processingReference: 'policy:client-search',
+      // Telegram monitoring of a source stays the owner's decision.
+      monitoringState: 'PAUSED',
+      monitoringActorUserId: userId,
+    };
+  }
+
+  private async commonSource(
+    tx: Prisma.TransactionClient,
+    { workspaceId, userId }: ClientSearchResult,
+  ) {
+    const { id } = await tx.telegramLeadSource.upsert({
+      where: { workspaceId_normalizedKey: { workspaceId, normalizedKey: COMMON_KEY } },
+      update: {},
+      create: {
+        ...this.sourceData(workspaceId, userId),
+        type: 'APPROVED_EXTERNAL_SOURCE',
+        normalizedKey: COMMON_KEY,
+        title: 'Поиск агента',
+      },
+      select: { id: true },
+    });
+    return id;
   }
 
   private async addClient(

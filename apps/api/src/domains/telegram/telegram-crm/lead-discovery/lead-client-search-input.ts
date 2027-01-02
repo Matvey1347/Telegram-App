@@ -33,6 +33,7 @@ export const nextSearchAt = (now: Date, emptyRuns: number) =>
     now.getTime() + Math.min(MAX_WAIT_DAYS, 2 ** emptyRuns) * DAY - SLACK,
   );
 
+const VISIT_MARK = /^(?:utm.*|fbclid|gclid|yclid|igshid|mc_.*|_ga|ref|sid|phpsessid)$/i;
 /** A page address without what changes from visit to visit. */
 export function webAddress(value: string) {
   try {
@@ -42,7 +43,11 @@ export function webAddress(value: string) {
     const path = url.pathname.replace(/\/+$/, '');
     const host = url.hostname.toLowerCase().replace(/^www\./, '');
     if (!host.includes('.')) return null;
-    return { host, url: `https://${url.host.toLowerCase()}${path}`, key: `web:${host}${path}` };
+    for (const name of [...url.searchParams.keys()])
+      if (VISIT_MARK.test(name)) url.searchParams.delete(name);
+    url.searchParams.sort();
+    const page = `${path}${url.search}`;
+    return { host, url: `https://${url.host.toLowerCase()}${page}`, key: `web:${host}${page}` };
   } catch {
     return null;
   }

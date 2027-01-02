@@ -185,6 +185,139 @@ const found = (extra: Partial<FoundClient> = {}): FoundClient => ({
     ).toEqual([own]);
   });
 
+  const fill = (count: number, extra: Record<string, unknown>) =>
+    db.telegramLeadSource.createMany({
+      data: Array.from({ length: count }, (_, n) => ({
+        workspaceId,
+        type: 'APPROVED_EXTERNAL_SOURCE',
+        normalizedKey: `web:full-${randomUUID()}`,
+        url: `https://full.example.com/${n}`,
+        title: `Место ${n}`,
+        processingReference: 'policy:test',
+        monitoringState: 'PAUSED',
+        monitoringActorUserId: 'owner',
+        ...extra,
+      })),
+    });
+  const places = () => db.telegramLeadSource.count({ where: { workspaceId } });
+
+  it('keeps a new client when there is no room for its place', async () => {
+    await fill(300, { addedVia: 'AGENT', searchEmptyRuns: 1 });
+    const { added, newSources } = await save({ clients: [found()] });
+    expect(added).toHaveLength(1);
+    // The report still names the real place.
+    expect(added[0].sourceTitle).toBe('ads.example.com/offers');
+    expect(newSources).toHaveLength(0);
+    const observation = await db.telegramLeadObservation.findFirstOrThrow({
+      where: { workspaceId },
+      include: { source: true },
+    });
+    expect(observation.messageUrl).toBe('https://ads.example.com/offers/1?utm=x');
+    expect(observation.source.normalizedKey).toBe('agent:client-search');
+    expect(await store.dueSources(workspaceId, new Date(now.getTime() + 99 * DAY), 10)).toHaveLength(0);
+  });
+
+  it('gives the room of places that stay empty to new ones', async () => {
+    await fill(299, { addedVia: 'AGENT' });
+    await fill(1, { addedVia: 'AGENT', searchEmptyRuns: 4, title: 'Пустое' });
+    const { newSources } = await save({
+      sources: [
+        { url: 'https://one.example.com/', title: 'Новое' },
+        { url: 'https://two.example.com/', title: 'Лишнее' },
+      ],
+    });
+    expect(newSources).toHaveLength(1);
+    expect(await places()).toBe(300);
+    expect(
+      await db.telegramLeadSource.count({ where: { workspaceId, title: 'Пустое' } }),
+    ).toBe(0);
+  });
+
+  it('does not clear away an empty place where somebody has just been found', async () => {
+    await fill(299, { addedVia: 'AGENT' });
+    await save({ sources: [{ url: 'https://ads.example.com/offers', title: 'Биржа' }] });
+    await db.telegramLeadSource.updateMany({
+      where: { workspaceId, title: 'Биржа' },
+      data: { searchEmptyRuns: 5 },
+    });
+    const { added, newSources } = await save({
+      clients: [found()],
+      sources: [{ url: 'https://one.example.com/', title: 'Новое' }],
+    });
+    expect(added.map(({ sourceTitle }) => sourceTitle)).toEqual(['Биржа']);
+    expect(newSources).toHaveLength(0);
+  });
+
+  it('never takes a workspace over the limit of 1000 sources', async () => {
+    await fill(998, {});
+    const { added } = await save({
+      clients: [found(), found({ contact: '@second_one', sourceUrl: 'https://b.example.com/' })],
+      sources: [{ url: 'https://c.example.com/', title: 'Ещё' }],
+    });
+    expect(added).toHaveLength(2);
+    expect(await places()).toBe(1000);
+  });
+
+  it('leaves the numbers of a monitored source alone when a client is found there', async () => {
+    const own = await db.telegramLeadSource.create({
+      data: {
+        workspaceId,
+        type: 'TELEGRAM_CHANNEL',
+        normalizedKey: 'telegram:username:adv_market',
+        username: 'adv_market',
+        title: 'Мой источник',
+        processingReference: 'policy:own',
+        monitoringState: 'ACTIVE',
+        monitoringActorUserId: 'owner',
+      },
+    });
+    const { added } = await save({
+      clients: [found({ sourceUrl: 'https://t.me/s/adv_market' })],
+    });
+    expect(added[0].sourceTitle).toBe('Мой источник');
+    expect(
+      await db.telegramLeadObservation.count({ where: { sourceId: own.id } }),
+    ).toBe(0);
+  });
+
+  it('comes back to the same section of a site, without the marks of a visit', async () => {
+    const { newSources } = await save({
+      sources: [
+        { url: 'https://forum.example.com/view.php?f=5&utm_source=a', title: 'Пять' },
+        { url: 'https://forum.example.com/view.php?fbclid=1&f=5', title: 'Пять снова' },
+        { url: 'https://forum.example.com/view.php?f=9', title: 'Девять' },
+      ],
+    });
+    expect(newSources).toHaveLength(2);
+    const due = await store.dueSources(workspaceId, new Date(now.getTime() + DAY), 10);
+    expect(due.map(({ url }) => url).sort()).toEqual([
+      'https://forum.example.com/view.php?f=5',
+      'https://forum.example.com/view.php?f=9',
+    ]);
+  });
+
+  it('knows a lead by any of its contacts and our own channel by its link', async () => {
+    await db.telegramLeadCandidate.create({
+      data: {
+        workspaceId,
+        identityKey: 'telegram-channel:1',
+        title: 'Из мониторинга',
+        contacts: [{ type: 'TELEGRAM', value: '@english_sales', role: 'SALES_CONTACT' }],
+        risks: [],
+        reviewHistory: [],
+        expiresAt: new Date(now.getTime() + DAY),
+      },
+    });
+    const channel = await db.telegramChannel.create({
+      data: { workspaceId, title: 'Наш канал', username: 'Our_Channel' },
+    });
+    const { added } = await save({
+      clients: [found(), found({ contact: '@our_manager', link: 'https://t.me/our_channel' })],
+    });
+    expect(added).toHaveLength(0);
+    await db.telegramChannel.delete({ where: { id: channel.id } });
+  });
+
   it('makes a CRM client with the side, the product and the place it was found', async () => {
     const tag = await db.telegramAdvertiserTag.create({
       data: { workspaceId, name: 'Свои', audienceKey: 'внут' },
