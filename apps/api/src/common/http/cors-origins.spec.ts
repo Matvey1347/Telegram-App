@@ -43,4 +43,8 @@ describe('corsOrigins', () => {
   it('allows the idempotency key that every job admission requires', () => {
     expect(apiCorsAllowedHeaders).toContain('Idempotency-Key');
   });
+
+  it('allows the embedded session marker of the login form', () => {
+    expect(apiCorsAllowedHeaders).toContain('X-Embedded-Session');
+  });
 });

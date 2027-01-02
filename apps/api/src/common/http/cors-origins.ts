@@ -7,6 +7,7 @@ export const apiCorsAllowedHeaders = [
   'X-Telegram-Init-Data',
   'X-Finance-Consumer-Request',
   'X-Correlation-Id',
+  'X-Embedded-Session',
   'X-Bypass-Response-Cache',
   'X-Manifest-Hash',
   'X-Replace-Active-Import',
