@@ -77,3 +77,17 @@ it("restores an edited region after checking the resumed list again", async () =
   fireEvent.click(screen.getByRole("button", { name: "Check channels" }));
   expect(await screen.findByLabelText("Region 1")).toHaveValue("Київ");
 });
+
+it("suggests the pasted name as the region and saves the Telegram title", async () => {
+  api.createRegionalGridDraft.mockReset().mockResolvedValue({ id: "draft" });
+  api.inspectRegionalChannel.mockReset().mockResolvedValue({ state: "unknown", title: "Івано - Франківськ | Репортер", entryId: "entry" });
+  api.finalizeRegionalGrid.mockReset().mockResolvedValue({ id: "grid" });
+  render(<QueryClientProvider client={new QueryClient()}><RegionalChannelsForm advertiserId="client" onDone={() => {}} /></QueryClientProvider>);
+  fireEvent.change(screen.getByLabelText("Regional channels"), { target: { value: "Івано-Франківськ - https://t.me/+Abcdefgh" } });
+  fireEvent.click(screen.getByRole("button", { name: "Check channels" }));
+  expect(await screen.findByLabelText("Region 1")).toHaveValue("Івано-Франківськ");
+  fireEvent.click(screen.getByRole("button", { name: "Save grid" }));
+  await waitFor(() => expect(api.finalizeRegionalGrid).toHaveBeenCalledWith("client", "draft", [
+    { entryId: "entry", title: "Івано - Франківськ | Репортер", region: "Івано-Франківськ" },
+  ], 0));
+});
