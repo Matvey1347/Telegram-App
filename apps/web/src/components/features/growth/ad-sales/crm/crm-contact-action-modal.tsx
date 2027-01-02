@@ -5,9 +5,10 @@ import { useState } from "react";
 import { UserRound } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
-import type {
-  CrmContactDetail,
-  CrmContactListItem,
+import {
+  deriveCrmBoardStatus,
+  type CrmContactDetail,
+  type CrmContactListItem,
 } from "@telegram-system/shared";
 import { authApi, workspaceMembersApi } from "@/lib/api";
 import { authKeys, memberKeys } from "@/lib/query-keys";
@@ -37,6 +38,7 @@ import { CrmContactDeals } from "./crm-contact-deals";
 import { CrmContactInfoForm } from "./crm-contact-info-form";
 import { CrmContactChannels } from "./crm-contact-channels";
 import { CrmClientLinks } from "./crm-client-links";
+import { showsLeadTerms } from "./crm-status-presentation";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { CrmContactTasks } from "./crm-contact-tasks";
 import { crmPermissions } from "./crm-permissions";
@@ -229,6 +231,7 @@ function CrmContactDetailActionModal({
           updateError={Boolean(update.error)}
           onInfoSave={(payload) => update.mutate(payload, { onSuccess: onClose })}
           onSyncTelegram={(reference) => syncTelegram.mutate(reference)}
+          regionalBusy={regionalBusy}
           onRegionalBusyChange={setRegionalBusy}
         />
       ) : null}
@@ -246,6 +249,7 @@ function ContactActionContent({
   updateError,
   onInfoSave,
   onSyncTelegram,
+  regionalBusy,
   onRegionalBusyChange,
 }: {
   action: Exclude<CrmContactAction, "conversations">;
@@ -257,6 +261,7 @@ function ContactActionContent({
   updateError: boolean;
   onInfoSave: (payload: UpdateCrmContactPayload) => void;
   onSyncTelegram: (reference: string) => void;
+  regionalBusy: boolean;
   onRegionalBusyChange: (busy: boolean) => void;
 }) {
   const t = useContactInfoText();
@@ -330,7 +335,10 @@ function ContactActionContent({
         peerUsername={contact.peers[0]?.username}
         initialChannels={contact.contactChannels}
       />
-      <CrmClientLinks advertiserId={contact.id} canEdit={canEdit} onBusyChange={onRegionalBusyChange} />
+      {/* A status changed elsewhere must not cut off channels that are being added. */}
+      {(regionalBusy || showsLeadTerms(deriveCrmBoardStatus(contact))) && (
+        <CrmClientLinks advertiserId={contact.id} canEdit={canEdit} onBusyChange={onRegionalBusyChange} />
+      )}
       <CrmContactInfoForm
         contact={contact}
         canEdit={canEdit}

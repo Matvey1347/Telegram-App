@@ -13,5 +13,7 @@ export const crmStatusColumns = [
   { key: "SCHEDULED", label: "Scheduled", compactLabel: "Planned", Icon: CalendarClock, iconClass: "text-blue-300" },
 ] as const satisfies Array<{ key: CrmBoardStatus; label: string; compactLabel?: string; Icon: typeof BriefcaseBusiness; iconClass: string }>;
 
+/** Price per lead and channels are shown only for «Заливы» clients; for the rest they stay saved, just not shown. */
+export const showsLeadTerms = (status: CrmBoardStatus | null | undefined) => status === "LEADS";
 
 export const crmStatusTone = "border-neutral-700 text-white hover:bg-neutral-800";
