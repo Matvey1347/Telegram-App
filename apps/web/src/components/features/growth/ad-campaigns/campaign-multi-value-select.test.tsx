@@ -49,6 +49,20 @@ describe("CampaignMultiValueSelect", () => {
       Object.defineProperty(window, "visualViewport", { configurable: true, value: undefined });
     }
   });
+  it("ends above the keyboard when its field is already under it", async () => {
+    const viewport = new EventTarget();
+    Object.defineProperties(viewport, { height: { value: 384 }, offsetTop: { value: 0 } });
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+    const rect = vi.spyOn(HTMLButtonElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(12, 413, 376, 46));
+    try {
+      render(<CampaignMultiValueSelect value={[]} onChange={vi.fn()} options={[{ value: "a", label: "Travel" }]} placeholder="Types" />);
+      await userEvent.click(screen.getByRole("button", { name: "Types" }));
+      expect(screen.getByRole("textbox", { name: "Search..." }).closest("[style*='max-height']")).toHaveStyle({ top: "16px", maxHeight: "352px" });
+    } finally {
+      rect.mockRestore();
+      Object.defineProperty(window, "visualViewport", { configurable: true, value: undefined });
+    }
+  });
   it("is read as its field with the chosen values, and its search keeps its own name", async () => {
     render(<FormField label="Promos" required error="Choose a promo">
       <CampaignMultiValueSelect value={["a"]} onChange={vi.fn()} options={[{ value: "a", label: "First promo" }]} placeholder="Select promos" />

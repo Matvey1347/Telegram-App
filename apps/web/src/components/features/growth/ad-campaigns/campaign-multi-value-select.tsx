@@ -130,9 +130,11 @@ export function CampaignMultiValueSelect({
         left,
         width,
         maxHeight: estimatedHeight,
-        top: showAbove
-          ? Math.max(viewportTop + viewportPadding, rect.top - estimatedHeight - 8)
-          : Math.max(viewportTop + viewportPadding, Math.min(viewportBottom - estimatedHeight - viewportPadding, rect.bottom + 8)),
+        // Both ways the list ends above the keyboard, even when the field itself is under it.
+        top: Math.max(
+          viewportTop + viewportPadding,
+          Math.min(viewportBottom - estimatedHeight - viewportPadding, showAbove ? rect.top - estimatedHeight - 8 : rect.bottom + 8),
+        ),
       });
     };
     updatePosition();
