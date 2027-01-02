@@ -57,6 +57,13 @@ beforeEach(() => {
 });
 
 describe("a batch of promos", () => {
+  it.each(["v2", "classic"])("shows the switch without its description (%s)", (design) => {
+    mocks.design = design;
+    render(modal(client()));
+    expect(screen.getByRole("switch", { name: KEY })).toBeVisible();
+    expect(screen.queryByText(/Forward 5, 6 or 8 posts/)).not.toBeInTheDocument();
+  });
+
   it.each(["v2", "classic"])("asks for no title and no emoji: they come from each post (%s)", async (design) => {
     mocks.design = design;
     const user = userEvent.setup();

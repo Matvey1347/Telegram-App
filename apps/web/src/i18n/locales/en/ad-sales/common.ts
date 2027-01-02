@@ -610,7 +610,6 @@ const messages = {
   "ads.promo_save": "Save promo",
   "ads.promo_create": "Create promo",
   "ads.promo_batch_switch": "Several promos with these settings",
-  "ads.promo_batch_switch_hint": "Forward 5, 6 or 8 posts to the bot at once: each becomes its own promo.",
   "ads.promo_batch_hint": "The posts come from the bot: forward them in a row, an album counts as one post. The bot asks whether that is all and creates a promo for each.",
   "ads.promo_batch_names": "Each promo is named after the first line of its post and gets the first emoji of the post. You can change both later in the promo.",
   "ads.promo_batch_start": "Forward posts to the bot",
