@@ -32,6 +32,8 @@ export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
       return start();
     },
     onSuccess: (overview) => client.setQueryData(queryKey, overview),
+    // Something changed meanwhile, for example the connected group.
+    onError: () => void client.invalidateQueries({ queryKey }),
   });
   const data = query.data;
   const act = (start: () => Promise<AgentsOverview>) => action.mutate(start);

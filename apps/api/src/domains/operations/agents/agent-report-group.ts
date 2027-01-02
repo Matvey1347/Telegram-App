@@ -17,13 +17,17 @@ export async function agentReportGroup(
     },
   });
   const chatId = row.telegramNotificationChatId;
-  const chosen = row.agentReportChatId;
   return {
     connected: chatId
       ? { chatId, title: row.telegramNotificationChatTitle }
       : null,
     // The choice belongs to one chat: a group connected later must be chosen again.
-    state: !chosen ? 'OFF' : chosen === chatId ? 'ON' : 'CHANGED',
+    state:
+      !chatId || !row.agentReportChatId
+        ? 'OFF'
+        : row.agentReportChatId === chatId
+          ? 'ON'
+          : 'CHANGED',
     failedAt: row.agentReportChatFailedAt?.toISOString() ?? null,
   };
 }

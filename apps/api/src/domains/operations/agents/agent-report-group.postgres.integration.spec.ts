@@ -131,6 +131,63 @@ jest.setTimeout(30_000);
     expect((await view()).failedAt).toBeNull();
   });
 
+  it('never repeats a message the group may have taken', async () => {
+    await choose('group');
+    telegram
+      .mockRejectedValueOnce(new Error('socket hang up'))
+      .mockRejectedValueOnce(refused());
+    expect(await report(money)).toEqual({
+      chats: ['group', 'personal'],
+      reported: true,
+    });
+    await delivery.deliver(money as AgentDefinition, workspaceId);
+    expect(telegram).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops writing to the group in the middle of a delivery', async () => {
+    await choose('group');
+    telegram.mockImplementationOnce(async () => {
+      await choose(null);
+      return { status: 'SENT' };
+    });
+    await prisma.agentRun.createMany({
+      data: [1, 2].map((part) => ({
+        workspaceId,
+        agentKey: money.key,
+        trigger: 'SCHEDULE',
+        status: 'SUCCEEDED',
+        title: `Part ${part}`,
+        // Two of these do not fit into one Telegram message.
+        report: {
+          summary: 'x'.repeat(600),
+          sections: [
+            { title: 'Numbers', items: Array(6).fill('y'.repeat(400)) },
+          ],
+        },
+      })),
+    });
+    await delivery.deliver(money as AgentDefinition, workspaceId);
+    expect(telegram.mock.calls).toEqual([['group'], ['personal']]);
+    expect((await view()).failedAt).toBeNull();
+  });
+
+  it('writes nothing to the workspace while the group works', async () => {
+    await choose('group');
+    const before = await prisma.workspace.findUniqueOrThrow({
+      where: { id: workspaceId },
+    });
+    await report(money);
+    expect(
+      await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } }),
+    ).toEqual(before);
+  });
+
+  it('asks to connect a group after the chosen one is disconnected', async () => {
+    await choose('group');
+    await workspace({ telegramNotificationChatId: null });
+    expect(await view()).toMatchObject({ connected: null, state: 'OFF' });
+  });
+
   it('lets only the workspace owner see and choose the group', async () => {
     const api = (isOwner: boolean) =>
       new AgentsController(

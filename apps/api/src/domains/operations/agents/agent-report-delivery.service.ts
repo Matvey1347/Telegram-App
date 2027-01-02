@@ -46,11 +46,8 @@ export class AgentReportDelivery {
       select: { autopilotNotificationDestination: true },
     });
     const chosen = workspace.autopilotNotificationDestination;
-    const { connected, state } = await agentReportGroup(
-      this.prisma,
-      workspaceId,
-    );
-    const group = state === 'ON' ? connected?.chatId : undefined;
+    const group =
+      (await agentReportGroup(this.prisma, workspaceId)).state === 'ON';
     // Money and clients go to a group only when the owner chose that very group for agents.
     const destination =
       definition.ownerOnly && chosen !== 'IN_APP' ? 'TELEGRAM_PRIVATE' : chosen;
@@ -86,7 +83,7 @@ export class AgentReportDelivery {
       if (claimed.count !== runIds.length) return;
       try {
         const result = group
-          ? await this.sendToGroup(bot, workspaceId, group, text)
+          ? await this.sendToGroup(bot, workspaceId, text)
           : destination === 'TELEGRAM_PRIVATE'
             ? await bot.sendToWorkspaceAccount(workspaceId, text, 'HTML')
             : await bot.sendToWorkspace(workspaceId, text, 'HTML');
@@ -108,37 +105,37 @@ export class AgentReportDelivery {
   private async sendToGroup(
     bot: TelegramSystemBotNotificationsService,
     workspaceId: string,
-    chatId: string,
     text: string,
   ) {
-    const mark = (agentReportChatFailedAt: Date | null) =>
-      this.prisma.workspace.updateMany({
-        where: { id: workspaceId, agentReportChatId: chatId },
-        data: { agentReportChatFailedAt },
-      });
     let failure: unknown;
     try {
-      const result = await bot.sendToWorkspace(
-        workspaceId,
-        text,
-        'HTML',
-        chatId,
-      );
+      const result = await bot.sendToAgentGroup(workspaceId, text);
       if (result.status === 'SENT') {
-        await mark(null);
+        await this.prisma.workspace.updateMany({
+          where: { id: workspaceId, agentReportChatFailedAt: { not: null } },
+          data: { agentReportChatFailedAt: null },
+        });
         return result;
       }
     } catch (error) {
       failure = error;
+      this.logger.warn('Agent report not sent to the group');
+      await this.prisma.workspace.updateMany({
+        where: { id: workspaceId, agentReportChatId: { not: null } },
+        data: { agentReportChatFailedAt: new Date() },
+      });
     }
-    this.logger.warn('Agent report not sent to the group');
-    await mark(new Date());
-    const personal = await bot.sendToWorkspaceAccount(
-      workspaceId,
-      text,
-      'HTML',
-    );
-    if (failure instanceof Error && personal.status !== 'SENT') throw failure;
-    return personal;
+    try {
+      const personal = await bot.sendToWorkspaceAccount(
+        workspaceId,
+        text,
+        'HTML',
+      );
+      if (personal.status === 'SENT' || !failure) return personal;
+    } catch (error) {
+      // The report may be sent again only when both chats refused it for certain.
+      if (!failure || failure instanceof TelegramBotApiError) throw error;
+    }
+    throw failure as Error;
   }
 }

@@ -68,27 +68,30 @@ export class TelegramSystemBotNotificationsService {
     });
   }
 
-  /** With `onlyChatId` the message goes to that group or nowhere, even if the group was replaced. */
-  async sendToWorkspace(
-    workspaceId: string,
-    text: string,
-    parseMode?: string,
-    onlyChatId?: string,
-  ) {
+  async sendToWorkspace(workspaceId: string, text: string, parseMode?: string) {
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: workspaceId },
       select: { telegramNotificationChatId: true },
     });
-    if (
-      !workspace?.telegramNotificationChatId ||
-      (onlyChatId && workspace.telegramNotificationChatId !== onlyChatId)
-    )
+    if (!workspace?.telegramNotificationChatId)
       return { status: 'NOT_CONNECTED' as const };
     return this.sendMessage({
       chatId: workspace.telegramNotificationChatId,
       text,
       parseMode,
     });
+  }
+
+  /** Agent reports hold money and clients: the connected group must still be the one the owner chose. */
+  async sendToAgentGroup(workspaceId: string, text: string) {
+    const workspace = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { telegramNotificationChatId: true, agentReportChatId: true },
+    });
+    const chatId = workspace?.agentReportChatId;
+    if (!chatId || chatId !== workspace.telegramNotificationChatId)
+      return { status: 'NOT_CONNECTED' as const };
+    return this.sendMessage({ chatId, text, parseMode: 'HTML' });
   }
 
   private async sendMessage(input: {
