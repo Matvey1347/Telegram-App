@@ -7,7 +7,9 @@ if (database) {
     !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) ||
     !/_qa_|_test$/.test(target.pathname)
   )
-    throw new Error('Prisma shutdown tests require a disposable local database');
+    throw new Error(
+      'Prisma shutdown tests require a disposable local database',
+    );
 }
 
 (database ? describe : describe.skip)('Prisma shutdown', () => {
@@ -48,10 +50,9 @@ if (database) {
         const prisma = new PrismaService();
         await prisma.onModuleInit();
         await prisma.workspace.count();
-        const transaction = prisma.$transaction(
-          (tx) => tx.workspace.count(),
-          { timeout: 8_000 },
-        );
+        const transaction = prisma.$transaction((tx) => tx.workspace.count(), {
+          timeout: 8_000,
+        });
         const result = transaction.catch((error: Error) => error);
         await new Promise((resolve) => setTimeout(resolve, index / 2));
         const startedAt = Date.now();

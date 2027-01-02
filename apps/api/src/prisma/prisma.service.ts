@@ -15,7 +15,7 @@ export class PrismaService
   extends PrismaClient
   implements OnModuleInit, OnModuleDestroy
 {
-  private readonly openTransactions = new Set<Promise<unknown>>();
+  private readonly openTransactions = new Set<Promise<void>>();
 
   constructor() {
     const databaseUrl = process.env.DATABASE_URL;
@@ -34,12 +34,14 @@ export class PrismaService
 
     // Wrapped here, not overridden: an override would lose Prisma's result types.
     const open = this.openTransactions;
-    const transaction = this.$transaction as (...args: unknown[]) => Promise<unknown>;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- applied to the caller's `this` below
+    const transaction = this.$transaction as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
     this.$transaction = function (this: PrismaService, ...args: unknown[]) {
-      const running = transaction.apply(this, args);
-      const settled = running
-        .then(() => undefined, () => undefined)
-        .finally(() => open.delete(settled));
+      const running = transaction.apply(this, args) as Promise<unknown>;
+      const forget = () => void open.delete(settled);
+      const settled: Promise<void> = running.then(forget, forget);
       open.add(settled);
       return running;
     } as typeof this.$transaction;
