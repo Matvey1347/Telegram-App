@@ -41,19 +41,25 @@ const placeName = (url: string) => url.replace(/^https:\/\//, '');
 export class LeadClientSearchStore {
   constructor(private readonly prisma: PrismaService) {}
 
-  dueSources(workspaceId: string, now: Date, take: number) {
-    return this.prisma.telegramLeadSource.findMany({
-      where: {
-        workspaceId,
-        addedVia: ADDED_VIA,
-        url: { not: null },
-        searchNextAt: { lte: now },
-        monitoringState: { not: 'DISABLED' },
-      },
-      orderBy: [{ searchNextAt: 'asc' }, { id: 'asc' }],
-      take,
-      select: { id: true, title: true, url: true },
-    }) as Promise<Array<{ id: string; title: string; url: string }>>;
+  /** Places where clients were found come first; a third of the list stays for the rest. */
+  async dueSources(workspaceId: string, now: Date, take: number) {
+    const due = (observations: Prisma.TelegramLeadObservationListRelationFilter) =>
+      this.prisma.telegramLeadSource.findMany({
+        where: {
+          workspaceId,
+          addedVia: ADDED_VIA,
+          url: { not: null },
+          searchNextAt: { lte: now },
+          monitoringState: { not: 'DISABLED' },
+          observations,
+        },
+        orderBy: [{ searchNextAt: 'asc' }, { id: 'asc' }],
+        take,
+        select: { id: true, title: true, url: true },
+      }) as Promise<Array<{ id: string; title: string; url: string }>>;
+    const [fruitful, others] = await Promise.all([due({ some: {} }), due({ none: {} })]);
+    const rest = others.slice(0, Math.max(Math.floor(take / 3), take - fruitful.length));
+    return [...fruitful.slice(0, take - rest.length), ...rest];
   }
 
   async save(tx: Prisma.TransactionClient, input: ClientSearchResult) {
@@ -99,11 +105,12 @@ export class LeadClientSearchStore {
     workspaceId: string,
     clients: FoundClient[],
   ) {
-    const records = new Map(
-      clients
-        .flatMap((client) => foundClientRecord(client) ?? [])
-        .map((record) => [record.identityKey, record]),
-    );
+    const records = new Map<string, FoundClientRecord>();
+    for (const client of clients) {
+      const record = foundClientRecord(client);
+      if (record && (record.verified || !records.has(record.identityKey)))
+        records.set(record.identityKey, record);
+    }
     const fresh: FoundClientRecord[] = [];
     for (const record of records.values())
       if (!(await this.known(db, workspaceId, record))) fresh.push(record);
