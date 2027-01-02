@@ -2,10 +2,9 @@
 
 import Link from "@/components/navigation/link";
 import { useState, type ReactNode } from "react";
-import { CalendarDays, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, X } from "lucide-react";
+import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, X } from "lucide-react";
 import { NotificationCenter } from "@/components/features/operations/notifications/notification-center";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { DesignViewLink } from "@/components/layout/design-view-link";
 import { GlobalSearchButton } from "@/components/layout/global-search-box";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { PullToRefresh } from "@/components/layout/pull-to-refresh";
@@ -14,7 +13,6 @@ import { publicWebEnvironment } from "@/config/public-env";
 import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
 import { FinanceDisplayProvider } from "@/providers/finance-display-provider";
 import { useI18n } from "@/providers/i18n-provider";
-import { canOpenNavigationPath } from "../navigation-model";
 import { useAppShellState } from "../use-app-shell-state";
 import { BottomBar } from "./bottom-bar";
 import { createMenuFor } from "./create-actions";
@@ -57,7 +55,6 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
     <IconAvatar icon={currentAccount?.avatarPresentation} label={accountName} bordered={false} size="md" className="!rounded-full shrink-0" />
   );
   const accountPage = pathname === "/account" ? "page" as const : undefined;
-  const preferences = <LanguageSwitcher label={t("navigation.preferences")}><ThemeChoice /></LanguageSwitcher>;
 
   return (
     <FinanceDisplayProvider
@@ -104,14 +101,6 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
           )}
           <NavigationV2 pathname={pathname} workspaceId={activeWorkspace?.id} access={access} />
           <div className={styles.sidebarFoot}>
-            <div className={styles.phoneOnly}>
-              <div className={styles.regional}>{preferences}</div>
-              <button type="button" className={styles.footRow} disabled={refreshing} aria-busy={refreshing} onClick={refresh}>
-                <RefreshCw size={20} strokeWidth={1.8} aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
-                {t("navigation.refreshData")}
-              </button>
-            </div>
-            <DesignViewLink design="classic" pathname={pathname} className={styles.footRow} />
             <div className={styles.profile}>
               <Link href="/account" aria-label={t("navigation.myProfile")} aria-current={accountPage}>
                 {avatar}
@@ -135,18 +124,14 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
             <Link href="/" className={`${styles.brand} ${styles.phoneOnly}`}><SystemBrandLogo compact /></Link>
             <div className={styles.tools}>
               <div className={styles.desktopOnly}>
-                {preferences}
                 <button type="button" className={styles.iconButton} disabled={refreshing} aria-busy={refreshing}
                   aria-label={t("navigation.refreshData")} title={t("navigation.refreshData")} onClick={refresh}>
                   <RefreshCw size={20} aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
                 </button>
               </div>
-              {canOpenNavigationPath("/publication-calendar", access) && (
-                <Link href="/publication-calendar" className={styles.iconButton} aria-label={t("navigation.publicationCalendar")}
-                  title={t("navigation.publicationCalendar")} aria-current={pathname === "/publication-calendar" ? "page" : undefined}>
-                  <CalendarDays size={21} aria-hidden="true" />
-                </Link>
-              )}
+              <div className={styles.regional}>
+                <LanguageSwitcher label={t("navigation.preferences")}><ThemeChoice /></LanguageSwitcher>
+              </div>
               <GlobalSearchButton />
               <NotificationCenter workspaceId={activeWorkspaceId} compact
                 enabled={shell.canViewNotifications && publicWebEnvironment.liveMode !== "operator"} />
@@ -163,7 +148,7 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
                   onSwitchWorkspace: shell.switchWorkspace,
                 } : null}
               >
-                {/* Language, currency and refresh live in the bar and the menu, so pages get no inline copy. */}
+                {/* Language, currency and refresh live in the bar (phones refresh by pulling down), so pages get no inline copy. */}
                 {typeof children === "function" ? children(null) : children}
               </AppShellWorkspaceContext.Provider>
             </div>
