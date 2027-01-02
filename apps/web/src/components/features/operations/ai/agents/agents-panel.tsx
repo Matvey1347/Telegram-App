@@ -8,6 +8,7 @@ import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { QueryContentState } from "@/components/ui/query-content-state";
 import { agentKeys, agentsApi } from "@/lib/features/operations/agents-api";
 import { AgentCard } from "./agent-card";
+import { AgentReportGroup } from "./agent-report-group";
 import { AutopilotRow } from "./autopilot-row";
 import { useAgentsText } from "./use-agents-text";
 
@@ -31,6 +32,8 @@ export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
       return start();
     },
     onSuccess: (overview) => client.setQueryData(queryKey, overview),
+    // Something changed meanwhile, for example the connected group.
+    onError: () => void client.invalidateQueries({ queryKey }),
   });
   const data = query.data;
   const act = (start: () => Promise<AgentsOverview>) => action.mutate(start);
@@ -72,6 +75,15 @@ export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
               </Button>
             ) : null}
           </div>
+          {data.reportGroup ? (
+            <AgentReportGroup
+              group={data.reportGroup}
+              busy={action.isPending}
+              onChoose={(chatId) =>
+                act(() => agentsApi.chooseReportGroup(chatId))
+              }
+            />
+          ) : null}
           <List title={t("agentsTitle")}>
             {leadFirst(data.agents).map((agent) => (
               <AgentCard

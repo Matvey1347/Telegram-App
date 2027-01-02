@@ -19,6 +19,7 @@ import {
   AgentRegistry,
   AgentStoppedError,
 } from './agent-registry';
+import { agentReportGroup, chooseAgentReportGroup } from './agent-report-group';
 import { AgentRunExecutor } from './agent-run-executor.service';
 import { AGENT_TASK_KEY, ALL_AGENTS } from './agent-schedule';
 
@@ -41,9 +42,10 @@ export class AgentControlService {
   ): Promise<AgentsOverview> {
     const now = new Date();
     const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth()));
-    const [states, autopilots] = await Promise.all([
+    const [states, autopilots, reportGroup] = await Promise.all([
       this.prisma.agentState.findMany({ where: { workspaceId } }),
       this.autopilots(workspaceId, now),
+      viewer.isOwner ? agentReportGroup(this.prisma, workspaceId) : null,
     ]);
     const agents = await Promise.all(
       this.registry
@@ -147,7 +149,12 @@ export class AgentControlService {
       anyActive: viewer.canManage && (enabled || running),
       agents,
       autopilots,
+      ...(reportGroup && { reportGroup }),
     };
+  }
+
+  chooseReportGroup(workspaceId: string, chatId: string | null) {
+    return chooseAgentReportGroup(this.prisma, workspaceId, chatId);
   }
 
   private async autopilots(

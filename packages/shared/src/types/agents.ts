@@ -69,6 +69,13 @@ export type AutopilotView = {
   lastRunAt: string | null;
   nextRunAt: string | null;
 };
+/** Where agent reports go: OFF keeps the usual delivery, CHANGED means another group is connected now. */
+export type AgentReportGroupView = {
+  connected: { chatId: string; title: string | null } | null;
+  state: "OFF" | "ON" | "CHANGED";
+  /** The last message to the group failed at this time. */
+  failedAt: string | null;
+};
 export type AgentsOverview = {
   canManage: boolean;
   stopped: boolean;
@@ -76,6 +83,8 @@ export type AgentsOverview = {
   anyActive?: boolean;
   agents: AgentView[];
   autopilots: AutopilotView[];
+  /** Only for the workspace owner. */
+  reportGroup?: AgentReportGroupView;
 };
 /** What the lead agent offers to do. Nothing happens until the owner presses the button. */
 export type AgentProposal = {
