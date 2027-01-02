@@ -46,34 +46,53 @@ const handlers = { onEdit: vi.fn(), onDelete: vi.fn(), onToggleArchive: vi.fn(),
 const section = (promos: Promo[], loading = false) =>
   <PromosSection promos={promos} loading={loading} error={null} access={null} grouping="client" {...handlers} />;
 
-it("folds a group, keeps its count, and keeps it folded after the list is read again", () => {
-  const promos = [client("1", anna), client("2", boris), client("3", boris)];
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const shownPosts = () => screen.queryAllByText(/^post/).map((post) => post.textContent);
+
+it("opens one client at a time and folds it on the second press", () => {
+  render(section([client("1", anna), client("2", boris), client("3", boris)]));
+  expect(shownPosts()).toEqual([]);
+  press("Anna 1");
+  expect(shownPosts()).toEqual(["post 1"]);
+  press("Boris 2");
+  expect(shownPosts()).toEqual(["post 2", "post 3"]);
+  expect(screen.getByRole("button", { name: "Anna 1" })).toHaveAttribute("aria-expanded", "false");
+  press("Boris 2");
+  expect(shownPosts()).toEqual([]);
+  expect(screen.queryByRole("button", { name: /all$/ })).toBeNull();
+});
+
+it("keeps the open group open after the list is read again", () => {
+  const promos = [client("1", anna), client("2", boris)];
   const { rerender } = render(section(promos));
-  const group = () => screen.getByRole("button", { name: "Boris 2" });
-  expect(group()).toHaveAttribute("aria-expanded", "true");
-  fireEvent.click(group());
-  expect(screen.queryByText("post 2")).toBeNull();
-  expect(screen.getByText("post 1")).toBeInTheDocument();
+  press("Boris 1");
   rerender(section([], true));
   rerender(section(promos));
-  expect(group()).toHaveAttribute("aria-expanded", "false");
+  expect(shownPosts()).toEqual(["post 2"]);
 });
 
-it("folds and unfolds all groups at once", () => {
-  render(section([client("1", anna), client("2", boris)]));
-  fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
-  expect(screen.queryByText(/^post/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
-  expect(screen.getAllByText(/^post/)).toHaveLength(2);
-});
+const types = (promos: Promo[]) =>
+  render(<PromosSection promos={promos} loading={false} error={null} access={null} grouping="type" {...handlers} />);
 
-it("shows creatives without a type under their client, with no heading above it, and folds them with the rest", () => {
-  render(<PromosSection promos={[lead("1", ["News"], boris), lead("2", [], anna)]} loading={false} error={null} access={null} grouping="type" {...handlers} />);
+it("shows creatives without a type under their client, with no heading above it, and folds them with the types", () => {
+  types([lead("1", ["News"], boris), lead("2", [], anna)]);
   expect(screen.queryByText("No type")).toBeNull();
   expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(2);
-  expect(screen.getByRole("heading", { level: 2, name: "News 1" })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { level: 2, name: "Anna 1" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
-  expect(screen.getByRole("button", { name: "Anna 1" })).toHaveAttribute("aria-expanded", "false");
-  expect(screen.queryByText(/^post/)).toBeNull();
+  press("Anna 1");
+  expect(shownPosts()).toEqual(["post 2"]);
+  // The only owner of a type opens together with it.
+  press("News 1");
+  expect(shownPosts()).toEqual(["post 1"]);
+});
+
+it("opens one owner at a time inside an open type", () => {
+  types([lead("1", ["News"], anna), lead("2", ["News"], boris)]);
+  press("News 2");
+  expect(shownPosts()).toEqual([]);
+  press("Anna 1");
+  press("Boris 1");
+  expect(shownPosts()).toEqual(["post 2"]);
+  press("Boris 1");
+  expect(shownPosts()).toEqual([]);
+  expect(screen.getByRole("button", { name: "News 2" })).toHaveAttribute("aria-expanded", "true");
 });
