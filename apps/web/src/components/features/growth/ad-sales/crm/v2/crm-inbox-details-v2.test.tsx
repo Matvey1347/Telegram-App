@@ -85,6 +85,24 @@ describe("chat side panel in the new design", () => {
       expect(screen.queryByText(/Суми|Львів/)).toBeNull();
     });
 
+    it("asks for the picture again when the card is reopened after Telegram showed none", async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const open = () => render(<I18nProvider initialLocale="ru"><QueryClientProvider client={client}>
+        <CrmInboxDetailsV2 conversation={conversation} canManage canEditOwn={false} canViewSales={false} /></QueryClientProvider></I18nProvider>);
+      const pages = vi.mocked(telegramAdSalesApi.listAdvertiserChannelPages);
+      const picture = async () => (await lines())[0].querySelector("img");
+      const first = open();
+      await waitFor(() => expect(client.getQueryData(["telegram-advertiser-channels", "client-a", "pages", "kyiv"])).toEqual([]));
+      first.unmount();
+      pages.mockResolvedValue([{ channelId: "kyiv", photoUrl: "data:image/webp;base64,S1lJVg==", subscribers: 5 }]);
+      const second = open();
+      await waitFor(async () => expect(await picture()).not.toBeNull());
+      second.unmount();
+      open();
+      expect(await picture()).not.toBeNull();
+      expect(pages).toHaveBeenCalledTimes(2);
+    });
+
     it("uses the saved picture without asking Telegram and keeps channels outside the grid as they were", async () => {
       vi.mocked(telegramAdSalesApi.listAdvertiserChannels).mockResolvedValue([channel("own", "Отдельный"), cities[0], { ...cities[1], photoUrl: "https://cdn.test/kyiv.jpg" }, cities[2]] as never);
       mount();

@@ -40,7 +40,8 @@ function GridLine({ advertiserId, main, name }: { advertiserId: string; main: Te
     queryKey: [...clientChannelsKey(advertiserId), "pages", main.id],
     queryFn: () => telegramAdSalesApi.listAdvertiserChannelPages(advertiserId, main.id),
     enabled: !main.photoUrl,
-    staleTime: 10 * 60_000,
+    // No picture may be a passing failure: the next opening of the card asks again.
+    staleTime: (query) => query.state.data?.some(({ photoUrl }) => photoUrl) ? 10 * 60_000 : 0,
     refetchOnWindowFocus: false,
     retry: false,
   });
