@@ -269,6 +269,8 @@ async function stand(
           'hrtime',
         ],
       });
+    // Hundreds of posts are created one by one: over 5 s on a slow CI runner.
+    jest.setTimeout(30_000);
     afterEach(() => jest.useRealTimers());
 
     it('keeps winter out of summer and gives a full holiday to its post within the daily plan', async () => {
