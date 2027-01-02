@@ -250,6 +250,9 @@ async function stand(
   return { channel, post, run, scheduled, generate, clean };
 }
 
+// Real PostgreSQL setup per test: the 5 s default flakes on CI runners.
+jest.setTimeout(30_000);
+
 (url ? describe : describe.skip)(
   'autopilot drafts with a date window in PostgreSQL',
   () => {
