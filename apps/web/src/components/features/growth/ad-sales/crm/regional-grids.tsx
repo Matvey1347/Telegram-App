@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { channelOptionIcon } from "@/components/ui/option-icon";
 import { Select } from "@/components/ui/primitives";
 import { StepField } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
@@ -27,7 +28,7 @@ export function RegionalGrids({ advertiserId, canEdit }: { advertiserId: string;
         {canEdit ? <StepField label={t("crmClients.regional.main")} plain>
           <Select aria-label={t("crmClients.regional.main")} value={main?.channelId} disabled={setPrimary.isPending}
             onChange={event => setPrimary.mutate({ gridId: grid.id, channelId: event.target.value })}>
-            {grid.entries.map(entry => <option key={entry.id} value={entry.channelId}
+            {grid.entries.map(entry => <option key={entry.id} value={entry.channelId} {...channelOptionIcon(entry.channel)}
               disabled={Boolean(entry.channel.archivedAt || entry.link.archivedAt)}>{entry.region}</option>)}
           </Select>
         </StepField> : main && <p className="text-sm">{t("crmClients.regional.main")}: {main.region}</p>}

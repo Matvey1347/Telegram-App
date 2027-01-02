@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { normalizeClientLink } from "@telegram-system/shared";
 import { Button, Input, Select, Textarea } from "@/components/ui/primitives";
+import { channelOptionIcon } from "@/components/ui/option-icon";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { StepField } from "@/components/ui/v2/step-parts";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
@@ -168,7 +169,7 @@ export function RegionalChannelsForm({ advertiserId, footer, onDone, onBusyChang
         <Select aria-label={t("crmClients.regional.main")} value={selected[primary]?.entryId} disabled={busy} onChange={event => {
           const index = selected.findIndex(row => row.entryId === event.target.value);
           setPrimary(index); setLocalDraft(old => ({ ...old, primaryUrl: selected[index].url }));
-        }}>{selected.map(row => <option key={row.entryId} value={row.entryId}>{row.region || row.title}</option>)}</Select>
+        }}>{selected.map(row => <option key={row.entryId} value={row.entryId} {...channelOptionIcon(row)}>{row.region || row.title}</option>)}</Select>
       </StepField>}
       <ul className="divide-y divide-neutral-800">{results.map((row, index) => <li key={row.url} className="space-y-2 py-3 first:pt-0">
         <div className="min-w-0 wrap-anywhere">
