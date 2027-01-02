@@ -58,3 +58,11 @@ export class UpdateChannelLeadPriceDto {
   @MaxLength(3)
   currency!: string | null;
 }
+
+export class UpdateChannelPromoTypeDto {
+  /** `null` takes the type back; leaving it out is a mistake. */
+  @ValidateIf((dto: UpdateChannelPromoTypeDto) => dto.promoType !== null)
+  @IsString()
+  @MaxLength(40)
+  promoType!: string | null;
+}

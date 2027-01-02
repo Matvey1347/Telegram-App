@@ -1,3 +1,4 @@
+import type { TelegramAiPostingDateWindow } from './telegram-ai-posting-date-window';
 import { telegramAiPostingEvergreenImageRule } from './telegram-ai-posting-evergreen';
 import { buildTelegramAiPostingImagePrompt } from './telegram-ai-posting-visual-direction';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
@@ -8,6 +9,7 @@ async function prompts(
   mode: 'MANUAL' | 'AUTOMATIC',
   title = 'Editorial',
   greeting = 'Доброго ранку! Нехай день буде лагідним 🌞',
+  dateWindows?: TelegramAiPostingDateWindow[],
 ) {
   const sent: Record<string, string> = {};
   const prisma = {
@@ -96,6 +98,7 @@ async function prompts(
       read: jest.fn().mockResolvedValue({ schedule: null, hypotheses: [] }),
     } as never,
     images as never,
+    { publishingCapabilitiesForChannel: async () => ({ captionLengthMax: 4096, source: { sourceType: 'MTPROTO', isPremium: true }, checkedAt: new Date().toISOString(), isFallback: false }) } as never,
   );
   await service.generate(
     'user',
@@ -103,7 +106,10 @@ async function prompts(
     1,
     mode,
     mode === 'AUTOMATIC' ? 'autopilot' : undefined,
+    undefined, undefined, undefined, undefined, undefined, undefined,
+    dateWindows,
   );
+  sent.STORED = JSON.stringify(prisma.telegramAiPostingTestRun.update.mock.calls);
   return sent;
 }
 
@@ -176,4 +182,22 @@ describe('AI Posting evergreen drafts', () => {
       expect(await image(false)).toMatch(seasonal);
     },
   );
+
+  it('writes a postcard for the season of its slot in every request, also in an evergreen channel', async () => {
+    const window = { season: 'summer' as const, month: 7 };
+    const sent = await prompts({ autopilotEvergreen: true }, 'AUTOMATIC', 'Улюблені листівки', undefined, [window]);
+    expect(marked(sent)).toEqual([]);
+    for (const stage of stages) expect(sent[stage]).toMatch(/July.*summer/su);
+    expect(sent.IMAGE).not.toMatch(/snow/iu);
+    expect(sent.STORED).toContain(JSON.stringify({ dateWindow: window }).slice(1, -1));
+  });
+
+  it('writes a holiday post about its holiday without asking for a topic', async () => {
+    const window = { date: '2027-08-24', occasion: 'День Незалежності України' };
+    const sent = await prompts({ autopilotEvergreen: true }, 'AUTOMATIC', 'Editorial', undefined, [window]);
+    expect(sent.TELEGRAM_POSTING_PLAN).toBeUndefined();
+    for (const stage of stages.slice(1)) expect(sent[stage]).toContain(window.occasion);
+    expect(sent.TELEGRAM_POSTING_TEXT).not.toContain('EVERGREEN RULE');
+    expect(sent.STORED).toContain(JSON.stringify({ dateWindow: window }).slice(1, -1));
+  });
 });

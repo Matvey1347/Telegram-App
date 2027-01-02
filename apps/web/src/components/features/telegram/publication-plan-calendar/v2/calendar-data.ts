@@ -1,6 +1,7 @@
 import type {
   TelegramAdSaleComputedPaymentStatus, TelegramAdAvailabilitySlot, DashboardAdPlacement, DashboardPublication, TelegramDashboardCalendar,
   TelegramPublicationPlanCalendarEvent, TelegramPublicationSlotOccurrence,
+  TelegramAdvertisedChannel,
   EffectiveWorkspaceAccess,
 } from "@telegram-system/shared";
 import { boardRange } from "@/components/features/operations/dashboard/v2/day-calendar-model";
@@ -11,6 +12,10 @@ export type Payment = TelegramAdSaleComputedPaymentStatus | "FREE" | "LEADS";
 export type Event = TelegramPublicationPlanCalendarEvent & {
   payment?: Payment;
   leadsDeal?: boolean;
+  /** Complete deal channel IDs, only when supplied by the authorized bounded read. */
+  dealChannelIds?: string[];
+  dealNetworkAssignments?: { channelId: string; networkId: string }[];
+  advertisedChannels?: Pick<TelegramAdvertisedChannel, "title" | "photoUrl" | "channelId">[];
   status?: DashboardPublication["status"];
   placement?: DashboardAdPlacement;
   /** Estimate from loaded scheduled posts, not a confirmed observation. */
@@ -84,6 +89,17 @@ export function paymentOf(a: NonNullable<TelegramAdAvailabilitySlot["existingPla
   return a.paymentStatus ?? undefined;
 }
 
+export type Price = Pick<Event, "placementAmount" | "dealAmount">;
+
+/** The price of an ad that is missing from the plan calendar, e.g. its channel has no schedule.
+ * Like the plan calendar, it gives none for a free deal. */
+export function priceOf(a: NonNullable<TelegramAdAvailabilitySlot["existingPlacement"]>): Price | undefined {
+  const placementAmount = a.displayAgreedPrice ?? (a.agreedPrice && a.currency ? { amount: a.agreedPrice, currency: a.currency } : undefined);
+  if (a.financeSkipped || !placementAmount || !(Number(placementAmount.amount) > 0)) return undefined;
+  return a.saleAgreedAmount && a.settlementCurrency === placementAmount.currency
+    ? { placementAmount, dealAmount: { amount: a.saleAgreedAmount, currency: a.settlementCurrency } } : { placementAmount };
+}
+
 export function combineCalendar(
   plans: TelegramPublicationPlanCalendarEvent[],
   batches: TelegramDashboardCalendar[],
@@ -93,6 +109,7 @@ export function combineCalendar(
   leadsDeals = new Set<string>(),
   scheduleComplete = false,
   now = Date.now(),
+  prices = new Map<string, Price>(),
 ) {
   const days = new Map<string, Day>();
   const dayFor = (at: string) => {
@@ -131,14 +148,21 @@ export function combineCalendar(
     }
   }
   for (const batch of batches) {
+    const compositions = new Map((batch.dealCompositions ?? []).map(row => [row.adSaleId, row]));
+    const advertised = new Map<string, Event["advertisedChannels"]>();
+    for (const { placementIds, title, photoUrl, channelId } of batch.advertisedChannels ?? [])
+      for (const id of placementIds) advertised.set(id, [...advertised.get(id) ?? [], { title, photoUrl, channelId }]);
     for (const placement of batch.placements) {
       const { id, channelId, publishedAt, adSaleId, title, topMinutes } = placement;
       // As on Today, keep the reserved minute unless delivery crossed local midnight.
       const scheduledAt = publishedAt && (mode==="available" || calendarDateKey(publishedAt,timezone) !== calendarDateKey(placement.scheduledAt,timezone))
         ? publishedAt : placement.scheduledAt;
       events.set(id, {
-        kind: "AD", slotId: null, channelId, id, adSaleId, title, ...events.get(id),
+        kind: "AD", slotId: null, channelId, id, adSaleId, title: placement.partner?.name || title, ...events.get(id),
         avatarUrl: events.get(id)?.avatarUrl ?? placement.partner?.photoUrl,
+        advertisedChannels: advertised.get(id),
+        dealChannelIds: compositions.get(adSaleId)?.channelIds,
+        dealNetworkAssignments: compositions.get(adSaleId)?.networkAssignments,
         scheduledAt, time: time(scheduledAt), placement,
       });
       if (topMinutes) {
@@ -183,7 +207,10 @@ export function combineCalendar(
     }
   }
   for (const event of [...events.values()].sort((a,b) => a.scheduledAt.localeCompare(b.scheduledAt))) {
-    if (event.kind === "AD") { event.payment = payments.get(event.id); event.leadsDeal = leadsDeals.has(event.id); }
+    if (event.kind === "AD") {
+      if (!event.placementAmount && !event.dealAmount && !event.amountUnspecified) Object.assign(event, prices.get(event.id));
+      event.payment = payments.get(event.id); event.leadsDeal = leadsDeals.has(event.id) || !!event.placement?.leads;
+    }
     dayFor(event.scheduledAt).events.push(event);
     const key = minute(event.channelId, event.scheduledAt);
     const previous = busy.get(key);

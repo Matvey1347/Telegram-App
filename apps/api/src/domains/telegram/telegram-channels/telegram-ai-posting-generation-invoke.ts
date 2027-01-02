@@ -16,6 +16,7 @@ export function createTelegramAiPostingInvocation(input: {
   testRunId: string;
   autopilotRunId?: string;
   mode: 'MANUAL' | 'AUTOMATIC';
+  dailyBudget?: string | null;
   monthlyBudget: string | null;
   publicationIndex?: number;
   operations: Run[];
@@ -30,6 +31,7 @@ export function createTelegramAiPostingInvocation(input: {
     testRunId,
     autopilotRunId,
     mode,
+    dailyBudget,
     monthlyBudget,
     publicationIndex,
     operations,
@@ -75,6 +77,7 @@ export function createTelegramAiPostingInvocation(input: {
     prompt: string,
     attempt = 1,
     postingDraft = false,
+    postingReviewText?: string,
   ) => {
     const operationId = `${new Date().toISOString().slice(0, 10)}:${randomUUID()}`;
     const operationIndex = operations.length;
@@ -109,7 +112,7 @@ export function createTelegramAiPostingInvocation(input: {
         mode,
         input: prompt,
         ...(postingDraft ? { postingDraft } : {}),
-        ...(stage === 'review' ? { postingReview: true } : {}),
+        ...(stage === 'review' ? { postingReview: true, postingReviewText } : {}),
         businessObjectId: channelId,
         aiPosting: {
           channelId,
@@ -120,7 +123,7 @@ export function createTelegramAiPostingInvocation(input: {
           ...(publicationIndex !== undefined ? { publicationIndex } : {}),
           attempt,
           postingMode: mode === 'AUTOMATIC' ? 'AUTOMATIC' : 'MANUAL',
-          dailyBudget: null,
+          dailyBudget: dailyBudget ?? null,
           monthlyBudget,
         },
         instructions:

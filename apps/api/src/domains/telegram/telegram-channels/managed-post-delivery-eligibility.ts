@@ -10,6 +10,7 @@ export function managedPostDeliveryEligibility(
       {
         mutualPromotionDelivery: {
           is: {
+            stoppedAt: null,
             folderPost: {
               folder: {
                 endsAt: { gt: now },

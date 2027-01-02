@@ -2,15 +2,16 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AgentPlanItemView } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { leadPlanApi } from "@/lib/features/operations/agents-api";
-import { LeadPlan } from "./lead-plan";
+import { leadPlanApi, salesPlanApi } from "@/lib/features/operations/agents-api";
+import { AgentPlan } from "./agent-plan";
 
 vi.mock("@/lib/features/operations/agents-api", () => ({
   agentKeys: {
     overview: (id: string) => ["agents", id],
-    plan: (id: string) => ["plan", id],
+    plan: (id: string, key: string) => ["plan", id, key],
   },
   leadPlanApi: { items: vi.fn(), decide: vi.fn() },
+  salesPlanApi: { items: vi.fn(), decide: vi.fn() },
 }));
 
 const item = (over: Partial<AgentPlanItemView> = {}): AgentPlanItemView => ({
@@ -38,14 +39,14 @@ const show = (items: AgentPlanItemView[], stopped = false) => {
   const refresh = vi.spyOn(client, "invalidateQueries");
   const page = (reportId: string) => (
     <QueryClientProvider client={client}>
-      <LeadPlan workspaceId="one" stopped={stopped} reportId={reportId} />
+      <AgentPlan agentKey="lead" workspaceId="one" stopped={stopped} reportId={reportId} />
     </QueryClientProvider>
   );
   const { rerender } = render(page("r1"));
   return { refresh, report: (id: string) => rerender(page(id)) };
 };
 
-describe("LeadPlan", () => {
+describe("AgentPlan", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("moves a line the owner agrees with into work", async () => {
@@ -104,5 +105,20 @@ describe("LeadPlan", () => {
     report("r2");
     expect(await screen.findByText("Answer the clients")).toBeInTheDocument();
     expect(leadPlanApi.items).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the sales agent's plan apart and says that agreeing changes no deal", async () => {
+    vi.mocked(salesPlanApi.items).mockResolvedValue({ items: [item({ title: "Move the ad" })] });
+    vi.mocked(salesPlanApi.decide).mockResolvedValue({ items: [] });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AgentPlan agentKey="sales" workspaceId="one" stopped={false} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Agree: Move the ad" }));
+    await waitFor(() => expect(salesPlanApi.decide).toHaveBeenCalledWith("1", "ACCEPT"));
+    expect(screen.getByText(/does not change the deal/)).toBeInTheDocument();
+    expect(leadPlanApi.items).not.toHaveBeenCalled();
+    expect(leadPlanApi.decide).not.toHaveBeenCalled();
   });
 });

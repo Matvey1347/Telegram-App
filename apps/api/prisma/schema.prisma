@@ -1949,6 +1949,7 @@ model TelegramAiPostingSettings {
   targetCoverageDays   Int             @default(14)
   criticalCoverageDays Int             @default(7)
   aiDailyBudget        Decimal?        @db.Decimal(24, 12)
+  aiDailyBudgetEnabled Boolean         @default(false)
   aiMonthlyBudget      Decimal?        @db.Decimal(24, 12)
   autopilotNextRunAt   DateTime?
   autopilotRetryOfRunId String?
@@ -3131,6 +3132,8 @@ model TelegramAdvertiserChannel {
   telegramChatId    String?
   /// The same channel in our own list, when it is there.
   telegramChannelId String?
+  /// Only leads creatives of this type suit the channel; empty means any.
+  promoTypeId       String?
   archivedAt        DateTime?
   createdByUserId   String?
   createdAt         DateTime  @default(now())
@@ -3138,12 +3141,14 @@ model TelegramAdvertiserChannel {
 
   advertiser      TelegramAdvertiser       @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   telegramChannel TelegramChannel?         @relation(fields: [telegramChannelId], references: [id], onDelete: SetNull)
+  promoType       PromoLeadType?           @relation(fields: [promoTypeId], references: [id], onDelete: SetNull)
   links           TelegramAdvertiserLink[]
   regionalEntries TelegramAdvertiserRegionalGridEntry[]
 
   @@unique([workspaceId, advertiserId, telegramChatId])
   @@index([advertiserId, workspaceId])
   @@index([telegramChannelId])
+  @@index([promoTypeId])
 }
 
 /// A batch of distinct client channels used together as a regional grid.
@@ -3848,6 +3853,7 @@ model PromoLeadType {
   aliases     String[]  @default([])
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   icon        Icon?     @relation(fields: [iconId], references: [id], onDelete: SetNull)
+  clientChannels TelegramAdvertiserChannel[]
   createdAt   DateTime  @default(now())
 
   @@unique([workspaceId, nameKey])
@@ -4793,6 +4799,8 @@ model MutualPromotionPostDelivery {
   publishedAt       DateTime?
   deletedAt         DateTime?
   lastError         String?
+  /// No automatic delivery sends this post any more: a person publishes it.
+  stoppedAt         DateTime?
 
   workspace       Workspace                        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   folderPost      MutualPromotionFolderPost        @relation(fields: [folderPostId], references: [id], onDelete: Cascade)
@@ -7447,6 +7455,7 @@ model AiOperation {
   aiPostingAttempt Int?
   aiPostingMode String? @db.VarChar(16)
   aiPostingManagedPostId String? @db.VarChar(100)
+  reviewTextHash String? @db.VarChar(64)
   configurationSnapshot Json
   pricingSnapshot Json
   pricingVersion String?
@@ -7462,6 +7471,7 @@ model AiOperation {
   @@unique([workspaceId, operationId])
   @@index([workspaceId, createdAt, id])
   @@index([workspaceId, category, createdAt, id])
+  @@index([workspaceId, aiPostingChannelId, reviewTextHash, createdAt], map: "AiOperation_posting_review_hash_idx")
   @@index([workspaceId, aiPostingChannelId, createdAt])
   @@index([workspaceId, aiPostingTestRunId, aiPostingPublicationIndex])
   @@index([workspaceId, aiPostingAutopilotRunId, aiPostingPublicationIndex])

@@ -233,8 +233,11 @@ export type CrossPromotionSaveReport = {
     CrossPromotionSaveReportSlot & {
       action?: "move" | "edit";
       error: string;
-      /** "move-limit": Telegram was not asked, and saving again cannot help. */
-      reason?: "move-limit";
+      /**
+       * Telegram was not asked. "move-limit": saving again cannot help;
+       * "send-unconfirmed": the post may be out, a person checks it first.
+       */
+      reason?: "move-limit" | "send-unconfirmed";
     }
   >;
 };

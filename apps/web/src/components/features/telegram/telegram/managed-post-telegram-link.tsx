@@ -22,6 +22,7 @@ import {
   invalidateManagedPostScheduleReads,
   reconcileManagedPost,
 } from "./managed-post-cache";
+import { usePostsAccess } from "./use-posts-access";
 import { useAppToast } from "@/providers/toast-provider";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useI18n, type TranslationFunction } from "@/providers/i18n-provider";
@@ -128,6 +129,7 @@ export function ManagedPostTelegramLink({
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const { locale, t } = useI18n();
+  const { edit } = usePostsAccess();
   const [open, setOpen] = useState(false);
   const [telegramUrl, setTelegramUrl] = useState(
     post.telegramMessageUrls[0] ?? "",
@@ -148,10 +150,12 @@ export function ManagedPostTelegramLink({
   // the last error also changes with every attempt to publish by hand.
   const mayBeUnconfirmed =
     !storedUrl && (post.status === "FAILED" || post.status === "DRAFT");
+  // A draft shows nothing of an earlier send: only the server knows of it.
+  const draftMayHideSend = edit && !canManage && mayBeUnconfirmed && post.status === "DRAFT";
   const sendCheck = useQuery({
     queryKey: telegramPostKeys.managedSendCheck(channelId, post.id),
     queryFn: () => telegramChannelsApi.managedPostSendCheck(channelId, post.id),
-    enabled: open && canManage && mayBeUnconfirmed,
+    enabled: draftMayHideSend || (open && canManage && mayBeUnconfirmed),
     // Never another post's answer, nor an old one after a confirmation.
     staleTime: 0,
     placeholderData: undefined,
@@ -286,7 +290,7 @@ export function ManagedPostTelegramLink({
     );
   }
 
-  if (!canManage) return null;
+  if (!canManage && !(draftMayHideSend && sendCheck.data?.unconfirmed)) return null;
 
   const buttonClasses =
     tone === "error"

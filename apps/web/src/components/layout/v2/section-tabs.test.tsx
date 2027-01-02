@@ -17,7 +17,7 @@ const v2Tabs = () => document.querySelector("[data-v2-section-tabs]");
 describe("section tabs", () => {
   beforeEach(() => { mocks.design = "v2"; });
 
-  it("keeps the four advertising pages and their addresses in both designs", () => {
+  it("keeps promo out of the v2 advertising tabs", () => {
     const addresses = () => screen.getAllByRole(mocks.design === "v2" ? "link" : "tab").map((tab) => tab.getAttribute("href"));
     const { unmount } = render(<AdsSectionTabs value="own-promotion" />);
     expect(v2Tabs()).not.toBeNull();
@@ -27,8 +27,9 @@ describe("section tabs", () => {
     mocks.design = "classic";
     render(<AdsSectionTabs value="own-promotion" />);
     expect(v2Tabs()).toBeNull();
-    expect(inV2).toHaveLength(4);
-    expect(addresses()).toEqual(inV2);
+    expect(inV2).toHaveLength(3);
+    expect(inV2).not.toContain("/ad-campaigns?section=promo");
+    expect(addresses()).toHaveLength(4);
   });
 
   it("switches a tab that has no address of its own", () => {

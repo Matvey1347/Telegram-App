@@ -17,7 +17,7 @@ import {
 } from "@/lib/features/operations/agents-api";
 import type { AgentAct } from "./agent-card";
 import { useAgentsText } from "./use-agents-text";
-import { useLeadPlan } from "./use-lead-plan";
+import { useAgentPlan } from "./use-agent-plan";
 
 /** The lead agent only offers; the owner's click is what starts it. */
 const accept = ({ type, agentKey, subjectKey }: AgentProposal) =>
@@ -44,7 +44,7 @@ export function AgentChat({
   const { t, locale } = useAgentsText();
   const client = useQueryClient();
   const [text, setText] = useState("");
-  const plan = useLeadPlan(workspaceId);
+  const plan = useAgentPlan(workspaceId, "lead");
   const list = useRef<HTMLDivElement>(null);
   const queryKey = agentKeys.messages(workspaceId);
   const query = useQuery({

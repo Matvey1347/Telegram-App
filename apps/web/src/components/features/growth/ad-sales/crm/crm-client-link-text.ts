@@ -39,6 +39,7 @@ export function useLinkText() {
 export const clientLinksKey = (advertiserId: string) => ["telegram-advertiser-links", advertiserId];
 export const clientLeadPriceKey = (advertiserId: string) => ["telegram-advertiser-lead-price", advertiserId];
 export const clientChannelsKey = (advertiserId: string) => ["telegram-advertiser-channels", advertiserId];
+export const channelCreativesKey = (advertiserId: string, channelId: string) => [...clientChannelsKey(advertiserId), channelId, "creatives"];
 export const clientRegionalGridsKey = (advertiserId: string) => ["telegram-advertiser-regional-grids", advertiserId];
 
 type Failure = { response?: { status?: number; data?: { code?: string; message?: string } } };

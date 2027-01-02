@@ -50,8 +50,8 @@ vi.mock("@/providers/toast-provider", () => ({
   }),
 }));
 vi.mock("../telegram/managed-posts-import-source", () => ({
-  ManagedPostsImportSource: () => (
-    <div data-testid="managed-posts-import-source" />
+  ManagedPostsImportSource: ({ onContent }: { onContent: (value: string) => void }) => (
+    <textarea data-testid="managed-posts-import-source" onChange={(event) => onContent(event.target.value)} />
   ),
 }));
 
@@ -138,6 +138,68 @@ describe("AiPostingPage", () => {
     mocks.put.mockResolvedValue({ data: settings });
     mocks.post.mockResolvedValue({ data: {} });
     mocks.resolveCustomEmojiDocuments.mockResolvedValue({ packs: [] });
+  });
+
+  it.each(["classic", "v2"] as const)("lets the channel explicitly enable and save its retained daily budget in %s", async (design) => {
+    mocks.get.mockImplementation(async (url?: string) => ({ data: url?.includes("/test-runs") ? [] : { ...settings, configuration: { ...settings.configuration, aiDailyBudget: "3.5", aiDailyBudgetEnabled: false } } }));
+    renderPage(false, "Channel", design, TestI18nProvider);
+    const toggle = await screen.findByRole("button", { name: /Limit daily AI spending/ });
+    expect(screen.getByLabelText("Daily AI budget (USD)")).toHaveValue("3.5");
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByLabelText("Daily AI budget (USD)"), { target: { value: "2.25" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+    expect(mocks.put.mock.calls[0][1].configuration).toMatchObject({ aiDailyBudget: "2.25", aiDailyBudgetEnabled: true });
+  });
+
+  it("uses the new version when a budget edit continues while saving", async () => {
+    let version = 1;
+    let finish!: (value: unknown) => void;
+    mocks.get.mockImplementation(async (url?: string) => ({ data: url?.includes("/test-runs") ? [] : { ...settings, configurationVersion: version, configuration: { ...settings.configuration, aiDailyBudget: "3.5", aiDailyBudgetEnabled: true } } }));
+    mocks.put.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValue({ data: { ...settings, configurationVersion: 3 } });
+    renderPage(false, "Channel", "classic", TestI18nProvider);
+    const amount = await screen.findByLabelText("Daily AI budget (USD)");
+    fireEvent.change(amount, { target: { value: "4" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1));
+    fireEvent.change(amount, { target: { value: "5" } });
+    version = 2;
+    await act(async () => finish({ data: { ...settings, configurationVersion: 2 } }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Save settings/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(2));
+    expect(mocks.put.mock.calls[1][1]).toMatchObject({ expectedConfigurationVersion: 2, configuration: { aiDailyBudget: "5" } });
+  });
+
+  it("uses the imported version for a new budget edit after discarding the old draft", async () => {
+    let version = 1;
+    mocks.get.mockImplementation(async (url?: string) => ({ data: url?.includes("/test-runs") ? [] : { ...settings, configurationVersion: version, configuration: { ...settings.configuration, aiDailyBudget: "3.5", aiDailyBudgetEnabled: true } } }));
+    mocks.post.mockImplementation(async () => { version = 2; return { data: {} }; });
+    renderPage(false, "Channel", "classic", TestI18nProvider);
+    fireEvent.change(await screen.findByLabelText("Daily AI budget (USD)"), { target: { value: "4" } });
+    fireEvent.click(screen.getByRole("link", { name: /Import/ }));
+    fireEvent.change(screen.getByTestId("managed-posts-import-source"), { target: { value: '{"topic":"Imported"}' } });
+    fireEvent.click(screen.getByRole("button", { name: /Apply/ }));
+    await waitFor(() => expect(mocks.post).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.get.mock.calls.filter(([url]) => url?.endsWith('/ai-posting')).length).toBeGreaterThan(1));
+    fireEvent.click(screen.getByRole("link", { name: /Autopilot/ }));
+    fireEvent.change(screen.getByLabelText("Daily AI budget (USD)"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+    expect(mocks.put.mock.calls[0][1]).toMatchObject({ expectedConfigurationVersion: 2, configuration: { aiDailyBudget: "5" } });
+    window.history.replaceState(window.history.state, "", "/");
+  });
+
+  it("does not send an untouched legacy budget while saving other settings", async () => {
+    mocks.get.mockImplementation(async (url?: string) => ({ data: url?.includes("/test-runs") ? [] : { ...settings, configuration: { ...settings.configuration, aiDailyBudget: "3.5", aiDailyBudgetEnabled: false } } }));
+    renderPage(false, "Channel", "classic", TestI18nProvider);
+    fireEvent.click(await screen.findByRole("link", { name: "Channel idea" }));
+    fireEvent.change(screen.getByDisplayValue("Readers"), { target: { value: "New readers" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+    expect(mocks.put.mock.calls[0][1].configuration).not.toHaveProperty("aiDailyBudgetEnabled");
+    expect(mocks.put.mock.calls[0][1].configuration).not.toHaveProperty("aiDailyBudget");
+    window.history.replaceState(window.history.state, "", "/");
   });
 
   it.each(["classic", "v2"] as const)("shows every setting in English in the %s design", async (design) => {
@@ -328,14 +390,16 @@ describe("AiPostingPage", () => {
   });
 
   it.each([
-    { sourceType: "BOT", viaBot: false, characters: 4096, messages: 1 },
-    { sourceType: "MTPROTO", viaBot: true, characters: 4096, messages: 1 },
-    { sourceType: "MTPROTO", viaBot: false, characters: 4096, messages: 2 },
-    { sourceType: null, viaBot: false, characters: 4096, messages: 2 },
-    { sourceType: "BOT", viaBot: false, characters: 4097, messages: 2 },
+    { sourceType: "BOT", viaBot: false, characters: 1000, limit: 1024, messages: 1 },
+    { sourceType: "MTPROTO", viaBot: false, characters: 3000, limit: 4096, messages: 1 },
+    { sourceType: "BOT", viaBot: false, characters: 4096, limit: 1024, messages: 1 },
+    { sourceType: "MTPROTO", viaBot: true, characters: 4096, limit: 1024, messages: 1 },
+    { sourceType: "MTPROTO", viaBot: false, characters: 4096, limit: 1024, messages: 2 },
+    { sourceType: null, viaBot: false, characters: 4096, limit: 1024, messages: 2 },
+    { sourceType: "BOT", viaBot: false, characters: 4097, limit: 1024, messages: 2 },
   ] as const)(
     "previews a $characters-character photo post for $sourceType (autopilot via Bot API: $viaBot)",
-    async ({ sourceType, viaBot, characters, messages }) => {
+    async ({ sourceType, viaBot, characters, limit, messages }) => {
       const signature = "Ментор | Саморозвиток";
       const channelLink = "https://t.me/mentor_example";
       const body = "А".repeat(characters - signature.length - 2);
@@ -359,7 +423,7 @@ describe("AiPostingPage", () => {
 
       renderPage(false, "Channel", "classic", RussianI18nProvider, {
         source: sourceType ? { sourceId: "publisher", sourceType, displayName: "Publisher", isPremium: false } : null,
-        captionLengthMax: 1024,
+        captionLengthMax: limit,
         messageLengthMax: 4096,
         maxUploadFileSizeMb: null,
         supportsCustomEmoji: false,

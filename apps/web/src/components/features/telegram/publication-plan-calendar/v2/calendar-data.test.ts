@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { calendarDays, requestRanges, combineCalendar, paymentOf, canEstimateSchedule } from "./calendar-data";
+import { calendarDays, requestRanges, combineCalendar, paymentOf, priceOf, canEstimateSchedule } from "./calendar-data";
 
 it("only estimates from schedules when the owner can see every publication kind", () => {
   const access = {isOwner:true,roleId:null,roleVersion:1,featureIds:["adSales.sales","advertising","channels"],permissionKeys:[]};
@@ -75,6 +75,38 @@ it("keeps the CRM partner photo on an ad when the plan has no avatar", () => {
   expect(result.get("2030-01-02")?.events[0].avatarUrl).toBe("/crm/avatar");
 });
 
+it("matches advertised channels to their placements without inventing one", () => {
+  const at = "2030-01-02T18:00:00Z";
+  const placement = {id:"ad",channelId:"a",adSaleId:"s",title:"Dima",paid:false,hasPost:true,scheduledAt:at,publishedAt:null,
+    topMinutes:null,feedHours:null,permanent:false,plannedDeleteAt:null,deletedAt:null,actualTopMinutes:null,projectedTopMinutes:null,
+    violation:null,reason:null};
+  const events = combineCalendar([], [{placements:[placement,{...placement,id:"other"}],publications:[],carriedTops:[],adSlotsByChannel:{},
+    advertisedChannels:[{title:"Advertised",photoUrl:"/advertised.jpg",placementIds:["ad"]}]}], "UTC").get("2030-01-02")!.events;
+  expect(events.find(e=>e.id==="ad")?.advertisedChannels).toEqual([{title:"Advertised",photoUrl:"/advertised.jpg",channelId:undefined}]);
+  expect(events.find(e=>e.id==="other")?.advertisedChannels).toBeUndefined();
+});
+
+it("keeps the complete deal composition on its visible placement", () => {
+  const at = "2030-01-02T18:00:00Z";
+  const placement = {id:"ad",channelId:"a",adSaleId:"s",title:"Dima",paid:false,hasPost:true,scheduledAt:at,publishedAt:null,
+    topMinutes:null,feedHours:null,permanent:false,plannedDeleteAt:null,deletedAt:null,actualTopMinutes:null,projectedTopMinutes:null,
+    violation:null,reason:null};
+  const events = combineCalendar([], [{placements:[placement],publications:[],carriedTops:[],adSlotsByChannel:{},
+    dealCompositions:[{adSaleId:"s",channelIds:["a","b"],networkAssignments:[{channelId:"a",networkId:"n"}]}]}], "UTC").get("2030-01-02")!.events;
+  expect(events[0].dealChannelIds).toEqual(["a","b"]);
+  expect(events[0].dealNetworkAssignments).toEqual([{channelId:"a",networkId:"n"}]);
+});
+
+it("uses the client name when a deal has no publication-plan event", () => {
+  const at = "2030-01-02T18:00:00Z";
+  const placement = {id:"ad",channelId:"a",adSaleId:"s",title:"Campaign title",paid:false,hasPost:true,scheduledAt:at,publishedAt:null,
+    partner:{name:"Client name",username:null,photoUrl:null},topMinutes:null,feedHours:null,permanent:false,plannedDeleteAt:null,
+    deletedAt:null,actualTopMinutes:null,projectedTopMinutes:null,violation:null,reason:null};
+  const events = combineCalendar([], [{placements:[placement],publications:[],carriedTops:[],adSlotsByChannel:{}}], "UTC")
+    .get("2030-01-02")!.events;
+  expect(events[0].title).toBe("Client name");
+});
+
 it("estimates a planned ad's top time from the next scheduled post on its channel", () => {
   const at = "2030-01-02T18:00:00Z";
   const placement = {id:"ad",channelId:"a",adSaleId:"s",title:"Dima",paid:false,hasPost:true,scheduledAt:at,publishedAt:null,
@@ -131,4 +163,23 @@ it("retains passed and anonymous occupied slots, and keeps a delayed ad on its p
   }}],"UTC",undefined,"overview").get("2030-01-02")!;
   expect(result.events.map(e=>e.time)).toEqual(["10:00"]);
   expect(result.slots.map(s=>[s.channelId,s.state])).toEqual([["b","PAST"],["c","OCCUPIED"]]);
+});
+
+it("prices an ad the plan calendar did not return from its availability, keeping the plan's own price",()=>{
+  const at = "2030-01-01T12:00:00.000Z";
+  const placement = (id: string) => ({ id, channelId:"a", adSaleId:"s", title:"Shop", scheduledAt:at, publishedAt:null }) as never;
+  const sale = { id:"missing", saleId:"s", status:"RESERVED" as const, agreedPrice:"40", currency:"USD", saleAgreedAmount:"100", settlementCurrency:"USD" };
+  expect(priceOf(sale)).toEqual({ placementAmount:{amount:"40",currency:"USD"}, dealAmount:{amount:"100",currency:"USD"} });
+  // A converted price cannot be compared with a deal kept in its own currency.
+  expect(priceOf({...sale,displayAgreedPrice:{amount:"160",currency:"PLN"}})).toEqual({ placementAmount:{amount:"160",currency:"PLN"} });
+  expect(priceOf({...sale,agreedPrice:undefined})).toBeUndefined();
+  // A free deal stays free, and a zero must not join the month total as a currency of its own.
+  expect(priceOf({...sale,financeSkipped:true})).toBeUndefined();
+  expect(priceOf({...sale,agreedPrice:"0"})).toBeUndefined();
+  const known = { id:"known", channelId:"b", title:"Shop", kind:"AD" as const, adSaleId:"s", scheduledAt:at, slotId:null, placementAmount:{amount:"60",currency:"USD"} };
+  const prices = new Map([["missing",priceOf(sale)!],["known",priceOf(sale)!]]);
+  const events = combineCalendar([known],[{placements:[placement("missing")],carriedTops:[],adSlotsByChannel:{},publications:[]}],"UTC",
+    new Map(),"overview",new Set(),false,Date.parse(at),prices).get("2030-01-01")!.events;
+  expect(events.find(e=>e.id==="missing")?.placementAmount?.amount).toBe("40");
+  expect(events.find(e=>e.id==="known")?.placementAmount?.amount).toBe("60");
 });

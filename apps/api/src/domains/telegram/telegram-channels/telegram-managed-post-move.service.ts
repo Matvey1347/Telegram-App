@@ -659,14 +659,16 @@ export class TelegramManagedPostMoveService {
     postId: string,
     options?: {
       rollback?: boolean;
+      /** Keep a post that is in the channel, or may be: implies `onlySettled`. */
       onlyUnpublished?: boolean;
       /** Keep a post whose send Telegram has not confirmed. */
       onlySettled?: boolean;
     },
   ) {
+    const onlySettled = options?.onlySettled || options?.onlyUnpublished;
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
-    if (options?.onlySettled)
+    if (onlySettled)
       await assertSettledSends(this.prisma, workspaceId, [postId]);
     const post = await this.prisma.telegramManagedPost.findFirst({
       where: nonBatchPost(workspaceId, postId, channelId),
@@ -765,7 +767,7 @@ export class TelegramManagedPostMoveService {
           telegramChannelId: channelId,
           ...deleteWhere,
           deliveryClaimOwner: deleteClaim ?? null,
-          ...(options?.onlySettled && { NOT: unsettledSendWhere }),
+          ...(onlySettled && { NOT: unsettledSendWhere }),
         },
       });
       if (post.groupId) {

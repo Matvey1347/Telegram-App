@@ -231,6 +231,14 @@ function browserAnswer(error: unknown): unknown {
     const byChat = await add(source, 'Chat copy', 't.me/+ChatA');
     const chatKept = await add(target, 'Chat', 't.me/+ChatB');
     await channels.setLeadPrice('user', source, byChat.id, '12.50', 'UAH');
+    await db.telegramAdvertiserChannel.update({
+      where: { id: byChat.id },
+      data: {
+        promoType: {
+          create: { workspaceId, name: 'Скидки', nameKey: 'скидки' },
+        },
+      },
+    });
     await chatOf(byChat.id, '-1001');
     await chatOf(chatKept.id, '-1001');
     const byLink = await add(source, 'Link copy', 't.me/+Both');
@@ -248,6 +256,7 @@ function browserAnswer(error: unknown): unknown {
     expect(rows.find((row) => row.id === chatKept.id)).toMatchObject({
       leadUnitPrice: '12.5',
       leadCurrency: 'UAH',
+      promoType: 'Скидки',
     });
     expect(
       rows

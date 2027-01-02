@@ -11,6 +11,7 @@ describe('TelegramAiPostingAnalyticsService', () => {
       telegramAiPostingSettings: {
         findFirst: jest.fn().mockResolvedValue({
           aiDailyBudget: { toString: () => '2.5' },
+          aiDailyBudgetEnabled: true,
           aiMonthlyBudget: { toString: () => '30' },
         }),
       },

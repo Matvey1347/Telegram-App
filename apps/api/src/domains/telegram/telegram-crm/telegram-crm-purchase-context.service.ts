@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CrmPurchasesPage } from '@telegram-system/shared';
+import { inferPlacementNetworks } from '@telegram-system/shared/telegram-placement-networks';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { soldAdSalesFormatName } from '../telegram-ad-sales/telegram-ad-sales-format-aliases';
 import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
@@ -229,24 +230,8 @@ export class TelegramCrmPurchaseContextService {
             const activeIds = new Set(row.placements
               .filter((placement) => !placement.network && placement.status !== 'CANCELLED')
               .map((placement) => placement.telegramChannel.id));
-            const candidates = networks.map((network) => ({
-              network,
-              matched: network.channels.filter((member) => activeIds.has(member.telegramChannelId)),
-            })).filter(({ network, matched }) => matched.length >= 2 || (matched.length === 1 && network.channels.length === 1));
-            const inferred = new Map<string, (typeof candidates)[number]['network']>();
-            const exact = candidates.filter(({ network, matched }) =>
-              matched.length === activeIds.size && matched.length === network.channels.length,
-            );
-            for (const candidate of candidates) {
-              const ambiguous = exact.length === 1
-                ? candidate.network.id !== exact[0].network.id
-                : candidate.matched.some((member) => networks.some((other) =>
-                    other.id !== candidate.network.id && other.channels.some((item) => item.telegramChannelId === member.telegramChannelId),
-                  ));
-              if (!ambiguous && row.placements.length <= 100) {
-                for (const member of candidate.matched) inferred.set(member.telegramChannelId, candidate.network);
-              }
-            }
+            const inferred = inferPlacementNetworks(activeIds, networks,
+              network => network.channels.map(member => member.telegramChannelId), row.placements.length <= 100);
             const total = (kind: 'received' | 'agreed') =>
               amounts
                 .filter(

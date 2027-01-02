@@ -71,7 +71,7 @@ export function LeadSources({
         setCursors([undefined]);
         setFilter({ limit: 20, search: String(f.get("search") ?? "") || undefined });
       }}>
-        <div className="min-w-0 flex-1 sm:min-w-64 sm:max-w-md"><FormField label={ru ? "Поиск источников" : tx("Search sources")}>
+        <div className="nx-lead-search min-w-0 flex-1 sm:min-w-64 sm:max-w-md"><FormField label={ru ? "Поиск источников" : tx("Search sources")}>
           <Input name="search" maxLength={100} aria-label={ru ? "Поиск источников" : tx("Search sources")} placeholder={ru ? "Название канала" : tx("Channel name")} />
         </FormField></div>
         <div className="min-w-44 flex-1"><FormField label={ru ? "Статус" : tx("Status")}>

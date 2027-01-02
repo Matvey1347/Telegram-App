@@ -29,7 +29,9 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
     const saved = p["data-icon"] as unknown as ResolvedEmoji | null | undefined;
     const icon = saved ? <IconAvatar icon={saved} size="xs" plain bordered={false} decorative /> :
       <OptionIcon iconEmoji={p["data-icon-emoji"]} iconUrl={p["data-icon-url"]} fallback={p["data-icon-fallback"]} />;
-    return { index, label, short, meta, icon, value: String(p.value ?? label), disabled: p.disabled, hidden: p.hidden };
+    // A badge after the text, such as a colored type; like the icon, it never reaches the DOM.
+    const badge = p["data-badge"] as React.ReactNode;
+    return { index, label, short, meta, icon, badge, value: String(p.value ?? label), disabled: p.disabled, hidden: p.hidden };
   });
   const [value, setValue] = useState(String(props.defaultValue ?? options[0]?.value ?? ""));
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
@@ -78,7 +80,7 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
           e.preventDefault(); setEdge(e.key); open(e.currentTarget);
         }
       }}>
-      {trigger ?? <>{selected?.icon}<span className="truncate" title={selected?.short && selected.label}>{selected?.short || selected?.label || current || ui.select}</span><ChevronDown size={18} /></>}
+      {trigger ?? <>{selected?.icon}<span className="truncate" title={selected?.short && selected.label}>{selected?.short || selected?.label || current || ui.select}</span>{selected?.badge}<ChevronDown size={18} /></>}
     </button>}</FramedControl>
     {props.name && <input type="hidden" name={props.name} value={current} disabled={props.disabled} />}
     {anchor && createPortal(<Modal open title={name} onClose={close} anchor={anchor}>
@@ -90,7 +92,7 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
           {matches.map(o => <button type="button" className="nx-option" key={`${o.value}-${o.index}`} role="option"
             data-initial-focus={!focusSearch && o === focusOption ? true : undefined} aria-selected={o === selected}
             disabled={o.disabled} onClick={() => pick(o.value)}>
-            {o.icon}<span>{o.label}{o.meta && <small>{o.meta}</small>}</span>{o === selected && <Check size={18} />}
+            {o.icon}<span>{o.label}{o.meta && <small>{o.meta}</small>}</span>{o.badge}{o === selected && <Check size={18} />}
           </button>)}
           {!matches.length && <p role="status">{ui.noOptions}</p>}
         </div>

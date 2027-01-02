@@ -287,6 +287,7 @@ describe('Autopilot Bot API scheduling', () => {
         configuration: { autopilotStockOnly: true, autopilotScheduleViaBot: true },
       }) };
       h.postTable.findMany.mockImplementation(async ({ where, take, select }) => {
+        if (where.aiPostingGeneration?.is) return []; // no holiday drafts
         if (where.id?.in) {
           if (outcome === 'lease lost') settings.findFirst.mockResolvedValue(null);
           return [failed, ...drafts].filter(({ id }) => where.id.in.includes(id));

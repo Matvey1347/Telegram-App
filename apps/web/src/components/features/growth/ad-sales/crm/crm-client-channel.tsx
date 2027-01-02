@@ -13,6 +13,7 @@ import { StepAvatar, StepField } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import { PromoTypeMark } from "../../ad-campaigns/promo-type-select";
 import { ClientChannelPrice } from "./crm-client-channel-price";
 import { AddLinkForm, LinkError, LinkRow, LinkUsage } from "./crm-client-link-row";
 import { clientChannelsKey, clientLinksKey, linkErrorKey, nameNeeded, useClientChange, useLinkText } from "./crm-client-link-text";
@@ -141,6 +142,7 @@ export function ClientChannelCard({ channel, page, canEdit, archived }: {
                 </span>}
               </p>
             )}
+            {channel.promoType && <PromoTypeMark name={channel.promoType} />}
           </div>
           {actions}
         </div>

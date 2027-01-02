@@ -16,8 +16,8 @@ export const agentKeys = {
     ["operations", "agents", workspaceId, "overview"] as const,
   messages: (workspaceId: string) =>
     ["operations", "agents", workspaceId, "messages"] as const,
-  plan: (workspaceId: string) =>
-    ["operations", "agents", workspaceId, "plan"] as const,
+  plan: (workspaceId: string, agentKey = "lead") =>
+    ["operations", "agents", workspaceId, "plan", agentKey] as const,
 };
 
 /** Every action answers with the whole overview, so no second read is needed. */
@@ -49,17 +49,21 @@ export const leadChatApi = {
 };
 
 type Plan = { items: AgentPlanItemView[] };
-/** What the lead agent suggests; every decision answers with the whole plan. */
-export const leadPlanApi = {
-  items: async () => (await api.get<Plan>(`${url}/lead/plan`)).data,
-  add: async (line: { title: string; reason: string }) =>
-    (await api.post<Plan>(`${url}/lead/plan`, line, silent)).data,
+/** What an agent suggests; every decision answers with the whole plan. */
+const planApi = (agentKey: string) => ({
+  items: async () => (await api.get<Plan>(`${url}/${agentKey}/plan`)).data,
   decide: async (id: string, decision: AgentPlanDecision) =>
     (
       await api.post<Plan>(
-        `${url}/lead/plan/${encodeURIComponent(id)}`,
+        `${url}/${agentKey}/plan/${encodeURIComponent(id)}`,
         { decision },
         silent,
       )
     ).data,
+});
+export const salesPlanApi = planApi("sales");
+export const leadPlanApi = {
+  ...planApi("lead"),
+  add: async (line: { title: string; reason: string }) =>
+    (await api.post<Plan>(`${url}/lead/plan`, line, silent)).data,
 };

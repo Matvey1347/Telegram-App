@@ -30,7 +30,7 @@ export function ClientLinkChoice({ links, selected, choose }: {
   }
   return <>{Array.from(groups, ([id, group]) => {
     const last = group.flatMap(link => link.lastUsedAt ?? []).sort().at(-1);
-    return <StepFold key={id} title={<span className="flex items-center gap-2">
+    return <StepFold key={id} defaultOpen={groups.size === 1 || group.some(link => link.id === selected)} title={<span className="flex items-center gap-2">
       <StepAvatar channel name={group[0].channelName} url={group[0].channelPhotoUrl} />
       <span className="min-w-0 break-all">{group[0].channelName}
       <span className="block text-[13px] font-normal text-neutral-500">{last ? t("newSale.link.lastUsed", { date: day(last) }) : t("newSale.link.never")}</span></span></span>}>

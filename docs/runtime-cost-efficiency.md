@@ -86,6 +86,18 @@ The settings page checks connection status only while a user-initiated link is v
 This is the production engineering standard for Neon and Railway. Cost must
 follow useful work, not application uptime or the number of rows stored.
 
+### Leads deal composition in the calendar
+
+An authorized calendar read with visible leads placements adds one workspace-scoped
+batch read for those deal IDs, selecting sale and channel IDs plus the explicitly
+assigned network's ID and workspace. It reads at
+most 5,001 placement rows; if the budget is exceeded, no composition is returned
+and the UI does not infer a network from an incomplete set. No leads placements
+or no sales right means no additional read. For 2, 100, or 1,000 channels the
+extra query count remains one per existing calendar batch; rows and response
+size depend on the visible deals, capped by that budget. There are no timers,
+writes, external calls, or new retained data. Production resource use is not yet measured.
+
 ## Core principles
 
 - An idle system should approach zero useful compute and zero database activity.
@@ -912,3 +924,14 @@ API process for three minutes, including failures and absent quotes. The fetch
 times out after 2.5 seconds. Only requested currencies are persisted, with
 overlapping writes shared by currency. No timer runs while idle.
 The shared table expires at UTC midnight. Quotes use the UTC day on which the provider request started.
+
+### AI Posting paid editorial review guards
+
+Each paid editorial text review adds one workspace-and-channel-scoped indexed
+lookup under the existing admission lock. It stores one text fingerprint on the
+existing operation row; operations retain their existing 90-day cleanup. The
+24-hour duplicate window needs no timer or idle query. For 100 channels with R
+paid editorial checks each per day, the extra load is at most 100 × R indexed
+reads per day and no additional rows. Channel daily limits reuse the existing
+budget buckets and reservations. Subscription requests remain uncharged.
+Production resource measurements are pending.

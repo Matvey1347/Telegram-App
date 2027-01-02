@@ -487,6 +487,32 @@ describe('TelegramPublicationSchedulesService', () => {
     expect(ads.every((event) => event.dealAmount?.amount === '126')).toBe(true);
   });
 
+  it('shares a deal priced only as a whole between its live placements instead of showing zero or repeating it', async () => {
+    const createdAt = new Date('2026-10-23T12:00:00.000Z');
+    currencyConversion.prepareHistoricalRateSources.mockResolvedValue(new Map([
+      [createdAt.toISOString(), { getRate: jest.fn().mockResolvedValue(1) }],
+    ]));
+    prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue([{ channelId: 'channel-1', selectionMode: 'FULL', selectedSlots: [] }]);
+    prisma.telegramPublicationSchedule.findFirst.mockResolvedValue({ id: 'schedule-1', workspace: { timezone: 'UTC', primaryCurrency: 'USD' }, slots: [] });
+    prisma.telegramManagedPost.findMany.mockResolvedValue([]);
+    const zero = new Prisma.Decimal(0);
+    const read = async (ids: string[]) => {
+      const sale = {
+        dealKind: 'PLACEMENT', leadCount: null, title: null, createdAt, settlementCurrency: 'USD', externalAgreedAmount: new Prisma.Decimal(100),
+        financeSkipped: false, advertiserName: 'Advertiser', advertiser: null,
+        placements: [...ids, 'cancelled'].map((id) => ({ id, status: id === 'cancelled' ? 'CANCELLED' : 'RESERVED', agreedPrice: zero, currency: 'USD' })),
+      };
+      prisma.telegramAdSalePlacement.findMany.mockResolvedValue(ids.map((id, hour) => ({
+        id, telegramAdSaleId: 'sale-1', telegramChannelId: 'channel-1', scheduledAt: new Date(Date.UTC(2026, 9, 24, 7 + hour)), agreedPrice: zero, currency: 'USD', sale,
+      })));
+      const { events } = await service.calendar('user-1', { scheduleId: 'schedule-1', from: '2026-10-24T00:00:00.000Z', to: '2026-10-25T00:00:00.000Z' });
+      expect(events.every((event) => event.dealAmount?.amount === '100')).toBe(true);
+      return events.map((event) => event.placementAmount);
+    };
+    expect(await read(['p1'])).toEqual([{ amount: '100', currency: 'USD' }]);
+    expect((await read(['p1', 'p2', 'p3'])).map((money) => money?.amount)).toEqual(['33.34', '33.33', '33.33']);
+  });
+
   it('resolves the default calendar schedule without waiting for a schedule id', async () => {
     prisma.telegramAdSalePlacement.findMany.mockResolvedValue([]);
     prisma.crossPromotionPlan.findMany.mockResolvedValue([]);

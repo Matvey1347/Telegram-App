@@ -6,11 +6,11 @@ import type {
   AgentRunResult,
   AgentWorker,
 } from '../agents/agent-registry';
+import { DECISION_MEMORY_MS } from '../agents/agent-plan.service';
 import { type LeadAlarm, leadAlarms } from './lead-agent-alarms';
 import { LeadAgentDataService } from './lead-agent-data.service';
 import { leadFacts } from './lead-agent-facts';
 import {
-  DECISION_MEMORY_MS,
   offerText,
   planDrafts,
   planLines,

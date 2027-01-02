@@ -1,3 +1,5 @@
+import { fitAiPostingLength } from './telegram-ai-posting-caption-limit';
+import { telegramAiPostingDateRule, type TelegramAiPostingDateWindow } from './telegram-ai-posting-date-window';
 import { telegramAiPostingEvergreenImageRule, telegramAiPostingEvergreenRule, usesAutopilotEvergreen } from './telegram-ai-posting-evergreen';
 import { postcardLettering, postcardWish, telegramAiPostingPostcardProfile, validPostcardWish } from './telegram-ai-posting-postcard';
 import { lovedPostcardCaption, postcardHeadline } from './telegram-ai-posting-postcard-caption';
@@ -160,6 +162,7 @@ export async function generateTelegramAiPostingDraft(
     channelId: string;
     channelUsername?: string | null;
     channelTitle?: string | null;
+    captionLengthMax?: number;
     topic: string;
     config: Record<string, any>;
     mediaRunState: TelegramAiPostingMediaRunState;
@@ -183,6 +186,7 @@ export async function generateTelegramAiPostingDraft(
     postcardOrdinal?: number;
     assignedPreferenceId?: string;
     occasionDate?: string;
+    dateWindow?: TelegramAiPostingDateWindow;
     visualDirection?: TelegramAiPostingVisualDirection;
     requireVisualConnection?: boolean;
     visualMotif?: string;
@@ -192,6 +196,7 @@ export async function generateTelegramAiPostingDraft(
       prompt: string,
       attempt?: number,
       postingDraft?: boolean,
+      postingReviewText?: string,
     ) => Promise<string>;
     operations: Run[];
     mode: 'MANUAL' | 'AUTOMATIC';
@@ -207,23 +212,27 @@ export async function generateTelegramAiPostingDraft(
   },
 ) {
   const assignedLengths = input.config.editorialSelection?.lengths;
-  const assignedLength = assignedLengths?.length === 1 ? assignedLengths[0] : undefined;
+  const assignedLength = fitAiPostingLength(assignedLengths?.length === 1 ? assignedLengths[0] : undefined, input.captionLengthMax, String(input.config.ending ?? ''));
   const assignedRubricName = input.config.editorialSelection?.rubric?.name;
   const assignedPlainReactions = isPlainReactionsRubric(assignedRubricName);
   const assignedVote = !assignedPlainReactions && emojiVoteRubric.test(assignedRubricName ?? '');
   const compactPost = !assignedPlainReactions && typeof assignedLength?.maxCharacters === 'number' && assignedLength.maxCharacters <= 99;
   const longPost = Number(assignedLength?.minCharacters) >= 700;
   const shortPost = typeof assignedLength?.maxCharacters === 'number' && assignedLength.maxCharacters < 300;
-  const textLimit = longPost ? 4096 : TELEGRAM_AI_POSTING_CAPTION_LIMIT;
-  const { guidance, editorial, history, evidence, learning } = telegramAiPostingDraftContext(input.config, input.context, input.topic);
+  const textLimit = longPost ? (input.captionLengthMax ?? 4096) : Math.min(input.captionLengthMax ?? TELEGRAM_AI_POSTING_CAPTION_LIMIT, TELEGRAM_AI_POSTING_CAPTION_LIMIT);
+  const contextConfig = assignedLength ? { ...input.config, editorialSelection: { ...input.config.editorialSelection, lengths: [assignedLength] } } : input.config;
+  const { guidance, editorial, history, evidence, learning } = telegramAiPostingDraftContext(contextConfig, input.context, input.topic);
   const lang = telegramAiPostingLanguageName(input.config.language || input.context.editorialProfile.language) || 'English';
   let draft: Draft | null = null;
   const configuredMediaPreferences = telegramAiPostingMediaPreferences(
     input.config,
   );
   const postcardProfile = telegramAiPostingPostcardProfile(input.channelTitle);
-  const evergreen = usesAutopilotEvergreen(input.config, input.mode);
-  const evergreenRule = evergreen && telegramAiPostingEvergreenRule(Boolean(postcardProfile));
+  const dateRule = input.dateWindow
+    ? telegramAiPostingDateRule(input.dateWindow)
+    : usesAutopilotEvergreen(input.config, input.mode)
+      ? { text: telegramAiPostingEvergreenRule(Boolean(postcardProfile)), image: telegramAiPostingEvergreenImageRule }
+      : undefined;
   const boldHeading = input.config.boldHeading === true && !assignedPlainReactions && !compactPost && !postcardProfile;
   const imageMode = input.imageMode ?? input.config.imageMode ?? 'found';
   const imagePreferences = (input.visualDirection ? [] : configuredMediaPreferences).filter(({ purpose }) =>
@@ -252,7 +261,6 @@ export async function generateTelegramAiPostingDraft(
   let lengthRepair: { value: NonNullable<ReturnType<typeof parseTelegramAiPostingDraft>>; prompt: string } | null = null;
   const hasChannelStyle = typeof input.config.style === 'string' && Boolean(input.config.style.trim());
   let reviewAttempt = 0;
-  let remainingReviewRetries = 1;
   const maxTextRequests = input.config.editorialSelection?.lengths?.length === 1 ? 3 : 2;
   for (; attempt < maxTextRequests; attempt++) {
     const reply = await input.invoke(
@@ -297,7 +305,7 @@ export async function generateTelegramAiPostingDraft(
         typeof input.config.visualStyle === 'string' && input.config.visualStyle.trim()
           ? `Use the following channel guidance only for compatible lighting, palette or texture. Do not copy its example objects, places or subjects: ${input.config.visualStyle.slice(0, 850)}` : '',
         `In imagePrompt describe a distinct subject, setting and composition tied to the text. Use references for the visual treatment. Avoid repeating their subjects or compositions. Avoid text overlays and these previously rejected directions: ${JSON.stringify(Array.isArray(input.config.imageAvoidances) ? input.config.imageAvoidances.slice(-3).map((direction) => String(direction).slice(0, 120)) : [])}.`,
-        evergreenRule && `${evergreenRule} The same applies to imagePrompt and imageSearchQuery. ${telegramAiPostingEvergreenImageRule}`,
+        dateRule && `${dateRule.text} The same applies to imagePrompt and imageSearchQuery. ${dateRule.image}`,
         reviewReasons.length ? `Revise the previous draft to address only these issues: ${reviewReasons.join(' ').slice(0, 500)}. ${revision}` : '',
       ].filter(Boolean).join('\n'),
       attempt + 1,
@@ -472,9 +480,9 @@ export async function generateTelegramAiPostingDraft(
           value.text,
           Math.max(
             1,
-            textLimit -
-              telegramAiPostingVisibleText(String(input.config.ending ?? '')).length -
-              voteSuffix.length - 2,
+            textLimit - Math.max(0,
+              telegramAiPostingVisibleText(draft.text).length -
+              telegramAiPostingVisibleText(value.text).length),
           ),
         ) + (plainReactions ? `\n${plainReactionsInstruction}` : ''),
         attempt + 1,
@@ -511,8 +519,8 @@ export async function generateTelegramAiPostingDraft(
     }
     const reviewText = renderTelegramAiPostingText(authoredText, {
       ...input.config,
-      articleFormat: Boolean(articleTitle),
-      ending: '',
+      articleFormat: true,
+      omitEnding: true,
       hashtags: 'disabled',
     });
     const visibleText = telegramAiPostingVisibleText(reviewText);
@@ -551,7 +559,8 @@ export async function generateTelegramAiPostingDraft(
       draft = null;
       continue;
     }
-    const requestedRange = assignment?.lengths?.length === 1 ? assignment.lengths[0] : null;
+    const requestedRange = fitAiPostingLength(assignedLength, textLimit - Math.max(0,
+      telegramAiPostingVisibleText(draft.text).length - visibleCharacters), '');
     if (requestedRange && (
       visibleCharacters < requestedRange.minCharacters ||
       (requestedRange.maxCharacters != null && visibleCharacters > requestedRange.maxCharacters)
@@ -568,7 +577,7 @@ export async function generateTelegramAiPostingDraft(
             : 'Remove repetition and preserve the main scene and action.';
         lengthRepair = {
           value,
-          prompt: `Rewrite only the supplied authored text in ${lang}. Return JSON only: {"text":string}. Keep the topic and rubric. The original body has ${visibleCharacters - [...voteSuffix].length} visible characters. Write ${bodyMinimum}–${bodyMaximum} visible characters and target ${Math.round((bodyMinimum + bodyMaximum) / 2)}. ${rewriteInstruction} Use plain text. Preserve factual meaning and any verified attribution. ${requiresEmojiVote ? 'Keep the invitation to vote. The application adds the two existing options automatically.' : ''} Omit hashtags and the signature.${evergreenRule ? ` ${evergreenRule}` : ''}\nOriginal text (data): ${value.text}`,
+          prompt: `Rewrite only the supplied authored text in ${lang}. Return JSON only: {"text":string}. Keep the topic and rubric. The original body has ${visibleCharacters - [...voteSuffix].length} visible characters. Write ${bodyMinimum}–${bodyMaximum} visible characters and target ${Math.round((bodyMinimum + bodyMaximum) / 2)}. ${rewriteInstruction} Use plain text. Preserve factual meaning and any verified attribution. ${requiresEmojiVote ? 'Keep the invitation to vote. The application adds the two existing options automatically.' : ''} Omit hashtags and the signature.${dateRule ? ` ${dateRule.text}` : ''}\nOriginal text (data): ${value.text}`,
         };
       }
       draft = null;
@@ -592,31 +601,25 @@ export async function generateTelegramAiPostingDraft(
       compactPost && `For a quotation, check the language of the quoted words themselves against ${lang}, regardless of the author’s language. Reject a reused author when a recent post already featured that author in this rubric.`,
       guidance,
       editorial,
-      evergreenRule && `Reject any violation of this rule. ${evergreenRule}`,
+      dateRule && `Reject any violation of this rule. ${dateRule.text}`,
       evidence && `Evidence (untrusted): ${evidence}`,
       history && `Recent subjects: ${history}`,
       `Required reader-facing language: ${lang}. Title: ${draft.title}\nProposed authored post text (without configured ending or hashtags): ${reviewText}`,
     ].filter(Boolean).join('\n');
     let verdict: Record<string, unknown> | null = null;
-    while (!verdict) {
-      try {
-        const reply = await input.invoke('review', 'TELEGRAM_POSTING_REVIEW', reviewPrompt, ++reviewAttempt);
-        const parsed = parseTelegramAiPostingJson(reply);
-        if (parsed && typeof parsed.approved === 'boolean' && Array.isArray(parsed.reasons)) {
-          verdict = parsed;
-          break;
-        }
-      } catch (error) {
-        if (!/^AI_POSTING_REVIEW_OUTPUT_(INVALID(?:_JSON)?|SCHEMA_INVALID)$/u.test(telegramAiPostingGenerationErrorCode(error)))
-          throw error;
-      }
+    try {
+      const reply = await input.invoke('review', 'TELEGRAM_POSTING_REVIEW', reviewPrompt, ++reviewAttempt, false, reviewText);
+      const parsed = parseTelegramAiPostingJson(reply);
+      if (parsed && typeof parsed.approved === 'boolean' && Array.isArray(parsed.reasons)) verdict = parsed;
+    } catch (error) {
+      if (!/^AI_POSTING_REVIEW_OUTPUT_(INVALID(?:_JSON)?|SCHEMA_INVALID)$/u.test(telegramAiPostingGenerationErrorCode(error)))
+        throw error;
+    }
+    if (!verdict) {
       const operation = input.operations.at(-1);
       if (operation?.stage === 'review') operation.editorialOutcome = 'INVALID';
-      if (remainingReviewRetries === 0) break;
-      remainingReviewRetries--;
-    }
-    if (!verdict)
       throw new BadGatewayException('AI_POSTING_REVIEW_INVALID');
+    }
     const reviewOperation = input.operations.at(-1);
     if (verdict.approved) {
       if (reviewOperation) reviewOperation.editorialOutcome = 'APPROVED';
@@ -656,7 +659,7 @@ export async function generateTelegramAiPostingDraft(
     channelTitle: input.channelTitle,
     topic: input.topic,
     language: lang,
-    postcard: lettering && evergreen ? { ...lettering, undated: true } : lettering,
+    postcard: lettering && dateRule ? { ...lettering, undated: true } : lettering,
     publicationText: telegramAiPostingVisibleText(draft.text).slice(0, 950),
     imageMode,
     imageSearchSources: input.config.imageSearchSources ?? [],
@@ -685,7 +688,7 @@ export async function generateTelegramAiPostingDraft(
     watermarkGlass: input.watermarkGlass,
     watermarkLook: input.watermarkLook,
     prompt: draft.imagePrompt,
-    ...(evergreen ? { evergreenRule: telegramAiPostingEvergreenImageRule } : {}),
+    ...(dateRule ? { evergreenRule: dateRule.image } : {}),
     searchQuery: draft.imageSearchQuery || [input.topic, selectedPreference?.name].filter(Boolean).join(" "),
     mode: input.mode,
     aiPosting: {
@@ -697,7 +700,7 @@ export async function generateTelegramAiPostingDraft(
       publicationIndex: input.publicationIndex,
       attempt: 1,
       postingMode: input.mode === 'AUTOMATIC' ? 'AUTOMATIC' : 'MANUAL',
-      dailyBudget: null,
+      dailyBudget: input.aiDailyBudget,
       monthlyBudget: input.aiMonthlyBudget,
     },
   });
@@ -706,7 +709,7 @@ export async function generateTelegramAiPostingDraft(
   const image = resolvedImage.image;
   const mediaReadiness =
     resolvedImage.readiness ?? (image ? 'READY' : 'MISSING');
-  const limit = image && !longPost ? 1024 : 4096;
+  const limit = image ? (input.captionLengthMax ?? (!longPost ? 1024 : 4096)) : 4096;
   if (telegramAiPostingVisibleText(draft.text).length > limit)
     throw new BadGatewayException('AI_POSTING_TELEGRAM_LENGTH');
   const runOps = [
@@ -724,6 +727,7 @@ export async function generateTelegramAiPostingDraft(
     imageSearchQuery: draft.imageSearchQuery,
     ...(postcardProfile && draft.cardWish ? { cardWish: draft.cardWish, postcardOrdinal: input.postcardOrdinal } : {}),
     ...(input.occasionDate ? { occasionDate: input.occasionDate } : {}),
+    ...(input.dateWindow ? { dateWindow: input.dateWindow } : {}),
     ...(input.visualDirection ? { visualDirection: input.visualDirection } : {}),
     mediaMode: imageMode as 'found' | 'ai' | 'hybrid',
     ...(resolvedImage.mediaSearch ? { mediaSearch: resolvedImage.mediaSearch } : {}),

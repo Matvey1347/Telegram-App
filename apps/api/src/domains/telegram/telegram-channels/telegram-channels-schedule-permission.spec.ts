@@ -186,6 +186,9 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       .compile();
     app = module.createNestApplication();
     await app.init();
+    // Keep one loopback listener for the suite; otherwise Supertest opens and
+    // closes it per request and responses can come from another local service.
+    await app.listen(0, '127.0.0.1');
   });
   afterAll(() => app.close());
   beforeEach(() => {
@@ -320,4 +323,15 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
     }).expect(403);
     expect(calls).toEqual(['importPosts', 'importGroups']);
   });
+
+  it('consistently refuses scheduling without permission over HTTP', async () => {
+    for (let i = 0; i < 300; i++) {
+      await post(
+        '/telegram-channels/c1/managed-posts/schedule-batch-jobs',
+        'multi',
+        'ws-b',
+      ).expect(403);
+    }
+    expect(calls).toEqual([]);
+  }, 30000);
 });

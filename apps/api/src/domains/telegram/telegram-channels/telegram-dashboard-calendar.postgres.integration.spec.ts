@@ -33,6 +33,96 @@ integration('rights on the day board calendar in PostgreSQL', () => {
   });
   afterAll(async () => db?.$disconnect());
 
+  it('returns the complete visible leads deal across channels and dates, only with sales rights', async () => {
+    const workspace = await db.workspace.create({
+      data: { name: 'Leads composition QA' },
+    });
+    try {
+      const channels = await Promise.all(
+        ['One', 'Two', 'Cancelled', 'Missed', 'Draft'].map((title) =>
+          db.telegramChannel.create({
+            data: { workspaceId: workspace.id, title },
+          }),
+        ),
+      );
+      const sale = await db.telegramAdSale.create({
+        data: {
+          workspaceId: workspace.id,
+          advertiserName: 'Client',
+          settlementCurrency: 'UAH',
+          dealKind: 'LEADS',
+        },
+      });
+      const network = await db.telegramChannelNetwork.create({
+        data: { workspaceId: workspace.id, name: 'Network' },
+      });
+      await db.telegramChannelNetworkMember.create({
+        data: {
+          workspaceId: workspace.id,
+          networkId: network.id,
+          telegramChannelId: channels[0].id,
+        },
+      });
+      for (const [index, channel] of channels.entries()) {
+        await db.telegramAdSalePlacement.create({
+          data: {
+            workspaceId: workspace.id,
+            telegramAdSaleId: sale.id,
+            telegramChannelId: channel.id,
+            telegramChannelNetworkId: index === 0 ? network.id : null,
+            scheduledAt: new Date(+at('10:00:00') + index * 86400000),
+            timezone: 'UTC',
+            pricingMode: 'MANUAL',
+            expectedViews: 1,
+            recommendedPrice: 1,
+            minimumPrice: 1,
+            agreedPrice: 1,
+            currency: 'UAH',
+            status: (
+              [
+                'SCHEDULED',
+                'SCHEDULED',
+                'CANCELLED',
+                'MISSED',
+                'DRAFT',
+              ] as const
+            )[index],
+          },
+        });
+      }
+      const read = (sales: boolean) =>
+        readDashboardCalendar(
+          db as unknown as PrismaService,
+          workspace.id,
+          { [channels[0].id]: [] },
+          { from: from.toISOString(), to: to.toISOString() },
+          { sales, promotions: false },
+        );
+      const visible = await read(true);
+      expect(visible.placements).toHaveLength(1);
+      expect(visible.dealCompositions).toEqual([
+        {
+          adSaleId: sale.id,
+          // CRM treats every non-cancelled placement as part of the deal.
+          channelIds: [
+            channels[0].id,
+            channels[1].id,
+            channels[3].id,
+            channels[4].id,
+          ].sort(),
+          networkAssignments: [
+            { channelId: channels[0].id, networkId: network.id },
+          ],
+        },
+      ]);
+      const hidden = await read(false);
+      expect(hidden.placements).toEqual([]);
+      expect(hidden.dealCompositions).toBeUndefined();
+    } finally {
+      await db.workspace.delete({ where: { id: workspace.id } });
+    }
+  });
+
   it('finds the sale or VP behind a Telegram message whatever its own dates are', async () => {
     const { id: workspaceId } = await db.workspace.create({
       data: { name: 'Board rights QA' },

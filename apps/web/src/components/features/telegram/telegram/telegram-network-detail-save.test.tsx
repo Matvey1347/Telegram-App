@@ -4,6 +4,9 @@ import { expect, it, vi } from "vitest";
 import { telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
 import { TelegramNetworkDetailWorkspace } from "./telegram-network-detail-workspace";
 
+const look = vi.hoisted(() => ({ design: "classic" }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: look }) }));
+vi.mock("./v2/use-channel-text", () => ({ useChannelText: () => ({ say: (key: string) => key }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/dynamic", () => ({
   default: () => ({ onSubmit }: { onSubmit?: (payload: object) => void }) =>
@@ -43,4 +46,19 @@ it("drops the network's sources and charts after its channels are saved from its
   await waitFor(() => {
     for (const key of keys) expect(client.getQueryState(key)?.isInvalidated, key.join()).toBe(true);
   });
+});
+
+it.each([
+  ["v2", "channelsV2.allChannels", "channelsV2.allChannelsAbout"],
+  ["classic", "All", "All own channels with analytics or financial activity"],
+])("names the system network in %s", async (design, name, about) => {
+  look.design = design;
+  vi.spyOn(telegramChannelNetworksApi, "get").mockResolvedValue({
+    id: "system-all", name: "All", description: "All own channels with analytics or financial activity", isSystem: true, summary: null, channels: [],
+  } as never);
+  vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([]);
+  render(<QueryClientProvider client={new QueryClient()}><TelegramNetworkDetailWorkspace id="system-all" /></QueryClientProvider>);
+  expect(await screen.findByRole("heading", { name })).toBeInTheDocument();
+  expect(screen.getByText(about)).toBeInTheDocument();
+  look.design = "classic";
 });

@@ -33,7 +33,7 @@ function ItemLink({
   const i18n = useOptionalI18n();
   const t = (key: TranslationKey) =>
     i18n?.t(key) ?? navigationEn[key as keyof typeof navigationEn] ?? key;
-  const active = routeIsActive(pathname, item.href);
+  const active = routeIsActive(pathname, item.href) || (item.href === "/ad-campaigns" && routeIsActive(pathname, "/promos"));
   const Icon = item.icon;
   return (
     <Link

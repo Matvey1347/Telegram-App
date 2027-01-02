@@ -141,11 +141,21 @@ export function writeState(file, state) {
 
 const MAIN = "refs/remotes/origin/main";
 
+/** Main has one commit with exactly the branch's whole patch: a squash merge, whatever main changed in the same lines later. */
+function squashedIntoMain(cwd, ref) {
+  const base = git(cwd, ["merge-base", ref, MAIN], { allowFail: true });
+  if (!base.ok) return false;
+  const identity = ["-c", "user.name=local-preview", "-c", "user.email=local-preview@localhost"];
+  const squash = git(cwd, [...identity, "commit-tree", `${ref}^{tree}`, "-p", base.out, "-m", "local-preview: squash probe"]).out;
+  return git(cwd, ["cherry", MAIN, squash]).out.startsWith("-");
+}
+
 /** Merged by ancestry, adding nothing on top of main (squash), or a PR main names as merged (its ref never disappears). */
 function alreadyInMain(cwd, target, ref) {
   if (git(cwd, ["merge-base", "--is-ancestor", ref, MAIN], { allowFail: true }).ok) return true;
   const merged = git(cwd, ["merge-tree", "--write-tree", MAIN, ref], { allowFail: true });
   if (merged.ok && merged.out === git(cwd, ["rev-parse", `${MAIN}^{tree}`]).out) return true;
+  if (squashedIntoMain(cwd, ref)) return true;
   if (target.kind !== "pr") return false;
   const subject = new RegExp(`^Merge pull request #${target.number} |\\(#${target.number}\\)$`, "u");
   return git(cwd, ["log", "--first-parent", "--format=%s", `${ref}..${MAIN}`]).out.split("\n").some((line) => subject.test(line));

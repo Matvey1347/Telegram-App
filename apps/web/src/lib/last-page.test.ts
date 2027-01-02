@@ -12,6 +12,7 @@ describe("isRememberablePath", () => {
     expect(toRestorablePath("/telegram-posts/deleted-id/calendar")).toBe("/telegram-posts");
     expect(toRestorablePath("/ad-campaigns/c1")).toBe("/ad-campaigns");
     expect(toRestorablePath("/ad-campaigns/mutual-promotion")).toBe("/ad-campaigns/mutual-promotion");
+    expect(toRestorablePath("/promos")).toBe("/promos");
     expect(toRestorablePath("/ad-sales/clients/x/conversations/y")).toBe("/ad-sales");
     expect(isRememberablePath("/telegram-posts/deleted-id/calendar")).toBe(false);
     expect(toRestorablePath("/")).toBe("/");

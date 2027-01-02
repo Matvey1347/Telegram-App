@@ -17,7 +17,11 @@ import {
 } from '@api/telegram/shared/imports/telegram-post-url';
 import { ManagedPostLinkTargetsQueryDto } from './dto';
 import { confirmNotPublished } from './managed-post-confirm-not-published';
-import { sendChecksSelect, sendChecksStopped } from './managed-post-unknown-check';
+import {
+  sendChecksSelect,
+  sendChecksStopped,
+  sendUnconfirmed,
+} from './managed-post-unknown-check';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
@@ -82,7 +86,7 @@ export class TelegramManagedPostLinksService {
     },
   } as const;
 
-  /** Whether only a person can tell now if this post went out. */
+  /** Whether a send has no answer, and whether only a person can tell now. */
   async managedPostSendCheck(
     userId: string,
     channelId: string,
@@ -95,7 +99,10 @@ export class TelegramManagedPostLinksService {
       select: sendChecksSelect,
     });
     if (!post) throw managedPostNotFound();
-    return { checksStopped: sendChecksStopped(post) };
+    return {
+      unconfirmed: sendUnconfirmed(post),
+      checksStopped: sendChecksStopped(post),
+    };
   }
 
   /** The person's answer to a send the automatic checks could not resolve. */

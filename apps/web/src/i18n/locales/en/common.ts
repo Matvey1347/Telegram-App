@@ -580,9 +580,9 @@ const common = {
   "telegramPosts.errors.scheduleDuplicate":
     "An identical post is already scheduled for this channel at this time. Change the time or the text.",
   "telegramPosts.errors.sendUnconfirmed":
-    "Telegram has not confirmed yet whether the current post was published. It was kept. Wait for the automatic check, then replace it.",
+    "Telegram has not confirmed yet whether the current post was published. It was kept. Try again later: the check usually takes a few minutes, a day at most. If it gives no answer, you will see here what to check.",
   "telegramPosts.errors.sendChecksStopped":
-    "Telegram never confirmed the send, and automatic checks have stopped. The current post was kept. Check the channel, then open this post in Posts: save the link of the published message or confirm that it is not there. After that, replace it.",
+    "Telegram never confirmed the send, and automatic checks have stopped. The current post was kept. Check the channel, then open this post in Posts: save the link of the published message or confirm that it is not there. After that, try again.",
   "telegramPosts.errors.missingUnproven": "Could not confirm the post is missing. Check Telegram and try again.",
   "telegramPosts.errors.recoveryChanged": "The post is busy or changed. Refresh it and try again.",
   "telegramPosts.errors.scheduleInProgress":
@@ -670,6 +670,8 @@ const common = {
   "telegramPosts.saveReport.moveLimit":
     "Telegram did not move this post: it has already been moved too many times. Wait for the current moves to settle.",
   "telegramPosts.errors.formatsLoading": "Channel formats are still loading. Try again in a few seconds.",
+  "telegramPosts.saveReport.sendUnconfirmed":
+    "A removed post was kept: Telegram never confirmed its send. Open it in Posts and save its link or, once the checks ended without an answer, confirm that it is not in the channel. Then save the promotion again.",
   "telegramPosts.saveReport.partial":
     "Saved, but Telegram did not confirm {failed} of {total} channel changes. Those slots keep their previous time or text; save again to retry.",
   "telegramPosts.errors.crossPromotionPlanBusy":

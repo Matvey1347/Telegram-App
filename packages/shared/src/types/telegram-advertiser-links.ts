@@ -35,6 +35,8 @@ export type TelegramAdvertiserChannel = {
   title: string;
   leadUnitPrice?: string | null;
   leadCurrency?: string | null;
+  /** The type of leads creatives that suit the channel; `null` is any. An older API does not send it. */
+  promoType?: string | null;
   photoUrl: string | null;
   /** The same channel in our own list, when it is there. */
   telegramChannelId: string | null;
@@ -57,6 +59,15 @@ export type TelegramAdvertiserChannel = {
   lastUsedAt: string | null;
   plannedAt: string | null;
   links: TelegramAdvertiserLink[];
+};
+
+/** Which leads creatives suit a client's channel, and when each of them was there. */
+export type TelegramAdvertiserChannelCreatives = {
+  promoType: string | null;
+  /** Whether the person may change the type: the right to edit this client. */
+  canEdit: boolean;
+  /** Creatives of placements with any link of this channel; the others were never there. */
+  used: { promoId: string; lastUsedAt: string | null; plannedAt: string | null }[];
 };
 
 /** The client's price per lead, `null` and `null` when none is set. */

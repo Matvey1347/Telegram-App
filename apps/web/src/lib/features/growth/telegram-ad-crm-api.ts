@@ -6,6 +6,7 @@ import type {
   TelegramAdvertiser,
   TelegramAdvertiserLeadPrice,
   TelegramAdvertiserChannel,
+  TelegramAdvertiserChannelCreatives,
   TelegramAdvertiserChannelInput,
   TelegramAdvertiserChannelPage,
   TelegramClientLeadPrice,
@@ -182,6 +183,10 @@ export function createTelegramAdCrmApi(
       (await api.patch<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}`, { title })).data,
     setAdvertiserChannelLeadPrice: async (id: string, channelId: string, price: string | null, currency: string | null) =>
       (await api.patch<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/lead-price`, { price, currency })).data,
+    getAdvertiserChannelCreatives: async (id: string, channelId: string) =>
+      (await api.get<TelegramAdvertiserChannelCreatives>(`${advertiserChannels(id)}/${channelId}/creatives`)).data,
+    setAdvertiserChannelPromoType: async (id: string, channelId: string, promoType: string | null) =>
+      (await api.patch<TelegramAdvertiserChannelCreatives>(`${advertiserChannels(id)}/${channelId}/creatives`, { promoType })).data,
     archiveAdvertiserChannel: async (id: string, channelId: string) =>
       (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/archive`)).data,
     restoreAdvertiserChannel: async (id: string, channelId: string) =>

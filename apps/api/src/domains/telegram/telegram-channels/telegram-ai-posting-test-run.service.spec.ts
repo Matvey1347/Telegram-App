@@ -181,6 +181,7 @@ describe('TelegramAiPostingTestRunService review lifecycle', () => {
       posts as never,
       revisions as never,
       images as never,
+    { publishingCapabilitiesForChannel: async () => ({ captionLengthMax: 1024 }) } as never,
     );
     return {
       service,

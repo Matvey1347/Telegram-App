@@ -6,9 +6,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import catalog from "@/i18n/locales/en/ad-sales/common";
 import { AdCampaignTrackingReport } from "./ad-campaign-tracking-page";
 
-const { getCampaignTracking } = vi.hoisted(() => ({
+const { getCampaignTracking, look } = vi.hoisted(() => ({
   getCampaignTracking: vi.fn(),
+  look: { design: "classic" },
 }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: look }) }));
 vi.mock("@/lib/api", () => ({ telegramAdSalesApi: { getCampaignTracking } }));
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => children,
@@ -138,4 +140,12 @@ it("offers retry and keeps unknown views distinct from an empty campaign", async
     await screen.findByText("No publications have gone live yet."),
   ).toBeInTheDocument();
   expect(screen.getByText("—")).toBeInTheDocument();
+});
+
+it.each([["v2", "newSale.directSale"], ["classic", "Direct sale"]])("names a sale without a client in %s", async (design, shown) => {
+  look.design = design;
+  getCampaignTracking.mockResolvedValue({ ...report, advertiser: { id: null, name: "Direct sale", companyName: null } });
+  renderReport();
+  expect(await screen.findByText(shown)).toBeInTheDocument();
+  look.design = "classic";
 });
