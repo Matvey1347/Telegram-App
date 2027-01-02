@@ -12,6 +12,7 @@ import type {
   TelegramSystemBotWorkspace,
   UpdateTelegramSystemBotSubscriptionPayload,
 } from '@telegram-system/shared';
+import { normalizeAppLocale } from '@telegram-system/shared';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramSystemBotConfigService } from './telegram-system-bot-config.service';
@@ -278,6 +279,9 @@ export class TelegramSystemBotConnectionsService {
       userId,
       telegramUserId: connection.telegramUserId,
       chatId: connection.telegramChatId,
+      ...(connection.user?.locale
+        ? { locale: normalizeAppLocale(connection.user.locale) }
+        : {}),
     };
   }
 
@@ -444,6 +448,7 @@ export class TelegramSystemBotConnectionsService {
   private async requireEnabledConnectionForUser(userId: string) {
     const connection = await this.prisma.telegramSystemBotConnection.findFirst({
       where: { userId, enabled: true },
+      include: { user: { select: { locale: true } } },
     });
     if (!connection)
       throw new NotFoundException('Telegram System Bot is not connected');

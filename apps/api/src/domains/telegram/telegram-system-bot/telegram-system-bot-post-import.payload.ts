@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
+  PromoBatchSettings,
   TelegramSystemBotPostDraft,
   TelegramSystemBotPostImportMode,
 } from '@telegram-system/shared';
@@ -11,6 +12,10 @@ export type WebsitePostImportPayload = {
   mode: TelegramSystemBotPostImportMode;
   context?: string;
   contents: TelegramSystemBotCapturedPostContent[];
+  /** Every Telegram message already taken: a redelivered update adds nothing. */
+  messageIds?: number[];
+  /** Finish saves one promo per post with these settings. */
+  promoBatch?: PromoBatchSettings;
 };
 
 export function parseWebsitePostImportPayload(
@@ -25,9 +30,15 @@ export function parseWebsitePostImportPayload(
       ? rawContext.trim().slice(0, 120)
       : undefined;
   const rawContents = (value as { contents?: unknown }).contents;
-  if (!Array.isArray(rawContents)) return { mode, context, contents: [] };
+  const { messageIds, promoBatch } = value as Partial<WebsitePostImportPayload>;
+  const rest = {
+    ...(Array.isArray(messageIds) ? { messageIds } : {}),
+    ...(promoBatch ? { promoBatch } : {}),
+  };
+  if (!Array.isArray(rawContents))
+    return { mode, context, contents: [], ...rest };
   if (!rawContents.every(isCapturedPostContent)) throw unavailable();
-  return { mode, context, contents: rawContents };
+  return { mode, context, contents: rawContents, ...rest };
 }
 
 export function requireWebsitePostImportMode(

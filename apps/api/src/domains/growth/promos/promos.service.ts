@@ -15,6 +15,7 @@ import { withWorkspaceMemberAvatar } from '../../../common/workspace-member-pres
 import {
   CreatePromoDto,
   CreatePromoLeadTypeDto,
+  PromoBatchSettingsDto,
   PromoQueryDto,
   UpdatePromoDto,
 } from './dto';
@@ -164,7 +165,7 @@ const promoDetailSelect = {
   createdByUser: WorkspaceService.createdByUserInclude,
 } satisfies Prisma.PromoSelect;
 
-function promoPreviewText(input: {
+export function promoPreviewText(input: {
   plainText?: string | null;
   text?: string | null;
 }) {
@@ -172,7 +173,7 @@ function promoPreviewText(input: {
   return value ? value.slice(0, PROMO_PREVIEW_TEXT_MAX_LENGTH) : null;
 }
 
-function promoPreviewImageUrl(input: {
+export function promoPreviewImageUrl(input: {
   imageData?: string | null;
   imageUrls?: string[] | null;
   mediaItems?: unknown;
@@ -392,7 +393,14 @@ export class PromosService {
     if (!row) throw new NotFoundException('Promo not found');
     return presentPromo(row);
   }
-  async create(userId: string, dto: CreatePromoDto) {
+  /** Everything a new promo points at is checked to be in the user's workspace. */
+  async resolveSettings(
+    userId: string,
+    dto: Pick<
+      CreatePromoDto,
+      'assignedMemberId' | 'iconId' | 'telegramChannelId' | 'advertiserId'
+    >,
+  ) {
     const { workspaceId, assignedMemberId } =
       await this.workspaceService.resolveAssignedMemberId(
         userId,
@@ -403,6 +411,22 @@ export class PromosService {
       await this.validateChannel(workspaceId, dto.telegramChannelId);
     if (dto.advertiserId)
       await this.validateAdvertiser(workspaceId, dto.advertiserId);
+    return { workspaceId, assignedMemberId, iconId };
+  }
+  /** The same checks for a whole batch, before its posts are asked for. */
+  async resolveBatchSettings(userId: string, dto: PromoBatchSettingsDto) {
+    const resolved = await this.resolveSettings(userId, dto);
+    const leads = await leadsFields(this.prisma, resolved.workspaceId, {
+      isLeads: dto.isLeads ?? false,
+      isClient: dto.isClient ?? false,
+      advertiserId: dto.advertiserId,
+      leadTypes: dto.leadTypes ?? [],
+    });
+    return { ...resolved, leads };
+  }
+  async create(userId: string, dto: CreatePromoDto) {
+    const { workspaceId, assignedMemberId, iconId } =
+      await this.resolveSettings(userId, dto);
     const createPromo = async (db: Prisma.TransactionClient) => {
       const leads = await leadsFields(db, workspaceId, {
         isLeads: dto.isLeads ?? false,

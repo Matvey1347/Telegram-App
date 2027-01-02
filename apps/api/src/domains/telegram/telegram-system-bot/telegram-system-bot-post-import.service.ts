@@ -1,5 +1,6 @@
 import { nexeloqIconFallback as nxIcon } from '@telegram-system/shared';
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -12,6 +13,7 @@ import {
 } from '@prisma/client';
 import {
   TELEGRAM_SYSTEM_BOT_POST_IMPORT_MAX_POSTS,
+  type PromoBatchSettings,
   type CancelTelegramSystemBotPostImportResult,
   type TelegramSystemBotPostImportMode,
   type TelegramSystemBotPostImportResult,
@@ -19,6 +21,7 @@ import {
   type TelegramSystemBotPostImportStatus,
 } from '@telegram-system/shared';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
+import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { describeSendFailure } from '@api/telegram/shared/bot/telegram-bot-send-failure';
 import { TelegramSystemBotConfigService } from './telegram-system-bot-config.service';
 import type { TelegramSystemBotIncomingMessage } from './telegram-system-bot-forwarded-content.parser';
@@ -34,6 +37,15 @@ import type {
 } from './telegram-system-bot-post-flow.types';
 import { TelegramSystemBotPostContentService } from './telegram-system-bot-post-content.service';
 import { sendTelegramSystemBotPostPreview } from './telegram-system-bot-post-preview.sender';
+import {
+  promoBatchBotMessage,
+  promoBatchPostNotTaken,
+  type PromoBatchNotice,
+} from './telegram-system-bot-promo-batch.presentation';
+import {
+  promoBatchTitle,
+  PromoBatchService,
+} from '../../growth/promos/promo-batch.service';
 import { TelegramManagedPostPresentationService } from '../telegram-channels/telegram-managed-post-presentation.service';
 import { TelegramSystemBotWorkflowStore } from './telegram-system-bot-workflow.store';
 import {
@@ -41,6 +53,7 @@ import {
   websitePostImportDraft,
   websitePostImportJson,
   websitePostImportModeFromColumn,
+  type WebsitePostImportPayload,
 } from './telegram-system-bot-post-import.payload';
 
 function isNetworkBreak(error: unknown) {
@@ -61,6 +74,7 @@ export class TelegramSystemBotPostImportService {
     private readonly workflows: TelegramSystemBotWorkflowStore,
     private readonly content: TelegramSystemBotPostContentService,
     private readonly presentation: TelegramManagedPostPresentationService,
+    private readonly promoBatches: PromoBatchService,
   ) {}
 
   isCallback(value: string | undefined) {
@@ -70,8 +84,18 @@ export class TelegramSystemBotPostImportService {
   async prepare(
     scope: TelegramSystemBotPostFlowScope,
     mode: TelegramSystemBotPostImportMode,
-    options: { context?: string; replaceActive?: boolean } = {},
+    options: {
+      context?: string;
+      replaceActive?: boolean;
+      promoBatch?: PromoBatchSettings;
+    } = {},
   ): Promise<TelegramSystemBotPostImportStart> {
+    if (options.promoBatch && mode !== 'multiple')
+      throw new BadRequestException('A promo batch needs a multiple import');
+    // Checked before the running import is replaced.
+    const promoBatch = options.promoBatch
+      ? await this.promoBatches.prepare(scope.userId, options.promoBatch)
+      : undefined;
     const existing = await this.workflows.activePostImport(scope);
     if (existing && !options.replaceActive)
       this.workflows.throwActiveImportConflict();
@@ -96,7 +120,12 @@ export class TelegramSystemBotPostImportService {
       kind: TelegramSystemBotWorkflowKind.WEBSITE_POST_IMPORT,
       postImportMode: mode === 'single' ? 'SINGLE' : 'MULTIPLE',
       step: 'AWAIT_CONTENT',
-      payload: websitePostImportJson({ mode, context, contents: [] }),
+      payload: websitePostImportJson({
+        mode,
+        context,
+        contents: [],
+        promoBatch,
+      }),
       expiresAt: telegramSystemBotPostWorkflowExpiry(),
     });
     await this.render(workflow, scope);
@@ -148,7 +177,18 @@ export class TelegramSystemBotPostImportService {
       ready: true,
       mode,
       status: 'COMPLETED',
-      drafts: payload.contents.map(websitePostImportDraft),
+      drafts: payload.contents.map((content, index) => ({
+        ...websitePostImportDraft(content),
+        ...(payload.promoBatch
+          ? {
+              title: promoBatchTitle(
+                payload.promoBatch.title,
+                index,
+                payload.contents.length,
+              ),
+            }
+          : {}),
+      })),
     };
   }
 
@@ -214,6 +254,14 @@ export class TelegramSystemBotPostImportService {
       !['AWAIT_CONTENT', 'COLLECT_CONTENT'].includes(workflow.step)
     )
       return null;
+    const before = parseWebsitePostImportPayload(workflow.payload);
+    if (before.promoBatch)
+      return this.takePromoBatchPost(scope, workflow, before, message);
+    if (
+      message.message_id !== undefined &&
+      before.messageIds?.includes(message.message_id)
+    )
+      return this.render(workflow, scope, undefined, true);
     const captured = await this.content.capture(message);
     await this.content.removeInput(scope.chatId, message.message_id);
     if (!captured.ok) {
@@ -225,7 +273,12 @@ export class TelegramSystemBotPostImportService {
           : 'Could not import this post. Forward it again to retry.',
       );
     }
-    const appended = await this.append(scope, workflow, captured.content);
+    const appended = await this.append(
+      scope,
+      workflow,
+      captured.content,
+      message.message_id,
+    );
     const appendedPayload = parseWebsitePostImportPayload(appended.payload);
     const preview = appendedPayload.contents.at(-1);
     let previewNotice: string | undefined;
@@ -254,7 +307,16 @@ export class TelegramSystemBotPostImportService {
   ): Promise<unknown> {
     const match = /^sbi:([^:]+):(\d+):(add|finish|cancel)$/.exec(callback);
     if (!match) return null;
-    const workflow = await this.requireWorkflow(scope, match[1]);
+    const workflow = await this.requireWorkflow(scope, match[1]).catch(
+      async (error: unknown) => {
+        if (!(error instanceof ConflictException)) throw error;
+        // The first read has closed an expired import; a batch says so in its message.
+        const expired = await this.requireWorkflow(scope, match[1]);
+        if (!parseWebsitePostImportPayload(expired.payload).promoBatch)
+          throw error;
+        return expired;
+      },
+    );
     if (
       workflow.status !== TelegramSystemBotWorkflowStatus.ACTIVE ||
       workflow.version !== Number(match[2])
@@ -292,6 +354,7 @@ export class TelegramSystemBotPostImportService {
     }
     if (!payload.contents.length)
       throw new ConflictException('Forward at least one post');
+    if (payload.promoBatch) return this.finishPromoBatch(scope, workflow);
     const completed = await this.workflows.completeCapture({
       ...scope,
       id: workflow.id,
@@ -308,14 +371,94 @@ export class TelegramSystemBotPostImportService {
     return this.render(completed, scope, previewNotice);
   }
 
+  /** A post leaves the chat only once the batch has it; otherwise it stays there with the reason under it. */
+  private async takePromoBatchPost(
+    scope: TelegramSystemBotPostFlowScope,
+    workflow: TelegramSystemBotPostWorkflow,
+    before: WebsitePostImportPayload,
+    message: TelegramSystemBotIncomingMessage,
+  ): Promise<unknown> {
+    const { message_id: messageId, media_group_id: album } = message;
+    const notTaken = (reason: 'postFailed' | 'postLate') =>
+      this.api.sendMessage(this.config.token!, {
+        chat_id: scope.chatId,
+        text: promoBatchPostNotTaken(scope.locale, reason),
+        ...(messageId === undefined
+          ? {}
+          : { reply_parameters: { message_id: messageId } }),
+      });
+    let current = workflow;
+    if (messageId === undefined || !before.messageIds?.includes(messageId)) {
+      if (
+        before.contents.length >= TELEGRAM_SYSTEM_BOT_POST_IMPORT_MAX_POSTS &&
+        (!album || before.contents.at(-1)?.mediaGroupId !== album)
+      )
+        return this.render(workflow, scope, 'limit');
+      const captured = await this.content.capture(message);
+      if (!captured.ok) return notTaken('postFailed');
+      try {
+        current = await this.append(
+          scope,
+          workflow,
+          captured.content,
+          messageId,
+        );
+      } catch (error) {
+        // Finish or Cancel was pressed while the media was downloading.
+        if (error instanceof ConflictException) return notTaken('postLate');
+        throw error;
+      }
+    }
+    await this.content.removeInput(scope.chatId, messageId);
+    return this.render(current, scope);
+  }
+
+  private async finishPromoBatch(
+    scope: TelegramSystemBotPostFlowScope,
+    workflow: TelegramSystemBotPostWorkflow,
+  ) {
+    const { promoBatch, contents } = parseWebsitePostImportPayload(
+      workflow.payload,
+    );
+    try {
+      return await this.render(
+        await this.workflows.completeCaptureWith(
+          { ...scope, id: workflow.id, expectedVersion: workflow.version },
+          (tx) =>
+            this.promoBatches.create(tx, {
+              batchId: workflow.id,
+              workspaceId: scope.workspaceId,
+              userId: scope.userId,
+              settings: promoBatch!,
+              posts: contents,
+            }),
+        ),
+        scope,
+      );
+    } catch (error) {
+      // Nothing was created and the posts are kept, so the same button works again.
+      const latest = await this.requireWorkflow(scope, workflow.id);
+      if (latest.status !== TelegramSystemBotWorkflowStatus.ACTIVE)
+        return this.render(latest, scope);
+      if (!(error instanceof ConflictException))
+        this.logger.warn(
+          `promo batch not created: ${sanitizeOperationalError(error)}`,
+        );
+      return this.render(latest, scope, 'failed');
+    }
+  }
+
   private async append(
     scope: TelegramSystemBotPostFlowScope,
     initial: TelegramSystemBotPostWorkflow,
     incoming: TelegramSystemBotCapturedPostContent,
+    messageId?: number,
   ) {
     let workflow = initial;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const payload = parseWebsitePostImportPayload(workflow.payload);
+      if (messageId !== undefined && payload.messageIds?.includes(messageId))
+        return workflow;
       const previous = payload.contents.at(-1);
       const sameAlbum = Boolean(
         incoming.mediaGroupId &&
@@ -343,10 +486,16 @@ export class TelegramSystemBotPostImportService {
           expectedVersion: workflow.version,
           step: 'COLLECT_CONTENT',
           payload: websitePostImportJson({
-            mode: payload.mode,
-            context: payload.context,
+            ...payload,
             contents,
+            ...(messageId === undefined
+              ? {}
+              : { messageIds: [...(payload.messageIds ?? []), messageId] }),
           }),
+          // Taken posts are gone from the chat, so a batch lives on from its last post.
+          ...(payload.promoBatch
+            ? { expiresAt: telegramSystemBotPostWorkflowExpiry() }
+            : {}),
         });
       } catch (error) {
         if (!(error instanceof ConflictException) || attempt === 2) throw error;
@@ -363,6 +512,8 @@ export class TelegramSystemBotPostImportService {
     recreateControl = false,
   ): Promise<unknown> {
     const payload = parseWebsitePostImportPayload(workflow.payload);
+    if (payload.promoBatch)
+      return this.renderPromoBatch(workflow, scope, notice as PromoBatchNotice);
     const count = payload.contents.length;
     const active = workflow.status === TelegramSystemBotWorkflowStatus.ACTIVE;
     const context = payload.context ? `For: ${payload.context}.` : null;
@@ -430,10 +581,61 @@ export class TelegramSystemBotPostImportService {
         reply_markup,
       });
     }
+    return this.sendControl(workflow, scope, { text, reply_markup }, (next) =>
+      this.render(next, scope, notice),
+    );
+  }
+
+  /** One message for the whole batch: taken posts leave the chat, so it stays the last one and is edited. */
+  private async renderPromoBatch(
+    workflow: TelegramSystemBotPostWorkflow,
+    scope: TelegramSystemBotPostFlowScope,
+    notice?: PromoBatchNotice,
+  ): Promise<unknown> {
+    const message = promoBatchBotMessage({
+      workflow,
+      payload: parseWebsitePostImportPayload(workflow.payload),
+      locale: scope.locale,
+      notice,
+    });
+    if (workflow.controlMessageId) {
+      try {
+        return await this.api.editMessageText(this.config.token!, {
+          chat_id: scope.chatId,
+          message_id: workflow.controlMessageId,
+          ...message,
+        });
+      } catch (error) {
+        // The step is saved already. Only a message that is gone is sent anew.
+        if (
+          !/message (to edit not found|can't be edited)/i.test(String(error))
+        ) {
+          if (!/not modified/i.test(String(error)))
+            this.logger.warn(
+              `promo batch prompt not edited: ${describeSendFailure(error)}`,
+            );
+          return true;
+        }
+      }
+    }
+    return this.sendControl(workflow, scope, message, (next) =>
+      this.renderPromoBatch(next, scope, notice),
+    );
+  }
+
+  private async sendControl(
+    workflow: TelegramSystemBotPostWorkflow,
+    scope: TelegramSystemBotPostFlowScope,
+    message: Omit<
+      Parameters<TelegramBotApiClient['sendMessage']>[1],
+      'chat_id'
+    >,
+    rerender: (next: TelegramSystemBotPostWorkflow) => Promise<unknown>,
+  ): Promise<unknown> {
+    const active = workflow.status === TelegramSystemBotWorkflowStatus.ACTIVE;
     const sent = await this.sendControlMessage({
       chat_id: scope.chatId,
-      text,
-      reply_markup,
+      ...message,
     });
     // Still truthy: the bot's handler reads an empty result as "not mine" and
     // would pass the forwarded post on to the other flows.
@@ -456,7 +658,7 @@ export class TelegramSystemBotPostImportService {
       payload: workflow.payload as Prisma.InputJsonValue,
       controlMessageId: sent.message_id,
     });
-    return this.render(attached, scope, notice);
+    return rerender(attached);
   }
 
   /**
