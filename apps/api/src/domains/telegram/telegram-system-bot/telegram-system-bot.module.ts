@@ -5,6 +5,7 @@ import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.
 import { TelegramSyncModule } from '../telegram-sync/telegram-sync.module';
 import { TransactionsModule } from '../../finance/transactions/transactions.module';
 import { AccountsModule } from '../../finance/accounts/accounts.module';
+import { PromosModule } from '../../growth/promos/promos.module';
 import { TransfersModule } from '../../finance/transfers/transfers.module';
 import { TelegramSystemBotConfigService } from './telegram-system-bot-config.service';
 import { TelegramSystemBotConnectionsService } from './telegram-system-bot-connections.service';
@@ -42,6 +43,7 @@ import { TelegramBotInviteCountersService } from '../telegram-channels/telegram-
     TransactionsModule,
     AccountsModule,
     TransfersModule,
+    PromosModule,
     forwardRef(() => ScheduledTasksModule),
     TelegramChannelsModule,
     forwardRef(() => TelegramAdSalesModule),

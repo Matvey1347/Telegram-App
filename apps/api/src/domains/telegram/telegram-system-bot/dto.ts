@@ -5,7 +5,10 @@ import {
   IsString,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+import { PromoBatchSettingsDto } from '../../growth/promos/dto';
 import type { TelegramSystemBotPostImportMode } from '@telegram-system/shared';
 
 export class UpdateTelegramSystemBotSubscriptionDto {
@@ -60,4 +63,9 @@ export class PrepareTelegramSystemBotPostImportDto {
   @IsOptional()
   @IsBoolean()
   replaceActive?: boolean;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PromoBatchSettingsDto)
+  promoBatch?: PromoBatchSettingsDto;
 }

@@ -27,6 +27,7 @@ export type TransitionTelegramSystemBotWorkflowInput =
     step: string;
     payload: Prisma.InputJsonValue;
     controlMessageId?: number | null;
+    expiresAt?: Date;
   };
 
 export type TelegramSystemBotWorkflowResultIds = {

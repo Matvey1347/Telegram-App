@@ -250,6 +250,9 @@ async function stand(
   return { channel, post, run, scheduled, generate, clean };
 }
 
+// Real PostgreSQL setup per test: the 5 s default flakes on CI runners.
+jest.setTimeout(30_000);
+
 (url ? describe : describe.skip)(
   'autopilot drafts with a date window in PostgreSQL',
   () => {
@@ -270,6 +273,8 @@ async function stand(
         ],
       });
     afterEach(() => jest.useRealTimers());
+    // Every post is written through the real scheduling, which takes CI 5 seconds and more per test.
+    jest.setTimeout(30_000);
 
     it('keeps winter out of summer and gives a full holiday to its post within the daily plan', async () => {
       const db = connect();

@@ -103,6 +103,7 @@ function setup() {
     workflows as never,
     content as never,
     new TelegramManagedPostPresentationService({} as never),
+    {} as never,
   );
   return { service, api, workflows, content };
 }
@@ -430,7 +431,7 @@ describe('TelegramSystemBotPostImportService', () => {
     expect(test.workflows.transition).toHaveBeenCalledWith(
       expect.objectContaining({
         expectedVersion: 3,
-        payload: { mode: 'single', contents: [captured] },
+        payload: { mode: 'single', contents: [captured], messageIds: [10] },
       }),
     );
     expect(test.content.removeInput).toHaveBeenCalledWith('42', 10);
@@ -641,6 +642,22 @@ describe('TelegramSystemBotPostImportService', () => {
         ),
       }),
     );
+  });
+
+  it('adds a redelivered post only once and sends the controls again', async () => {
+    const test = setup();
+    const taken = workflow({
+      postImportMode: 'MULTIPLE',
+      step: 'COLLECT_CONTENT',
+      payload: { mode: 'multiple', contents: [captured], messageIds: [10] },
+    });
+    test.workflows.active.mockResolvedValue(taken);
+    test.workflows.transition.mockResolvedValue({ ...taken, version: 4 });
+
+    await test.service.input(scope, { message_id: 10, text: 'forwarded' });
+
+    expect(test.content.capture).not.toHaveBeenCalled();
+    expect(test.api.sendMessage).toHaveBeenCalledTimes(1);
   });
 
   it('enforces the multiple-import post limit', async () => {

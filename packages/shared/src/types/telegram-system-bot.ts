@@ -32,10 +32,24 @@ export type TelegramSystemBotPostDraft = {
   buttonRows: TelegramPostButtonRows;
 };
 
+/** What every promo of one batch shares; each forwarded post becomes its own promo. */
+export type PromoBatchSettings = {
+  title: string;
+  telegramChannelId?: string | null;
+  advertiserId?: string | null;
+  assignedMemberId?: string | null;
+  iconId?: string | null;
+  isClient?: boolean;
+  isLeads?: boolean;
+  leadTypes?: string[];
+};
+
 export type PrepareTelegramSystemBotPostImportPayload = {
   mode: TelegramSystemBotPostImportMode;
   context?: string;
   replaceActive?: boolean;
+  /** `multiple` only: Finish in the bot saves one promo per post; the drafts come back titled as the promos. */
+  promoBatch?: PromoBatchSettings;
 };
 
 export type TelegramSystemBotPostImportStart = {
