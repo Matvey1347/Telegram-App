@@ -55,10 +55,11 @@ function harness() {
       decrypt: (data: { encrypted: string }) => data.encrypted,
     } as never,
   );
+  const cookie = jest.fn();
   const response = Object.assign(new PassThrough(), {
     setHeader: jest.fn(),
     status: jest.fn().mockReturnThis(),
-    cookie: jest.fn(),
+    cookie,
   });
   response.resume();
   return {
@@ -66,6 +67,7 @@ function harness() {
     source,
     read,
     control,
+    cookie,
     response: response as unknown as Response,
   };
 }
@@ -88,7 +90,7 @@ describe('CRM video stream', () => {
         h.response,
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.response.cookie as jest.Mock).not.toHaveBeenCalled();
+    expect(h.cookie).not.toHaveBeenCalled();
   });
   it('issues a partitioned video cookie for a trusted embedded session', async () => {
     const h = harness();
@@ -103,7 +105,7 @@ describe('CRM video stream', () => {
       } as unknown as Request,
       h.response,
     );
-    expect(h.response.cookie as jest.Mock).toHaveBeenCalledWith(
+    expect(h.cookie).toHaveBeenCalledWith(
       'crm_video',
       expect.any(String),
       expect.objectContaining({
