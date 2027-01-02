@@ -21,3 +21,12 @@ it("lets an editor select a different primary channel in a saved grid", async ()
   await waitFor(() => expect(api.setRegionalGridPrimary).toHaveBeenCalledWith("client", "grid", "sumy"));
   expect(screen.getByText("Not verified: 1")).toBeInTheDocument();
 });
+
+it("shows nothing for a grid whose channels were all deleted", async () => {
+  api.listRegionalGrids.mockResolvedValue([{ id: "empty", entries: [] }]);
+  const client = new QueryClient();
+  const { container } = render(<QueryClientProvider client={client}><RegionalGrids advertiserId="emptied" canEdit /></QueryClientProvider>);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(client.getQueryCache().getAll()[0].state.status).toBe("success");
+  await waitFor(() => expect(container).toBeEmptyDOMElement());
+});
