@@ -7,7 +7,7 @@ module.exports = {
   async run({ page, db, workspaceId, marker }) {
     await page.context().addCookies([{ name: 'nexeloq-design-choice', value: 'v2.light', url: ORIGIN }]);
     const account = await db.telegramUserAccountIntegration.findFirstOrThrow({ where: { workspaceId } });
-    const contact = await db.telegramAdvertiser.create({ data: { workspaceId, displayName: marker } });
+    const contact = await db.telegramAdvertiser.create({ data: { workspaceId, displayName: marker, manualSalesStatus: 'LEADS' } });
     const peer = await db.telegramCrmPeer.create({ data: { workspaceId, telegramUserId: '9912345', contactId: contact.id, firstName: marker } });
     await db.telegramCrmConversation.create({ data: {
       workspaceId, telegramCrmPeerId: peer.id, contactId: contact.id, mtprotoAccountId: account.id,
