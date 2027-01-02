@@ -12,7 +12,7 @@ import {
 import { confirmedLeadClientWhere } from './lead-confirmed-identities';
 import { leadHash, literalLeadLinks } from './lead-normalization';
 
-export type { FoundClient } from './lead-client-search-input';
+export type { FoundClient, FoundClientRecord } from './lead-client-search-input';
 /** The CRM stops qualifying leads in a workspace with more than 1000 sources. */
 export const MAX_SEARCH_SOURCES = 300;
 /** A found client waits for the owner's decision this long. */
@@ -53,16 +53,7 @@ export class LeadClientSearchStore {
   async save(tx: Prisma.TransactionClient, input: ClientSearchResult) {
     const { workspaceId, now } = input;
     await acquirePostgresTransactionLock(tx, `lead-discovery:${workspaceId}`);
-    const records = [
-      ...new Map(
-        input.clients
-          .flatMap((client) => foundClientRecord(client) ?? [])
-          .map((record) => [record.identityKey, record]),
-      ).values(),
-    ];
-    const fresh: FoundClientRecord[] = [];
-    for (const record of records)
-      if (!(await this.known(tx, workspaceId, record))) fresh.push(record);
+    const fresh = await this.unknown(tx, workspaceId, input.clients);
     const sources = await this.addSources(tx, input, fresh);
     const fruitful = new Set<string>();
     const added: Array<{ id: string; record: FoundClientRecord; sourceTitle: string }> = [];
@@ -90,6 +81,23 @@ export class LeadClientSearchStore {
       });
     }
     return { added, newSources: [...sources.values()].filter((source) => source.isNew) };
+  }
+
+  /** The clients nobody here has seen yet, each once. Reads only. */
+  async unknown(
+    db: Prisma.TransactionClient,
+    workspaceId: string,
+    clients: FoundClient[],
+  ) {
+    const records = new Map(
+      clients
+        .flatMap((client) => foundClientRecord(client) ?? [])
+        .map((record) => [record.identityKey, record]),
+    );
+    const fresh: FoundClientRecord[] = [];
+    for (const record of records.values())
+      if (!(await this.known(db, workspaceId, record))) fresh.push(record);
+    return fresh;
   }
 
   /** Already a lead, a client of ours, or one of our own channels. */
