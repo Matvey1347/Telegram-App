@@ -1,6 +1,7 @@
 import { LeadAgentModule } from './domains/operations/lead-agent/lead-agent.module';
 import { SalesAgentModule } from './domains/operations/sales-agent/sales-agent.module';
 import { FinanceAgentModule } from './domains/operations/finance-agent/finance-agent.module';
+import { TelegramClientSearchAgentModule } from './domains/telegram/telegram-client-search-agent/telegram-client-search-agent.module';
 import { TelegramContentAgentModule } from './domains/telegram/telegram-content-agent/telegram-content-agent.module';
 import { AgentsModule } from './domains/operations/agents/agents.module';
 import { AiModule } from './domains/operations/ai/ai.module';
@@ -103,6 +104,7 @@ import { TelegramChannelMessageTemplatesModule } from './domains/telegram/telegr
     LeadAgentModule,
     FinanceAgentModule,
     SalesAgentModule,
+    TelegramClientSearchAgentModule,
     MemberFinanceModule,
     ScheduledTasksModule,
     TelegramSystemBotModule,

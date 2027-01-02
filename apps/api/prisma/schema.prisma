@@ -993,6 +993,7 @@ model User {
   createdTelegramAdSalePayments             TelegramAdSalePayment[]               @relation("TelegramAdSalePaymentCreatedBy")
   createdTelegramAdvertisers                TelegramAdvertiser[]                  @relation("TelegramAdvertiserCreatedBy")
   assignedTelegramAdvertiserTags            TelegramAdvertiserTagAssignment[]
+  assignedTelegramCrmConversationTags       TelegramCrmConversationTagAssignment[]
   telegramAdvertiserActivities              TelegramAdvertiserActivity[]          @relation("TelegramAdvertiserActivityActorUser")
   createdTelegramAdvertiserTasks            TelegramAdvertiserTask[]              @relation("TelegramAdvertiserTaskCreatedBy")
   createdTelegramPlacementAdvertiserResults TelegramAdPlacementAdvertiserResult[] @relation("TelegramAdPlacementAdvertiserResultCreatedBy")
@@ -1037,6 +1038,7 @@ enum PublicationConfirmationDestination {
 }
 
 model Workspace {
+  crmAudienceRepairJob            TelegramCrmAudienceRepairJob?
   creatives                       WorkspaceCreative[]
   telegramSupportTickets TelegramSupportTicket[]
   id                              String              @id @default(cuid())
@@ -1068,6 +1070,10 @@ model Workspace {
   publishedConfirmationDestination        PublicationConfirmationDestination @default(TELEGRAM_PRIVATE)
   telegramNotificationChatId                    String?
   telegramNotificationChatTitle                 String?
+  /// The connected group the owner chose for agent reports. Another group never gets them by itself.
+  agentReportChatId                             String?
+  /// Set while the last message to that group failed.
+  agentReportChatFailedAt                       DateTime?
   telegramNotificationLinkTokenHash             String?             @unique
   telegramNotificationLinkExpiresAt             DateTime?
   telegramNotificationUserId                    String?
@@ -3065,6 +3071,7 @@ model TelegramAdvertiser {
   contacts             TelegramAdvertiserContact[]
   sales                TelegramAdSale[]
   tags                 TelegramAdvertiserTagAssignment[]
+  audiencePurchaseRetries TelegramCrmAudiencePurchaseRetry[]
   activities           TelegramAdvertiserActivity[]
   tasks                TelegramAdvertiserTask[]
   automationExecutions TelegramAdvertiserAutomationExecution[]
@@ -3293,10 +3300,12 @@ model TelegramCrmConversationTagAssignment {
   conversationId String
   tagId          String
   workspaceId    String
+  assignedByUserId String?
   createdAt      DateTime @default(now())
 
   conversation TelegramCrmConversation @relation(fields: [conversationId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "CrmConversationTag_conversation_workspace_fkey")
   tag TelegramAdvertiserTag @relation(fields: [tagId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "CrmConversationTag_tag_workspace_fkey")
+  assignedByUser User? @relation(fields: [assignedByUserId], references: [id], onDelete: SetNull)
 
   @@id([conversationId, tagId])
   @@index([workspaceId, tagId], map: "CrmConversationTag_workspace_tag_idx")
@@ -3418,6 +3427,40 @@ model TelegramAdCrmMemberSettings {
   workspaceMember WorkspaceMember @relation(fields: [workspaceMemberId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
+}
+
+model TelegramCrmAudienceRepairJob {
+  workspaceId String @id
+  claimToken  String?
+  leaseUntil  DateTime?
+  revision    Int @default(0)
+  attempts    Int @default(0)
+  passesRemaining Int @default(0)
+  recheckAfter DateTime?
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([leaseUntil])
+}
+
+model TelegramCrmAudiencePurchaseRetry {
+  workspaceId  String
+  advertiserId String
+  revision     Int @default(1)
+  advertiser   TelegramAdvertiser @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "TelegramCrmAudiencePurchaseRetry_advertiser_fkey")
+
+  @@id([workspaceId, advertiserId])
+}
+
+/// Immutable post-commit purchase audience events; processed outside payment transactions.
+model TelegramCrmAudiencePurchaseEvent {
+  id           String   @id @default(uuid())
+  workspaceId  String
+  advertiserId String
+  tagId        String
+  createdAt    DateTime @default(now())
+  availableAt  DateTime @default(now())
+
+  @@index([availableAt, createdAt, id])
 }
 
 model TelegramAdCrmWorkspaceSettings {
@@ -7558,6 +7601,10 @@ model TelegramLeadSource {
   coverageState           String @default("UNPROVEN") @db.VarChar(40)
   lastErrorCode           String? @db.VarChar(80)
   lastErrorAt             DateTime?
+  /// Set only for sources the client search agent checks: fruitful ones daily, empty ones ever more rarely.
+  searchCheckedAt         DateTime?
+  searchNextAt            DateTime?
+  searchEmptyRuns         Int @default(0)
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
   workspace               Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -7646,6 +7693,10 @@ model TelegramLeadCandidate {
   title               String @db.VarChar(300)
   niche               String @default("") @db.VarChar(300)
   offerType           String @default("") @db.VarChar(300)
+  /// INTERNAL: advertises a Telegram channel. EXTERNAL: any other business. Becomes the CRM tag внут/внеш.
+  audience            String? @db.VarChar(16)
+  /// What the client advertises, as the search agent found it.
+  productName         String? @db.VarChar(300)
   sourceIds           Json @default("[]")
   contacts            Json
   riskStatus          String @default("NEEDS_REVIEW") @db.VarChar(30)

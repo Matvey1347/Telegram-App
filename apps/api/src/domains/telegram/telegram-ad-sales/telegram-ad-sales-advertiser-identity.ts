@@ -203,8 +203,13 @@ export async function recalculateAdvertiserStats(
   operations: Pick<TelegramAdSalesOperations, 'prisma'>,
   workspaceId: string,
   advertiserId: string,
-  tx: Prisma.TransactionClient | PrismaService = this.prisma,
-) {
+  tx: Prisma.TransactionClient | PrismaService = operations.prisma,
+): Promise<void> {
+  if (tx === operations.prisma) {
+    return operations.prisma.$transaction((inner) =>
+      recalculateAdvertiserStats(operations, workspaceId, advertiserId, inner),
+    );
+  }
   const sales = await tx.telegramAdSale.findMany({
     where: {
       workspaceId,
@@ -262,7 +267,7 @@ export async function recalculateAdvertiserStats(
       repeatCustomerAt,
     },
   });
-  await syncPurchasedCrmTags(tx, workspaceId, advertiserId);
+  await syncPurchasedCrmTags(tx, workspaceId, advertiserId, true);
 }
 
 export async function resolveAdvertiserForSale(

@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { Appearance } from "@/lib/appearance";
 import { AppShell } from "../app-shell";
 
-const mocks = vi.hoisted(() => ({ choose: vi.fn(), appearance: { design: "v2", theme: "light" } as { design: string; theme: string }, pathname: "/settings", search: "", workspaceId: "" }));
+const mocks = vi.hoisted(() => ({ choose: vi.fn(), setCurrency: vi.fn(), canChoose: false, appearance: { design: "v2", theme: "light" } as { design: string; theme: string }, pathname: "/settings", search: "", workspaceId: "" }));
 vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useRouter: () => ({ refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(mocks.search) }));
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: mocks.appearance as Appearance }) }));
 vi.mock("@/providers/i18n-provider", () => {
@@ -23,7 +23,7 @@ vi.mock("../use-appearance-preference", () => ({ useAccountAppearanceSync: vi.fn
 vi.mock("@/hooks/use-last-page-memory", () => ({ useLastPageMemory: vi.fn() }));
 vi.mock("@/providers/finance-display-provider", () => ({
   FinanceDisplayProvider: ({ children }: { children: React.ReactNode }) => children,
-  useFinanceDisplay: () => ({ currency: "USD", canChoose: false, setCurrency: vi.fn() }),
+  useFinanceDisplay: () => ({ currency: "USD", canChoose: mocks.canChoose, setCurrency: mocks.setCurrency }),
 }));
 vi.mock("@/components/features/operations/notifications/notification-center", () => ({ NotificationCenter: () => null }));
 vi.mock("@/components/layout/global-search-box", () => ({ GlobalSearchButton: () => null }));
@@ -35,7 +35,7 @@ function mount(design: string) {
 }
 
 describe("AppShell designs", () => {
-  afterEach(() => { mocks.workspaceId = ""; });
+  afterEach(() => { mocks.workspaceId = ""; mocks.canChoose = false; });
   it("keeps an open page window when the initial workspace loads, and resets it on a workspace switch", () => {
     function Page() {
       const [open, setOpen] = useState(false);
@@ -96,20 +96,27 @@ describe("AppShell designs", () => {
       expect(container.querySelector(`${place} a[href="/account"]`)).not.toBeNull();
   });
 
-  it("opens the same page with its parameters in the old design", () => {
-    mocks.pathname = "/ad-campaigns";
-    mocks.search = "section=promo&promoId=1";
-    const { unmount } = mount("v2");
-    const oldDesign = () => screen.getByText("navigation.oldDesign").closest("a");
-    expect(oldDesign()).toHaveAttribute("href", "/old/ad-campaigns?section=promo&promoId=1");
-    unmount();
-    mocks.pathname = "/";
-    mocks.search = "source=pwa";
-    mount("v2");
-    // The launch mark of the installed app would end the visit at once.
-    expect(oldDesign()).toHaveAttribute("href", "/old");
-    // On desktop too, not only in the phone part of the menu.
-    expect(oldDesign()?.closest(".phoneOnly")).toBeNull();
+  it("keeps one currency choice in the bar, where the calendar was, and none in the menu", () => {
+    mocks.canChoose = true;
+    const { container } = mount("v2");
+    const bar = container.querySelector<HTMLElement>("header")!;
+    const menu = container.querySelector<HTMLElement>("[data-v2-sidebar]")!;
+    const preferences = screen.getAllByRole("button", { name: /^navigation\.preferences/ });
+    expect(preferences).toHaveLength(1);
+    expect(bar).toContainElement(preferences[0]);
+    expect(bar.querySelector('a[href="/publication-calendar"]')).toBeNull();
+    expect(menu.querySelector('a[href="/publication-calendar"]')).not.toBeNull();
+    fireEvent.click(preferences[0]);
+    fireEvent.click(within(bar).getByRole("button", { name: /EUR/ }));
+    expect(mocks.setCurrency).toHaveBeenCalledWith("EUR");
+  });
+
+  it("has no refresh and no old design in the menu", () => {
+    const { container } = mount("v2");
+    const menu = container.querySelector<HTMLElement>("[data-v2-sidebar]")!;
+    expect(within(menu).queryByText("navigation.refreshData")).toBeNull();
+    expect(screen.queryByText("navigation.oldDesign")).toBeNull();
+    expect(menu.querySelector('a[href^="/old"]')).toBeNull();
   });
 
   it("leads from the old design back to the same page in the new one", () => {

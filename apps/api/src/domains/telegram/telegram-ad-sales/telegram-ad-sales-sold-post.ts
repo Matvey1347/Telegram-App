@@ -375,7 +375,8 @@ export async function linkPostToAd(
   notifyScheduledTaskDueWorkChanged('telegram.managed_posts.reconcile_due');
 }
 
-const MAX_ATTEMPTS = 6;
+/** At worst one of the competing transactions wins per round: this is how many may compete. */
+const MAX_ATTEMPTS = 12;
 
 /** Repeats a Serializable transaction that lost to a concurrent one. */
 export async function serializableWithRetry<T>(
@@ -383,6 +384,7 @@ export async function serializableWithRetry<T>(
   work: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
+    const startedAt = Date.now();
     try {
       return await prisma.$transaction(work, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -393,8 +395,10 @@ export async function serializableWithRetry<T>(
         throw new ConflictException(
           'The deal is being changed by somebody else. Reload it and retry.',
         );
+      // A pause shorter than the transaction itself brings the same rivals back together.
+      const spread = Math.min(1_000, attempt * Math.max(20, Date.now() - startedAt));
       await new Promise((resolve) =>
-        setTimeout(resolve, attempt * 20 * Math.random()),
+        setTimeout(resolve, spread * Math.random()),
       );
     }
   }

@@ -1,15 +1,15 @@
 import type { Promo } from "@/lib/api";
 import { promoTypeKey } from "./promo-type-badge";
 
-/** How a library tab is split: clients by client, «Заливы» by type and then by owner. */
+/** How a library tab is split: clients by client, «Заливы» by type and then by owner, those without a type by owner. */
 export type PromoGrouping = "client" | "type";
 
 export type PromoOwner = { kind: "person" | "channel"; id: string; name: string; photoUrl?: string | null };
 
 export type PromoGroup = {
   id: string;
-  /** Null for the promos that have no type or no owner. */
-  type?: string | null;
+  type?: string;
+  /** Null for the promos that have no owner. */
   owner?: PromoOwner | null;
   promos: Promo[];
   /** Owners inside a type; absent when nobody owns any promo of it. */
@@ -51,21 +51,20 @@ function byOwner(promos: Promo[], prefix: string, ownerOf = promoOwner) {
 
 function byType(promos: Promo[], onlyType?: string) {
   const groups = new Map<string, PromoGroup>();
-  const add = (type: string | null, promo: Promo) => {
-    const id = `type:${type === null ? "" : promoTypeKey(type)}`;
+  const add = (type: string, promo: Promo) => {
+    const id = `type:${promoTypeKey(type)}`;
     const group = groups.get(id) ?? { id, type, promos: [] };
     if (!group.promos.includes(promo)) group.promos.push(promo);
     groups.set(id, group);
   };
   // A promo of two types is counted in both: each count answers "how many for this type".
-  for (const promo of promos)
-    if (promo.leadTypes?.length) promo.leadTypes.forEach((type) => add(type, promo));
-    else add(null, promo);
+  for (const promo of promos) promo.leadTypes?.forEach((type) => add(type, promo));
   const only = onlyType ? groups.get(`type:${promoTypeKey(onlyType)}`) : undefined;
-  return (only ? [only] : sorted(groups, (group) => group.type ?? undefined)).map((group) => {
+  const typed = (only ? [only] : sorted(groups, (group) => group.type)).map((group) => {
     const owners = byOwner(group.promos, `${group.id}/`);
     return owners.some((item) => item.owner) ? { ...group, owners } : group;
   });
+  return only ? typed : [...typed, ...byOwner(promos.filter((promo) => !promo.leadTypes?.length), "")];
 }
 
 export function groupPromos(promos: Promo[], grouping: PromoGrouping, onlyType?: string): PromoGroup[] {

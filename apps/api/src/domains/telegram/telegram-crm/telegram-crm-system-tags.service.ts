@@ -7,6 +7,8 @@ import {
 import { CRM_AUDIENCE_TAG_NAMES, type CrmTagSummary } from '@telegram-system/shared';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { AUDIENCE_TAG_WHERE, audienceSide } from './telegram-crm-audience-tag';
+import { wakeAudienceRepairAfterCommit } from './telegram-crm-audience-repair-wake';
 import type {
   TelegramCrmMtprotoDialogFolder,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
@@ -131,9 +133,13 @@ export class TelegramCrmSystemTagsService {
   async syncPurchasedTags(
     workspaceId: string,
     advertiserId: string,
-    db: DbClient = this.prisma,
+    db?: Prisma.TransactionClient,
   ) {
-    return syncPurchasedCrmTags(db, workspaceId, advertiserId);
+    return db
+      ? syncPurchasedCrmTags(db, workspaceId, advertiserId)
+      : this.prisma.$transaction((tx) =>
+          syncPurchasedCrmTags(tx, workspaceId, advertiserId),
+        );
   }
 
   async ensureLocalContactTags(
@@ -141,7 +147,7 @@ export class TelegramCrmSystemTagsService {
     existing: readonly CrmTagRow[],
   ) {
     const identities = new Set(
-      existing.map((tag) => tag.audienceKey ?? tag.name),
+      existing.map((tag) => audienceSide(tag) ?? tag.audienceKey ?? tag.name),
     );
     const missing = [
       { name: 'внеш', audienceKey: 'внеш', color: '#38bdf8', position: 40 },
@@ -180,9 +186,10 @@ export class TelegramCrmSystemTagsService {
 }
 
 export async function syncPurchasedCrmTags(
-  db: DbClient,
+  db: Prisma.TransactionClient,
   workspaceId: string,
   advertiserId: string,
+  deferAudience = false,
 ) {
   const placements = await db.telegramAdSalePlacement.findMany({
     where: {
@@ -302,12 +309,53 @@ export async function syncPurchasedCrmTags(
     automaticAssignments.map((assignment) => assignment.tagId),
   );
   const missingAssignments = tags.filter((tag) => !assignedTagIds.has(tag.id));
-  const configuredTag = purchaseSetting?.purchaseTagId
+  let configuredTag = purchaseSetting?.purchaseTagId
     ? await db.telegramAdvertiserTag.findFirst({
         where: { id: purchaseSetting.purchaseTagId, workspaceId },
-        select: { id: true },
+        select: { id: true, name: true, audienceKey: true, systemKey: true },
       })
     : null;
+  if (deferAudience) wakeAudienceRepairAfterCommit();
+  if (audienceSide(configuredTag) && deferAudience) {
+    await db.telegramCrmAudiencePurchaseEvent.create({
+      data: {
+        workspaceId,
+        advertiserId,
+        tagId: configuredTag!.id,
+        availableAt: new Date(),
+      },
+    });
+    configuredTag = null;
+  } else if (audienceSide(configuredTag)) {
+    // Sales may already hold a contact row lock: never wait for tag edits here.
+    const [lock] = await db.$queryRaw<Array<{ locked: boolean }>>`
+      SELECT pg_try_advisory_xact_lock(hashtextextended(${`crm-tag-settings:${workspaceId}`}, 0)) AS locked
+    `;
+    if (!lock?.locked) {
+      await db.telegramCrmAudiencePurchaseRetry.upsert({
+        where: { workspaceId_advertiserId: { workspaceId, advertiserId } },
+        create: { workspaceId, advertiserId },
+        update: { revision: { increment: 1 } },
+      });
+      await db.telegramCrmAudienceRepairJob.upsert({
+        where: { workspaceId },
+        create: { workspaceId, revision: 1 },
+        update: { revision: { increment: 1 } },
+      });
+      await db.telegramCrmAudienceRepairJob.updateMany({
+        where: { workspaceId, claimToken: null },
+        data: { leaseUntil: null },
+      });
+      wakeAudienceRepairAfterCommit();
+    }
+    const existing = lock?.locked
+      ? await db.telegramAdvertiserTagAssignment.findFirst({
+          where: { workspaceId, advertiserId, tag: AUDIENCE_TAG_WHERE },
+          select: { tagId: true },
+        })
+      : true;
+    if (existing) configuredTag = null;
+  }
   const assignments = [
     ...missingAssignments.map((tag) => ({
       workspaceId,

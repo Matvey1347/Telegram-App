@@ -26,6 +26,8 @@ export const agentsApi = {
   setStopped: (stopped: boolean) => post("/stop", { stopped }),
   setEnabled: (key: string, enabled: boolean) =>
     post(`/${encodeURIComponent(key)}/enabled`, { enabled }),
+  chooseReportGroup: (chatId: string | null) =>
+    post("/report-group", { chatId }),
   run: (key: string, body: { subjectKey?: string; dryRun: boolean }) =>
     post(`/${encodeURIComponent(key)}/run`, body),
   revert: (changeId: string) =>

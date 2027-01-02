@@ -1,84 +1,18 @@
 "use client";
 
-import { useId, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { DraftModalScaffold } from "@/components/ui/draft-modal-scaffold";
-import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
-import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
+import { useState } from "react";
 import { MetricPreviewLabel } from "@/lib/metric-preview-icons";
 import { ChevronDown, Plus } from "lucide-react";
 import type { TelegramAdvertiserChannel, TelegramAdvertiserChannelPage } from "@telegram-system/shared";
-import { Button, IconButton, Input } from "@/components/ui/primitives";
-import { StepAvatar, StepField } from "@/components/ui/v2/step-parts";
+import { Button, IconButton } from "@/components/ui/primitives";
+import { StepAvatar } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
-import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { PromoTypeMark } from "../../ad-campaigns/promo-type-select";
 import { ClientChannelPrice } from "./crm-client-channel-price";
 import { AddLinkForm, LinkError, LinkRow, LinkUsage } from "./crm-client-link-row";
-import { clientChannelsKey, clientLinksKey, linkErrorKey, nameNeeded, useClientChange, useLinkText } from "./crm-client-link-text";
+import { useClientChange, useLinkText } from "./crm-client-link-text";
 import { DeleteButton } from "./crm-client-row-button";
-
-const emptyChannel = () => ({ url: "", title: "", unknown: false });
-
-export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
-  const { t } = useLinkText();
-  const formId = useId();
-  const client = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [form, setForm] = useState(emptyChannel);
-  const { url, title, unknown } = form;
-  const drafts = useWorkspaceModalDrafts({
-    namespace: `crm-client-channel:${advertiserId}`, workspaceId: selectedWorkspaceDraftScope(),
-    open, enabled: true, value: form, createInitialValue: emptyChannel, schemaVersion: 1,
-    isMeaningful: value => Boolean(value.url.trim()), onRestore: setForm,
-  });
-  const create = useMutation({
-    mutationFn: () => telegramAdSalesApi.createAdvertiserChannel(advertiserId, {
-      url: url.trim(), ...(title.trim() ? { title: title.trim() } : {}),
-    }),
-    onSuccess: async channel => {
-      const key = clientChannelsKey(advertiserId);
-      await client.cancelQueries({ queryKey: key });
-      client.setQueryData<TelegramAdvertiserChannel[]>([...key, false], rows =>
-        [channel, ...(rows ?? []).filter(row => row.id !== channel.id)]);
-      void client.invalidateQueries({ queryKey: [...key, true] });
-      void client.invalidateQueries({ queryKey: [...key, "pages"] });
-      void client.invalidateQueries({ queryKey: clientLinksKey(advertiserId) });
-      void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() });
-      drafts.clearCurrentDraft();
-      setOpen(false);
-    },
-    onError: error => { if (nameNeeded(error)) setForm({ ...form, unknown: true }); },
-  });
-  const label = t("crmClients.channels.add");
-  return <div>
-    <Button type="button" onClick={() => { create.reset(); setForm(emptyChannel()); setOpen(true); }}>
-      <Plus size={16} aria-hidden />{label}
-    </Button>
-    <DraftModalScaffold open={open} centered size="xs" title={label} loading={create.isPending} onClose={() => setOpen(false)}
-      drafts={drafts.pendingDrafts} draftTitleFor={value => value.title || label}
-      onContinueDraft={drafts.continueDraft} onDeleteDraft={drafts.deleteDraft} onCreateDraft={drafts.createNewDraft}
-      footer={!drafts.pendingDrafts.length && <Button type="submit" form={formId} loading={create.isPending}
-        disabled={!url.trim() || (unknown && !title.trim())}>{t("crmClients.links.save")}</Button>}>
-      <form id={formId} className="space-y-2" onSubmit={event => {
-        event.preventDefault();
-        if (!create.isPending && url.trim() && (!unknown || title.trim())) create.mutate();
-      }}>
-        <StepField label={t("crmClients.channels.url")}>
-          <Input value={url} inputMode="url" maxLength={512} disabled={create.isPending} aria-label={t("crmClients.channels.url")}
-            onChange={event => { setForm({ ...emptyChannel(), url: event.target.value }); create.reset(); }} />
-        </StepField>
-        {unknown && <StepField label={t("crmClients.channels.name")}>
-          <Input value={title} maxLength={160} disabled={create.isPending} aria-label={t("crmClients.channels.name")}
-            onChange={event => setForm({ ...form, title: event.target.value })} />
-        </StepField>}
-        {unknown && <p role="status" className="text-xs text-amber-200">{t("crmClients.channels.typeName")}</p>}
-        <LinkError errorKey={linkErrorKey(create.error)} />
-      </form>
-    </DraftModalScaffold>
-  </div>;
-}
 
 /** Whether we can get the channel's links, and through whom; a channel that is not ours and gives none says nothing. */
 function ChannelAccess({ channel: { access, telegramChannelId } }: { channel: TelegramAdvertiserChannel }) {

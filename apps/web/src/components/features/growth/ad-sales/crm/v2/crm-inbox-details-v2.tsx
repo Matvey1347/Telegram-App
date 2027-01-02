@@ -4,7 +4,7 @@ import { useUiText } from "@/i18n/ui-text";
 import { useState } from "react";
 import { CrmDetailRow as Row } from "../crm-detail-row";
 import { useQuery } from "@tanstack/react-query";
-import { deriveCrmBoardStatus, type CrmContactDetail, type CrmConversationListItem, type CrmInboxConversationItem } from "@telegram-system/shared";
+import { deriveCrmBoardStatus, type CrmBoardStatus, type CrmContactDetail, type CrmConversationListItem, type CrmInboxConversationItem } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Modal } from "@/components/ui/primitives";
 import { StepAvatar } from "@/components/ui/v2/step-parts";
@@ -18,6 +18,7 @@ import { ClientLeadPrice } from "../crm-client-channel-price";
 import { CrmClientLinks } from "../crm-client-links";
 import { CrmContactTagsEditor } from "../crm-contact-tags-editor";
 import { CrmInboxPurchases } from "../crm-inbox-purchases";
+import { showsLeadTerms } from "../crm-status-presentation";
 import { CrmSharedStatusDialog } from "../crm-shared-status-dialog";
 import { useCrmSalesCopy } from "../crm-sales-copy";
 import { CrmTagIcon, crmTagDisplayName, isCrmLocalTag } from "../crm-tag-presentation";
@@ -46,6 +47,10 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
     staleTime: 60_000,
   });
   const canEdit = canManage || Boolean(canEditOwn && currentMemberId && contact.data?.ownerMemberId === currentMemberId);
+  const move = useCrmConversationStatus(conversation.id, contactId ?? undefined);
+  // While the server answers, the chosen status is shown even if the chat has already left the open list.
+  const status = move.isPending ? move.variables ?? "UNCLASSIFIED" : item?.clientStatus ?? (contact.data ? deriveCrmBoardStatus(contact.data) : "UNCLASSIFIED");
+  const leads = showsLeadTerms(status);
   const username = peer.username?.replace(/^@/, "");
   const name = contact.data?.displayName || item?.contact?.displayName || [peer.firstName, peer.lastName].filter(Boolean).join(" ") || username || "Telegram";
   return <div className="space-y-3 text-sm">
@@ -57,10 +62,10 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
     {!contactId ? <CrmConversationCardState conversation={conversation} canManage={canManage} /> : <>
       {contact.isError && <Failure text={t("crmDetails.loadFailed")} onRetry={() => void contact.refetch()} />}
       {contact.data ? <div className="divide-y divide-neutral-800 border-t border-neutral-800">
-        {(item?.state ?? conversation.state) !== "ARCHIVED" && <StatusRow conversationId={conversation.id} contact={contact.data} item={item} canEdit={canEdit} peerName={[peer.firstName, peer.lastName].filter(Boolean).join(" ") || peer.username || "Telegram"} />}
+        {(item?.state ?? conversation.state) !== "ARCHIVED" && <StatusRow move={move} status={status} canEdit={canEdit} peerName={[peer.firstName, peer.lastName].filter(Boolean).join(" ") || peer.username || "Telegram"} />}
         <TagsRow conversationId={conversation.id} contact={contact.data} canEdit={canEdit} />
-        <ClientLeadPrice advertiserId={contactId} canEdit={canEdit} compact />
-        <ChannelsRow contactId={contactId} name={name} canEdit={canEdit} />
+        {leads && <ClientLeadPrice advertiserId={contactId} canEdit={canEdit} compact />}
+        <ChannelsRow shown={leads} contactId={contactId} name={name} canEdit={canEdit} />
       </div> : !contact.isError && <p role="status" className="text-xs text-neutral-400">{t("crmDetails.loading")}</p>}
       {canViewSales && contact.data && <CrmInboxPurchases key={`${conversation.id}:${contactId}`} contactId={contactId} conversationId={conversation.id} workspaceId={conversation.workspaceId} dealCount={contact.data.counts.deals} />}
     </>}
@@ -73,13 +78,11 @@ function Failure({ text, onRetry }: { text: string; onRetry: () => void }) {
     <button type="button" className="min-h-8 font-medium text-blue-300" onClick={onRetry}>{t("crmDetails.retry")}</button></p>;
 }
 
-function StatusRow({ conversationId, contact, item, canEdit, peerName }: { conversationId: string; contact: CrmContactDetail; item?: CrmInboxConversationItem; canEdit: boolean; peerName: string }) {
+function StatusRow({ move, status, canEdit, peerName }: { move: ReturnType<typeof useCrmConversationStatus>; status: CrmBoardStatus; canEdit: boolean; peerName: string }) {
   const t = useCrmSalesCopy();
   const columns = useCrmStatusColumns();
-  const move = useCrmConversationStatus(conversationId, contact.id);
   const [open, setOpen] = useState(false);
-  // While the server answers, the chosen status is shown even if the chat has already left the open list.
-  const current = statusColumn(columns, move.isPending ? move.variables ?? "UNCLASSIFIED" : item?.clientStatus ?? deriveCrmBoardStatus(contact))!;
+  const current = statusColumn(columns, status)!;
   return <><Row label={t("crmDetails.status")} open={open} onToggle={canEdit ? () => setOpen(!open) : undefined}
     value={<>
       <span className="flex items-center gap-1.5"><current.Icon size={15} aria-hidden className={current.iconClass} />{t(`crmClients.status.${current.key}`)}</span>
@@ -107,7 +110,8 @@ function TagsRow({ conversationId, contact, canEdit }: { conversationId: string;
   </Row>;
 }
 
-function ChannelsRow({ contactId, name, canEdit }: { contactId: string; name: string; canEdit: boolean }) {
+/** An open window stays when the status changes elsewhere: channels may be being added in it. */
+function ChannelsRow({ shown, contactId, name, canEdit }: { shown: boolean; contactId: string; name: string; canEdit: boolean }) {
   const t = useCrmSalesCopy();
   const [open, setOpen] = useState(false);
   const [regionalBusy, setRegionalBusy] = useState(false);
@@ -115,10 +119,11 @@ function ChannelsRow({ contactId, name, canEdit }: { contactId: string; name: st
   const channels = useQuery({
     queryKey: [...clientChannelsKey(contactId), false],
     queryFn: () => telegramAdSalesApi.listAdvertiserChannels(contactId, false),
+    enabled: shown || open,
     staleTime: 60_000,
   });
   // An API without client channels answers 404: there is nothing to show or change.
-  if (failureOf(channels.error)?.status === 404) return null;
+  if ((!shown && !open) || failureOf(channels.error)?.status === 404) return null;
   const label = t("crmDetails.channels");
   return <>
     <Row label={label} open={open} onToggle={canEdit ? () => setOpen(true) : undefined}

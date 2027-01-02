@@ -35,6 +35,8 @@ const TEXT: SubscriptionAdmission = {
   timeoutMs: 120_000,
   price: price(TEXT_MODEL, TEXT_MODEL, ['1.00', '0.05', '1.25', '5.00']),
 };
+/** Reading many pages takes longer than writing a post; still inside the account lease. */
+const CLIENT_SEARCH: SubscriptionAdmission = { ...TEXT, timeoutMs: 200_000 };
 const IMAGE: SubscriptionAdmission = {
   modelId: 'gpt-image-2',
   timeoutMs: 150_000,
@@ -46,12 +48,15 @@ const IMAGE: SubscriptionAdmission = {
 
 export const isSubscriptionImage = (request: Pick<AiExecutionRequest, 'category'>) =>
   request.category === 'TELEGRAM_POSTING_IMAGE';
-/** Other AI products are not posting. */
+/** The search for clients may spend only the subscription: it never goes to the paid API. */
+export const subscriptionOnly = (request: Pick<AiExecutionRequest, 'category'>) =>
+  request.category === 'AGENT_CLIENT_SEARCH';
+/** Posting and the search for clients; other AI products stay on the API. */
 export const subscriptionSupports = (request: AiExecutionRequest) =>
-  request.category.startsWith('TELEGRAM_POSTING_') &&
+  (request.category.startsWith('TELEGRAM_POSTING_') || subscriptionOnly(request)) &&
   !request.durableVersion;
 export const subscriptionAdmission = (request: AiExecutionRequest) =>
-  isSubscriptionImage(request) ? IMAGE : TEXT;
+  isSubscriptionImage(request) ? IMAGE : subscriptionOnly(request) ? CLIENT_SEARCH : TEXT;
 /** The model named on the command line. */
 export const subscriptionCliModel = (request: AiExecutionRequest) =>
   isSubscriptionImage(request) ? IMAGE_WRAPPER_MODEL : TEXT_MODEL;

@@ -1,5 +1,41 @@
 # Runtime cost efficiency
 
+### CRM purchase audience delivery
+
+Each audience-configured purchase statistics update appends one independent event
+in the existing transaction. The worker checks the indexed queue at startup and
+after local purchase wakes. An empty queue needs two indexed reads per wake and
+no recurring idle query. A full batch of 50 schedules another pass after 250 ms;
+existing delayed events and database failures use a due timer. If the writer
+crashes after commit before its local wake, a surviving instance can leave the
+event pending until its next purchase wake or a server restart. Processing and
+deletion are atomic. The worker does not call Telegram or the publication lane;
+processed events are deleted, including those whose contact or tag no longer exists.
+
+### CRM audience tag conflict repair
+
+The migration queues workspaces that have both audience tag definitions. Each
+queued workspace is checked immediately and once more after 15 minutes to cover
+the rollout; an empty queue causes no writes or polling after the startup reads.
+A claimed workspace processes at most 50 conflicts or deferred purchase tags
+per batch, with workspace-scoped reads and a renewable five-minute lease.
+Errors use a due timer with exponential backoff from 30 seconds to one hour;
+shutdown cancels the timer. The worker also drains legacy purchase retry rows
+left by earlier versions; successful work deletes its queue rows.
+Price comparison runs only for an existing conflict, with one channel pricing
+read per plausible outgoing offer and indexed nearest-post lookups when the
+message date has no view sample. The job never calls Telegram or the
+publication lane. Current CPM is an approximation when historical CPM is absent.
+With no conflicts or deferred purchases, two passes cost approximately 16 DB
+operations per queued workspace, plus queue-empty reads: about 16 operations
+for either 1 workspace/2 channels or 1 workspace/100 channels, and about 160 for
+10 workspaces/1,000 channels. Channel count affects work only when there is a
+price to classify: the pricing calculation uses at most 60 posts per channel
+from an indexed 50-day window; an additional indexed nearest-snapshot lookup
+may scan older posts if that window is empty.
+Legacy contention creates at most one retry row per contact; retries remove rows
+after success, with no recurring idle wake for this repair worker.
+
 ### CRM runtime startup diagnostics
 
 Each API startup performs one existing bounded (101-account) CRM eligibility read, including on compatibility hosts where the runtime is disabled, and emits one warning with only booleans and the account count. A disabled runtime opens no Telegram connection and takes no lease. Initial-sync request-scoped providers are resolved only when a truncated difference needs reimport; imports share the existing in-flight map across request contexts. With no CRM accounts the startup adds no lease write.
@@ -38,6 +74,14 @@ processes from taking the same job; a busy admission also wakes the runner.
 ### Autopilot history retention (task 368)
 
 Finished autopilot runs older than 90 days are deleted by the existing daily `operational_history.cleanup` task, not by the autopilot wake, so disabled channels are cleaned too. An idle pass is one indexed read; a full one deletes 500 runs per batch with their stages and notification deliveries (cascade). No new timer, task or publication-lane wait.
+
+### Search for clients on the subscription (task 9504)
+
+The category `AGENT_CLIENT_SEARCH` runs only on the workspace's ChatGPT subscription, with live web search and at most 200 seconds per request. Without a subscription the request is refused before admission (`AI_SUBSCRIPTION_REQUIRED`); a failed or limited run never continues on the paid API, whatever the fallback setting is. It takes one of the account's six slots, so posting keeps the others.
+
+Places found by the client search are kept as at most 300 lead sources per workspace. Each has its own next check: a day after new clients were found there, then twice as long after every empty check, up to 30 days. When the room is over, places that stayed empty for three checks or more give it to new ones; a client is kept even without room for its place. There is no timer of their own: the daily run reads the due ones among the sources of the workspace, at most 1000 rows.
+
+The agent «Поиск клиентов» (off until the owner turns it on) runs once a day through the common agents schedule: at most two searches one after another (up to 6 due places, then new ones), each repeated once if the answer cannot be read. It then opens the pages of the found contacts itself, at most 24 pages of 2 MB with an 8 second limit, and saves everything in one transaction. A run with nobody new sends no message.
 
 ### Lead agent plan (task 63)
 

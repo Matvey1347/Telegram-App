@@ -6,9 +6,13 @@ import { publicWebOrigin } from '../../../config/deployment-config';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramSystemBotNotificationsService } from '../../telegram/telegram-system-bot/telegram-system-bot-notifications.service';
 import type { AgentDefinition } from './agent-registry';
+import { agentReportGroup } from './agent-report-group';
 import { agentReportMessages } from './agent-report-html';
 
-/** Sends finished reports where the workspace already receives its autopilot reports. */
+/**
+ * Sends finished reports to the group the owner chose for agents, otherwise where the
+ * workspace already receives its autopilot reports. Every registered agent uses it.
+ */
 @Injectable()
 export class AgentReportDelivery {
   private readonly logger = new Logger(AgentReportDelivery.name);
@@ -42,10 +46,12 @@ export class AgentReportDelivery {
       select: { autopilotNotificationDestination: true },
     });
     const chosen = workspace.autopilotNotificationDestination;
-    // Money and clients never go to a group, whoever is in it.
+    const group =
+      (await agentReportGroup(this.prisma, workspaceId)).state === 'ON';
+    // Money and clients go to a group only when the owner chose that very group for agents.
     const destination =
       definition.ownerOnly && chosen !== 'IN_APP' ? 'TELEGRAM_PRIVATE' : chosen;
-    if (destination === 'IN_APP') {
+    if (!group && destination === 'IN_APP') {
       await mark(
         runs.map(({ id }) => id),
         new Date(),
@@ -76,8 +82,9 @@ export class AgentReportDelivery {
       });
       if (claimed.count !== runIds.length) return;
       try {
-        const result =
-          destination === 'TELEGRAM_PRIVATE'
+        const result = group
+          ? await this.sendToGroup(bot, workspaceId, text)
+          : destination === 'TELEGRAM_PRIVATE'
             ? await bot.sendToWorkspaceAccount(workspaceId, text, 'HTML')
             : await bot.sendToWorkspace(workspaceId, text, 'HTML');
         // The chat is not connected; the report stays on the page.
@@ -92,5 +99,43 @@ export class AgentReportDelivery {
         }
       }
     }
+  }
+
+  /** A message the group did not take goes to the personal chat, and the page shows the failure. */
+  private async sendToGroup(
+    bot: TelegramSystemBotNotificationsService,
+    workspaceId: string,
+    text: string,
+  ) {
+    let failure: unknown;
+    try {
+      const result = await bot.sendToAgentGroup(workspaceId, text);
+      if (result.status === 'SENT') {
+        await this.prisma.workspace.updateMany({
+          where: { id: workspaceId, agentReportChatFailedAt: { not: null } },
+          data: { agentReportChatFailedAt: null },
+        });
+        return result;
+      }
+    } catch (error) {
+      failure = error;
+      this.logger.warn('Agent report not sent to the group');
+      await this.prisma.workspace.updateMany({
+        where: { id: workspaceId, agentReportChatId: { not: null } },
+        data: { agentReportChatFailedAt: new Date() },
+      });
+    }
+    try {
+      const personal = await bot.sendToWorkspaceAccount(
+        workspaceId,
+        text,
+        'HTML',
+      );
+      if (personal.status === 'SENT' || !failure) return personal;
+    } catch (error) {
+      // The report may be sent again only when both chats refused it for certain.
+      if (!failure || failure instanceof TelegramBotApiError) throw error;
+    }
+    throw failure as Error;
   }
 }

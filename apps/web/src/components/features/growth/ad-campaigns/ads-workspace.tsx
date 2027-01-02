@@ -50,10 +50,13 @@ function isOwnTelegramChannel(channel: any) {
 }
 export function AdCampaignsPage({
   sectionTabs,
+  promoFilter,
   topSection,
   filtersOpen, filterPresentation,
 }: {
   sectionTabs: ReactNode;
+  /** The filters button of the promo library, shown in the row of its tabs. */
+  promoFilter?: ReactNode;
   topSection: "campaigns" | "hypotheses" | "promo";
   filtersOpen: boolean; filterPresentation: ReturnType<typeof useFilterPresentation>;
 }) {
@@ -314,6 +317,19 @@ const requestedPromoId = searchParams.get("promoId") || "";
         }
       />
       {sectionTabs}
+      {viewMode === "promos" ? (
+        <PromoLibraryTabs
+          value={promoTab}
+          filter={promoFilter}
+          canCreateType={canCreateCampaign}
+          canManageType={canEditCampaign}
+          onTypeRenamed={(oldName, newName) => setPromoLeadType((current) => current === oldName ? newName : current)}
+          onChange={(tab) => {
+            setPromoTab(tab);
+            promosPagination.resetPage();
+          }}
+        />
+      ) : null}
       {dialogFilters && dialogSummary && (
         <div className="nx-chips mb-4">
           <button type="button" className="max-w-full" aria-label={`${t("common.clear")}: ${dialogSummary}`} onClick={() => {
@@ -486,18 +502,6 @@ const requestedPromoId = searchParams.get("promoId") || "";
           onPageChange={hypothesesPagination.setPage}
           onPageSizeChange={hypothesesPagination.setPageSize}
           loading={hypothesesLoading}
-        />
-      ) : null}
-      {viewMode === "promos" ? (
-        <PromoLibraryTabs
-          value={promoTab}
-          canCreateType={canCreateCampaign}
-          canManageType={canEditCampaign}
-          onTypeRenamed={(oldName, newName) => setPromoLeadType((current) => current === oldName ? newName : current)}
-          onChange={(tab) => {
-            setPromoTab(tab);
-            promosPagination.resetPage();
-          }}
         />
       ) : null}
       {viewMode === "promos" ? (

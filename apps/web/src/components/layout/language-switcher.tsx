@@ -45,7 +45,7 @@ export function LanguageSwitcher({ label, children }: { label?: string; children
         className="flex h-8 shrink-0 cursor-pointer items-center whitespace-nowrap justify-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/45 px-2.5 text-sm font-medium transition hover:bg-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       >
         <span aria-hidden="true">{activeCurrency?.flag ?? current.flag}</span>
-        <span>{activeCurrency ? currencyLabel(activeCurrency.code) : t(current.labelKey)}</span>
+        <span data-language-name={activeCurrency ? undefined : ""}>{activeCurrency ? currencyLabel(activeCurrency.code) : t(current.labelKey)}</span>
         <ChevronDown size={14} aria-hidden="true" className="text-neutral-400" />
       </button>
       {open && (

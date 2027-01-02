@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { findCanonicalAdvertiser } from './telegram-advertiser-identity-resolver';
 import { crmContactSelect } from './telegram-crm-contact.mapper';
 import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
+import { audienceSide } from './telegram-crm-audience-tag';
 
 type CardActor = { ownerMemberId: string | null; userId: string | null };
 
@@ -110,7 +111,6 @@ export async function ensureCrmPeerCard(
         workspaceId,
         telegramCrmPeerId: peer.id,
         contactId: contact.id,
-        userId: createdByUserId,
         transferStatus:
           !existingId ||
           (contact.manualSalesStatus === null &&
@@ -152,11 +152,10 @@ async function findFreeCard(
 
 async function moveChatOrganization(
   tx: Prisma.TransactionClient,
-  { workspaceId, telegramCrmPeerId, contactId, userId, transferStatus }: {
+  { workspaceId, telegramCrmPeerId, contactId, transferStatus }: {
     workspaceId: string;
     telegramCrmPeerId: string;
     contactId: string;
-    userId: string | null;
     transferStatus: boolean;
   },
 ) {
@@ -172,14 +171,81 @@ async function moveChatOrganization(
   });
   const assignments = await tx.telegramCrmConversationTagAssignment.findMany({
     where: { workspaceId, conversation: conversations },
-    select: { tagId: true },
-    distinct: ['tagId'],
+    select: {
+      tagId: true,
+      createdAt: true,
+      assignedByUserId: true,
+      tag: { select: { name: true, audienceKey: true, systemKey: true } },
+    },
+    orderBy: { createdAt: 'desc' },
   });
   if (assignments.length) {
+    const existing = await tx.telegramAdvertiserTagAssignment.findMany({
+      where: { workspaceId, advertiserId: contactId },
+      select: {
+        tagId: true,
+        assignedByUserId: true,
+        tag: { select: { name: true, audienceKey: true, systemKey: true } },
+      },
+    });
+    const manualExisting = existing.find(
+      (row) => row.assignedByUserId && audienceSide(row.tag),
+    );
+    const manualDialog = assignments.find(
+      (row) => row.assignedByUserId && audienceSide(row.tag),
+    );
+    let selectedSide =
+      audienceSide(manualExisting?.tag) ??
+      audienceSide(manualDialog?.tag) ??
+      existing.map(({ tag }) => audienceSide(tag)).find(Boolean) ??
+      null;
+    if (!manualExisting && manualDialog) {
+      const stale = existing
+        .filter(({ tag }) => audienceSide(tag) && audienceSide(tag) !== selectedSide)
+        .map(({ tagId }) => tagId);
+      if (stale.length)
+        await tx.telegramAdvertiserTagAssignment.deleteMany({
+          where: { workspaceId, advertiserId: contactId, tagId: { in: stale } },
+        });
+    }
+    // Before automated price classification exists, an external dialog tag is a manual choice.
+    if (
+      !manualExisting && !manualDialog &&
+      selectedSide === 'внут' &&
+      assignments.some(({ tag }) => audienceSide(tag) === 'внеш')
+    ) {
+      selectedSide = 'внеш';
+      const stale = existing
+        .filter(({ tag }) => audienceSide(tag) === 'внут')
+        .map(({ tagId }) => tagId);
+      if (stale.length)
+        await tx.telegramAdvertiserTagAssignment.deleteMany({
+          where: { workspaceId, advertiserId: contactId, tagId: { in: stale } },
+        });
+    }
+    const transferable = assignments.filter(({ tag }) => {
+      const currentSide = audienceSide(tag);
+      if (!currentSide) return true;
+      if (selectedSide && selectedSide !== currentSide) return false;
+      selectedSide = currentSide;
+      return true;
+    });
     await tx.telegramAdvertiserTagAssignment.createMany({
-      data: assignments.map(({ tagId }) => ({ workspaceId, advertiserId: contactId, tagId, assignedByUserId: userId })),
+      data: transferable.map(({ tagId, assignedByUserId }) => ({
+        workspaceId,
+        advertiserId: contactId,
+        tagId,
+        assignedByUserId,
+      })),
       skipDuplicates: true,
     });
+    for (const assignment of transferable) {
+      if (!assignment.assignedByUserId) continue;
+      await tx.telegramAdvertiserTagAssignment.updateMany({
+        where: { workspaceId, advertiserId: contactId, tagId: assignment.tagId, assignedByUserId: null },
+        data: { assignedByUserId: assignment.assignedByUserId },
+      });
+    }
     await tx.telegramCrmConversationTagAssignment.deleteMany({
       where: { workspaceId, conversation: conversations },
     });

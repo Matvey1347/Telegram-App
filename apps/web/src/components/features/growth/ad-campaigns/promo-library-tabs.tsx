@@ -7,7 +7,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
 import { PromoLeadTypeManager } from "./promo-lead-type-manager";
 import type { PromoGrouping } from "./promo-groups";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/primitives";
 
 const tabs = [
@@ -51,12 +51,15 @@ export function PromoLibraryTabs({
   canCreateType = false,
   canManageType = false,
   onTypeRenamed,
+  filter,
 }: {
   value: PromoLibraryTab;
   onChange: (tab: PromoLibraryTab) => void;
   canCreateType?: boolean;
   canManageType?: boolean;
   onTypeRenamed?: (oldName: string, newName: string) => void;
+  /** The filters button, kept at the end of the tabs row at every width. */
+  filter?: ReactNode;
 }) {
   const tx = useUiText();
   const i18n = useOptionalI18n();
@@ -64,9 +67,9 @@ export function PromoLibraryTabs({
   const [managing, setManaging] = useState(false);
   const typesLabel = i18n?.t("ads.promo_types") ?? "Types";
   return (
-    <div className="mb-4 flex flex-wrap items-start gap-2">
+    <div data-promo-tabs-row className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex">
       <div
-        className="flex flex-wrap gap-2"
+        className="flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain sm:gap-2"
         role="tablist"
         aria-label={i18n?.t("ads.promo_library") ?? tx("Promo library")}
       >
@@ -77,14 +80,15 @@ export function PromoLibraryTabs({
             role="tab"
             aria-selected={value === id}
             onClick={() => onChange(id)}
-            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm ${value === id ? "bg-blue-600 text-white" : "border border-neutral-700 text-neutral-300"}`}
+            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2 py-2 text-sm sm:px-4 ${value === id ? "bg-blue-600 text-white" : "border border-neutral-700 text-neutral-300"}`}
           >
-            <Icon size={16} aria-hidden="true" />
+            <Icon size={16} className="hidden sm:block" aria-hidden="true" />
             {i18n?.t(key) ?? tx(label)}
           </button>
         ))}
       </div>
-      {v2 && (canCreateType || canManageType) && <Button type="button" variant="secondary" onClick={() => setManaging(true)}>{typesLabel}</Button>}
+      {v2 && (canCreateType || canManageType) && <Button type="button" variant="secondary" className="row-start-2 justify-self-start" onClick={() => setManaging(true)}>{typesLabel}</Button>}
+      {filter && <div className="col-start-2 row-start-1 shrink-0 sm:ml-auto">{filter}</div>}
       {managing && <PromoLeadTypeManager onClose={() => setManaging(false)} onRenamed={onTypeRenamed} />}
     </div>
   );

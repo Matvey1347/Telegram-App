@@ -219,4 +219,17 @@ describe("AgentsPanel", () => {
       "Last run failed",
     );
   });
+
+  it("says what is missing when an agent needs the ChatGPT subscription", async () => {
+    const data = overview();
+    data.agents[0].runs[0] = {
+      ...data.agents[0].runs[0],
+      status: "FAILED",
+      errorCode: "AI_SUBSCRIPTION_REQUIRED",
+      report: null,
+    };
+    show(data);
+    fireEvent.click(await screen.findByRole("button", { name: /Publication agent/ }));
+    expect(screen.getByText(/A ChatGPT subscription is needed/)).toBeVisible();
+  });
 });

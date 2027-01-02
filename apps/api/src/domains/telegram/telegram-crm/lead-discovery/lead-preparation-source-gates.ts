@@ -1,3 +1,4 @@
+import { COMMON_SEARCH_SOURCE_KEY } from './lead-client-search-input';
 import type { TelegramLeadSource } from '@prisma/client';
 import type { PrismaService } from '../../../../prisma/prisma.service';
 import type { TelegramLeadPolicy } from './lead-policy.service';
@@ -61,9 +62,13 @@ export async function leadEligiblePreparationSources(
 ) {
   const sources = await prisma.telegramLeadSource.findMany({
     where: { workspaceId },
-    take: 1001,
+    take: 1002,
   });
-  if (sources.length > 1000) return [];
+  // The common source of the client search comes on top of the workspace limit.
+  const counted = sources.filter(
+    ({ normalizedKey }) => normalizedKey !== COMMON_SEARCH_SOURCE_KEY,
+  );
+  if (counted.length > 1000) return [];
   const own = await leadUnapprovedOwnSourceIds(prisma, workspaceId, sources);
   return sources
     .filter((source) => {

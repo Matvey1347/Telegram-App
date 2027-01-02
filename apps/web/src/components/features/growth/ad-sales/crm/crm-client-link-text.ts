@@ -47,7 +47,7 @@ type Failure = { response?: { status?: number; data?: { code?: string; message?:
 export const failureOf = (error: unknown) => (error as Failure | null)?.response;
 export const nameNeeded = (error: unknown) => failureOf(error)?.data?.code === CLIENT_CHANNEL_NAME_REQUIRED;
 
-/** One change of the client's channels or links; both lists are read again after it. */
+/** One change of the client's channels or links; the lists and the grids made of them are read again after it. */
 export function useClientChange(advertiserId: string, affectsChannels = false) {
   const queryClient = useQueryClient();
   const change = useMutation({
@@ -56,6 +56,7 @@ export function useClientChange(advertiserId: string, affectsChannels = false) {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: clientLinksKey(advertiserId) }),
         queryClient.invalidateQueries({ queryKey: clientChannelsKey(advertiserId) }),
+        queryClient.invalidateQueries({ queryKey: clientRegionalGridsKey(advertiserId) }),
         queryClient.invalidateQueries({ queryKey: clientLeadPriceKey(advertiserId) }),
         ...(affectsChannels ? [queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() })] : []),
       ]),

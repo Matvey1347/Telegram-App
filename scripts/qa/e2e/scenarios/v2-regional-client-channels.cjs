@@ -7,7 +7,7 @@ module.exports = {
   async run({ page, db, workspaceId, marker }) {
     await page.context().addCookies([{ name: 'nexeloq-design-choice', value: 'v2.light', url: ORIGIN }]);
     const account = await db.telegramUserAccountIntegration.findFirstOrThrow({ where: { workspaceId } });
-    const contact = await db.telegramAdvertiser.create({ data: { workspaceId, displayName: marker } });
+    const contact = await db.telegramAdvertiser.create({ data: { workspaceId, displayName: marker, manualSalesStatus: 'LEADS' } });
     const peer = await db.telegramCrmPeer.create({ data: { workspaceId, telegramUserId: '9912345', contactId: contact.id, firstName: marker } });
     await db.telegramCrmConversation.create({ data: {
       workspaceId, telegramCrmPeerId: peer.id, contactId: contact.id, mtprotoAccountId: account.id,
@@ -20,7 +20,8 @@ module.exports = {
     await page.getByRole('button', { name: 'Open profile' }).click();
     await page.getByRole('button', { name: 'Change: Channels' }).click();
     const dialog = page.getByRole('dialog').last();
-    await dialog.getByRole('button', { name: 'Add multiple channels' }).click();
+    await dialog.getByRole('button', { name: 'Add channel', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Several channels', exact: true }).click();
     await dialog.getByLabel('Regional channels').fill('Reporter Kyiv - https://t.me/kyiv_e2e\nReporter Sumy - https://t.me/sumy_e2e');
     await dialog.getByRole('button', { name: 'Check channels' }).click();
     await dialog.getByLabel('Region 2').waitFor({ timeout: 30000 });
@@ -42,7 +43,8 @@ module.exports = {
     assert.deepEqual(grid.entries.map(entry => entry.region), ['Kyiv', 'Sumy']);
     assert.deepEqual(grid.entries.map(entry => entry.isPrimary), [true, false]);
     assert.notEqual(grid.entries[0].channelId, grid.entries[1].channelId);
-    await dialog.getByRole('button', { name: 'Make primary: Sumy' }).click();
+    await dialog.getByRole('button', { name: /^Main channel/ }).click();
+    await page.getByRole('option', { name: 'Sumy' }).click();
     await eventually(() => db.telegramAdvertiserRegionalGridEntry.findMany({ where: { gridId: grid.id }, orderBy: { position: 'asc' } }), rows => rows[1]?.isPrimary, 'changed primary channel');
   },
 };

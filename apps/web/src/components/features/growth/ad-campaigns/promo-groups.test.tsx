@@ -28,12 +28,13 @@ it("never makes a client group out of our channel a client promo still keeps", (
   expect(outline(groupPromos([{ ...moved, isClient: false, isLeads: true, leadTypes: ["News"] }], "type"))).toEqual([["News", 1, [["Our channel", 1]]]]);
 });
 
-it("puts leads creatives under their types and then their owners, those without a type last", () => {
-  const promos = [lead("1", [], anna), lead("2", ["Sales"]), lead("3", ["News"], boris), lead("4", ["news"]), lead("5", ["News", "Sales"], boris)];
+it("puts leads creatives under their types and then their owners, and those without a type straight under their clients", () => {
+  const promos = [lead("1", [], anna), lead("6", []), lead("7", [], anna), lead("2", ["Sales"]), lead("3", ["News"], boris), lead("4", ["news"]), lead("5", ["News", "Sales"], boris)];
   expect(outline(groupPromos(promos, "type"))).toEqual([
     ["News", 3, [["Boris", 2], ["-", 1]]],
     ["Sales", 2, [["Boris", 1], ["-", 1]]],
-    ["-", 1, [["Anna", 1]]],
+    ["Anna", 2],
+    ["-", 1],
   ]);
 });
 
@@ -64,4 +65,15 @@ it("folds and unfolds all groups at once", () => {
   expect(screen.queryByText(/^post/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
   expect(screen.getAllByText(/^post/)).toHaveLength(2);
+});
+
+it("shows creatives without a type under their client, with no heading above it, and folds them with the rest", () => {
+  render(<PromosSection promos={[lead("1", ["News"], boris), lead("2", [], anna)]} loading={false} error={null} access={null} grouping="type" {...handlers} />);
+  expect(screen.queryByText("No type")).toBeNull();
+  expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(2);
+  expect(screen.getByRole("heading", { level: 2, name: "News 1" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 2, name: "Anna 1" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
+  expect(screen.getByRole("button", { name: "Anna 1" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText(/^post/)).toBeNull();
 });

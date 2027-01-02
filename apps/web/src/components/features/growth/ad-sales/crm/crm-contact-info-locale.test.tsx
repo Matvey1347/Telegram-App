@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { CrmContactDetail } from "@telegram-system/shared";
 import { authKeys } from "@/lib/query-keys";
@@ -14,6 +14,10 @@ const design = vi.hoisted(() => ({ v2: false }));
 vi.mock("@/components/layout/v2/section-tabs", async (original) => ({
   ...(await original<typeof import("@/components/layout/v2/section-tabs")>()),
   useIsV2: () => design.v2,
+}));
+vi.mock("@/providers/appearance-provider", async (original) => ({
+  ...(await original<typeof import("@/providers/appearance-provider")>()),
+  useAppearance: () => ({ appearance: { design: design.v2 ? "v2" : "classic" } }),
 }));
 
 const contact: CrmContactDetail = {
@@ -72,14 +76,15 @@ const contact: CrmContactDetail = {
 
 const originalAdapter = api.defaults.adapter;
 afterEach(() => { api.defaults.adapter = originalAdapter; design.v2 = false; });
-type Options = { fails?: (method: string, url: string) => boolean; permissionKeys?: string[] };
+type Options = { fails?: (method: string, url: string) => boolean; permissionKeys?: string[]; onPatch?: (body: unknown) => void };
 function openContact(value: CrmContactDetail, preparations: unknown[] = [], options: Options | "ru" | "en" = {}) {
   const locale = typeof options === "string" ? options : "ru";
-  const { fails, permissionKeys } = typeof options === "string" ? {} : options;
+  const { fails, permissionKeys, onPatch } = typeof options === "string" ? {} : options;
   const session = { user: { id: "user-1" }, workspace: { id: "workspace-1", access: { isOwner: !permissionKeys, permissionKeys: permissionKeys ?? [] } } };
   api.defaults.adapter = async (config) => {
     const url = config.url ?? "";
     if (fails?.(config.method ?? "get", url)) throw new Error("offline");
+    if (config.method === "patch") onPatch?.(JSON.parse(config.data));
     const data = url.includes("/icons") ? [{ id: "new-icon", type: "image", name: "New photo", imageUrl: "https://cdn.example/new.jpg" }]
       : url.includes("/lead-discovery/contacts/") ? { items: preparations, hasMore: false }
       : url.includes("/telegram-crm/contacts/") ? value
@@ -99,6 +104,24 @@ it("shows the owner label in the v2 contact form", async () => {
   openContact(contact);
   expect(await screen.findByText("Ответственный")).toBeVisible();
   expect(screen.getByRole("button", { name: "Ответственный" })).toBeVisible();
+});
+
+it.each([
+  ["LEADS", true, true],
+  ["VP", true, false],
+  [null, true, false],
+  ["LEADS", false, false],
+] as const)("status %s, new design %s: channels and price per lead shown: %s", async (manualSalesStatus, v2, shown) => {
+  design.v2 = v2;
+  const saved: unknown[] = [];
+  openContact({ ...contact, manualSalesStatus }, [], { onPatch: (body) => saved.push(body) });
+  const name = await screen.findByLabelText("Имя");
+  if (shown) expect(await screen.findByRole("group", { name: "Каналы клиента" })).toBeVisible();
+  else expect(screen.queryByRole("group", { name: "Каналы клиента" })).toBeNull();
+  fireEvent.submit(name.closest("form")!);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  // Saving the card never mentions the hidden values, so the API keeps them.
+  expect(Object.keys(saved[0] as object).filter((key) => /lead|channel|price/i.test(key))).toEqual([]);
 });
 
 it("shows a populated contact in Russian and uses an avatar placeholder", async () => {
