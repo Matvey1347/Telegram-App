@@ -7,7 +7,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
 import { PromoLeadTypeManager } from "./promo-lead-type-manager";
 import type { PromoGrouping } from "./promo-groups";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/primitives";
 
 const tabs = [
@@ -65,11 +65,19 @@ export function PromoLibraryTabs({
   const i18n = useOptionalI18n();
   const v2 = useAppearance().appearance.design === "v2";
   const [managing, setManaging] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const active = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    // On a phone the tabs scroll next to the buttons. Moves only the row, never the page.
+    if (row && active) row.scrollLeft = active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2;
+  }, [value]);
   const typesLabel = i18n?.t("ads.promo_types") ?? "Types";
   return (
-    <div data-promo-tabs-row className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex">
+    <div data-promo-tabs-row className="mb-4 flex min-w-0 items-center gap-2">
       <div
-        className="flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain sm:gap-2"
+        ref={rowRef}
+        className="relative flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none] sm:gap-2"
         role="tablist"
         aria-label={i18n?.t("ads.promo_library") ?? tx("Promo library")}
       >
@@ -87,8 +95,8 @@ export function PromoLibraryTabs({
           </button>
         ))}
       </div>
-      {v2 && (canCreateType || canManageType) && <Button type="button" variant="secondary" className="row-start-2 justify-self-start" onClick={() => setManaging(true)}>{typesLabel}</Button>}
-      {filter && <div className="col-start-2 row-start-1 shrink-0 sm:ml-auto">{filter}</div>}
+      {v2 && (canCreateType || canManageType) && <Button type="button" variant="secondary" className="shrink-0" onClick={() => setManaging(true)}>{typesLabel}</Button>}
+      {filter && <div className="shrink-0 sm:ml-auto">{filter}</div>}
       {managing && <PromoLeadTypeManager onClose={() => setManaging(false)} onRenamed={onTypeRenamed} />}
     </div>
   );

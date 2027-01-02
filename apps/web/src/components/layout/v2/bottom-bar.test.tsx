@@ -14,6 +14,10 @@ const kinds = (isOwner: boolean, ...permissionKeys: string[]) =>
   createMenuFor({ isOwner, permissionKeys }).map((action) => action.kind);
 
 describe("bottom bar", () => {
+  it("does not mark ads active on the promo library", () => {
+    render(<BottomBar pathname="/promos" access={{ canViewAdmin: false }} createOpen={false} />);
+    expect(screen.queryByRole("link", { current: "page" })).toBeNull();
+  });
   it("fills the place of a closed section with the next allowed one", () => {
     expect(bottomBarItems({ canViewAdmin: false }).map((item) => item.href)).toEqual(["/", "/ad-campaigns", "/ad-sales", "/finance"]);
     const limited = bottomBarItems({ canViewAdmin: false, effectivePermissionKeys: ["posts.view", "posts.viewCalendar", "channels.view"], effectiveFeatureIds: [] });
