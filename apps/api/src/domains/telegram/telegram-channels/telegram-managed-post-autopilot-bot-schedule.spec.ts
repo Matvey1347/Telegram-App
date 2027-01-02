@@ -4,6 +4,7 @@ import { TelegramManagedPostIdentityService } from './telegram-managed-post-iden
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
+import { UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 
 const mtprotoSource = {
   sourceId: 'account',
@@ -118,6 +119,71 @@ function setup(overrides: Record<string, unknown> = {}) {
 }
 
 describe('Autopilot Bot API scheduling', () => {
+  describe('a link to an earlier LOCAL post follows the transport that is really used', () => {
+    const linked = (overrides: Record<string, unknown> = {}) => {
+      const h = setup({ text: '[target](tg-post:target)', ...overrides });
+      h.postTable.findMany.mockResolvedValue([
+        {
+          id: 'target',
+          title: 'Target',
+          status: 'SCHEDULED',
+          telegramRemoteStatus: 'NONE',
+          scheduledAt: new Date(+h.scheduledAt - 30_000),
+          scheduleIntentTimes: [],
+        } as never,
+      ]);
+      const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+      Object.assign(h.postTable, { updateMany });
+      Object.assign(h.prisma, { telegramManagedPostSendOperation: { deleteMany: jest.fn() } });
+      const plain = () =>
+        h.publication.scheduleManagedPostForUser('editor', 'channel', 'post', {
+          scheduledAt: h.scheduledAt.toISOString(),
+        });
+      return { ...h, plain, updateMany };
+    };
+
+    it('refuses the native schedule and leaves the draft untouched', async () => {
+      const h = linked();
+      await expect(h.plain()).rejects.toThrow(UnresolvedManagedPostLinksError);
+      expect(h.postTable.update).not.toHaveBeenCalled();
+      // The facade may only record a failure of a claimed or failed post.
+      for (const [{ where }] of h.updateMany.mock.calls as [
+        { where: { OR: { status: string }[] } },
+      ][])
+        expect(where.OR.map(({ status }) => status)).not.toContain('DRAFT');
+      expect(
+        h.revisionStore.createManagedPostRevision,
+      ).not.toHaveBeenCalled();
+      expect(h.sendJournal.forPost).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the channel has no MTProto sender', {}, [botSource]],
+      [
+        'the post keeps its bot-only schedule',
+        { status: 'SCHEDULED', scheduleMode: 'LOCAL', botOnlySchedule: true, telegramScheduledMessageIds: [] },
+        undefined,
+      ],
+      [
+        'the post has buttons',
+        { buttonRows: [[{ text: 'Open', url: 'https://example.com', style: 'primary' }]] },
+        undefined,
+      ],
+      [
+        'the post needs a rich message',
+        { text: '# Heading\n[target](tg-post:target)' },
+        undefined,
+      ],
+    ])('schedules through the bot when %s', async (_, overrides, sources) => {
+      const h = linked(overrides);
+      if (sources) h.sourcesForChannel.mockResolvedValue(sources);
+      await expect(h.plain()).resolves.toMatchObject({
+        status: 'SCHEDULED',
+        scheduleMode: 'LOCAL',
+        sourceType: 'BOT',
+      });
+    });
+  });
   it('preserves a LOCAL non-bot-only schedule when a group move requests it', async () => {
     const h = setup({ scheduleMode: 'LOCAL', botOnlySchedule: false });
     await expect(

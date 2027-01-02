@@ -27,6 +27,14 @@ const metrics = {
 };
 
 describe('autopilot run report', () => {
+  it('shows skipped broken links in single and combined reports', () => {
+    const first = { ...metrics, skippedBrokenLinks: 2 };
+    const second = { ...metrics, skippedBrokenLinks: 1 };
+    expect(autopilotReportLines(channel, first).map(({ text }) => text))
+      .toContain('Пропущено черновиков с неразрешёнными ссылками · 2');
+    expect(autopilotCombinedReportLines([{ channel, metrics: first }, { channel, metrics: second }]).map(({ text }) => text))
+      .toContain('Пропущено черновиков с неразрешёнными ссылками · 3');
+  });
   it('shows stock and itemizes all costs even when the run has no errors', () => {
     const lines = autopilotReportLines(channel, metrics);
     expect(lines.map(({ text }) => text)).toEqual([

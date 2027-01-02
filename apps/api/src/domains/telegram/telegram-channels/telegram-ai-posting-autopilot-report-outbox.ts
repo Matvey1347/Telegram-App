@@ -286,7 +286,7 @@ export class AutopilotReportOutbox {
     }
     const reportable = ready.some(({ run }) => {
       const result = run.summary as RunNotificationSummary;
-      return result.generated || result.errors.length;
+      return result.generated || result.errors.length || result.skippedBrokenLinks;
     });
     if (waiting && !meta?.sendId) {
       const age = now - +ready[0].createdAt;
@@ -367,7 +367,7 @@ export class AutopilotReportOutbox {
     }));
     // Held runs count too: the run that ends a top-up may have saved nothing itself.
     const sent =
-      !(killedRunWork || items.some(({ result }) => result.generated || result.errors.length)) ||
+      !(killedRunWork || items.some(({ result }) => result.generated || result.errors.length || result.skippedBrokenLinks)) ||
       (await this.notifications.emitCombinedRunSummary(
         ready[0].run.workspaceId,
         items,

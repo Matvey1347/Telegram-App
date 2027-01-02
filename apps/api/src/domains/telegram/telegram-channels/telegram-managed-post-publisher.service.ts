@@ -256,12 +256,12 @@ export class TelegramManagedPostPublisherService {
     const [photo] = mediaItems;
     const canPrepareRichPhoto =
       autopilotBotSchedule && !botAdLink && mediaItems.length === 1 && photo.kind === 'PHOTO';
-    const resolveScheduledLinks = (at: Date) => this.telegramManagedPostPresentationService
+    const resolveLinks = (at?: Date) => this.telegramManagedPostPresentationService
       .resolveInternalPostLinksForPublish(workspaceId, post.id, post.text ?? '', at);
     // Automatic fill can skip this rejection because no revision, media or slot has been written.
     const autopilotText =
       scheduleAt && canPrepareRichPhoto && !autopilotBotSchedule.exactSlot
-        ? await resolveScheduledLinks(scheduleAt)
+        ? await resolveLinks(scheduleAt)
         : undefined;
     const recordRevision = (db: Prisma.TransactionClient) =>
       this.telegramManagedPostRevisionStore.createManagedPostRevision(
@@ -270,7 +270,6 @@ export class TelegramManagedPostPublisherService {
         scheduleAt ? 'before_schedule' : 'before_publish',
         actorUserId,
       );
-    if (!autopilotBotSchedule?.exactSlot) await recordRevision(this.prisma);
     const delivery = managedPostDeliveryContext.getStore();
     const requiresScheduledBot =
       Boolean(autopilotBotSchedule) ||
@@ -292,6 +291,10 @@ export class TelegramManagedPostPublisherService {
       requiresScheduledBot,
       premiumEmoji: wantsPremiumEmojiSender(foundPost, buttonRows.length > 0),
     });
+    // Telegram needs final links: a refusal here leaves no revision, media or failure.
+    const nativeText = scheduleAt && source.sourceType === TelegramSourceType.MTPROTO
+      ? await resolveLinks(scheduleAt) : undefined;
+    if (!autopilotBotSchedule?.exactSlot) await recordRevision(this.prisma);
     if (scheduleAt && source.sourceType !== TelegramSourceType.MTPROTO) {
       // LOCAL can schedule production-bot work without reading the production token.
       // The production runtime validates the token before accepting its own schedules.
@@ -307,7 +310,7 @@ export class TelegramManagedPostPublisherService {
         );
       }
       const richPhoto = canPrepareRichPhoto
-        ? await this.prepareScheduledRichPhoto(autopilotText ?? (await resolveScheduledLinks(scheduleAt)), photo)
+        ? await this.prepareScheduledRichPhoto(autopilotText ?? (await resolveLinks(scheduleAt)), photo)
         : undefined;
       const scheduled = await persistLocalManagedPostSchedule(
         this.prisma,
@@ -376,13 +379,7 @@ export class TelegramManagedPostPublisherService {
           },
         });
       }
-      const resolvedText =
-        await this.telegramManagedPostPresentationService.resolveInternalPostLinksForPublish(
-          workspaceId,
-          post.id,
-          post.text || '',
-          scheduleAt,
-        );
+      const resolvedText = nativeText ?? (await resolveLinks());
       const [resolvedPlainText] = parseTelegramHtml(
         telegramMarkupToHtml(resolvedText),
       );

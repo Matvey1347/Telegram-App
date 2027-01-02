@@ -4,11 +4,15 @@ import {
   AutopilotReportOutbox,
   REPORT_WAIT_MS,
 } from './telegram-ai-posting-autopilot-report-outbox';
-import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
+import {
+  TelegramAiPostingAutopilotNotificationService,
+  type RunNotificationSummary,
+} from './telegram-ai-posting-autopilot-notification.service';
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
 import { Prisma } from '@prisma/client';
 import { hasKilledRunWork, readRunSummary } from './telegram-ai-posting-autopilot-run-progress';
 import { autopilotLeases, releaseAutopilotLeases } from './telegram-ai-posting-autopilot-leases';
+import { mergeRunSummaries } from './telegram-ai-posting-autopilot-report-rollup';
 
 /** In-memory runs and their report stages, the durable side of the report. */
 function memoryReportStore() {
@@ -303,6 +307,27 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     expect(store.stages.every((row) => row.status === 'COMPLETED')).toBe(true);
   });
 
+  it('sends a report when a broken draft was skipped without generation', async () => {
+    const { runTask, notify } = setup(async () => ({
+      ...result('FULL'), generated: 0, skippedBrokenLinks: 1, skippedBrokenLinkIds: ['broken'],
+    }), ['first']);
+    await runTask();
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts one broken draft once across an interrupted run without IDs', () => {
+    const run = (ids?: string[]): RunNotificationSummary => ({
+      ...result('FULL'),
+      targetCoverageDays: 1,
+      criticalDraftThreshold: 1,
+      scheduledInWindow: 0,
+      ...(ids && { skippedBrokenLinks: ids.length, skippedBrokenLinkIds: ids }),
+    });
+    expect(mergeRunSummaries([run(['broken']), run(), run(['broken'])]))
+      .toMatchObject({ skippedBrokenLinks: 1, skippedBrokenLinkIds: ['broken'] });
+    expect(mergeRunSummaries([run(), run()]).skippedBrokenLinks).toBe(0);
+  });
+
   it('retries a report that could not be queued on the next run', async () => {
     const { runTask, notify, prisma } = setup(async () => result('FULL'));
     notify.mockRejectedValueOnce(new Error('database down'));
@@ -420,8 +445,8 @@ describe('AI Posting Autopilot combined report through the system task', () => {
 
   it('sends one summed report once a top-up is full, not one per run', async () => {
     const runs = [
-      { ...result('FULL'), generated: 2, scheduled: 1, topUpPending: true, costs: { text: '0.05' } },
-      { ...result('FULL'), generated: 3, scheduled: 2, topUpPending: false, costs: { text: '0.07' } },
+      { ...result('FULL'), generated: 2, scheduled: 1, skippedBrokenLinks: 1, skippedBrokenLinkIds: ['broken'], topUpPending: true, costs: { text: '0.05' } },
+      { ...result('FULL'), generated: 3, scheduled: 2, skippedBrokenLinks: 2, skippedBrokenLinkIds: ['broken', 'other'], topUpPending: false, costs: { text: '0.07' } },
     ];
     const { prisma, store } = setup(async () => runs[0], ['first']);
     const emit = jest.fn().mockResolvedValue(true);
@@ -442,7 +467,7 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     expect(emit).not.toHaveBeenCalled();
     await finishRun('second', runs[1]);
     expect(emit).toHaveBeenCalledTimes(1);
-    expect(emit.mock.calls[0][1][0].result).toMatchObject({ generated: 5, scheduled: 3, costs: { text: '0.12' } });
+    expect(emit.mock.calls[0][1][0].result).toMatchObject({ generated: 5, scheduled: 3, skippedBrokenLinks: 2, costs: { text: '0.12' } });
     expect(store.stages.every((row) => row.status === 'COMPLETED')).toBe(true);
   });
 

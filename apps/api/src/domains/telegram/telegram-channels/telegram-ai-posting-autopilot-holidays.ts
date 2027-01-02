@@ -94,6 +94,7 @@ export async function placeHolidayDrafts(input: {
   allowed: (slots: Slot[]) => Promise<Slot[]>;
   /** False stops the step: the run lost its lease. */
   before: (draftId: string) => Promise<boolean>;
+  skipped: (draftId: string) => Promise<boolean>;
   placed: (
     draftId: string,
     scheduledAt: string,
@@ -203,7 +204,7 @@ export async function placeHolidayDrafts(input: {
         break;
       } catch (error) {
         // A draft with a dead link gives its day to the next one.
-        if (error instanceof UnresolvedManagedPostLinksError) continue;
+        if (error instanceof UnresolvedManagedPostLinksError && await input.skipped(draft.id)) continue;
         errors.push(error);
         break;
       }
