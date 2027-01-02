@@ -6,7 +6,7 @@ const lostLinks = (page) => page.evaluate(() => [...document.querySelectorAll('a
 
 module.exports = {
   slug: 'v2-new-address',
-  name: '/new/... shows the whole site in the new design and stays in the address; plain addresses follow the profile, and menus lead to the other design and back',
+  name: '/new/... shows the whole site in the new design and stays in the address; plain addresses follow the profile, the old design opens by its address and leads back',
   async run({ page, channels }) {
     const design = () => page.evaluate(() => document.documentElement.dataset.design ?? 'classic');
     const at = async (path, expected = 'v2') => {
@@ -97,8 +97,10 @@ module.exports = {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(ORIGIN + '/finance?tab=overview');
       await at('/finance?tab=overview');
-      if (width === 390) await page.getByRole('button', { name: 'Open navigation' }).click();
-      await page.getByRole('link', { name: 'Open in the old design' }).click();
+      // The new menu has no way to the old design: only its address opens it.
+      await page.locator('[data-v2-sidebar]').waitFor({ state: 'attached' });
+      assert.equal(await page.locator('a[href^="/old"]').count(), 0);
+      await page.goto(ORIGIN + '/old/finance?tab=overview');
       await at('/finance?tab=overview', 'classic');
       if (width === 390) await page.getByRole('button', { name: 'Open navigation' }).click();
       await page.getByRole('link', { name: 'Back to the new design' }).click();

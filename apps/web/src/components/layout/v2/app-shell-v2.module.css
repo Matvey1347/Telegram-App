@@ -8,10 +8,10 @@
 .column { min-width: 0; }
 
 /* ---- buttons ---- */
-.iconButton, .tools > div:not(.desktopOnly) button[aria-haspopup="dialog"] { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 0; border-radius: 12px; background: none; color: var(--nx-ink); cursor: pointer; transition: background-color 150ms, transform 160ms var(--v2-ease); }
+.iconButton, .tools > div:not(.desktopOnly, .regional) button[aria-haspopup="dialog"] { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 0; border-radius: 12px; background: none; color: var(--nx-ink); cursor: pointer; transition: background-color 150ms, transform 160ms var(--v2-ease); }
 .iconButton:active { transform: scale(.94); }
 .iconButton[aria-current="page"] { background: var(--color-blue-950); color: var(--color-blue-300); }
-.iconButton:focus-visible, .profile a:focus-visible, .footRow:focus-visible, .brand:focus-visible { outline: 2px solid var(--color-blue-500); outline-offset: 2px; }
+.iconButton:focus-visible, .profile a:focus-visible, .brand:focus-visible { outline: 2px solid var(--color-blue-500); outline-offset: 2px; }
 
 /* ---- header ---- */
 .header {
@@ -24,7 +24,7 @@
 .brand > span > span { font-size: 19px; font-weight: 750; letter-spacing: -.05em; }
 .tools, .tools .desktopOnly { display: flex; align-items: center; gap: 4px; }
 .tools { margin-left: auto; }
-.tools > div:not(.desktopOnly) button[aria-haspopup="dialog"] svg { width: 21px; height: 21px; }
+.tools > div:not(.desktopOnly, .regional) button[aria-haspopup="dialog"] svg { width: 21px; height: 21px; }
 
 /* ---- page ---- */
 .main { min-height: 100dvh; padding: calc(var(--v2-header) + 18px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(var(--v2-bar) + 24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
@@ -44,14 +44,7 @@
 .sidebar[data-open="true"] { transform: none; visibility: visible; transition: transform 240ms var(--v2-ease); }
 .sidebarHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-bottom: 8px; padding-left: 8px; }
 .sidebarFoot { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--nx-line); }
-.footRow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 10px; color: var(--color-neutral-300); font-size: 14px; cursor: pointer; }
 
-/* The same popover as in the bar, opened upwards and as wide as the menu. */
-.regional > div, .regional > div > button { width: 100%; }
-.regional > div > button { height: 44px; justify-content: flex-start; border-radius: 12px; }
-.regional > div > button > svg { margin-left: auto; }
-.regional [role="dialog"] { inset: auto 0 100%; width: auto; margin: 0 0 8px; max-height: min(60dvh, 30rem); }
-.regional [role="dialog"] button { min-height: 44px; }
 .account > * { width: 32px; height: 32px; }
 
 .profile { display: flex; align-items: center; min-width: 0; }
@@ -64,7 +57,15 @@
 
 .collapseButton, .createButton { display: none; }
 @media (max-width: 1023px) { .shell :global([data-floating-chats]) { bottom: calc(var(--v2-bar) + 1rem + env(safe-area-inset-bottom)); } }
-@media (max-width: 1023px) { .tools .desktopOnly { display: none; } }
+@media (max-width: 1023px) {
+  .tools .desktopOnly { display: none; }
+  /* Flag and short name only; the popover hangs from the whole bar, not from its narrow button. */
+  .regional > div { position: static; }
+  .regional > div > button { height: 44px; min-width: 44px; gap: 6px; padding-inline: 8px; border: 0; border-radius: 12px; background: none; }
+  .regional > div > button > :is(svg, [data-language-name]) { display: none; }
+  .regional [role="dialog"] { inset: 100% max(8px, env(safe-area-inset-right)) auto auto; width: min(20rem, calc(100vw - 16px)); max-height: calc(100dvh - var(--v2-header) - var(--v2-bar) - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  .regional [role="dialog"] button { min-height: 44px; }
+}
 @media (max-width: 385px) { .header .brand > span > span { display: none; } }
 
 @media (min-width: 1024px) {
@@ -86,12 +87,12 @@
   .sidebar { width: 246px; padding: 14px 12px; border-right: 1px solid var(--nx-line); border-radius: 0; transform: none; visibility: visible; transition: width 200ms var(--v2-ease), box-shadow 200ms; }
   :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:not([data-peek-blocked="true"]):is(:hover, :has(:focus-visible)) { box-shadow: 0 12px 50px rgb(16 46 29 / 16%); }
   :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) { width: 68px; }
-  :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) :is(.sidebarHead .brand, .profileText, .profile button, .createButton span, .footRow span) { display: none; }
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) :is(.sidebarHead .brand, .profileText, .profile button, .createButton span) { display: none; }
   :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) .sidebarHead { justify-content: center; padding: 0; }
-  :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) :is(.profile a, .footRow) { justify-content: center; padding-inline: 0; }
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .sidebar:is([data-peek-blocked="true"], :not(:hover, :has(:focus-visible))) .profile a { justify-content: center; padding-inline: 0; }
 }
 @media (hover: hover) and (pointer: fine) {
-  .iconButton:hover:not([aria-current]), .footRow:hover, .profile a:hover:not([aria-current]) { background: color-mix(in srgb, var(--color-neutral-800) 55%, transparent); }
+  .iconButton:hover:not([aria-current]), .profile a:hover:not([aria-current]) { background: color-mix(in srgb, var(--color-neutral-800) 55%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) {
   .sidebar, .sidebar[data-open="true"], .backdrop, .backdrop[data-open="true"], .iconButton { transition: none; }
