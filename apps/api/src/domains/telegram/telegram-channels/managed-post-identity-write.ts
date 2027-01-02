@@ -1,8 +1,10 @@
 import type { TelegramManagedPostLinkSource } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { messageHolder } from './managed-post-identity-match';
 
 export type IdentityWritePost = {
   id: string;
+  telegramChannelId: string;
   telegramLinkSource: TelegramManagedPostLinkSource;
   telegramMessageIds: string[];
   telegramScheduledMessageIds: string[];
@@ -25,6 +27,22 @@ export async function updateIdentityIfUnchanged(
     update: (args: Record<string, unknown>) => Promise<unknown>;
     findFirst?: (args: Record<string, unknown>) => Promise<unknown>;
   };
+  const taken = ((data.telegramMessageIds ?? []) as string[]).filter(
+    (id) => !post.telegramMessageIds.includes(id),
+  );
+  // Read right before the write: another card may have taken the message since
+  // this pass loaded the channel.
+  if (
+    taken.length &&
+    delegate.findFirst &&
+    (await messageHolder(
+      delegate as never,
+      post.telegramChannelId,
+      post.id,
+      taken,
+    ))
+  )
+    return false;
   if (delegate.updateMany) {
     const result = await delegate.updateMany({
       where: {

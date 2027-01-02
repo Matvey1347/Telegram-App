@@ -715,6 +715,8 @@ const common = {
     "Введите корректную ссылку на публикацию Telegram.",
   "telegramPosts.errors.linkChannelMismatch":
     "Эта ссылка Telegram относится к другому каналу.",
+  "telegramPosts.errors.linkTaken":
+    "С этим сообщением Telegram уже связана другая публикация. Сначала уберите ссылку у неё.",
   "telegramPosts.errors.mediaUrlInvalid": "Некорректная ссылка на изображение.",
   "telegramPosts.errors.mediaEmpty": "Изображение пустое.",
   "telegramPosts.errors.mediaTooLarge": "Изображение слишком большое.",

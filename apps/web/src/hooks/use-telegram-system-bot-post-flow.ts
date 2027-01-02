@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   TELEGRAM_SYSTEM_BOT_IMPORT_ACTIVE_ERROR_CODE,
   TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE,
+  type PromoBatchSettings,
   type TelegramSystemBotPostDraft,
   type TelegramSystemBotPostImportMode,
   type TelegramSystemBotPostImportStatus,
@@ -348,7 +349,7 @@ export function useTelegramSystemBotPostFlow<
     return () => window.clearTimeout(timeout);
   }, [sendStatus]);
 
-  const startImport = useCallback(async () => {
+  const startImport = useCallback(async (promoBatch?: PromoBatchSettings) => {
     if (!workspaceId || importStatus === "working") return false;
     if (ownImport && !key) return false;
     const start = ++startRef.current;
@@ -366,6 +367,7 @@ export function useTelegramSystemBotPostFlow<
       const payload = {
         mode,
         ...(importContext?.trim() ? { context: importContext.trim() } : {}),
+        ...(promoBatch ? { promoBatch } : {}),
       };
       let started;
       if (replaceKnownImport) {

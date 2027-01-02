@@ -168,6 +168,7 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "TELEGRAM_POST_MANUAL_LINK_BLOCKED",
   "TELEGRAM_POST_LINK_INVALID",
   "TELEGRAM_POST_LINK_CHANNEL_MISMATCH",
+  "TELEGRAM_POST_LINK_TAKEN",
   "TELEGRAM_POST_MEDIA_URL_INVALID",
   "TELEGRAM_POST_MEDIA_EMPTY",
   "TELEGRAM_POST_MEDIA_TOO_LARGE",
@@ -294,6 +295,7 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
   TELEGRAM_POST_LINK_INVALID: "telegramPosts.errors.linkInvalid",
   TELEGRAM_POST_LINK_CHANNEL_MISMATCH:
     "telegramPosts.errors.linkChannelMismatch",
+  TELEGRAM_POST_LINK_TAKEN: "telegramPosts.errors.linkTaken",
   TELEGRAM_POST_MEDIA_URL_INVALID: "telegramPosts.errors.mediaUrlInvalid",
   TELEGRAM_POST_MEDIA_EMPTY: "telegramPosts.errors.mediaEmpty",
   TELEGRAM_POST_MEDIA_TOO_LARGE: "telegramPosts.errors.mediaTooLarge",
