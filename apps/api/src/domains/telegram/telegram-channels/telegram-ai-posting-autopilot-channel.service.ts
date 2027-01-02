@@ -13,6 +13,7 @@ import type { TelegramAiPostingReadySaver } from './telegram-ai-posting-generati
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
+import { AI_POSTING_REPEAT_CODE } from './telegram-ai-posting-repeat-guard';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
 import { takeDraftForSlot, draftIsEmojiVote } from './telegram-ai-posting-vote-day-slots';
 import { automaticContentSlots } from './telegram-automatic-content-slots';
@@ -55,7 +56,8 @@ import { UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 
 const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
-/** An owner batch of N may spend up to this many generation attempts to end with N saved drafts. */
+/** A batch of N may spend up to this many attempts to end with N saved drafts: an owner batch
+ * replaces every rejected draft, an ordinary top-up only those that repeat a post of the channel. */
 const BATCH_ATTEMPT_FACTOR = 2;
 /** The request rate limit passes in a minute: its slot must not wait for the usual error retry. */
 const RATE_LIMITED_RETRY_HOURS = 0.25;
@@ -129,6 +131,7 @@ export class TelegramAiPostingAutopilotChannelService {
       errorCount: 0,
       schedulingErrorCount: 0,
       skippedBrokenLinks: 0,
+      rejectedRepeats: 0,
       skippedBrokenLinkIds: [] as string[],
       reportPostIds: [] as string[],
       costs: {} as Record<string, string>,
@@ -247,6 +250,15 @@ export class TelegramAiPostingAutopilotChannelService {
       rateLimited ||= codes.includes(AI_RATE_LIMITED);
       slotsBusy ||= codes.includes('AI_CAPACITY_EXHAUSTED');
     };
+    /** A repeat of a channel post is an ordinary rejection: counted in the report, not an error. */
+    const noteFailures = (codes: string[]) => {
+      noteRateLimit(codes);
+      const failed = codes.filter((code) => code !== AI_POSTING_REPEAT_CODE);
+      summary.rejectedRepeats += codes.length - failed.length;
+      return failed.map((code) => classifyAutopilotError(new Error(code)));
+    };
+    const errorFailures = (error: unknown) =>
+      noteFailures(telegramAiPostingGenerationFailures(error).map(({ code }) => String(code)));
     const used = new Set<string>(sharedBatch?.triedPostIds);
     const freshIds: string[] = [];
     const scheduledIds: string[] = [];
@@ -504,12 +516,10 @@ export class TelegramAiPostingAutopilotChannelService {
         const { failures } = await withAutopilotLease(this.prisma, leaseWhere, () =>
           this.generator.generate(userId, telegramChannelId, batch.length, 'AUTOMATIC', runId,
             undefined, undefined, undefined, undefined, undefined, saveReady, batch));
-        noteRateLimit(failures.map(({ code }) => code));
-        holidayErrors.push(...failures.map(({ code }) => classifyAutopilotError(new Error(code))));
+        holidayErrors.push(...noteFailures(failures.map(({ code }) => code)));
       } catch (error) {
-        noteRateLimit([telegramAiPostingGenerationErrorCode(error),
-          ...telegramAiPostingGenerationFailures(error).map(({ code }) => String(code))]);
-        holidayErrors.push(classifyAutopilotError(error));
+        noteRateLimit([telegramAiPostingGenerationErrorCode(error)]);
+        if (errorFailures(error).length) holidayErrors.push(classifyAutopilotError(error));
       }
     }
     if (holidays.length) await placeHolidays();
@@ -551,11 +561,14 @@ export class TelegramAiPostingAutopilotChannelService {
                 })).map((post) => draftDateWindow(post.aiPostingGeneration?.modelUsage)),
               })
             : [];
+          const repeatsBefore = summary.rejectedRepeats;
+          const attempts = () => batchRequest > 0 ? amount
+            : Math.min(amount * BATCH_ATTEMPT_FACTOR, amount + summary.rejectedRepeats - repeatsBefore);
           let emptyBatches = 0;
           // An owner batch keeps its own rule: the first wholly empty batch ends it.
           const emptyLimit = batchRequest > 0 ? 1 : MAX_EMPTY_BATCHES;
-          // A failed draft still consumes a slot in this refill's generation budget.
-          for (let attempted = 0; attempted < amount; ) {
+          // Any other failed draft still consumes a slot in this refill's generation budget.
+          for (let attempted = 0; attempted < attempts(); ) {
             const current = await lease(true);
             if (!current || usesAutopilotStockOnly(current.configuration)) {
               stopped = true;
@@ -573,12 +586,12 @@ export class TelegramAiPostingAutopilotChannelService {
                 break;
               }
             }
-            const missing = batchRequest > 0 ? batchRequest - freshIds.length : amount - attempted;
+            const missing = batchRequest > 0 ? batchRequest - freshIds.length : attempts() - attempted;
             if (missing <= 0) break;
             const target = targets.next().value;
             const count = target?.count ?? Math.min(
               MAX_TELEGRAM_AI_POSTING_BATCH_SIZE,
-              amount - attempted,
+              attempts() - attempted,
               missing,
             );
             const windows: TelegramAiPostingDateWindow[] = target
@@ -596,18 +609,15 @@ export class TelegramAiPostingAutopilotChannelService {
               const code = telegramAiPostingGenerationErrorCode(error);
               if ((!target && batchRequest > 0) || (code !== 'AI_POSTING_NO_DRAFTS_CREATED' &&
                   code !== 'AI_POSTING_TOPIC_REPETITION')) throw error;
-              noteRateLimit(telegramAiPostingGenerationFailures(error).map(({ code }) => String(code)));
-              const failures = telegramAiPostingGenerationFailures(error)
-                .map(({ code }) => classifyAutopilotError(new Error(code)));
-              summary.errors.push(classifyAutopilotError(error), ...failures);
+              const failures = errorFailures(error);
+              if (failures.length) summary.errors.push(classifyAutopilotError(error), ...failures);
               if (failures.includes('AI_BUDGET_OR_QUOTA') ||
                   (target && failures.includes('AI_API_UNAVAILABLE')) ||
                   (!target && ++emptyBatches >= emptyLimit))
                 break;
               continue;
             }
-            noteRateLimit(generated.failures.map(({ code }) => code));
-            const failures = generated.failures.map(({ code }) => classifyAutopilotError(new Error(code)));
+            const failures = noteFailures(generated.failures.map(({ code }) => code));
             summary.errors.push(...failures);
             if (reviewOnly) reviewDrafts = {
               testRunId: generated.runId,
@@ -656,11 +666,10 @@ export class TelegramAiPostingAutopilotChannelService {
             if (!target && emptyBatches >= emptyLimit) break;
           }
         } catch (error) {
-          noteRateLimit([telegramAiPostingGenerationErrorCode(error),
-            ...telegramAiPostingGenerationFailures(error).map(({ code }) => String(code))]);
+          noteRateLimit([telegramAiPostingGenerationErrorCode(error)]);
           summary.errors.push(classifyAutopilotError(error));
           // A wholly failed batch throws with its per-item failures in the response.
-          additionalFailures = Math.max(0, telegramAiPostingGenerationFailures(error).length - 1);
+          additionalFailures = Math.max(0, errorFailures(error).length - 1);
         }
         if (!stopped && !summary.errors.includes('SLOT_CONFLICT')) {
           const freshSlots = remaining.filter((slot) => reservedSlots.has(slot.scheduledAt)).slice(0, freshIds.length);
@@ -692,7 +701,7 @@ export class TelegramAiPostingAutopilotChannelService {
     summary.errors = [...new Set(summary.errors)];
     // A paused ("stock only") or owner-batch run does not attempt the top-up, so it must not forget it.
     summary.topUpPending =
-      ((needsRefill && batchRequest === 0 && (stopped || summary.errors.length > 0)) ||
+      ((needsRefill && batchRequest === 0 && (stopped || summary.errors.length > 0 || summary.rejectedRepeats > 0)) ||
         (interrupted && (stockOnly || batchRequest > 0))) &&
       summary.readyDrafts < targetReadyDrafts;
     summary.status = stopped

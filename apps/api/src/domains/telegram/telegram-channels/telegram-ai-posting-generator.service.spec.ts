@@ -225,6 +225,37 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(result.generated[0]?.editorialMetadata?.rubric?.id).toBe('night');
   });
 
+  it('does not pay for a review or an image of an automatic draft that repeats a channel post', async () => {
+    prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Ментор' });
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      configuration: { language: 'uk', imageMode: 'ai', historyMode: 'none' }, configurationVersion: 1,
+    });
+    sources.collect.mockResolvedValue({
+      editorialProfile: { language: 'uk' }, history: [], existingPosts: [],
+      sourceContexts: [], imageCandidates: [], sourceRefs: [],
+    });
+    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+    prisma.telegramManagedPost.findMany.mockResolvedValue([{ title: 'Запах', text: '🌸 Який запах повертає вас у дитинство? 🍎' }]);
+    prisma.telegramPost.findMany.mockResolvedValue([]);
+    const texts = ['🍪 Який же запах повертає вас у дитинство?', 'Яка пісня додає вам сил?', '🎵 Яка пісня додає вам сил?'];
+    gateway.execute.mockImplementation(async ({ category }) => ({
+      operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+      result: { reply: category === 'TELEGRAM_POSTING_PLAN'
+        ? '{"topics":["Аромати минулого","Музика для сил","Улюблена мелодія"]}'
+        : category === 'TELEGRAM_POSTING_REVIEW' ? '{"approved":true,"reasons":[]}'
+          : JSON.stringify({ title: 'Питання', text: texts.shift() }) },
+    }));
+    images.resolve.mockResolvedValue({ image: { url: 'https://media.example/card.jpg' }, readiness: 'READY' });
+
+    const result = await service.generate('user-1', 'channel-1', 3, 'AUTOMATIC', 'autopilot');
+    prisma.telegramManagedPost.findMany.mockResolvedValue([]);
+
+    expect(result.generated.map(({ text }) => text)).toEqual([expect.stringContaining('Яка пісня додає вам сил?')]);
+    expect(result.failures.map(({ code }) => code)).toEqual(['AI_POSTING_DUPLICATE_CONTENT', 'AI_POSTING_DUPLICATE_CONTENT']);
+    expect(images.resolve).toHaveBeenCalledTimes(1);
+    expect(gateway.execute.mock.calls.filter(([{ category }]) => category === 'TELEGRAM_POSTING_TEXT')).toHaveLength(3);
+  });
+
   it('stops a queued autopilot request when its own run was stopped', async () => {
     prisma.telegramChannel.findFirst.mockResolvedValueOnce({ title: 'Editorial' });
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({

@@ -57,6 +57,7 @@ import {
   assertTelegramAiPostingRunActive, claimTelegramAiPostingRetrySlot, createTelegramAiPostingGenerationRun, readTelegramAiPostingGenerationSettings,
   settleTelegramAiPostingRetrySlot, trackTelegramAiPostingReadySaves, type TelegramAiPostingReadySaver, type TelegramAiPostingRetrySlot,
 } from './telegram-ai-posting-generation-store';
+import { readTelegramAiPostingRepeatGuard } from './telegram-ai-posting-repeat-guard';
 import { readAiPostingEditorialHistory } from './telegram-ai-posting-editorial-history';
 import { readTelegramAiPostingVisualDirection, telegramAiPostingVisualDirection, telegramAiPostingVisualMotif } from './telegram-ai-posting-visual-direction';
 import { telegramAiPostingHybridMediaMode } from './telegram-ai-posting-hybrid-media';
@@ -551,6 +552,10 @@ export class TelegramAiPostingGeneratorService {
       }
       if (topics.length < count)
         throw new BadGatewayException('AI_POSTING_TOPIC_REPETITION');
+      // A greeting card repeats its wish on purpose: what differs is the picture.
+      const repeatGuard = mode === 'AUTOMATIC' && !isPostcard
+        ? await readTelegramAiPostingRepeatGuard(this.prisma, workspaceId, channelId, generationConfig.ending)
+        : undefined;
       const mediaRunState = createTelegramAiPostingMediaRunState();
       const channelAvatar = generationConfig.useChannelAvatarInMedia === true
         ? this.images.prepareChannelAvatar(channelPhotoUrl)
@@ -667,6 +672,7 @@ export class TelegramAiPostingGeneratorService {
               watermarkGlass: generationConfig.channelAvatarWatermarkGlass !== false,
               watermarkLook: normalizeTelegramAiPostingWatermarkLook(generationConfig.channelAvatarWatermarkLook),
               context: publicationContext,
+              repeatGuard,
               mediaRunState,
               execute,
               planningCost: allocatedPlanningCost,

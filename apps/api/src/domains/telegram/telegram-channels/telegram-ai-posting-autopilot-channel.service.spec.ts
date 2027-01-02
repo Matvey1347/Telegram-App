@@ -877,6 +877,45 @@ describe('AI Posting Autopilot channel execution', () => {
     expect(result).toMatchObject({ generated: 2, readyDrafts: 148, status: 'PARTIAL', nextCheckHours: 0.25 });
   });
 
+  it('replaces drafts that repeat a channel post with other topics in the same run', async () => {
+    const { service, prisma, calendar, generator, testRuns } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    prisma.telegramManagedPost.count.mockResolvedValueOnce(145).mockResolvedValueOnce(150);
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      id: 'settings', mode: 'AUTOPILOT', draftExpirationDays: 60, autopilotLastSummary: { topUpPending: true },
+    });
+    const ready = { imageUrl: 'stored', mediaReadiness: 'READY' };
+    const repeat = { code: 'AI_POSTING_DUPLICATE_CONTENT' };
+    generator.generate.mockReset()
+      .mockResolvedValueOnce({ generated: [ready, ready, ready], failures: [repeat, repeat], runId: 'first', version: 1 })
+      .mockRejectedValueOnce(new BadGatewayException({ code: 'AI_POSTING_NO_DRAFTS_CREATED', failures: [repeat, repeat] }))
+      .mockResolvedValueOnce({ generated: [ready, ready], failures: [], runId: 'third', version: 1 });
+    testRuns.reviewPublication.mockReset().mockImplementation((_user, _channel, run, index: number, version: number) =>
+      Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, (_, i) => ({ savedPostId: `${run}-${i}` })) }));
+
+    const result = await service.run('workspace', 'channel', 'run', 'worker');
+    expect(generator.generate.mock.calls.map((args) => args[2])).toEqual([5, 2, 2]);
+    expect(result).toMatchObject({ generated: 5, rejectedRepeats: 4, errors: [], status: 'COMPLETED', topUpPending: false });
+  });
+
+  it('spends at most twice the attempts on repeats and leaves the rest to the next run', async () => {
+    const { service, prisma, calendar, generator, testRuns } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    prisma.telegramManagedPost.count.mockResolvedValue(140);
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      id: 'settings', mode: 'AUTOPILOT', draftExpirationDays: 60, autopilotLastSummary: { topUpPending: true },
+    });
+    generator.generate.mockReset().mockImplementation((_user, _channel, count: number) => Promise.resolve({
+      generated: [{ imageUrl: 'stored', mediaReadiness: 'READY' }],
+      failures: Array.from({ length: count - 1 }, () => ({ code: 'AI_POSTING_DUPLICATE_CONTENT' })), runId: 'batch', version: 1,
+    }));
+    testRuns.reviewPublication.mockReset().mockResolvedValue({ version: 2, publications: [{ savedPostId: 'saved' }] });
+
+    const result = await service.run('workspace', 'channel', 'run', 'worker');
+    expect(generator.generate.mock.calls.reduce((total, args) => total + args[2], 0)).toBe(20);
+    expect(result).toMatchObject({ errors: [], topUpPending: true });
+  });
+
   it('keeps going after a wholly rejected batch so one run fills the reserve', async () => {
     const { service, prisma, calendar, generator } = make();
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
