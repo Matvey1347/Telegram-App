@@ -97,7 +97,7 @@ it("suggests the pasted name as the region and saves the Telegram title", async 
 it("lists the channels of a whole message and names the lines it skips", () => {
   render(<QueryClientProvider client={new QueryClient()}><RegionalChannelsForm advertiserId="client" footer={document.body} onDone={() => {}} /></QueryClientProvider>);
   const field = screen.getByLabelText("Regional channels");
-  expect(field.closest(".nx-box")).toBeNull();
+  expect(field.closest(".nx-box")).not.toBeNull();
   fireEvent.change(field, { target: { value: regionalPaste } });
   expect(screen.getByRole("status")).toHaveTextContent("Channels found: 24");
   expect(screen.getAllByRole("listitem").map(item => item.textContent)).toEqual(regionalPasteNames);

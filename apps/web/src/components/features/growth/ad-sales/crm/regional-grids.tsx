@@ -1,7 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/components/ui/primitives";
+import { Select } from "@/components/ui/primitives";
+import { StepField } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { clientRegionalGridsKey, useLinkText } from "./crm-client-link-text";
 
@@ -19,14 +20,22 @@ export function RegionalGrids({ advertiserId, canEdit }: { advertiserId: string;
   if (!grids.data.length) return null;
   return <section className="space-y-2">
     <h4 className="text-xs font-semibold text-neutral-400">{t("crmClients.regional.title")}</h4>
-    {grids.data.map(grid => <ul key={grid.id} className="space-y-1 rounded-lg border border-neutral-800 p-2">
-      {grid.entries.map(entry => <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span className="min-w-0 break-words">{entry.region} · {entry.channel.title}{entry.verificationStatus === "unknown" ? ` · ${t("crmClients.links.unverified")}` : ""}</span>
-        {entry.isPrimary ? <span className="text-xs text-neutral-400">{t("crmClients.links.primary")}</span> : canEdit && <Button type="button" variant="secondary" className="max-w-full !whitespace-normal break-all text-left"
-          disabled={setPrimary.isPending || Boolean(entry.channel.archivedAt || entry.link.archivedAt)}
-          onClick={() => setPrimary.mutate({ gridId: grid.id, channelId: entry.channelId })}>{t("crmClients.regional.choosePrimary", { name: entry.region })}</Button>}
-      </li>)}
-    </ul>)}
+    {grids.data.map(grid => {
+      const main = grid.entries.find(entry => entry.isPrimary);
+      const unverified = grid.entries.filter(entry => entry.verificationStatus === "unknown").length;
+      return <div key={grid.id} className="space-y-2 rounded-lg border border-neutral-800 p-3">
+        {canEdit ? <StepField label={t("crmClients.regional.main")} plain>
+          <Select aria-label={t("crmClients.regional.main")} value={main?.channelId} disabled={setPrimary.isPending}
+            onChange={event => setPrimary.mutate({ gridId: grid.id, channelId: event.target.value })}>
+            {grid.entries.map(entry => <option key={entry.id} value={entry.channelId}
+              disabled={Boolean(entry.channel.archivedAt || entry.link.archivedAt)}>{entry.region}</option>)}
+          </Select>
+        </StepField> : main && <p className="text-sm">{t("crmClients.regional.main")}: {main.region}</p>}
+        <ul className="flex flex-wrap gap-1.5">{grid.entries.map(entry => <li key={entry.id} title={entry.channel.title}
+          className="max-w-full rounded-full bg-neutral-800 px-2.5 py-1 text-[13px] wrap-anywhere">{entry.region}</li>)}</ul>
+        {unverified > 0 && <p className="text-xs text-neutral-500">{t("crmClients.links.unverified")}: {unverified}</p>}
+      </div>;
+    })}
     {setPrimary.isError && <p role="alert" className="text-xs text-amber-200">{t("crmClients.links.failed")}</p>}
   </section>;
 }

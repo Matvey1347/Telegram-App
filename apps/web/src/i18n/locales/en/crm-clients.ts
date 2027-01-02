@@ -150,7 +150,6 @@ const crmClients = {
   "crmClients.regional.save": "Save grid",
   "crmClients.regional.region": "Region {number}",
   "crmClients.regional.channelName": "Channel name {number}",
-  "crmClients.regional.choosePrimary": "Make primary: {name}",
   "crmClients.regional.title": "Regional grids",
   "crmClients.regional.found": "Channels found: {count}",
   "crmClients.regional.skipped": "Skipped, no link",

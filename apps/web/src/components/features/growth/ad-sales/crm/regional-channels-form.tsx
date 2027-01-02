@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { normalizeClientLink } from "@telegram-system/shared";
 import { Button, Input, Select, Textarea } from "@/components/ui/primitives";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
-import { StepField, StepHint } from "@/components/ui/v2/step-parts";
+import { StepField } from "@/components/ui/v2/step-parts";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
@@ -149,11 +149,10 @@ export function RegionalChannelsForm({ advertiserId, footer, onDone, onBusyChang
   const incomplete = !selected.length || selected.some(row => !row.title.trim() || !row.region.trim());
   return <div className="space-y-4">
     {!queue && <>
-      <div>
+      <StepField label={t("crmClients.regional.input")} hint={t("crmClients.regional.format")}>
         <Textarea aria-label={t("crmClients.regional.input")} value={text} disabled={busy} rows={6}
           onChange={event => setLocalDraft({ ...emptyDraft(), text: event.target.value })} />
-        <StepHint>{t("crmClients.regional.format")}</StepHint>
-      </div>
+      </StepField>
       {parsed.links.length > 0 && <section className="space-y-2">
         <p role="status" className="text-sm font-medium">{t("crmClients.regional.found", { count: String(parsed.links.length) })}</p>
         <ul className="flex flex-wrap gap-1.5">{parsed.links.map(item => <li key={item.url} className={chip}>

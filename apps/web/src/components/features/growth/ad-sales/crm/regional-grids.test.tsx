@@ -13,7 +13,11 @@ it("lets an editor select a different primary channel in a saved grid", async ()
   ] }]);
   api.setRegionalGridPrimary.mockResolvedValue({});
   render(<QueryClientProvider client={new QueryClient()}><RegionalGrids advertiserId="client" canEdit /></QueryClientProvider>);
-  fireEvent.click(await screen.findByRole("button", { name: "Make primary: Суми" }));
+  const main = await screen.findByRole("button", { name: /Main channel/ });
+  expect(main).toHaveTextContent("Київ");
+  expect(screen.getAllByRole("listitem").map(item => item.textContent)).toEqual(["Київ", "Суми"]);
+  fireEvent.click(main);
+  fireEvent.click(await screen.findByRole("option", { name: "Суми" }));
   await waitFor(() => expect(api.setRegionalGridPrimary).toHaveBeenCalledWith("client", "grid", "sumy"));
-  expect(screen.getByText(/Not verified/)).toBeInTheDocument();
+  expect(screen.getByText("Not verified: 1")).toBeInTheDocument();
 });

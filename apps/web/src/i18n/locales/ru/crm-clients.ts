@@ -150,7 +150,6 @@ const crmClients = {
   "crmClients.regional.save": "Сохранить сетку",
   "crmClients.regional.region": "Регион {number}",
   "crmClients.regional.channelName": "Название канала {number}",
-  "crmClients.regional.choosePrimary": "Сделать основным: {name}",
   "crmClients.regional.title": "Региональные сетки",
   "crmClients.regional.found": "Найдено каналов: {count}",
   "crmClients.regional.skipped": "Пропущено, нет ссылки",
