@@ -42,7 +42,7 @@ export function LeadSources({
     ...leadQueryPolicy,
   });
   const currentPage = query.data;
-  const items = (currentPage?.items ?? []).filter((item) => !status || (status === "ACTIVE") === ["Active", "Checked by the agent"].includes(sourceState(item).label));
+  const items = (currentPage?.items ?? []).filter((item) => !status || (status === "ACTIVE") === Boolean(sourceState(item).active));
   if (sort) items.sort((a, b) => (sort.direction === "desc" ? -1 : 1) * (a.metrics[sort.key] - b.metrics[sort.key]));
   const columns = [
     { label: ru ? "Канал" : "Channel" }, { label: ru ? "Тематика" : "Topic" },

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,22 +43,28 @@ describe("clients found by the search agent", () => {
     expect(screen.getAllByText(/^Рекламирует:/)).toHaveLength(1);
   });
 
-  it("says that the agent checks the place and when it comes back", async () => {
-    vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({
-      items: [{
-        ...sourceFixture(1),
-        addedVia: "AGENT",
-        accountId: null,
-        channelId: null,
-        monitoringState: "PAUSED",
-        searchCheckedAt: "2027-01-02T10:00:00Z",
-        searchNextAt: "2027-01-04T10:00:00Z",
-      }],
-      hasMore: false,
-      nextCursor: null,
-    });
+  const place = { ...sourceFixture(1), addedVia: "AGENT", accountId: null, channelId: null, monitoringState: "PAUSED" as const };
+  const showSources = (items: unknown[]) => {
+    vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({ items: items as never, hasMore: false, nextCursor: null });
     mount(<LeadSources workspace="workspace-one" config={leadConfig} />);
+  };
+
+  it("says that the agent checks the place and when it comes back, and counts it as active", async () => {
+    showSources([{ ...place, searchCheckedAt: "2027-01-02T10:00:00Z", searchNextAt: "2027-01-04T10:00:00Z" }]);
     expect(await screen.findByText("Проверяет агент")).toBeTruthy();
     expect(screen.getByText("Агент проверил: 02.01.2027, следующий раз: 04.01.2027")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Статус источника"));
+    fireEvent.click(screen.getByRole("button", { name: /Активные/ }));
+    expect(screen.getByText("Проверяет агент")).toBeTruthy();
+  });
+
+  it("does not promise checks for the common source, a turned off place or a failed connection", async () => {
+    showSources([
+      { ...place, id: "a" },
+      { ...place, id: "b", monitoringState: "DISABLED", searchNextAt: "2027-01-04T10:00:00Z" },
+      { ...place, id: "c", lastErrorCode: "LEAD_CHANNEL_NOT_FOUND", searchNextAt: "2027-01-04T10:00:00Z" },
+    ]);
+    expect(await screen.findByText("Находки агента")).toBeTruthy();
+    expect(screen.queryByText("Проверяет агент")).toBeNull();
   });
 });

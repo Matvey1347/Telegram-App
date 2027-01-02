@@ -414,6 +414,8 @@ const ru: Record<string, string> = {
   "External": "Внешний",
   "Advertises: {product}": "Рекламирует: {product}",
   "The contact was not seen on the page, check it before writing.": "Контакт не подтверждён на странице, проверьте его перед сообщением.",
+  "Agent finds": "Находки агента",
+  "Clients the agent found in places it does not keep as separate sources.": "Клиенты, которых агент нашёл в местах, не сохранённых отдельными источниками.",
   "Checked by the agent": "Проверяет агент",
   "The client search agent found this place and comes back to it by itself.": "Это место нашёл агент поиска клиентов и сам к нему возвращается.",
   "Agent checked: {checked}, next time: {next}": "Агент проверил: {checked}, следующий раз: {next}",
