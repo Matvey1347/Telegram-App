@@ -292,7 +292,7 @@ export function PromoFormView(props: {
             </div>
           </>
         ) : null}
-        {p.batch.on ? <PromoBatchHint batch={p.batch} title={p.titleValue} connected={p.botConnected} loading={p.botConnectionLoading} /> : p.postChoice ?? <PromoPostEditorSection
+        {p.batch.on ? <PromoBatchHint title={p.titleValue} connected={p.botConnected} loading={p.botConnectionLoading} /> : p.postChoice ?? <PromoPostEditorSection
           expanded={p.postEditorExpanded}
           hasContent={hasPromoPostContent(p.post)}
           connected={p.botConnected}

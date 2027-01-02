@@ -11,20 +11,26 @@ export function PromoBatchSwitch({ batch }: { batch: PromoBatch }) {
   const { t } = useI18n();
   const v2 = useAppearance().appearance.design === "v2";
   const label = t("ads.promo_batch_switch"), hint = t("ads.promo_batch_switch_hint");
-  return v2
+  // One batch at a time: while it is waited for, the switch gives its place to the way back to it.
+  if (batch.aside)
+    return <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-neutral-400">
+      {t("ads.promo_batch_waiting")}
+      <Button variant="secondary" type="button" onClick={() => batch.setAside(false)}>{t("ads.promo_batch_show")}</Button>
+    </div>;
+  const control = v2
     ? <StepSwitch Icon={Layers} label={label} caption={hint} checked={batch.on} onChange={batch.setOn} />
     : <ToggleRow switchRole label={label} description={hint} checked={batch.on} onChange={batch.setOn} />;
+  return <div className="space-y-2">{control}{batch.error ? <FormError message={batch.error} /> : null}</div>;
 }
 
 /** Stands where the post is: the posts of a batch come only from the bot. */
-export function PromoBatchHint({ batch, title, connected, loading }: { batch: PromoBatch; title: string; connected: boolean; loading: boolean }) {
+export function PromoBatchHint({ title, connected, loading }: { title: string; connected: boolean; loading: boolean }) {
   const { t } = useI18n();
   const name = title.trim();
   return <div className="space-y-2 rounded-xl border border-neutral-800 p-3 text-sm text-neutral-400 wrap-anywhere">
     <p>{t("ads.promo_batch_hint")}</p>
     {name ? <p>{t("ads.promo_batch_names", { first: `${name} 1`, second: `${name} 2` })}</p> : null}
     {!connected && !loading ? <p className="text-amber-300">{t("ads.promo_bot_connect")}</p> : null}
-    {batch.error ? <FormError message={batch.error} /> : null}
   </div>;
 }
 
@@ -50,6 +56,7 @@ export function PromoBatchProgress({ batch, onClose }: { batch: PromoBatch; onCl
     {batch.botUrl ? <a href={batch.botUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 font-medium text-emerald-500 hover:underline">{t("ads.promo_batch_open_bot")} <ExternalLink size={16} aria-hidden /></a> : null}
     {batch.error ? <FormError message={batch.error} /> : null}
     <div className="flex flex-wrap justify-end gap-2">
+      <Button variant="secondary" type="button" disabled={batch.starting} onClick={() => batch.setAside(true)}>{t("ads.promo_batch_aside")}</Button>
       <Button variant="secondary" type="button" disabled={batch.starting} onClick={batch.cancel}>{t("ads.promo_batch_cancel")}</Button>
       <Button type="button" disabled={batch.starting} onClick={batch.check}>{t("ads.promo_batch_check")}</Button>
     </div>

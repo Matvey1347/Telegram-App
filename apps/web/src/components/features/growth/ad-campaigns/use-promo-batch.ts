@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PromoBatchSettings } from "@telegram-system/shared";
+import { postImportStorageKey } from "@/hooks/telegram-post-import-poll-coordinator";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useAppToast } from "@/providers/toast-provider";
+
+const RECOVERY_KEY = "promo-batch";
+
+/** A batch started before a reload: the page then asks for the connection without waiting for the window. */
+export const hasWaitingPromoBatch = (workspaceId: string) =>
+  typeof window !== "undefined" &&
+  Boolean(window.localStorage.getItem(postImportStorageKey(workspaceId, "multiple", RECOVERY_KEY)));
 
 export type PromoBatch = ReturnType<typeof usePromoBatch>;
 
@@ -22,18 +30,20 @@ export function usePromoBatch({ open, available, workspaceId, botUsername }: {
   const queryClient = useQueryClient();
   const toast = useAppToast();
   const [switchedOn, setSwitchedOn] = useState(false);
+  /** The form of one promo is open while a batch is still waited for. */
+  const [aside, setAside] = useState(false);
   const [created, setCreated] = useState<string[] | null>(null);
   const openRef = useRef(open);
   useEffect(() => {
     openRef.current = open;
     // A window opened again starts as a usual one; a batch still waited for is shown by its stage.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (!open) { setSwitchedOn(false); setCreated(null); }
+    if (!open) { setSwitchedOn(false); setAside(false); setCreated(null); }
   }, [open]);
   const t = i18n?.t;
   const flow = useTelegramSystemBotPostFlow({
     mode: "multiple",
-    recoveryKey: "promo-batch",
+    recoveryKey: RECOVERY_KEY,
     ownImport: true,
     importContext: "Promo batch",
     workspaceId,
@@ -55,14 +65,20 @@ export function usePromoBatch({ open, available, workspaceId, botUsername }: {
   const waiting = available && Boolean(flow.workflowId);
   return {
     available,
-    on: available && switchedOn,
+    on: available && switchedOn && !waiting,
+    /** Waited for behind the form of one promo. */
+    aside: waiting && aside,
+    setAside,
     setOn: setSwitchedOn,
-    stage: available && created ? "done" as const : waiting ? "waiting" as const : "form" as const,
+    stage: available && created ? "done" as const : waiting && !aside ? "waiting" as const : "form" as const,
     starting: flow.importStatus === "working",
     created: created ?? [],
-    error: flow.error,
+    error: !flow.error ? ""
+      : flow.notListening ? t?.("postChoice.botNotListening") ?? flow.error
+      : flow.terminalStatus === "EXPIRED" ? t?.("ads.promo_batch_expired") ?? flow.error
+      : flow.error,
     botUrl: botUsername ? `https://t.me/${encodeURIComponent(botUsername.trim().replace(/^@+/, ""))}` : null,
-    start: (settings: PromoBatchSettings) => flow.startImport(settings),
+    start: (settings: PromoBatchSettings) => { setAside(false); return flow.startImport(settings); },
     check: () => void flow.checkImport(),
     cancel: () => void flow.cancelImport(),
     again: () => setCreated(null),

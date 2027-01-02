@@ -34,7 +34,7 @@ import { PromoFormView } from "./promo-form-view";
 import { PromoLinkReplace } from "./promo-link-replace";
 import { hasPost } from "@/components/features/telegram/post-choice/post-value";
 import { PromoPostChoice } from "./promo-post-choice";
-import { usePromoBatch } from "./use-promo-batch";
+import { hasWaitingPromoBatch, usePromoBatch } from "./use-promo-batch";
 
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useAppearance } from "@/providers/appearance-provider";
@@ -238,7 +238,7 @@ export function PromoFormModal({
   const connectionQuery = useQuery({
     queryKey: ["telegram-system-bot", "connection"],
     queryFn: telegramSystemBotApi.connection,
-    enabled: open,
+    enabled: open || (!initial && !botAdsScope && hasWaitingPromoBatch(selectedWorkspaceDraftScope())),
     staleTime: 30_000,
   });
   const selectedChannel = channels.find((channel) => channel.id === channelId);
@@ -375,8 +375,7 @@ export function PromoFormModal({
   const submit = async () => {
     if (saving || !titleValue.trim()) return;
     if (batch.on) {
-      // The bot has the settings from here on, so the draft has done its work.
-      if (await batch.start(settings())) drafts.clearCurrentDraft();
+      await batch.start(settings());
       return;
     }
     if (v2 && postNeeded && !hasPost(promoPostValue(post, answer).draft)) {
@@ -409,6 +408,8 @@ export function PromoFormModal({
   };
 
   const close = () => {
+    // The settings went to the bot, so the draft has done its work, unless it also keeps a post of its own.
+    if (batch.stage !== "form" && !hasPromoPostContent(post)) drafts.clearCurrentDraft();
     // Closing the form ends the wait, so a draft kept only for that post is empty again.
     if (
       answer.asked &&

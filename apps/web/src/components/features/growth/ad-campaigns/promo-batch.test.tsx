@@ -3,6 +3,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
+import { postImportStorageKey } from "@/hooks/telegram-post-import-poll-coordinator";
 import { PromoFormModal } from "./promo-form-modal";
 
 const mocks = vi.hoisted(() => ({
@@ -93,9 +94,57 @@ describe("a batch of promos", () => {
     render(modal(client()));
     await begin(user);
     await screen.findByText("Waiting for the posts in the bot");
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Cancel the batch" }));
     expect(await screen.findByRole("switch", { name: KEY })).toBeChecked();
     expect(mocks.cancel).toHaveBeenCalledWith("batch-1");
+  });
+
+  it("lets one promo be made while the batch is waited for", async () => {
+    const user = userEvent.setup(), onSubmit = vi.fn();
+    render(modal(client(), { onSubmit }));
+    await begin(user);
+    await user.click(await screen.findByRole("button", { name: "One promo" }));
+    expect(screen.queryByRole("switch", { name: KEY })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create promo" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ title: "Dima" }));
+    await user.click(screen.getByRole("button", { name: "Show" }));
+    expect(screen.getByRole("button", { name: "Cancel the batch" })).toBeVisible();
+    expect(mocks.cancel).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft of a cancelled batch", async () => {
+    const user = userEvent.setup(), queryClient = client();
+    const { rerender } = render(modal(queryClient));
+    await begin(user);
+    await user.click(await screen.findByRole("button", { name: "Cancel the batch" }));
+    await user.type(await screen.findByRole("textbox", { name: /Internal title/ }), " two");
+    rerender(modal(queryClient, { open: false }));
+    await waitFor(() => expect(window.localStorage.getItem("ads:promo:draft:default")).toContain("Dima two"));
+  });
+
+  it("finds a finished batch after a reload without the window", async () => {
+    localStorage.setItem("selected-workspace-id", "workspace-1");
+    const base = postImportStorageKey("workspace-1", "multiple", "promo-batch");
+    localStorage.setItem(base, "batch-1");
+    localStorage.setItem(`${base}:owner`, "promo-batch");
+    mocks.read.mockResolvedValue(completed);
+    render(modal(client(), { open: false }));
+    await waitFor(() => expect(mocks.pushToast).toHaveBeenCalledWith("Promos created: 2", "success"), { timeout: 4000 });
+  });
+
+  it("says that the batch has expired also without the switch", async () => {
+    const user = userEvent.setup(), queryClient = client();
+    const { rerender } = render(modal(queryClient));
+    await begin(user);
+    await screen.findByText("Waiting for the posts in the bot");
+    mocks.read.mockResolvedValue({ ready: false, mode: "multiple", status: "EXPIRED" });
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    expect(await screen.findByText(/Time is up/)).toBeVisible();
+    rerender(modal(queryClient, { open: false }));
+    rerender(modal(queryClient));
+    await user.click(await screen.findByRole("button", { name: "Create new" }));
+    expect(screen.getByRole("switch", { name: KEY })).not.toBeChecked();
+    expect(screen.getByText(/Time is up/)).toBeVisible();
   });
 
   it("is not offered for a saved promo or a promo of a bot", () => {

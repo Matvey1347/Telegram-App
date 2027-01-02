@@ -35,6 +35,9 @@ function setup(count: number) {
     active: jest.fn().mockResolvedValue(workflow(count)),
     transition: jest.fn().mockResolvedValue(workflow(count + 1)),
     get: jest.fn(),
+    websitePostImportMetadata: jest
+      .fn()
+      .mockResolvedValue({ status: 'COMPLETED' }),
   };
   const content = {
     capture: jest.fn().mockResolvedValue({ ok: true, content: post }),
