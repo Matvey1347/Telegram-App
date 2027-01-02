@@ -44,6 +44,7 @@ export function AgentReportGroup({
           <div className="max-w-xl">
             <Select
               aria-label={label}
+              frameLabel={false}
               value={value}
               disabled={busy}
               onChange={(event) => change(event.target.value)}
