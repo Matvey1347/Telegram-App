@@ -63,7 +63,7 @@
   .regional > div { position: static; }
   .regional > div > button { height: 44px; min-width: 44px; gap: 6px; padding-inline: 8px; border: 0; border-radius: 12px; background: none; }
   .regional > div > button > :is(svg, [data-language-name]) { display: none; }
-  .regional [role="dialog"] { inset: 100% max(8px, env(safe-area-inset-right)) auto auto; width: min(20rem, calc(100vw - 16px)); }
+  .regional [role="dialog"] { inset: 100% max(8px, env(safe-area-inset-right)) auto auto; width: min(20rem, calc(100vw - 16px)); max-height: calc(100dvh - var(--v2-header) - var(--v2-bar) - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   .regional [role="dialog"] button { min-height: 44px; }
 }
 @media (max-width: 385px) { .header .brand > span > span { display: none; } }
