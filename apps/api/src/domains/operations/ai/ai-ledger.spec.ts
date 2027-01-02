@@ -6,7 +6,6 @@ import {
   AiAdmissionService,
   type AiExecutionRequest,
 } from './ai-admission.service';
-import { subscriptionAdmission } from './chatgpt-subscription.models';
 import { AiModelRegistry } from './ai-model-registry';
 import { AiSettlementService } from './ai-settlement.service';
 import { AiGateway } from './ai-gateway';
