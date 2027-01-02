@@ -1361,9 +1361,9 @@ describe('TelegramAdSalesService', () => {
       where: {
         workspaceId: 'ws-1',
         telegramCrmPeerId: 'peer-1',
-        NOT: { contactId: 'advertiser-created' },
+        OR: [{ contactId: null }, { contactId: { not: 'advertiser-created' } }],
       },
-      data: { contactId: 'advertiser-created' },
+      data: { contactId: 'advertiser-created', audienceReconcilePending: true, audienceReconcileRetryAt: null },
     });
   });
 

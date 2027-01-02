@@ -34,6 +34,7 @@ import { isPrismaUniqueConflict } from './telegram-crm-prisma-errors';
 import { advanceCrmManualSendCompact } from './telegram-crm-manual-send-compact';
 import { TelegramCrmCopilotSendGuard } from './telegram-crm-copilot-send-guard.service';
 import { ResponseCacheService } from '../../../common/response-cache.service';
+import { mayContainAudienceOffer, wakeAudienceMessages } from './telegram-crm-audience-message-wake';
 
 const crmManualMessageSelect = {
   ...crmMessageSelect,
@@ -352,6 +353,8 @@ export class TelegramCrmManualSendService {
                 deletedAt,
                 ...(historyDeleted ? { hiddenByHistoryDeletion: true } : {}),
                 text: deletedAt ? null : sent.text,
+                audiencePending: !deletedAt && mayContainAudienceOffer(sent.text),
+                audienceRetryAt: null,
                 sentAt: sent.sentAt,
                 deliveryState: TelegramCrmDeliveryState.SENT,
               },
@@ -372,6 +375,8 @@ export class TelegramCrmManualSendService {
                 deletedAt,
                 ...(historyDeleted ? { hiddenByHistoryDeletion: true } : {}),
                 text: deletedAt ? null : sent.text,
+                audiencePending: !deletedAt && mayContainAudienceOffer(sent.text),
+                audienceRetryAt: null,
                 sentAt: sent.sentAt,
                 deliveryState: TelegramCrmDeliveryState.SENT,
               },
@@ -398,6 +403,7 @@ export class TelegramCrmManualSendService {
       if (!replayAfterRace) throw error;
       transactionResult = { row: replayAfterRace, replay: true };
     }
+    if (!transactionResult.replay && mayContainAudienceOffer(transactionResult.row.text) && !transactionResult.row.deletedAt) wakeAudienceMessages();
     if (approval)
       await this.copilot!.markSent(
         userId,

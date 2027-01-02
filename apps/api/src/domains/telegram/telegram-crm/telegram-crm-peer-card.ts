@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { findCanonicalAdvertiser } from './telegram-advertiser-identity-resolver';
 import { crmContactSelect } from './telegram-crm-contact.mapper';
 import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
-import { audienceSide } from './telegram-crm-audience-tag';
+import { audiencePriority, audienceSide, compareAudienceAssignments } from './telegram-crm-audience-tag';
 
 type CardActor = { ownerMemberId: string | null; userId: string | null };
 
@@ -69,7 +69,7 @@ export async function ensureCrmPeerCard(
   const contact = existingId
     ? await tx.telegramAdvertiser.findUniqueOrThrow({
         where: { id: existingId },
-        select: crmContactSelect,
+        select: { ...crmContactSelect, audienceSuppressed: true },
       })
     : await tx.telegramAdvertiser.create({
         data: {
@@ -95,7 +95,7 @@ export async function ensureCrmPeerCard(
           lastInboundAt: signals!._max.lastInboundAt,
           lastOutboundAt: signals!._max.lastOutboundAt,
         },
-        select: crmContactSelect,
+        select: { ...crmContactSelect, audienceSuppressed: true },
       });
   if (!peer.contactId)
     await tx.telegramCrmPeer.updateMany({
@@ -111,6 +111,7 @@ export async function ensureCrmPeerCard(
         workspaceId,
         telegramCrmPeerId: peer.id,
         contactId: contact.id,
+        targetSuppressed: contact.audienceSuppressed,
         transferStatus:
           !existingId ||
           (contact.manualSalesStatus === null &&
@@ -152,11 +153,12 @@ async function findFreeCard(
 
 async function moveChatOrganization(
   tx: Prisma.TransactionClient,
-  { workspaceId, telegramCrmPeerId, contactId, transferStatus }: {
+  { workspaceId, telegramCrmPeerId, contactId, transferStatus, targetSuppressed }: {
     workspaceId: string;
     telegramCrmPeerId: string;
     contactId: string;
     transferStatus: boolean;
+    targetSuppressed: boolean;
   },
 ) {
   const conversations = { workspaceId, telegramCrmPeerId, contactId };
@@ -175,31 +177,49 @@ async function moveChatOrganization(
       tagId: true,
       createdAt: true,
       assignedByUserId: true,
+      audienceSource: true,
+      audiencePriceAt: true,
+      audiencePriceMessageId: true, audiencePriceEditedAt: true,
+      audiencePriceTextHash: true,
       tag: { select: { name: true, audienceKey: true, systemKey: true } },
     },
     orderBy: { createdAt: 'desc' },
   });
-  if (assignments.length) {
-    const existing = await tx.telegramAdvertiserTagAssignment.findMany({
-      where: { workspaceId, advertiserId: contactId },
-      select: {
-        tagId: true,
-        assignedByUserId: true,
-        tag: { select: { name: true, audienceKey: true, systemKey: true } },
-      },
+  const suppressedDialog = await tx.telegramCrmConversation.findFirst({
+    where: { ...conversations, audienceSuppressed: true }, select: { id: true },
+  });
+  const existing = assignments.length || suppressedDialog ? await tx.telegramAdvertiserTagAssignment.findMany({
+    where: { workspaceId, advertiserId: contactId },
+    select: {
+      tagId: true, assignedByUserId: true, audienceSource: true, audiencePriceAt: true, audiencePriceMessageId: true, audiencePriceEditedAt: true, audiencePriceTextHash: true,
+      tag: { select: { name: true, audienceKey: true, systemKey: true } },
+    },
+  }) : [];
+  const explicitExisting = existing.some((row) => audienceSide(row.tag) && audiencePriority(row) === 3);
+  const suppressionWins = targetSuppressed || Boolean(suppressedDialog && !explicitExisting);
+  if (suppressionWins && !targetSuppressed) {
+    await tx.telegramAdvertiserTagAssignment.deleteMany({ where: { workspaceId, advertiserId: contactId, tagId: { in: existing.filter((row) => audienceSide(row.tag)).map((row) => row.tagId) } } });
+    await tx.telegramAdvertiser.update({ where: { id: contactId }, data: { audienceSuppressed: true } });
+  }
+  if (suppressedDialog) {
+    await tx.telegramCrmConversation.updateMany({
+      where: { ...conversations, audienceSuppressed: true },
+      data: { audienceSuppressed: false },
     });
+  }
+  if (assignments.length) {
     const manualExisting = existing.find(
       (row) => row.assignedByUserId && audienceSide(row.tag),
     );
     const manualDialog = assignments.find(
       (row) => row.assignedByUserId && audienceSide(row.tag),
     );
-    let selectedSide =
-      audienceSide(manualExisting?.tag) ??
-      audienceSide(manualDialog?.tag) ??
-      existing.map(({ tag }) => audienceSide(tag)).find(Boolean) ??
-      null;
-    if (!manualExisting && manualDialog) {
+    const selected = [...existing, ...assignments].filter((row) => audienceSide(row.tag))
+      .reduce<(typeof assignments)[number] | (typeof existing)[number] | undefined>(
+        (best, row) => !best || compareAudienceAssignments(row, best) > 0 ? row : best, undefined,
+      );
+    let selectedSide = audienceSide(selected?.tag);
+    if (selectedSide) {
       const stale = existing
         .filter(({ tag }) => audienceSide(tag) && audienceSide(tag) !== selectedSide)
         .map(({ tagId }) => tagId);
@@ -210,9 +230,9 @@ async function moveChatOrganization(
     }
     // Before automated price classification exists, an external dialog tag is a manual choice.
     if (
-      !manualExisting && !manualDialog &&
-      selectedSide === 'внут' &&
-      assignments.some(({ tag }) => audienceSide(tag) === 'внеш')
+      !manualExisting && !manualDialog && selectedSide === 'внут' &&
+      selected && audiencePriority(selected) === 2 &&
+      assignments.some((row) => audienceSide(row.tag) === 'внеш' && audiencePriority(row) === 2)
     ) {
       selectedSide = 'внеш';
       const stale = existing
@@ -226,25 +246,39 @@ async function moveChatOrganization(
     const transferable = assignments.filter(({ tag }) => {
       const currentSide = audienceSide(tag);
       if (!currentSide) return true;
+      if (suppressionWins) return false;
       if (selectedSide && selectedSide !== currentSide) return false;
       selectedSide = currentSide;
       return true;
     });
     await tx.telegramAdvertiserTagAssignment.createMany({
-      data: transferable.map(({ tagId, assignedByUserId }) => ({
+      data: transferable.map(({ tagId, assignedByUserId, audienceSource, audiencePriceAt, audiencePriceMessageId, audiencePriceEditedAt, audiencePriceTextHash }) => ({
         workspaceId,
         advertiserId: contactId,
         tagId,
         assignedByUserId,
+        audienceSource,
+        audiencePriceAt,
+        audiencePriceMessageId,
+        audiencePriceEditedAt,
+        audiencePriceTextHash,
       })),
       skipDuplicates: true,
     });
     for (const assignment of transferable) {
-      if (!assignment.assignedByUserId) continue;
-      await tx.telegramAdvertiserTagAssignment.updateMany({
-        where: { workspaceId, advertiserId: contactId, tagId: assignment.tagId, assignedByUserId: null },
-        data: { assignedByUserId: assignment.assignedByUserId },
-      });
+      const current = existing.find((row) => row.tagId === assignment.tagId);
+      if (audienceSide(assignment.tag) && current && compareAudienceAssignments(assignment, current) > 0) {
+        await tx.telegramAdvertiserTagAssignment.updateMany({
+          where: { workspaceId, advertiserId: contactId, tagId: assignment.tagId },
+          data: { assignedByUserId: assignment.assignedByUserId, audienceSource: assignment.audienceSource, audiencePriceAt: assignment.audiencePriceAt, audiencePriceMessageId: assignment.audiencePriceMessageId, audiencePriceEditedAt: assignment.audiencePriceEditedAt, audiencePriceTextHash: assignment.audiencePriceTextHash },
+        });
+      }
+      if (!audienceSide(assignment.tag) && assignment.assignedByUserId) {
+        await tx.telegramAdvertiserTagAssignment.updateMany({
+          where: { workspaceId, advertiserId: contactId, tagId: assignment.tagId, assignedByUserId: null },
+          data: { assignedByUserId: assignment.assignedByUserId },
+        });
+      }
     }
     await tx.telegramCrmConversationTagAssignment.deleteMany({
       where: { workspaceId, conversation: conversations },

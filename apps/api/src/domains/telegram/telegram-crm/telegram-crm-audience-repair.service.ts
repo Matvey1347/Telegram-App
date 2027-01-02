@@ -13,6 +13,8 @@ type Db = PrismaService | Prisma.TransactionClient;
 const select = {
   tagId: true,
   createdAt: true,
+  assignedByUserId: true,
+  audienceSource: true,
   tag: { select: { name: true, audienceKey: true, systemKey: true } },
 } as const;
 
@@ -103,11 +105,13 @@ export class TelegramCrmAudienceRepairService {
     }
     const latest = (rows: typeof original) =>
       new Date(Math.max(...rows.map((row) => row.createdAt.getTime())));
-    const winner = resolveConflictingAudience(
-      priceSide,
-      latest(internal),
-      latest(external),
-    );
+    const manualInternal = internal.filter((row) => row.assignedByUserId || row.audienceSource === 'MANUAL');
+    const manualExternal = external.filter((row) => row.assignedByUserId || row.audienceSource === 'MANUAL');
+    const winner = manualInternal.length && !manualExternal.length ? 'внут'
+      : manualExternal.length && !manualInternal.length ? 'внеш'
+      : manualInternal.length && manualExternal.length
+        ? resolveConflictingAudience(null, latest(manualInternal), latest(manualExternal))
+        : resolveConflictingAudience(priceSide, latest(internal), latest(external));
     if (!winner) return false;
     const losers = (winner === 'внут' ? external : internal).map(
       (row) => row.tagId,
@@ -118,7 +122,7 @@ export class TelegramCrmAudienceRepairService {
       const signature = (rows: typeof original) =>
         rows
           .map(
-            (row) => `${row.tagId}:${row.createdAt.toISOString()}:${side(row)}`,
+            (row) => `${row.tagId}:${row.createdAt.toISOString()}:${side(row)}:${row.assignedByUserId ?? ''}:${'audienceSource' in row ? row.audienceSource ?? '' : ''}`,
           )
           .sort()
           .join('|');

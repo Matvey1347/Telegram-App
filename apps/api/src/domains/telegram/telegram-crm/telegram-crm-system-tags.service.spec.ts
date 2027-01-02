@@ -4,7 +4,16 @@ describe('TelegramCrmSystemTagsService', () => {
   it('creates only the missing local client tags', async () => {
     const createMany = jest.fn().mockResolvedValue({ count: 1 });
     const db = {
-      telegramAdvertiserTag: { createMany },
+      telegramAdvertiserTag: {
+        createMany,
+        findMany: jest.fn().mockResolvedValue([
+          { name: 'внут', audienceKey: 'внут', systemKey: null },
+          { name: 'внеш', audienceKey: 'внеш', systemKey: null },
+        ]),
+      },
+      telegramCrmAudienceBackfillJob: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
       telegramAdCrmWorkspaceSettings: {
         findUnique: jest.fn().mockResolvedValue(null),
       },

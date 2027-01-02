@@ -53,8 +53,8 @@ export async function setCrmConversationArchive(id: string, archived: boolean) {
   return (await api.post<{ state: CrmConversationState }>(`/telegram-crm/inbox/conversations/${encodeURIComponent(id)}/archive`, { archived }, silentMutation)).data;
 }
 
-export async function setCrmConversationTags(id: string, tagIds: string[]) {
-  return (await api.post<CrmTagSummary[]>(`/telegram-crm/inbox/conversations/${encodeURIComponent(id)}/tags`, { tagIds }, silentMutation)).data;
+export async function setCrmConversationTags(id: string, tagIds: string[], audienceSelectionChanged?: boolean) {
+  return (await api.post<CrmTagSummary[]>(`/telegram-crm/inbox/conversations/${encodeURIComponent(id)}/tags`, { tagIds, audienceSelectionChanged }, silentMutation)).data;
 }
 
 export async function addCrmConversationTags(id: string, tagIds: string[]) {

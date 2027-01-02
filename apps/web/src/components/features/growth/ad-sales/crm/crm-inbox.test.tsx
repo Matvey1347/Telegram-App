@@ -299,7 +299,7 @@ describe("CrmInbox", () => {
     await waitFor(() => { expect(checkbox).toBeEnabled(); expect(checkbox).toBeChecked(); });
     await userEvent.click(checkbox);
     await waitFor(() => expect(checkbox).not.toBeChecked());
-    expect(setCrmConversationTags).toHaveBeenLastCalledWith("bot-actions", []);
+    expect(setCrmConversationTags).toHaveBeenLastCalledWith("bot-actions", [], false);
     await userEvent.click(screen.getByRole("menuitem", { name: "Move to status" }));
     const menu = screen.getByRole("menu", { name: "Move to status" });
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Mutual promotion" }));

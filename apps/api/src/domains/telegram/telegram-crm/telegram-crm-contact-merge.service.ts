@@ -10,7 +10,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { TelegramCrmLegacyAuthorizationService } from './telegram-crm-legacy-authorization.service';
 import { moveClientLinks } from '../telegram-ad-sales/telegram-advertiser-link-rules';
-import { audienceSide } from './telegram-crm-audience-tag';
+import { audiencePriority, audienceSide, compareAudienceAssignments } from './telegram-crm-audience-tag';
 import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
 
 const latest = (left: Date | null, right: Date | null) => {
@@ -73,6 +73,7 @@ export class TelegramCrmContactMergeService {
           source: true,
           stage: true,
           manualSalesStatus: true,
+          audienceSuppressed: true,
           archivedAt: true,
           ownerMemberId: true,
           lastContactAt: true,
@@ -116,6 +117,10 @@ export class TelegramCrmContactMergeService {
         select: {
           tagId: true,
           assignedByUserId: true,
+          audienceSource: true,
+          audiencePriceAt: true,
+          audiencePriceMessageId: true, audiencePriceEditedAt: true,
+          audiencePriceTextHash: true,
           tag: { select: { name: true, audienceKey: true, systemKey: true } },
         },
       });
@@ -125,19 +130,29 @@ export class TelegramCrmContactMergeService {
         select: {
           tagId: true,
           assignedByUserId: true,
+          audienceSource: true,
+          audiencePriceAt: true,
+          audiencePriceMessageId: true, audiencePriceEditedAt: true,
+          audiencePriceTextHash: true,
           tag: { select: { name: true, audienceKey: true, systemKey: true } },
         },
       });
-      const selected =
-        targetTags.find(
-          (row) => row.assignedByUserId && audienceSide(row.tag),
-        ) ??
-        sourceTags.find(
-          (row) => row.assignedByUserId && audienceSide(row.tag),
-        ) ??
-        targetTags.find((row) => audienceSide(row.tag)) ??
-        sourceTags.find((row) => audienceSide(row.tag));
-      const selectedSide = audienceSide(selected?.tag);
+      const selected = [...targetTags, ...sourceTags]
+        .filter((row) => audienceSide(row.tag))
+        .reduce<(typeof targetTags)[number] | undefined>(
+          (best, row) => !best || compareAudienceAssignments(row, best) > 0 ? row : best,
+          undefined,
+        );
+      const suppressionWins = target.audienceSuppressed || (source.audienceSuppressed && !targetTags.some((row) => audienceSide(row.tag) && audiencePriority(row) === 3));
+      const selectedSide = suppressionWins ? null : audienceSide(selected?.tag);
+      const duplicateSource = sourceTags.find((row) =>
+        audienceSide(row.tag) === selectedSide && selectedSide &&
+        targetTags.some((targetRow) => targetRow.tagId === row.tagId && compareAudienceAssignments(row, targetRow) > 0),
+      );
+      if (duplicateSource) await tx.telegramAdvertiserTagAssignment.updateMany({
+        where: { workspaceId, advertiserId: targetContactId, tagId: duplicateSource.tagId },
+        data: { audienceSource: duplicateSource.audienceSource, audiencePriceAt: duplicateSource.audiencePriceAt, audiencePriceMessageId: duplicateSource.audiencePriceMessageId, audiencePriceEditedAt: duplicateSource.audiencePriceEditedAt, audiencePriceTextHash: duplicateSource.audiencePriceTextHash, assignedByUserId: duplicateSource.assignedByUserId },
+      });
       const targetOpposite = targetTags
         .filter(
           (row) =>
@@ -273,6 +288,7 @@ export class TelegramCrmContactMergeService {
           website: target.website ?? source.website,
           description: target.description ?? source.description,
           source: target.source ?? source.source,
+          audienceSuppressed: suppressionWins,
           manualSalesStatus:
             target.manualSalesStatus === 'DO_NOT_CONTACT' ||
             source.manualSalesStatus === 'DO_NOT_CONTACT'

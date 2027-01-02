@@ -91,7 +91,7 @@ export class TelegramCrmAudiencePurchaseEventService
           await lockCrmTagSettings(tx, event.workspaceId);
           const contact = await tx.telegramAdvertiser.findFirst({
             where: { id: event.advertiserId, workspaceId: event.workspaceId },
-            select: { id: true },
+            select: { id: true, audienceSuppressed: true },
           });
           const tag = await tx.telegramAdvertiserTag.findFirst({
             where: { id: event.tagId, workspaceId: event.workspaceId },
@@ -110,7 +110,7 @@ export class TelegramCrmAudiencePurchaseEventService
             },
             select: { tagId: true },
           });
-          if (contact && audienceSide(tag) && !existing) {
+          if (contact && !contact.audienceSuppressed && audienceSide(tag) && !existing) {
             await tx.telegramAdvertiserTagAssignment.createMany({
               data: [
                 {
