@@ -38,6 +38,7 @@ import {
   loadTelegramScheduledQueues,
 } from './telegram-managed-post-rescheduler.remote';
 import { UNCERTAIN_SEND_STATUSES } from './managed-post-unknown-check';
+import { messageHolder } from './managed-post-identity-match';
 
 @Injectable()
 export class TelegramManagedPostReschedulerService {
@@ -379,6 +380,18 @@ export class TelegramManagedPostReschedulerService {
                 recentPublished,
               )
             : null;
+          if (
+            matched &&
+            (await messageHolder(
+              this.prisma.telegramManagedPost,
+              channelId,
+              post.id,
+              matched.messageIds,
+            ))
+          )
+            throw new Error(
+              'The matching published Telegram message belongs to another post; this post was left unchanged.',
+            );
           if (matched) {
             if (scheduledIds.some((id) => remoteScheduledIds.has(id))) {
               throw new Error(
