@@ -257,6 +257,22 @@ describe('AI locked admission and settlement', () => {
     expect(settled.webSearchCalls).toBe(1);
   });
 
+  it('counts the searches of a client search in its API equivalent and reserves nothing', async () => {
+    const h = harness();
+    Object.assign(h.config, h.registry.category('AGENT_CLIENT_SEARCH'));
+    const request = { ...h.request(), category: 'AGENT_CLIENT_SEARCH' as const };
+    const { operation } = await h.admission.admit(request, true, subscriptionAdmission(request));
+    expect(operation.reservedCost.toString()).toBe('0');
+    const settle = (webSearchCalls: number) => h.settlement.settle(operation, {
+      providerModel: 'gpt-6.1-terra', providerRequestId: null,
+      generationStarted: true, errorCategory: null, webSearchCalls,
+      usage: { inputTokens: 1000, outputTokens: 100, cachedInputTokens: 0, cacheWriteTokens: 0, totalTokens: 1100, reasoningTokens: 0 },
+      result: { reply: '{}' },
+    });
+    // 1000 input at $1 and 100 output at $5 per million, and 20 searches at $0.01.
+    expect((await settle(20)).actualCost?.toString()).toBe('0.2015');
+  });
+
   const posting = (h: ReturnType<typeof harness>, category: 'TELEGRAM_POSTING_TEXT' | 'TELEGRAM_POSTING_IMAGE', autopilot = false) => {
     Object.assign(h.config, h.registry.category(category), {
       enabled: true, automaticEnabled: true,

@@ -199,7 +199,24 @@ describe("CrmInbox in the v2 design", () => {
     expect(screen.queryByRole("menuitem", { name: "Предпросмотр" })).toBeNull();
   });
 
+  it("offers channels and price in the chat menu only for a client in «Заливы»", async () => {
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [{ ...chat("a", "Anna"), clientStatus: "VP" }], nextCursor: null, hasMore: false });
+    mount();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: /Anna/ }));
+    expect(await screen.findByRole("menuitem", { name: "Отметить прочитанным" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Каналы и цена за заявку" })).toBeNull();
+  });
+
+  it("keeps channels and price in the menu of an archived «Заливы» chat, which comes without a live status", async () => {
+    const archived = chat("a", "Anna");
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [{ ...archived, state: "ARCHIVED", contact: { ...archived.contact!, manualSalesStatus: "LEADS" } }], nextCursor: null, hasMore: false });
+    mount();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: /Anna/ }));
+    expect(await screen.findByRole("menuitem", { name: "Каналы и цена за заявку" })).toBeInTheDocument();
+  });
+
   it("opens the selected client's channels and price from the chat menu", async () => {
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [{ ...chat("a", "Anna"), clientStatus: "LEADS" }], nextCursor: null, hasMore: false });
     mount();
     fireEvent.contextMenu(await screen.findByRole("option", { name: /Anna/ }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Каналы и цена за заявку" }));

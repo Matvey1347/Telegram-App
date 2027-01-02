@@ -82,6 +82,18 @@ export class TelegramSystemBotNotificationsService {
     });
   }
 
+  /** Agent reports hold money and clients: the connected group must still be the one the owner chose. */
+  async sendToAgentGroup(workspaceId: string, text: string) {
+    const workspace = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { telegramNotificationChatId: true, agentReportChatId: true },
+    });
+    const chatId = workspace?.agentReportChatId;
+    if (!chatId || chatId !== workspace.telegramNotificationChatId)
+      return { status: 'NOT_CONNECTED' as const };
+    return this.sendMessage({ chatId, text, parseMode: 'HTML' });
+  }
+
   private async sendMessage(input: {
     chatId: string;
     text: string;

@@ -16,6 +16,7 @@ const AI_CATEGORIES: Record<string, string> = {
   AI_POSTING: 'публикации',
   AGENT_CONTENT: 'агент публикаций',
   AGENT_LEAD: 'главный агент',
+  AGENT_CLIENT_SEARCH: 'поиск клиентов',
 };
 const signed = (value: number) =>
   `${value > 0 ? '+' : value < 0 ? '−' : ''}${reportNumber(Math.abs(value))}`;

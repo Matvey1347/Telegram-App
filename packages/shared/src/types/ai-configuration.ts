@@ -14,6 +14,7 @@ export const AI_CATEGORIES = [
   "TELEGRAM_POSTING_IMAGE",
   "AGENT_CONTENT",
   "AGENT_LEAD",
+  "AGENT_CLIENT_SEARCH",
   "AD_FUNNEL_ANALYSIS",
 ] as const;
 export type AiCategory = (typeof AI_CATEGORIES)[number];

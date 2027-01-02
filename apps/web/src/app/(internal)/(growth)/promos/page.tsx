@@ -18,7 +18,8 @@ export default function PromosPage() {
         topSection="promo"
         filtersOpen={filtersOpen}
         filterPresentation={filterPresentation}
-        sectionTabs={v2 ? <div className="mb-5 flex justify-end">{filter}</div> : <AdsSectionTabs value="promo" trailing={filter} />}
+        sectionTabs={v2 ? null : <AdsSectionTabs value="promo" />}
+        promoFilter={filter}
       />
     </AppShell>
   );

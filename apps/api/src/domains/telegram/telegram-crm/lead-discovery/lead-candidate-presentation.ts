@@ -1,5 +1,6 @@
 import type { TelegramLeadCandidate } from '@prisma/client';
 import type { LeadCandidateView, LeadContact } from '@telegram-system/shared';
+import { leadAudience } from './lead-audience-tag';
 export function leadCandidateSummary(
   row: TelegramLeadCandidate & {
     _count?: { observations: number };
@@ -15,6 +16,8 @@ export function leadCandidateSummary(
     title: row.title,
     niche: row.niche,
     offerType: row.offerType,
+    audience: leadAudience(row.audience),
+    productName: row.productName,
     contacts: row.contacts as unknown as LeadContact[],
     riskStatus: row.riskStatus as LeadCandidateView['riskStatus'],
     risks: row.risks as unknown as string[],

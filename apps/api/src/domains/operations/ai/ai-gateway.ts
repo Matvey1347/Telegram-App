@@ -21,7 +21,7 @@ import {
   ChatgptSubscriptionService,
   type SubscriptionTurn,
 } from './chatgpt-subscription.service';
-import { subscriptionAdmission, subscriptionSupports } from './chatgpt-subscription.models';
+import { subscriptionAdmission, subscriptionOnly, subscriptionSupports } from './chatgpt-subscription.models';
 import { AiProviderCredentials } from './ai-provider-credentials.service';
 import { AiSettlementService } from './ai-settlement.service';
 import { mapAiOperationView } from './ai-operation-presentation';
@@ -103,6 +103,7 @@ export class AiGateway {
   ): Promise<AiGatewayResult> {
     const route = await this.subscription?.route(request);
     if (!route) {
+      if (subscriptionOnly(request)) throw new ConflictException('AI_SUBSCRIPTION_REQUIRED');
       // A retry may come after midnight: the refused id then moves to the new day. A repeat from an
       // earlier day may belong to a subscription attempt made before the setting was turned off.
       const moved = arrivedToday && !request.operationId.startsWith(today());
@@ -124,7 +125,7 @@ export class AiGateway {
       ? outcome.operation.status === 'FAILED'
       : outcome.result === undefined && outcome.operation.errorCategory !== 'ABORTED';
     if (!failed || request.signal?.aborted) return outcome;
-    if (!route.fallbackToApi) return this.finishedOnApi(request, outcome);
+    if (!route.fallbackToApi || subscriptionOnly(request)) return this.finishedOnApi(request, outcome);
     // The failed attempt stays in the ledger. The API operation has an id derived from it,
     // so a repeated request finds the same API operation instead of paying again.
     return this.attempt(

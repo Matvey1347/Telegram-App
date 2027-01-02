@@ -125,6 +125,7 @@ const SCHEMAS: Record<
   TELEGRAM_POSTING_IMAGE: shape({ reply: text }),
   AGENT_CONTENT: shape({ reply: text }),
   AGENT_LEAD: shape({ reply: text }),
+  AGENT_CLIENT_SEARCH: shape({ reply: text }),
   AD_FUNNEL_ANALYSIS: shape({ explanation: text, hypotheses: { type: 'array', items: text } }),
 };
 
