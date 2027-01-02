@@ -26,12 +26,12 @@ const gatewayHostname = configuredDevHostname(
 
 const liveMode = process.env.NEXT_PUBLIC_NEXELOQ_LIVE_MODE;
 /**
- * Security headers (frontend-03). CSP starts in Report-Only: nothing is blocked,
- * violations only show in the browser console. Inline on purpose (see above).
- * `frame-ancestors` lists the Telegram clients so the Mini App keeps working
- * once the policy is enforced; X-Frame-Options is NOT set because it cannot
- * allow Telegram origins. Inline scripts still need 'unsafe-inline' until a
- * nonce/hash follow-up.
+ * Security headers (frontend-03). CSP starts in Report-Only: violations only show
+ * in the browser console. Inline on purpose (see above). Only `frame-ancestors`
+ * is enforced, because the session also works inside Telegram Web's frame (#291);
+ * it lists the Telegram clients so the Mini App keeps working. X-Frame-Options is
+ * NOT set because it cannot allow Telegram origins. Inline scripts still need
+ * 'unsafe-inline' until a nonce/hash follow-up.
  */
 export const TELEGRAM_FRAME_ANCESTORS = [
   "https://web.telegram.org",
@@ -40,6 +40,8 @@ export const TELEGRAM_FRAME_ANCESTORS = [
   "https://*.telegram.org",
   "https://telegram.org",
 ] as const;
+
+const FRAME_ANCESTORS = `frame-ancestors 'self' ${TELEGRAM_FRAME_ANCESTORS.join(" ")}`;
 
 export function buildContentSecurityPolicy(isDev: boolean) {
   return [
@@ -53,12 +55,13 @@ export function buildContentSecurityPolicy(isDev: boolean) {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    `frame-ancestors 'self' ${TELEGRAM_FRAME_ANCESTORS.join(" ")}`,
+    FRAME_ANCESTORS,
   ].join("; ");
 }
 
 export const SECURITY_HEADERS = (isDev: boolean) => [
   { key: "Content-Security-Policy-Report-Only", value: buildContentSecurityPolicy(isDev) },
+  { key: "Content-Security-Policy", value: FRAME_ANCESTORS },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
 ];
