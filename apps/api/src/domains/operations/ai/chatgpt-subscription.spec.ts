@@ -398,22 +398,49 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     jest.useRealTimers();
   });
 
+  it('runs in parallel when an old login has a valid access token and a turn did not renew it', async () => {
+    const jwt = `a.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.c`;
+    const secret = encryption.encrypt(JSON.stringify({ last_refresh: '2020-01-01T00:00:00Z', tokens: { account_id: 'account-1', access_token: jwt } }));
+    const prisma = database(connection({ secretEncrypted: secret.encrypted, secretIv: secret.iv, secretAuthTag: secret.authTag }));
+    const services = [0, 1].map(() => new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry));
+    const route = (await services[0].route(request()))!;
+    await services[0].withTurn(route, request(), () => Promise.resolve());
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    const sizes: number[] = [];
+    const runs = services.map((service) => service.withTurn(route, request(), () => {
+      sizes.push(prisma.held.size);
+      return done;
+    }));
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(sizes).toHaveLength(2);
+      expect(prisma.held.size).toBe(2);
+      expect(new Set(prisma.held.values()).size).toBe(2);
+    } finally {
+      finish();
+      await Promise.all(runs);
+    }
+  }, 10_000);
+
   it('lets a login that is about to be renewed run only in the first slot', async () => {
     const jwt = `a.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 60 })).toString('base64url')}.c`;
     const auth = JSON.stringify({ tokens: { account_id: 'account-1', access_token: jwt } });
     expect(loginRefreshDue(auth)).toBe(true);
     expect(loginRefreshDue(AUTH)).toBe(false);
+    expect(loginRefreshDue(JSON.stringify({ last_refresh: '2020-01-01T00:00:00Z', tokens: { access_token: 'invalid' } }))).toBe(true);
     const secret = encryption.encrypt(auth);
     const prisma = database(connection({ secretEncrypted: secret.encrypted, secretIv: secret.iv, secretAuthTag: secret.authTag }));
-    const service = new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
-    const route = (await service.route(request()))!;
+    const services = [0, 1, 2].map(() => new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry));
+    const route = (await services[0].route(request()))!;
     const open: Array<() => void> = [];
-    const runs = Array.from({ length: 3 }, () => service.withTurn(route, request(), () =>
+    const runs = services.map((service) => service.withTurn(route, request(), () =>
       new Promise<void>((resolve) => { open.push(resolve); })));
     for (let done = 0; done < 3; done++) {
       while (open.length <= done) await new Promise((resolve) => setTimeout(resolve, 100));
       expect(open).toHaveLength(done + 1);
-      expect([...prisma.held.keys()]).toContain('account');
+      expect(new Set(prisma.held.keys())).toEqual(new Set(leaseKeys('account')));
+      expect(new Set(prisma.held.values()).size).toBe(1);
       open[done]();
     }
     await Promise.all(runs);
