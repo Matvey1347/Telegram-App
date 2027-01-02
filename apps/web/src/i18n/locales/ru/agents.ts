@@ -73,6 +73,14 @@ const agents = {
   "agents.lastNone": "ещё не было",
   "agents.error": "Последний запуск не получился",
   "agents.manual": "Запустить вручную",
+  "agents.reportGroup": "Куда пишут агенты",
+  "agents.reportUsual": "Как раньше: в бота и по настройкам уведомлений",
+  "agents.reportGroupOption": "Группа",
+  "agents.reportGroupHint": "Отчёты всех включённых агентов, в том числе про деньги и клиентов, увидят все участники группы.",
+  "agents.reportGroupNone": "Отчёты приходят в бота. Чтобы получать их в группе, сначала подключите группу.",
+  "agents.reportGroupConnect": "Подключить группу",
+  "agents.reportGroupFailed": "Не удалось написать в группу. Отчёты остаются на этой странице и приходят в бота. Проверьте, что системный бот есть в группе и может писать. Время",
+  "agents.reportGroupChanged": "Теперь подключена другая группа, поэтому агенты пишут как раньше. Если им писать туда, выберите группу ещё раз.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default agents;

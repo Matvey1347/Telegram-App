@@ -68,12 +68,21 @@ export class TelegramSystemBotNotificationsService {
     });
   }
 
-  async sendToWorkspace(workspaceId: string, text: string, parseMode?: string) {
+  /** With `onlyChatId` the message goes to that group or nowhere, even if the group was replaced. */
+  async sendToWorkspace(
+    workspaceId: string,
+    text: string,
+    parseMode?: string,
+    onlyChatId?: string,
+  ) {
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: workspaceId },
       select: { telegramNotificationChatId: true },
     });
-    if (!workspace?.telegramNotificationChatId)
+    if (
+      !workspace?.telegramNotificationChatId ||
+      (onlyChatId && workspace.telegramNotificationChatId !== onlyChatId)
+    )
       return { status: 'NOT_CONNECTED' as const };
     return this.sendMessage({
       chatId: workspace.telegramNotificationChatId,

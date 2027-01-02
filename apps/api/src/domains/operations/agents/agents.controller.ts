@@ -7,7 +7,13 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsOptional,
+  IsString,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
 import {
   CurrentUser,
   type JwtUser,
@@ -15,6 +21,7 @@ import {
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { AgentControlService } from './agent-control.service';
+import { requireAgentOwner } from './agent-owner';
 
 class AgentSwitchDto {
   @IsBoolean() enabled!: boolean;
@@ -25,6 +32,13 @@ class AgentStopDto {
 class AgentRunDto {
   @IsOptional() @IsString() @MaxLength(64) subjectKey?: string;
   @IsOptional() @IsBoolean() dryRun?: boolean;
+}
+class AgentReportGroupDto {
+  /** The connected group as the owner sees it; null returns to the usual delivery. */
+  @ValidateIf(({ chatId }: AgentReportGroupDto) => chatId !== null)
+  @IsString()
+  @MaxLength(64)
+  chatId!: string | null;
 }
 
 @UseGuards(JwtAuthGuard)
@@ -69,6 +83,19 @@ export class AgentsController {
     const { workspaceId, viewer } = await this.manage(user.sub);
     await this.agents.setStopped(workspaceId, input.stopped, user.sub);
     return this.agents.overview(workspaceId, viewer);
+  }
+
+  /** Reports hold money and clients, so only the owner decides who reads them. */
+  @Post('report-group') @HttpCode(200) async reportGroup(
+    @CurrentUser() user: JwtUser,
+    @Body() input: AgentReportGroupDto,
+  ) {
+    const workspaceId = await requireAgentOwner(this.authorization, user.sub);
+    await this.agents.chooseReportGroup(workspaceId, input.chatId);
+    return this.agents.overview(workspaceId, {
+      canManage: true,
+      isOwner: true,
+    });
   }
 
   @Post('changes/:id/revert') @HttpCode(200) async revert(

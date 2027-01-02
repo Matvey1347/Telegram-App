@@ -71,6 +71,14 @@ const agents = {
   "agents.lastNone": "not yet",
   "agents.error": "Last run failed",
   "agents.manual": "Run by hand",
+  "agents.reportGroup": "Where agents write",
+  "agents.reportUsual": "As before: bot and notification settings",
+  "agents.reportGroupOption": "Group",
+  "agents.reportGroupHint": "Everyone in the group will read the reports of every agent you turn on, including money and clients.",
+  "agents.reportGroupNone": "Reports go to the bot. To get them in a group, connect the group first.",
+  "agents.reportGroupConnect": "Connect a group",
+  "agents.reportGroupFailed": "Could not write to the group. Reports stay on this page and go to the bot. Check that the system bot is in the group and may write there. Time",
+  "agents.reportGroupChanged": "Another group is connected now, so agents write as before. Choose the group again if they should write there.",
 } as const;
 
 export default agents;
