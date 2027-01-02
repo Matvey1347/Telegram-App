@@ -130,6 +130,8 @@ export function mapLeadSource(
     coverageFrom: source.coverageFrom?.toISOString() ?? null,
     coverageTo: source.coverageTo?.toISOString() ?? null,
     coverageState: source.coverageState,
+    searchCheckedAt: source.searchCheckedAt?.toISOString() ?? null,
+    searchNextAt: source.searchNextAt?.toISOString() ?? null,
     lastErrorCode: source.lastErrorCode,
     metrics: {
       observedPosts: metrics.observedPosts,

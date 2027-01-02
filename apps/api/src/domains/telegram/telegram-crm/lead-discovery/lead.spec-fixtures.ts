@@ -32,6 +32,9 @@ export function leadSource(
     coverageState: 'UNPROVEN',
     lastErrorCode: null,
     lastErrorAt: null,
+    searchCheckedAt: null,
+    searchNextAt: null,
+    searchEmptyRuns: 0,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -90,6 +93,8 @@ export function leadCandidate(
     sourceIds: ['source'],
     niche: '',
     offerType: '',
+    audience: null,
+    productName: null,
     contacts: [
       {
         type: 'TELEGRAM',

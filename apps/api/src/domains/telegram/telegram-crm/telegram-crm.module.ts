@@ -38,6 +38,7 @@ import { TelegramLeadMetadataDiagnostics } from './lead-discovery/lead-metadata-
 import { TelegramLeadMediaPilotService } from './lead-discovery/lead-media-pilot.service';
 import { TelegramLeadAnalysisService } from './lead-discovery/lead-analysis.service';
 import { TelegramLeadCandidateService } from './lead-discovery/lead-candidate.service';
+import { LeadClientSearchStore } from './lead-discovery/lead-client-search-store.service';
 import { TelegramLeadCrmLinker } from './lead-discovery/lead-crm-linker.service';
 import { TelegramLeadExportService } from './lead-discovery/lead-export.service';
 import { TelegramLeadMonitorService } from './lead-discovery/lead-monitor.service';
@@ -171,6 +172,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramLeadMediaPilotService,
     TelegramLeadAnalysisService,
     TelegramLeadCandidateService,
+    LeadClientSearchStore,
     TelegramLeadCrmLinker,
     TelegramLeadExportService,
     TelegramLeadMonitorService,
@@ -245,6 +247,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmRuntimeLeaseService,
   ],
   exports: [
+    LeadClientSearchStore,
     TelegramAdvertiserPhotoService,
     TelegramLeadRetentionService,
     TelegramCrmAiDraftRetentionService,

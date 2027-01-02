@@ -122,6 +122,9 @@ export type LeadSourceView = {
   coverageFrom: string | null;
   coverageTo: string | null;
   coverageState: string;
+  /** Only for sources the client search agent checks by itself. */
+  searchCheckedAt?: string | null;
+  searchNextAt?: string | null;
   lastErrorCode: string | null;
   metrics: LeadSourceMetrics;
   priority: number | null;
@@ -189,6 +192,10 @@ export type LeadCandidateView = {
   title: string;
   niche: string;
   offerType: string;
+  /** INTERNAL: advertises a Telegram channel; EXTERNAL: any other business. Null for older leads. */
+  audience?: "INTERNAL" | "EXTERNAL" | null;
+  /** What the client advertises, as the search agent found it. */
+  productName?: string | null;
   contacts: LeadContact[];
   riskStatus: LeadRiskStatus;
   risks: string[];

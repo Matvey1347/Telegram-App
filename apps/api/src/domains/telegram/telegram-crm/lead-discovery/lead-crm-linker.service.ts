@@ -1,3 +1,4 @@
+import { assignLeadAudienceTag, leadAudience } from './lead-audience-tag';
 import { instagramIdentity } from '../telegram-crm-instagram-identity.service';
 import {
   confirmedLeadMethods,
@@ -126,6 +127,9 @@ export class TelegramLeadCrmLinker {
           ownerMemberId: ownerId ?? access.memberId,
           createdByUserId: userId,
           source: 'LEAD_DISCOVERY',
+          ...(row.productName
+            ? { description: foundDescription(row.productName, strong) }
+            : {}),
           contacts: {
             create: methods.map((method, index) => ({
               workspaceId,
@@ -196,6 +200,17 @@ export class TelegramLeadCrmLinker {
             },
           });
       }
+    const audience = leadAudience(row.audience);
+    if (audience)
+      await assignLeadAudienceTag(tx, workspaceId, client.id, audience);
     return client.id;
   }
+}
+
+/** The lead's own record may expire; the client keeps what it was found by. */
+function foundDescription(product: string, contacts: LeadContact[]) {
+  const page = contacts.find((contact) => contact.evidenceUrl)?.evidenceUrl;
+  return [`Продукт: ${product}`, page ? `Где найден: ${page}` : '']
+    .filter(Boolean)
+    .join('\n');
 }
