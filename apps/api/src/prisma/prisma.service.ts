@@ -7,8 +7,8 @@ if (process.env.PRODUCTION_RECOVERY_ENABLED !== 'true') {
   config({ path: '../../.env', quiet: true });
 }
 
-/** How long a shutdown waits for open transactions; Prisma's own default transaction limit. */
-const TRANSACTION_DRAIN_MS = 5_000;
+/** How long a disconnect waits for open transactions: after the 20 s task drain about 5 s are left. */
+const TRANSACTION_DRAIN_MS = 3_000;
 
 @Injectable()
 export class PrismaService
