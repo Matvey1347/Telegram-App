@@ -96,7 +96,10 @@ function reconcileOverdue(params: {
     }),
   );
   const transaction = jest.fn();
-  const findFirst = jest.fn().mockResolvedValue({ status: 'SCHEDULED' });
+  const findFirst = jest.fn(
+    async ({ where }: { where: { telegramMessageIds?: unknown } }) =>
+      where.telegramMessageIds ? null : { status: 'SCHEDULED' },
+  );
   const peerQuery = jest.fn();
   const findMany = jest
     .fn()

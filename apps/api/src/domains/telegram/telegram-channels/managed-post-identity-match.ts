@@ -108,6 +108,29 @@ export async function loadChannelPeers(
   return new Map(rows.map((row) => [row.id, row]));
 }
 
+/**
+ * Another post of the channel that holds one of these messages. One Telegram
+ * message has one owner card, so a post found by its content never takes it.
+ * Receipts of our own sends are not checked: nothing may delay publication.
+ */
+export async function messageHolder(
+  posts: Pick<PrismaService['telegramManagedPost'], 'findFirst'>,
+  telegramChannelId: string,
+  postId: string,
+  messageIds: string[],
+): Promise<{ id: string } | null> {
+  const ids = messageIds.filter((id) => id !== NO_MESSAGE_ID);
+  if (!ids.length) return null;
+  return posts.findFirst({
+    where: {
+      telegramChannelId,
+      id: { not: postId },
+      telegramMessageIds: { hasSome: ids },
+    },
+    select: { id: true },
+  });
+}
+
 /** Message IDs that already identify a post other than `selfId`. */
 export function claimedMessageIds(
   peers: ReadonlyMap<string, ChannelPeer>,

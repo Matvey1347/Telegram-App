@@ -23,6 +23,7 @@ import {
 } from './telegram-managed-post-remote-delete-executor.service';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { nativeScheduleContentMatches } from './telegram-managed-post-rescheduler-repair';
+import { messageHolder } from './managed-post-identity-match';
 
 const CHANNEL_DELETE_CONCURRENCY = 5;
 
@@ -478,6 +479,21 @@ export class TelegramManagedPostRemoteDeletionService {
             success: false,
             error:
               'The native scheduled post is no longer pending and its published Telegram message could not be identified',
+          });
+          continue;
+        }
+        const holder = await messageHolder(
+          this.prisma.telegramManagedPost,
+          post.telegramChannelId,
+          post.id,
+          identityMatch.messageIds,
+        );
+        if (holder) {
+          results.push({
+            postId: post.id,
+            success: false,
+            error:
+              'The matching published Telegram message belongs to another post, so nothing was deleted',
           });
           continue;
         }
