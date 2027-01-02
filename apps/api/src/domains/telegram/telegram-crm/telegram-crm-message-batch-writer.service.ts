@@ -228,7 +228,12 @@ export class TelegramCrmMessageBatchWriter {
     },
     mode: CrmMessageBatchMode,
   ) {
-    if (stored.inputs.length || stored.created.length || stored.editedMessages?.length) wakeAudienceMessages();
+    if (
+      stored.inputs.length ||
+      stored.created.length ||
+      stored.editedMessages?.length
+    )
+      wakeAudienceMessages();
     this.afterCommit.messages(workspaceId, stored, mode);
   }
 

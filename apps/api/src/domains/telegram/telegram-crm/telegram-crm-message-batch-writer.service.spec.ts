@@ -77,8 +77,14 @@ describe('TelegramCrmMessageBatchWriter', () => {
     const wake = jest.fn();
     const unsubscribe = onAudienceMessageWake(wake);
     try {
-      const writer = new TelegramCrmMessageBatchWriter({ emit: jest.fn() } as never);
-      writer.emitAfterCommit('workspace-1', { created: [], edited: 0, inputs: [input()] }, 'live');
+      const writer = new TelegramCrmMessageBatchWriter({
+        emit: jest.fn(),
+      } as never);
+      writer.emitAfterCommit(
+        'workspace-1',
+        { created: [], edited: 0, inputs: [input()] },
+        'live',
+      );
       expect(wake).toHaveBeenCalledTimes(1);
     } finally {
       unsubscribe();
