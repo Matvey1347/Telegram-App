@@ -28,13 +28,26 @@ export class CreatePromoLeadTypeDto {
   @IsOptional() @Matches(/^#[0-9a-fA-F]{6}$/) color?: string | null;
 }
 
-export class CreatePromoDto {
+/** What a promo is apart from its post; all promos of one batch share it. */
+export class PromoBatchSettingsDto {
   @IsOptional() @IsString() assignedMemberId?: string | null;
   @IsOptional() @IsString() telegramChannelId?: string | null;
   /** CRM client a client promo is made for; null clears it. */
   @IsOptional() @IsString() advertiserId?: string | null;
   @IsOptional() @IsString() iconId?: string | null;
   @IsString() @MaxLength(160) title!: string;
+  @IsOptional() @IsBoolean() isClient?: boolean;
+  /** A «Заливы» creative: it needs a type or a pinned client. */
+  @IsOptional() @IsBoolean() isLeads?: boolean;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  leadTypes?: string[];
+}
+
+export class CreatePromoDto extends PromoBatchSettingsDto {
   @IsOptional() @IsString() @MaxLength(20_000) text?: string;
   @IsOptional() @IsString() plainText?: string | null;
   @IsOptional() @IsTelegramFormattedHtml() formattedHtml?: string | null;
@@ -52,15 +65,6 @@ export class CreatePromoDto {
   @IsArray()
   @ArrayMaxSize(20)
   buttonRows?: TelegramPostButtonRows;
-  @IsOptional() @IsBoolean() isClient?: boolean;
-  /** A «Заливы» creative: it needs a type or a pinned client. */
-  @IsOptional() @IsBoolean() isLeads?: boolean;
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(10)
-  @IsString({ each: true })
-  @MaxLength(40, { each: true })
-  leadTypes?: string[];
   /** Why there is no post; a promo that has one drops it. */
   @IsOptional() @IsIn(['LATER', 'NONE']) postPlan?: 'LATER' | 'NONE' | null;
   @IsOptional() @IsEnum(PromoStatus) status?: PromoStatus;

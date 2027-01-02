@@ -61,6 +61,20 @@ materialization, channel selection, slots, invite-token rendering, Ad Sale
 products, lifetime, and publication validation must remain downstream domain
 operations.
 
+One exception saves on Finish: a batch of promos. The start payload of a
+`multiple` import may carry `promoBatch` (`PromoBatchSettings`), the settings
+all promos share. They are checked at the start and kept in the workflow, so
+the app may be closed and the API redeployed while posts are forwarded. Finish
+closes the workflow and creates one promo per post in one transaction
+(`PromoBatchService` in `growth/promos`): a second press creates nothing and a
+failure keeps the posts. Promos are named with the shared title and a number;
+the returned drafts carry these names. The Bot edits one message for the whole
+batch and sends no previews. A post it could not take stays in the chat with
+the answer under it.
+
+Each import also remembers the Telegram message IDs it has taken, so a
+redelivered update never adds a post twice.
+
 Use the reusable Telegram post-draft editor for title, text, media, buttons,
 and preview when its semantics fit. Compose feature-specific controls beside
 it; never add them to the generic editor.

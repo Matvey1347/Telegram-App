@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  type Prisma,
   TelegramSystemBotWorkflowKind,
   TelegramSystemBotWorkflowStatus,
 } from '@prisma/client';
@@ -230,6 +231,34 @@ export class TelegramSystemBotWorkflowStore {
       completedAt: new Date(),
       clearError: true,
     });
+  }
+
+  /** Finish and what it creates are one step: a second press or a failure leaves nothing behind. */
+  async completeCaptureWith(
+    input: VersionedWorkflowInput,
+    create: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.telegramSystemBotWorkflow.updateMany({
+        where: {
+          id: input.id,
+          connectionId: input.connectionId,
+          workspaceId: input.workspaceId,
+          status: TelegramSystemBotWorkflowStatus.ACTIVE,
+          version: input.expectedVersion,
+          expiresAt: { gt: new Date() },
+        },
+        data: {
+          status: TelegramSystemBotWorkflowStatus.COMPLETED,
+          version: { increment: 1 },
+          completedAt: new Date(),
+          lastError: null,
+        },
+      });
+      this.assertUpdated(count);
+      await create(tx);
+    });
+    return this.get(input, input.id);
   }
 
   async websitePostImportMetadata(

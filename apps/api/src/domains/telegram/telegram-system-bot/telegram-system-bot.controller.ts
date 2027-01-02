@@ -102,6 +102,8 @@ export class TelegramSystemBotController {
     @Headers('x-replace-active-import') replaceActiveHeader?: string,
   ) {
     await this.authorization.require(user.sub, 'posts.create');
+    if (dto.promoBatch)
+      await this.authorization.require(user.sub, 'advertising.create');
     // Asking for a post nobody will hear leaves the user waiting for nothing.
     if (!(await this.runtime.receivesUpdates()))
       throw new ConflictException({
@@ -121,6 +123,7 @@ export class TelegramSystemBotController {
       dto.mode,
       {
         context: dto.context,
+        promoBatch: dto.promoBatch,
         replaceActive:
           dto.replaceActive || replaceActiveHeader?.toLowerCase() === 'true',
       },

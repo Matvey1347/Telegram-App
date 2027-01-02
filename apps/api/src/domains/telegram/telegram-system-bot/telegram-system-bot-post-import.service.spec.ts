@@ -103,6 +103,7 @@ function setup() {
     workflows as never,
     content as never,
     new TelegramManagedPostPresentationService({} as never),
+    {} as never,
   );
   return { service, api, workflows, content };
 }
@@ -430,7 +431,7 @@ describe('TelegramSystemBotPostImportService', () => {
     expect(test.workflows.transition).toHaveBeenCalledWith(
       expect.objectContaining({
         expectedVersion: 3,
-        payload: { mode: 'single', contents: [captured] },
+        payload: { mode: 'single', contents: [captured], messageIds: [10] },
       }),
     );
     expect(test.content.removeInput).toHaveBeenCalledWith('42', 10);
