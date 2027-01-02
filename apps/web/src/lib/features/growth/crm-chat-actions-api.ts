@@ -1,6 +1,7 @@
 import type { CrmBlockedChat, CrmChatActionRequest, CrmChatActionResult, CrmChatCapabilities, CrmDeleteConversationRequest, CrmReactionAssetsResponse } from "@telegram-system/shared";
 import { apiBaseUrl, silentFeedbackConfig } from "@/lib/http/api-client";
 import { api } from "@/lib/api";
+import { embeddedSessionHeaders } from "@/lib/features/identity/auth";
 
 const path = (id: string) => `/telegram-crm/conversations/${encodeURIComponent(id)}`;
 export const crmChatActionsApi = {
@@ -15,7 +16,7 @@ export const crmChatActionsApi = {
   upload: async (id: string, body: FormData, signal?: AbortSignal) => (await api.post<CrmChatActionResult>(`${path(id)}/media`, body, { ...silentFeedbackConfig, signal })).data,
   openVideo: async (id: string, messageId: string, signal: AbortSignal) => {
     const url = `${path(id)}/messages/${encodeURIComponent(messageId)}/video`;
-    await api.post(`${url}/ticket`, undefined, { ...silentFeedbackConfig, signal });
+    await api.post(`${url}/ticket`, undefined, { ...silentFeedbackConfig, signal, headers: embeddedSessionHeaders() });
     const stream = `${apiBaseUrl}${url}/stream`;
     return { url: stream, downloadUrl: `${stream}?download=1` };
   },

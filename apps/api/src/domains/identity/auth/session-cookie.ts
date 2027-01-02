@@ -39,7 +39,7 @@ function hasTrustedSource(request: Request) {
 }
 
 /** The page knows it is framed; a foreign page cannot send this header past CORS. */
-function isEmbeddedSession(request: Request) {
+export function isEmbeddedSession(request: Request) {
   return (
     request.headers['x-embedded-session'] === '1' && hasTrustedSource(request)
   );
