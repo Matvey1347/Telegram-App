@@ -18,12 +18,14 @@ import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-
 import { autopilotLeases } from './telegram-ai-posting-autopilot-leases';
 import {
   AutopilotSharedBatchReports,
+  closedSharedBatchRow,
   readSharedBatchProgress,
   SHARED_BATCH_RETRY_HOURS,
   SHARED_BATCH_STAGE,
   sharedBatchStage,
   sharedBatchWindow,
   type SharedBatchRun,
+  type SharedBatchWindow,
 } from './telegram-ai-posting-autopilot-shared-batch';
 import {
   AutopilotReportOutbox,
@@ -186,7 +188,7 @@ export class TelegramAiPostingAutopilotService {
           await this.reports.release(row.workspaceId, row.telegramChannelId);
           progress = await readSharedBatchProgress(this.prisma, row, batch.key);
           if (batch.end <= now || progress.finished || progress.exhausted) {
-            await this.leaveSharedBatch(row.id, owner, batch.nextStart, progress);
+            await this.leaveSharedBatch(row.id, owner, batch, progress);
             return;
           }
         }
@@ -450,7 +452,7 @@ export class TelegramAiPostingAutopilotService {
   private leaveSharedBatch(
     settingsId: string,
     owner: string,
-    nextStart: Date,
+    batch: SharedBatchWindow,
     { openStageId, finished }: { openStageId: string | null; finished: boolean },
   ) {
     return this.prisma.$transaction(async (tx) => {
@@ -459,14 +461,14 @@ export class TelegramAiPostingAutopilotService {
         data: {
           autopilotLeaseOwner: null,
           autopilotLeaseExpiresAt: null,
-          autopilotNextRunAt: nextStart,
+          autopilotNextRunAt: batch.nextStart,
           autopilotRetryOfRunId: null,
         },
       });
       if (left.count && !finished && openStageId)
         await tx.telegramAiPostingAutopilotStage.updateMany({
           where: { id: openStageId, status: { in: ['WAITING', 'RETRY'] } },
-          data: { status: 'PENDING', startedAt: new Date() },
+          data: closedSharedBatchRow(batch),
         });
     });
   }

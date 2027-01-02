@@ -7,11 +7,16 @@ if (process.env.PRODUCTION_RECOVERY_ENABLED !== 'true') {
   config({ path: '../../.env', quiet: true });
 }
 
+/** How long a shutdown waits for open transactions; Prisma's own default transaction limit. */
+const TRANSACTION_DRAIN_MS = 5_000;
+
 @Injectable()
 export class PrismaService
   extends PrismaClient
   implements OnModuleInit, OnModuleDestroy
 {
+  private readonly openTransactions = new Set<Promise<unknown>>();
+
   constructor() {
     const databaseUrl = process.env.DATABASE_URL;
 
@@ -26,6 +31,18 @@ export class PrismaService
     super({
       adapter,
     });
+
+    // Wrapped here, not overridden: an override would lose Prisma's result types.
+    const open = this.openTransactions;
+    const transaction = this.$transaction as (...args: unknown[]) => Promise<unknown>;
+    this.$transaction = function (this: PrismaService, ...args: unknown[]) {
+      const running = transaction.apply(this, args);
+      const settled = running
+        .then(() => undefined, () => undefined)
+        .finally(() => open.delete(settled));
+      open.add(settled);
+      return running;
+    } as typeof this.$transaction;
   }
 
   async onModuleInit() {
@@ -34,5 +51,26 @@ export class PrismaService
 
   async onModuleDestroy() {
     await this.$disconnect();
+  }
+
+  /**
+   * Prisma waits for the connection of a transaction that is just opening, and
+   * that transaction waits for the disconnect: both hang until the transaction
+   * times out (up to a minute), and no later shutdown hook runs. So open
+   * transactions finish first.
+   */
+  override async $disconnect() {
+    const deadline = Date.now() + TRANSACTION_DRAIN_MS;
+    while (this.openTransactions.size && Date.now() < deadline) {
+      let giveUp: NodeJS.Timeout | undefined;
+      await Promise.race([
+        Promise.all(this.openTransactions),
+        new Promise((resolve) => {
+          giveUp = setTimeout(resolve, deadline - Date.now());
+        }),
+      ]);
+      clearTimeout(giveUp);
+    }
+    await super.$disconnect();
   }
 }
